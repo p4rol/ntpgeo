@@ -72,10 +72,13 @@ static volatile sig_atomic_t stop_requested;
 static pcap_t *pcap_handle;
 static sqlite3 *db;
 static sqlite3_stmt *stmt_upsert;
+static sqlite3_stmt *stmt_minute;
 static struct mem_country mem[NCOUNTRY];
 static struct mem_country live_mem[NCOUNTRY];
 static uint64_t packets_seen;
 static uint64_t packets_ntp;
+static uint64_t packets_accounted;
+static uint64_t packets_accounting_failed;
 static uint64_t packets_ipv4;
 static uint64_t packets_ipv6;
 static uint64_t packets_unknown;
@@ -83,6 +86,14 @@ static uint64_t live_unknown;
 static uint64_t packets_malformed;
 static uint64_t last_flush;
 static uint64_t mem_minute;
+static uint64_t flush_attempts;
+static uint64_t flush_successes;
+static uint64_t flush_failures;
+static uint64_t rollover_count;
+static time_t last_parsed_packet;
+static uint64_t last_parsed_minute;
+static time_t last_accounted_packet;
+static uint64_t last_accounted_minute;
 static time_t live_start;
 static char db_path[PATH_MAX] = DEFAULT_DB;
 static char geoip_path[PATH_MAX] = DEFAULT_GEOIP;
@@ -191,6 +202,10 @@ db_open(void)
 	    "CREATE INDEX IF NOT EXISTS traffic_minute "
 	    "ON traffic(minute);") == -1)
 		return -1;
+	if (db_exec(
+	    "CREATE TABLE IF NOT EXISTS minute_stats ("
+	    "minute INTEGER PRIMARY KEY,packets INTEGER NOT NULL);") == -1)
+		return -1;
 
 	const char *sql =
 	    "INSERT INTO traffic(minute,country,family,packets) "
@@ -203,6 +218,14 @@ db_open(void)
 		    sqlite3_errmsg(db));
 		return -1;
 	}
+	sql =
+	    "INSERT INTO minute_stats(minute,packets) VALUES(?,?) "
+	    "ON CONFLICT(minute) DO UPDATE SET packets=excluded.packets";
+	if (sqlite3_prepare_v2(db, sql, -1, &stmt_minute, NULL) != SQLITE_OK) {
+		fprintf(stderr, "ntpgeo: sqlite prepare minute_stats: %s\n",
+		    sqlite3_errmsg(db));
+		return -1;
+	}
 	return 0;
 }
 
@@ -212,6 +235,9 @@ db_close(void)
 	if (stmt_upsert)
 		sqlite3_finalize(stmt_upsert);
 	stmt_upsert = NULL;
+	if (stmt_minute)
+		sqlite3_finalize(stmt_minute);
+	stmt_minute = NULL;
 	if (db)
 		sqlite3_close(db);
 	db = NULL;
@@ -239,15 +265,57 @@ db_upsert(uint64_t minute, const char *country, int family, uint64_t packets)
 }
 
 static int
+db_mark_minute(uint64_t minute, uint64_t packets)
+{
+	sqlite3_reset(stmt_minute);
+	sqlite3_clear_bindings(stmt_minute);
+	sqlite3_bind_int64(stmt_minute, 1, (sqlite3_int64)minute);
+	sqlite3_bind_int64(stmt_minute, 2, (sqlite3_int64)packets);
+	if (sqlite3_step(stmt_minute) != SQLITE_DONE) {
+		fprintf(stderr, "ntpgeo: sqlite minute_stats: %s\n",
+		    sqlite3_errmsg(db));
+		return -1;
+	}
+	return 0;
+}
+
+static int
 flush_counters(void)
 {
-        int i;
+        int i, rows = 0;
+        uint64_t packets = 0;
+        time_t now = time(NULL);
 
-        if (mem_minute == 0)
+        flush_attempts++;
+
+        if (mem_minute == 0) {
+                last_flush = (uint64_t)now;
+                fprintf(stderr, "ntpgeo: flush #%llu skipped; no active minute\n",
+                    (unsigned long long)flush_attempts);
                 return 0;
+        }
 
-        if (db_exec("BEGIN IMMEDIATE;") == -1)
+        for (i = 0; i < NCOUNTRY; i++) {
+                if (mem[i].total != 0) {
+                        rows++;
+                        packets += mem[i].total;
+                }
+        }
+
+        fprintf(stderr,
+            "ntpgeo: flush #%llu begin minute=%llu wall_minute=%llu "
+            "rows=%d packets=%llu\n",
+            (unsigned long long)flush_attempts,
+            (unsigned long long)mem_minute,
+            (unsigned long long)now_minute(), rows,
+            (unsigned long long)packets);
+
+        if (db_exec("BEGIN IMMEDIATE;") == -1) {
+                flush_failures++;
+                fprintf(stderr, "ntpgeo: flush #%llu failed at begin\n",
+                    (unsigned long long)flush_attempts);
                 return -1;
+        }
 
         for (i = 0; i < NCOUNTRY; i++) {
                 if (mem[i].total == 0)
@@ -256,30 +324,70 @@ flush_counters(void)
                     mem[i].v4) == -1 ||
                     db_upsert(mem_minute, mem[i].code, AF_INET6,
                     mem[i].v6) == -1) {
-                        db_exec("ROLLBACK;");
+                        (void)db_exec("ROLLBACK;");
+                        flush_failures++;
+                        fprintf(stderr,
+                            "ntpgeo: flush #%llu failed while writing minute=%llu\n",
+                            (unsigned long long)flush_attempts,
+                            (unsigned long long)mem_minute);
                         return -1;
                 }
         }
 
-        if (db_exec("COMMIT;") == -1)
+	if (db_mark_minute(mem_minute, packets) == -1) {
+		(void)db_exec("ROLLBACK;");
+		flush_failures++;
+		fprintf(stderr, "ntpgeo: flush #%llu failed at minute_stats\n",
+		    (unsigned long long)flush_attempts);
+		return -1;
+	}
+
+        if (db_exec("COMMIT;") == -1) {
+                (void)db_exec("ROLLBACK;");
+                flush_failures++;
+                fprintf(stderr, "ntpgeo: flush #%llu failed at commit\n",
+                    (unsigned long long)flush_attempts);
                 return -1;
+        }
 
         memset(mem, 0, sizeof(mem));
-        last_flush = (uint64_t)time(NULL);
+        last_flush = (uint64_t)now;
+        flush_successes++;
+        fprintf(stderr,
+            "ntpgeo: flush #%llu committed minute=%llu rows=%d packets=%llu\n",
+            (unsigned long long)flush_attempts,
+            (unsigned long long)mem_minute, rows,
+            (unsigned long long)packets);
         return 0;
 }
 
-static void
+static int
 purge_old(void)
 {
 	char sql[MAX_SQL];
-	uint64_t cutoff = now_minute() - RETENTION_MINUTES;
+	uint64_t now = now_minute();
+	uint64_t cutoff = now > RETENTION_MINUTES ?
+	    now - RETENTION_MINUTES : 0;
 
 	if (snprintf(sql, sizeof(sql),
 	    "DELETE FROM traffic WHERE minute < %llu;",
 	    (unsigned long long)cutoff) >= (int)sizeof(sql))
-		return;
-	(void)db_exec(sql);
+		return -1;
+	if (db_exec(sql) == -1) {
+		fprintf(stderr, "ntpgeo: purge failed cutoff=%llu\n",
+		    (unsigned long long)cutoff);
+		return -1;
+	}
+	int deleted = sqlite3_changes(db);
+	if (snprintf(sql, sizeof(sql),
+	    "DELETE FROM minute_stats WHERE minute < %llu;",
+	    (unsigned long long)cutoff) >= (int)sizeof(sql))
+		return -1;
+	if (db_exec(sql) == -1)
+		return -1;
+	fprintf(stderr, "ntpgeo: purge cutoff=%llu deleted=%d markers=%d\n",
+	    (unsigned long long)cutoff, deleted, sqlite3_changes(db));
+	return 0;
 }
 
 static int
@@ -315,7 +423,7 @@ country_slot_live(const char *code)
         return -1;
 }
 
-static void
+static int
 account_packet(const struct sockaddr *sa)
 {
 char country[CODELEN] = "??";
@@ -334,9 +442,10 @@ memcpy(&ss, sa, sizeof(struct sockaddr_in));
 else if (family == AF_INET6)
 memcpy(&ss, sa, sizeof(struct sockaddr_in6));
 else {
-packets_unknown++;
-live_unknown++;
-return;
+        packets_unknown++;
+        live_unknown++;
+        packets_accounting_failed++;
+        return -1;
 }
 
 result = MMDB_lookup_sockaddr(&mmdb,
@@ -362,21 +471,31 @@ live_unknown++;
 }
 }
 
-slot = country_slot(country);
-if (slot < 0) {
-packets_malformed++;
-return;
+if (mem_minute != 0 && mem_minute != now_minute()) {
+if (flush_counters() == -1) {
+        packets_accounting_failed++;
+        fprintf(stderr,
+            "ntpgeo: rollover dropped packet minute=%llu\n",
+            (unsigned long long)now_minute());
+        return -1;
+}
+rollover_count++;
+fprintf(stderr,
+    "ntpgeo: rollover #%llu old_minute=%llu new_minute=%llu\n",
+    (unsigned long long)rollover_count,
+    (unsigned long long)mem_minute,
+    (unsigned long long)now_minute());
+mem_minute = now_minute();
 }
 
-if (mem_minute != 0 && mem_minute != now_minute()) {
-if (flush_counters() == -1)
-        return;
-mem_minute = now_minute();
 slot = country_slot(country);
 if (slot < 0) {
         packets_malformed++;
-        return;
-}
+        packets_accounting_failed++;
+        fprintf(stderr,
+            "ntpgeo: accounting rejected country=%s minute=%llu\n",
+            country, (unsigned long long)mem_minute);
+        return -1;
 }
 
 mem[slot].total++;
@@ -388,7 +507,10 @@ else
 slot = country_slot_live(country);
 if (slot < 0) {
         packets_malformed++;
-        return;
+        packets_accounting_failed++;
+        fprintf(stderr, "ntpgeo: live accounting rejected country=%s\n",
+            country);
+        return -1;
 }
 
 live_mem[slot].total++;
@@ -396,6 +518,10 @@ if (family == AF_INET)
         live_mem[slot].v4++;
 else
         live_mem[slot].v6++;
+packets_accounted++;
+last_accounted_packet = time(NULL);
+last_accounted_minute = mem_minute;
+return 0;
 }
 
 static int
@@ -420,12 +546,14 @@ parse_ipv4(const u_char *p, size_t len)
 	(void)sport;
 	if (ntohs(dport) != 123)
 		return 0;
+	packets_ntp++;
+	last_parsed_packet = time(NULL);
+	last_parsed_minute = now_minute();
 
 	memset(&sin, 0, sizeof(sin));
 	sin.sin_family = AF_INET;
 	memcpy(&sin.sin_addr, &iphdr.ip_src, sizeof(sin.sin_addr));
 	account_packet((struct sockaddr *)&sin);
-	packets_ntp++;
 	packets_ipv4++;
 	return 1;
 }
@@ -471,12 +599,14 @@ parse_ipv6(const u_char *p, size_t len)
 	memcpy(&dport, p + off + 2, sizeof(dport));
 	if (ntohs(dport) != 123)
 		return 0;
+	packets_ntp++;
+	last_parsed_packet = time(NULL);
+	last_parsed_minute = now_minute();
 
 	memset(&sin6, 0, sizeof(sin6));
 	sin6.sin6_family = AF_INET6;
 	memcpy(&sin6.sin6_addr, &ip6.ip6_src, sizeof(sin6.sin6_addr));
 	account_packet((struct sockaddr *)&sin6);
-	packets_ntp++;
 	packets_ipv6++;
 	return 1;
 }
@@ -639,16 +769,26 @@ capture_open(void)
 }
 
 static void
-capture_close(void)
+capture_stats(const char *reason)
 {
 	struct pcap_stat ps;
 
+	if (pcap_handle == NULL || pcap_stats(pcap_handle, &ps) != 0)
+		return;
+	fprintf(stderr,
+	    "ntpgeo: pcap stats reason=%s recv=%u drop=%u "
+	    "parsed=%llu accounted=%llu current_minute=%llu\n",
+	    reason, ps.ps_recv, ps.ps_drop,
+	    (unsigned long long)packets_ntp,
+	    (unsigned long long)packets_accounted,
+	    (unsigned long long)mem_minute);
+}
+
+static void
+capture_close(void)
+{
 	if (pcap_handle != NULL) {
-		if (pcap_stats(pcap_handle, &ps) == 0) {
-			fprintf(stderr,
-			    "ntpgeo: BPF packets received=%u dropped=%u\n",
-			    ps.ps_recv, ps.ps_drop);
-		}
+		capture_stats("shutdown");
 		pcap_close(pcap_handle);
 	}
 	pcap_handle = NULL;
@@ -665,6 +805,7 @@ run_capture(int live)
         uint64_t rate_total = 0;
 		uint32_t last_bpf_drop = 0;
 		time_t bpf_drop_time = 0;
+		time_t last_stats = 0;
 
         if (db_open() == -1)
                 return 1;
@@ -679,35 +820,75 @@ run_capture(int live)
         }
 
         last_flush = (uint64_t)time(NULL);
-        mem_minute = 0;
+		mem_minute = now_minute();
         live_start = time(NULL);
+		fprintf(stderr,
+		    "ntpgeo: started pid=%ld iface=%s database=%s wall_minute=%llu\n",
+		    (long)getpid(), iface_name, db_path,
+		    (unsigned long long)now_minute());
         fprintf(stderr, "ntpgeo: running; press Ctrl-C to stop\n");
 
         while (!stop_requested) {
                 int rc = pcap_dispatch(pcap_handle, -1, packet_cb, NULL);
                 time_t now = time(NULL);
 
-                if (rc < 0 && rc != PCAP_ERROR_BREAK) {
+			if (rc < 0 && rc != PCAP_ERROR_BREAK) {
                         fprintf(stderr, "ntpgeo: pcap_dispatch: %s\n",
                             pcap_geterr(pcap_handle));
-                        break;
-                }
+				break;
+			}
+			if (verbose)
+				fprintf(stderr, "ntpgeo: pcap_dispatch returned %d\n", rc);
 
                 if (live && now - last_report >= update_interval) {
                         print_live_countries(&rate_total, &rate_time, &last_bpf_drop, &bpf_drop_time);
                         last_report = now;
                 }
 
+			if (mem_minute != 0 && mem_minute != now_minute()) {
+				if (flush_counters() == -1)
+					break;
+				fprintf(stderr,
+				    "ntpgeo: idle minute advance old_minute=%llu "
+				    "new_minute=%llu\n",
+				    (unsigned long long)mem_minute,
+				    (unsigned long long)now_minute());
+				mem_minute = now_minute();
+			}
+
                 if ((uint64_t)now - last_flush >= FLUSH_INTERVAL) {
-                        if (flush_counters() == -1)
-                                break;
+				if (flush_counters() == -1) {
+					break;
+				}
 
-                        if ((uint64_t)now % 3600 < FLUSH_INTERVAL)
-                                purge_old();
-                }
-        }
+				if ((uint64_t)now % 3600 < FLUSH_INTERVAL)
+					(void)purge_old();
+			}
 
-        (void)flush_counters();
+			if (now - last_stats >= FLUSH_INTERVAL) {
+				capture_stats("periodic");
+				last_stats = now;
+			}
+		}
+
+		if (flush_counters() == -1)
+			fprintf(stderr, "ntpgeo: shutdown flush failed\n");
+		fprintf(stderr,
+		    "ntpgeo: stopped seen=%llu parsed=%llu accounted=%llu "
+		    "accounting_failed=%llu flushes=%llu/%llu failures=%llu "
+		    "rollovers=%llu last_parsed=%lld/%llu last_accounted=%lld/%llu\n",
+		    (unsigned long long)packets_seen,
+		    (unsigned long long)packets_ntp,
+		    (unsigned long long)packets_accounted,
+		    (unsigned long long)packets_accounting_failed,
+		    (unsigned long long)flush_successes,
+		    (unsigned long long)flush_attempts,
+		    (unsigned long long)flush_failures,
+		    (unsigned long long)rollover_count,
+		    (long long)last_parsed_packet,
+		    (unsigned long long)last_parsed_minute,
+		    (long long)last_accounted_packet,
+		    (unsigned long long)last_accounted_minute);
 
         if (live)
                 printf("\n");
@@ -1348,9 +1529,10 @@ static int
 report_country(const char *code)
 {
 	sqlite3_stmt *st;
+	uint64_t end = 0;
 	const char *sql =
 	    "SELECT COALESCE(SUM(packets),0) FROM traffic "
-	    "WHERE country=? AND minute>=?";
+	    "WHERE country=? AND minute>=? AND minute<?";
 
 	if (strlen(code) != 2 ||
 	    !isalpha((unsigned char)code[0]) ||
@@ -1366,6 +1548,20 @@ report_country(const char *code)
 
 	if (db_open() == -1)
 		return 1;
+	if (sqlite3_prepare_v2(db, "SELECT MAX(minute) FROM minute_stats",
+	    -1, &st, NULL) != SQLITE_OK) {
+		db_close();
+		return 1;
+	}
+	if (sqlite3_step(st) == SQLITE_ROW &&
+	    sqlite3_column_type(st, 0) != SQLITE_NULL)
+		end = (uint64_t)sqlite3_column_int64(st, 0) + 1;
+	sqlite3_finalize(st);
+	if (end == 0) {
+		printf("%s\n\nNo traffic data available.\n", cc);
+		db_close();
+		return 0;
+	}
 
 	printf("%s\n\n", cc);
 	for (int i = 0; i < 6; i++) {
@@ -1375,7 +1571,8 @@ report_country(const char *code)
 			continue;
 		sqlite3_bind_text(st, 1, cc, -1, SQLITE_STATIC);
 		sqlite3_bind_int64(st, 2,
-		    (sqlite3_int64)(now_minute() - (uint64_t)h[i] * 60));
+		    (sqlite3_int64)(end - (uint64_t)h[i] * 60));
+		sqlite3_bind_int64(st, 3, (sqlite3_int64)end);
 		if (sqlite3_step(st) == SQLITE_ROW)
 			n = (uint64_t)sqlite3_column_int64(st, 0);
 		sqlite3_finalize(st);
@@ -1395,6 +1592,8 @@ uint64_t total = 0;
 uint64_t minutes = 0;
 uint64_t peak_packets = 0;
 uint64_t peak_minute = 0;
+uint64_t expected_minutes;
+uint64_t missing_minutes;
 uint64_t end;
 uint64_t start;
 sqlite3_stmt *st;
@@ -1413,7 +1612,7 @@ return 1;
  * Anchor reporting to the newest recorded bucket.
  */
 if (sqlite3_prepare_v2(db,
-    "SELECT MIN(minute),MAX(minute) FROM traffic",
+    "SELECT MIN(minute),MAX(minute) FROM minute_stats",
     -1, &st, NULL) != SQLITE_OK) {
 db_close();
 return 1;
@@ -1442,12 +1641,13 @@ return 0;
  */
 end = newest + 1;
 start = end - (uint64_t)hours * 60;
+expected_minutes = (uint64_t)hours * 60;
 
 /*
  * Count actual minute buckets.
  */
 if (sqlite3_prepare_v2(db,
-    "SELECT COUNT(DISTINCT minute) FROM traffic "
+    "SELECT COUNT(*) FROM minute_stats "
     "WHERE minute >= ? AND minute < ?",
     -1, &st, NULL) == SQLITE_OK) {
 
@@ -1501,9 +1701,22 @@ sqlite3_finalize(st);
 }
 
 printf("NTP TRAFFIC RATE - LAST %dh\n\n", hours);
+	{
+		time_t start_time = (time_t)(start * 60);
+		time_t end_time = (time_t)(end * 60);
+		printf("Start:              %s", ctime(&start_time));
+		printf("End:                %s", ctime(&end_time));
+	}
 
 printf("Recorded minutes: %llu / %d\n",
     (unsigned long long)minutes, hours * 60);
+missing_minutes = expected_minutes > minutes ?
+    expected_minutes - minutes : 0;
+printf("Coverage:           %.1f%%\n",
+    expected_minutes ? 100.0 * (double)minutes /
+    (double)expected_minutes : 0.0);
+printf("Missing minutes:     %llu\n",
+    (unsigned long long)missing_minutes);
 
 printf("Total requests:   %llu\n",
     (unsigned long long)total);
@@ -1523,13 +1736,15 @@ time_t t = (time_t)(peak_minute * 60);
 printf("Peak req/min:     %llu\n",
     (unsigned long long)peak_packets);
 
-printf("Peak req/sec:     %.2f\n",
-    (double)peak_packets / 60.0);
+if (minutes == expected_minutes)
+    printf("Peak req/sec:     %.2f\n", (double)peak_packets / 60.0);
+else
+    printf("Peak req/sec:     unavailable\n");
 
 printf("Peak minute:      %s", ctime(&t));
 } else {
 printf("Peak req/min:     0\n");
-printf("Peak req/sec:     0.00\n");
+printf("Peak req/sec:     unavailable\n");
 }
 
 /*
@@ -1585,10 +1800,11 @@ printf("  %-10s %10.2f req/sec\n",
     ((double)w * 60.0));
 } else {
 printf("  %-10s unavailable "
-    "(%llu/%llu minutes)\n",
+    "(%llu/%llu minutes, %.1f%% coverage)\n",
     names[i],
     (unsigned long long)bucket_count,
-    (unsigned long long)w);
+    (unsigned long long)w,
+    100.0 * (double)bucket_count / (double)w);
 }
 }
 }

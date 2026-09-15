@@ -41,7 +41,7 @@ The kernel BPF filter is:
 udp dst port 123
 ```
 
-The program keeps counters in memory and flushes them to SQLite every 10 seconds. Historical data is stored as UTC-minute/country/family buckets and retained for seven days.
+The program keeps counters in memory and flushes them to SQLite every 10 seconds. Historical data is stored as UTC-minute/country/family buckets and retained for seven days. Capture also records authoritative collector minute markers in `minute_stats` in the same transaction; existing historical gaps are not backfilled.
 
 ## Reports
 
@@ -58,8 +58,10 @@ The program keeps counters in memory and flushes them to SQLite every 10 seconds
 
 `countries` prints all countries observed in the last 72 hours with the requested standard interval columns.
 
+`rate` uses `minute_stats` for minute coverage. An incomplete interval reports unavailable average and peak-derived rates rather than treating missing minutes as zero traffic. A missing marker means that the collector did not durably report that minute; it does not prove that traffic was zero.
+
 ## Notes
 
 The reported country is the MaxMind country associated with the observed source IP. It is not proof of physical client location, and spoofed UDP source addresses are possible.
 
-The capture statistics printed at shutdown include libpcap/BPF received and dropped packet counts. These should be monitored before treating the historical counters as lossless.
+Capture diagnostics on stderr periodically report libpcap/BPF received and dropped packet counts, parsed NTP packets, accounted packets, active minute, flush/rollover results, and the last parsed/accounted packet timestamps. A final snapshot is printed at shutdown. These values should be correlated before treating historical counters as lossless; a missing minute is not proof of zero traffic.
