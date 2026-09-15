@@ -11,3 +11,5 @@ ntpgeo.c.before-*
 
 /var/db/ntpgeo/
 /var/db/GeoIP/
+
+*.d
