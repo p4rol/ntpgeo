@@ -1,0 +1,13 @@
+ntpgeo
+*.o
+
+ntpgeo.c.before-*
+*.bak
+*.orig
+
+*.db
+*.sqlite
+*.sqlite3
+
+/var/db/ntpgeo/
+/var/db/GeoIP/
