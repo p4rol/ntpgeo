@@ -17,6 +17,7 @@
 #include <netinet/in.h>
 #include <netinet/ip.h>
 #include <netinet/ip6.h>
+#include <netinet/udp.h>
 #include <pcap.h>
 #include <signal.h>
 #include <stdint.h>
@@ -25,8 +26,15 @@
 #include <string.h>
 #include <sys/stat.h>
 #include <sys/types.h>
+#include <sys/socket.h>
 #include <time.h>
 #include <unistd.h>
+
+#ifdef __OpenBSD__
+#include <grp.h>
+#include <pwd.h>
+#include <syslog.h>
+#endif
 
 #include <maxminddb.h>
 #include <sqlite3.h>
@@ -103,6 +111,81 @@ static int mmdb_opened;
 static int verbose;
 static int update_interval = DEFAULT_UPDATE_INTERVAL;
 static int geoip_option_seen;
+static int iface_option_seen;
+static int refresh_option_seen;
+
+static int
+parse_positive(const char *s, int *value, const char *what)
+{
+	char *end;
+	long n;
+
+	if (s == NULL || *s == '\0' || s[0] == '-')
+		goto invalid;
+	errno = 0;
+	n = strtol(s, &end, 10);
+	if (errno == ERANGE || end == s || *end != '\0' ||
+	    n < 1 || n > INT_MAX)
+		goto invalid;
+	*value = (int)n;
+	return 0;
+invalid:
+	fprintf(stderr, "ntpgeo: invalid %s: %s\n", what, s ? s : "(null)");
+	return -1;
+}
+
+static int
+validate_path(const char *path, const char *what)
+{
+	if (path == NULL || *path == '\0') {
+		fprintf(stderr, "ntpgeo: %s path must not be empty\n", what);
+		return -1;
+	}
+	if (strlen(path) >= PATH_MAX) {
+		fprintf(stderr, "ntpgeo: %s path too long\n", what);
+		return -1;
+	}
+	return 0;
+}
+
+#ifdef __OpenBSD__
+static int
+apply_sandbox(int capture)
+{
+	char dbdir[PATH_MAX];
+	char *slash;
+	const char *promises;
+
+	if (strlcpy(dbdir, db_path, sizeof(dbdir)) >= sizeof(dbdir))
+		return -1;
+	slash = strrchr(dbdir, '/');
+	if (slash != NULL && slash != dbdir)
+		*slash = '\0';
+	else
+		strlcpy(dbdir, ".", sizeof(dbdir));
+	if ((capture && unveil(geoip_path, "r") == -1) ||
+	    unveil(dbdir, "rwc") == -1 || unveil(NULL, NULL) == -1) {
+		warn("unveil");
+		return -1;
+	}
+	promises = capture ? "stdio rpath wpath cpath bpf unix flock" :
+	    "stdio rpath wpath cpath unix flock";
+	if (pledge(promises, NULL) == -1) {
+		warn("pledge");
+		return -1;
+	}
+	fprintf(stderr, "ntpgeo: sandbox active mode=%s\n",
+	    capture ? "capture" : "report");
+	return 0;
+}
+#else
+static int
+apply_sandbox(int capture)
+{
+	(void)capture;
+	return 0;
+}
+#endif
 
 static void
 usage(FILE *f)
@@ -175,6 +258,8 @@ db_exec(const char *sql)
 	return 0;
 }
 
+static void db_close(void);
+
 static int
 db_open(void)
 {
@@ -186,6 +271,8 @@ db_open(void)
 	if (sqlite3_open(db_path, &db) != SQLITE_OK) {
 		fprintf(stderr, "ntpgeo: sqlite open %s: %s\n",
 		    db_path, sqlite3_errmsg(db));
+		sqlite3_close(db);
+		db = NULL;
 		return -1;
 	}
 
@@ -200,12 +287,16 @@ db_open(void)
 	    "PRIMARY KEY(minute,country,family));") == -1 ||
 	    db_exec(
 	    "CREATE INDEX IF NOT EXISTS traffic_minute "
-	    "ON traffic(minute);") == -1)
+	    "ON traffic(minute);") == -1) {
+		db_close();
 		return -1;
+	}
 	if (db_exec(
 	    "CREATE TABLE IF NOT EXISTS minute_stats ("
-	    "minute INTEGER PRIMARY KEY,packets INTEGER NOT NULL);") == -1)
+	    "minute INTEGER PRIMARY KEY,packets INTEGER NOT NULL);") == -1) {
+		db_close();
 		return -1;
+	}
 
 	const char *sql =
 	    "INSERT INTO traffic(minute,country,family,packets) "
@@ -216,14 +307,24 @@ db_open(void)
 	if (sqlite3_prepare_v2(db, sql, -1, &stmt_upsert, NULL) != SQLITE_OK) {
 		fprintf(stderr, "ntpgeo: sqlite prepare: %s\n",
 		    sqlite3_errmsg(db));
+		sqlite3_close(db);
+		db = NULL;
+		return -1;
+	}
+	if (sqlite3_busy_timeout(db, 5000) != SQLITE_OK) {
+		fprintf(stderr, "ntpgeo: sqlite busy timeout: %s\n",
+		    sqlite3_errmsg(db));
+		db_close();
 		return -1;
 	}
 	sql =
 	    "INSERT INTO minute_stats(minute,packets) VALUES(?,?) "
-	    "ON CONFLICT(minute) DO UPDATE SET packets=excluded.packets";
+	    "ON CONFLICT(minute) DO UPDATE SET "
+	    "packets=minute_stats.packets+excluded.packets";
 	if (sqlite3_prepare_v2(db, sql, -1, &stmt_minute, NULL) != SQLITE_OK) {
 		fprintf(stderr, "ntpgeo: sqlite prepare minute_stats: %s\n",
 		    sqlite3_errmsg(db));
+		db_close();
 		return -1;
 	}
 	return 0;
@@ -249,12 +350,15 @@ db_upsert(uint64_t minute, const char *country, int family, uint64_t packets)
 	if (packets == 0)
 		return 0;
 
-	sqlite3_reset(stmt_upsert);
-	sqlite3_clear_bindings(stmt_upsert);
-	sqlite3_bind_int64(stmt_upsert, 1, (sqlite3_int64)minute);
-	sqlite3_bind_text(stmt_upsert, 2, country, -1, SQLITE_STATIC);
-	sqlite3_bind_int(stmt_upsert, 3, family);
-	sqlite3_bind_int64(stmt_upsert, 4, (sqlite3_int64)packets);
+	if (sqlite3_reset(stmt_upsert) != SQLITE_OK ||
+	    sqlite3_clear_bindings(stmt_upsert) != SQLITE_OK ||
+	    sqlite3_bind_int64(stmt_upsert, 1, (sqlite3_int64)minute) != SQLITE_OK ||
+	    sqlite3_bind_text(stmt_upsert, 2, country, -1, SQLITE_STATIC) != SQLITE_OK ||
+	    sqlite3_bind_int(stmt_upsert, 3, family) != SQLITE_OK ||
+	    sqlite3_bind_int64(stmt_upsert, 4, (sqlite3_int64)packets) != SQLITE_OK) {
+		fprintf(stderr, "ntpgeo: sqlite bind: %s\n", sqlite3_errmsg(db));
+		return -1;
+	}
 
 	if (sqlite3_step(stmt_upsert) != SQLITE_DONE) {
 		fprintf(stderr, "ntpgeo: sqlite insert: %s\n",
@@ -267,16 +371,42 @@ db_upsert(uint64_t minute, const char *country, int family, uint64_t packets)
 static int
 db_mark_minute(uint64_t minute, uint64_t packets)
 {
-	sqlite3_reset(stmt_minute);
-	sqlite3_clear_bindings(stmt_minute);
-	sqlite3_bind_int64(stmt_minute, 1, (sqlite3_int64)minute);
-	sqlite3_bind_int64(stmt_minute, 2, (sqlite3_int64)packets);
+	if (sqlite3_reset(stmt_minute) != SQLITE_OK ||
+	    sqlite3_clear_bindings(stmt_minute) != SQLITE_OK ||
+	    sqlite3_bind_int64(stmt_minute, 1, (sqlite3_int64)minute) != SQLITE_OK ||
+	    sqlite3_bind_int64(stmt_minute, 2, (sqlite3_int64)packets) != SQLITE_OK) {
+		fprintf(stderr, "ntpgeo: sqlite minute_stats bind: %s\n",
+		    sqlite3_errmsg(db));
+		return -1;
+	}
 	if (sqlite3_step(stmt_minute) != SQLITE_DONE) {
 		fprintf(stderr, "ntpgeo: sqlite minute_stats: %s\n",
 		    sqlite3_errmsg(db));
 		return -1;
 	}
 	return 0;
+}
+
+static int
+db_bind_window(sqlite3_stmt *st, uint64_t start, uint64_t end)
+{
+	if (sqlite3_bind_int64(st, 1, (sqlite3_int64)start) != SQLITE_OK ||
+	    sqlite3_bind_int64(st, 2, (sqlite3_int64)end) != SQLITE_OK) {
+		fprintf(stderr, "ntpgeo: sqlite: %s\n", sqlite3_errmsg(db));
+		return -1;
+	}
+	return 0;
+}
+
+static int
+db_report_step(sqlite3_stmt *st)
+{
+	int rc = sqlite3_step(st);
+	if (rc != SQLITE_ROW && rc != SQLITE_DONE) {
+		fprintf(stderr, "ntpgeo: sqlite: %s\n", sqlite3_errmsg(db));
+		return -1;
+	}
+	return rc;
 }
 
 static int
@@ -290,8 +420,9 @@ flush_counters(void)
 
         if (mem_minute == 0) {
                 last_flush = (uint64_t)now;
-                fprintf(stderr, "ntpgeo: flush #%llu skipped; no active minute\n",
-                    (unsigned long long)flush_attempts);
+		if (verbose)
+			fprintf(stderr, "ntpgeo: flush #%llu skipped; no active minute\n",
+			    (unsigned long long)flush_attempts);
                 return 0;
         }
 
@@ -302,13 +433,14 @@ flush_counters(void)
                 }
         }
 
-        fprintf(stderr,
-            "ntpgeo: flush #%llu begin minute=%llu wall_minute=%llu "
-            "rows=%d packets=%llu\n",
-            (unsigned long long)flush_attempts,
-            (unsigned long long)mem_minute,
-            (unsigned long long)now_minute(), rows,
-            (unsigned long long)packets);
+		if (verbose)
+			fprintf(stderr,
+			    "ntpgeo: flush #%llu begin minute=%llu wall_minute=%llu "
+			    "rows=%d packets=%llu\n",
+			    (unsigned long long)flush_attempts,
+			    (unsigned long long)mem_minute,
+			    (unsigned long long)now_minute(), rows,
+			    (unsigned long long)packets);
 
         if (db_exec("BEGIN IMMEDIATE;") == -1) {
                 flush_failures++;
@@ -353,11 +485,12 @@ flush_counters(void)
         memset(mem, 0, sizeof(mem));
         last_flush = (uint64_t)now;
         flush_successes++;
-        fprintf(stderr,
-            "ntpgeo: flush #%llu committed minute=%llu rows=%d packets=%llu\n",
-            (unsigned long long)flush_attempts,
-            (unsigned long long)mem_minute, rows,
-            (unsigned long long)packets);
+		if (verbose)
+			fprintf(stderr,
+			    "ntpgeo: flush #%llu committed minute=%llu rows=%d packets=%llu\n",
+			    (unsigned long long)flush_attempts,
+			    (unsigned long long)mem_minute, rows,
+			    (unsigned long long)packets);
         return 0;
 }
 
@@ -368,23 +501,38 @@ purge_old(void)
 	uint64_t now = now_minute();
 	uint64_t cutoff = now > RETENTION_MINUTES ?
 	    now - RETENTION_MINUTES : 0;
+	int deleted;
+
+	if (db_exec("BEGIN IMMEDIATE;") == -1)
+		return -1;
 
 	if (snprintf(sql, sizeof(sql),
 	    "DELETE FROM traffic WHERE minute < %llu;",
-	    (unsigned long long)cutoff) >= (int)sizeof(sql))
+	    (unsigned long long)cutoff) >= (int)sizeof(sql)) {
+		(void)db_exec("ROLLBACK;");
 		return -1;
+	}
 	if (db_exec(sql) == -1) {
+		(void)db_exec("ROLLBACK;");
 		fprintf(stderr, "ntpgeo: purge failed cutoff=%llu\n",
 		    (unsigned long long)cutoff);
 		return -1;
 	}
-	int deleted = sqlite3_changes(db);
+	deleted = sqlite3_changes(db);
 	if (snprintf(sql, sizeof(sql),
 	    "DELETE FROM minute_stats WHERE minute < %llu;",
-	    (unsigned long long)cutoff) >= (int)sizeof(sql))
+	    (unsigned long long)cutoff) >= (int)sizeof(sql)) {
+		(void)db_exec("ROLLBACK;");
 		return -1;
-	if (db_exec(sql) == -1)
+	}
+	if (db_exec(sql) == -1) {
+		(void)db_exec("ROLLBACK;");
 		return -1;
+	}
+	if (db_exec("COMMIT;") == -1) {
+		(void)db_exec("ROLLBACK;");
+		return -1;
+	}
 	fprintf(stderr, "ntpgeo: purge cutoff=%llu deleted=%d markers=%d\n",
 	    (unsigned long long)cutoff, deleted, sqlite3_changes(db));
 	return 0;
@@ -529,20 +677,32 @@ parse_ipv4(const u_char *p, size_t len)
 {
 	struct ip iphdr;
 	size_t ihl;
-	uint16_t sport, dport;
+	size_t iplen, udplen;
+	uint16_t sport, dport, udp_len, frag;
 	struct sockaddr_in sin;
 
 	if (len < sizeof(struct ip))
 		return -1;
 	memcpy(&iphdr, p, sizeof(iphdr));
-	ihl = (size_t)iphdr.ip_hl * 4;
-	if (ihl < 20 || ihl > len || iphdr.ip_p != IPPROTO_UDP)
+	if (iphdr.ip_v != 4)
 		return -1;
-	if (len < ihl + 8)
+	ihl = (size_t)iphdr.ip_hl * 4;
+	iplen = (size_t)ntohs(iphdr.ip_len);
+	frag = ntohs(iphdr.ip_off);
+	if (ihl < sizeof(struct ip) || ihl > len || iplen < ihl ||
+	    iplen > len || iphdr.ip_p != IPPROTO_UDP)
+		return -1;
+	if ((frag & (IP_OFFMASK | IP_MF)) != 0)
+		return 0;
+	if (iplen - ihl < sizeof(struct udphdr))
 		return -1;
 
 	memcpy(&sport, p + ihl, sizeof(sport));
 	memcpy(&dport, p + ihl + 2, sizeof(dport));
+	memcpy(&udp_len, p + ihl + 4, sizeof(udp_len));
+	udplen = (size_t)ntohs(udp_len);
+	if (udplen < sizeof(struct udphdr) || udplen > iplen - ihl)
+		return -1;
 	(void)sport;
 	if (ntohs(dport) != 123)
 		return 0;
@@ -564,12 +724,18 @@ parse_ipv6(const u_char *p, size_t len)
 	struct ip6_hdr ip6;
 	uint8_t next;
 	size_t off = sizeof(struct ip6_hdr);
-	uint16_t dport;
+	size_t payload_len, udplen;
+	uint16_t dport, udp_len;
 	struct sockaddr_in6 sin6;
 
 	if (len < sizeof(ip6))
 		return -1;
 	memcpy(&ip6, p, sizeof(ip6));
+	if ((ip6.ip6_vfc >> 4) != 6)
+		return -1;
+	payload_len = (size_t)ntohs(ip6.ip6_plen);
+	if (payload_len > len - sizeof(ip6))
+		return -1;
 	next = ip6.ip6_nxt;
 
 	/*
@@ -579,24 +745,37 @@ parse_ipv6(const u_char *p, size_t len)
 	while (next == IPPROTO_HOPOPTS || next == IPPROTO_ROUTING ||
 	    next == IPPROTO_DSTOPTS || next == IPPROTO_AH) {
 		size_t hlen;
-		if (len < off + 2)
+		if (off > len || len - off < 2 ||
+		    off - sizeof(ip6) > payload_len)
 			return -1;
 		if (next == IPPROTO_AH)
 			hlen = ((size_t)p[off + 1] + 2) * 4;
 		else
 			hlen = ((size_t)p[off + 1] + 1) * 8;
-		if (hlen < 8 || len < off + hlen)
+		if (hlen < 8 || hlen > len - off ||
+		    hlen > payload_len - (off - sizeof(ip6)))
 			return -1;
 		next = p[off];
 		off += hlen;
 	}
 
-	if (next == IPPROTO_FRAGMENT)
+	if (next == IPPROTO_FRAGMENT) {
+		if (off > len || len - off < 8 ||
+		    off - sizeof(ip6) > payload_len ||
+		    8 > payload_len - (off - sizeof(ip6)))
+			return -1;
 		return 0;
-	if (next != IPPROTO_UDP || len < off + 8)
+	}
+	if (next != IPPROTO_UDP || off > len || len - off < sizeof(struct udphdr) ||
+	    off - sizeof(ip6) > payload_len)
 		return -1;
 
 	memcpy(&dport, p + off + 2, sizeof(dport));
+	memcpy(&udp_len, p + off + 4, sizeof(udp_len));
+	udplen = (size_t)ntohs(udp_len);
+	if (udplen < sizeof(struct udphdr) ||
+	    udplen > payload_len - (off - sizeof(ip6)))
+		return -1;
 	if (ntohs(dport) != 123)
 		return 0;
 	packets_ntp++;
@@ -618,6 +797,8 @@ parse_packet(const struct pcap_pkthdr *h, const u_char *p)
 	size_t off = 0;
 	uint16_t proto;
 
+	if (h == NULL || p == NULL || h->caplen > h->len)
+		return -1;
 	packets_seen++;
 
 	if (dlt == DLT_PPP_ETHER) {
@@ -629,14 +810,18 @@ parse_packet(const struct pcap_pkthdr *h, const u_char *p)
 		 *   6..7  PPP protocol (0x0021 IPv4 / 0x0057 IPv6)
 		 *   8..   network packet
 		 */
+		uint16_t payload_len;
 		if (h->caplen < 8)
+			return -1;
+		payload_len = ((uint16_t)p[4] << 8) | p[5];
+		if (payload_len < 2 || (size_t)payload_len > h->caplen - 6)
 			return -1;
 		proto = ((uint16_t)p[6] << 8) | p[7];
 		off = 8;
 		if (proto == 0x0021)
-			return parse_ipv4(p + off, h->caplen - off);
+			return parse_ipv4(p + off, (size_t)payload_len - 2);
 		if (proto == 0x0057)
-			return parse_ipv6(p + off, h->caplen - off);
+			return parse_ipv6(p + off, (size_t)payload_len - 2);
 		return 0;
 	}
 
@@ -658,6 +843,7 @@ parse_packet(const struct pcap_pkthdr *h, const u_char *p)
 			return -1;
 		memcpy(&af, p, sizeof(af));
 		off = 4;
+		af = ntohl(af);
 		if (af == AF_INET)
 			return parse_ipv4(p + off, h->caplen - off);
 		if (af == AF_INET6)
@@ -722,6 +908,10 @@ capture_open(void)
 	char errbuf[PCAP_ERRBUF_SIZE];
 	struct bpf_program fp;
 	int dlt;
+	if (if_nametoindex(iface_name) == 0) {
+		fprintf(stderr, "ntpgeo: interface %s not found\n", iface_name);
+		return -1;
+	}
 
 	pcap_handle = pcap_create(iface_name, errbuf);
 	if (pcap_handle == NULL) {
@@ -733,12 +923,16 @@ capture_open(void)
 	    pcap_set_promisc(pcap_handle, 0) != 0 ||
 	    pcap_set_timeout(pcap_handle, 1000) != 0) {
 		fprintf(stderr, "ntpgeo: pcap configuration failed\n");
+		pcap_close(pcap_handle);
+		pcap_handle = NULL;
 		return -1;
 	}
 
 	if (pcap_activate(pcap_handle) != 0) {
 		fprintf(stderr, "ntpgeo: pcap_activate: %s\n",
 		    pcap_geterr(pcap_handle));
+		pcap_close(pcap_handle);
+		pcap_handle = NULL;
 		return -1;
 	}
 
@@ -746,6 +940,8 @@ capture_open(void)
 	if (dlt < 0) {
 		fprintf(stderr, "ntpgeo: pcap_datalink: %s\n",
 		    pcap_geterr(pcap_handle));
+		pcap_close(pcap_handle);
+		pcap_handle = NULL;
 		return -1;
 	}
 
@@ -806,6 +1002,7 @@ run_capture(int live)
 		uint32_t last_bpf_drop = 0;
 		time_t bpf_drop_time = 0;
 		time_t last_stats = 0;
+		int fatal = 0;
 
         if (db_open() == -1)
                 return 1;
@@ -813,11 +1010,17 @@ run_capture(int live)
                 db_close();
                 return 1;
         }
-        if (capture_open() == -1) {
+	if (capture_open() == -1) {
                 geoip_close();
                 db_close();
                 return 1;
         }
+	if (apply_sandbox(1) == -1) {
+		capture_close();
+		geoip_close();
+		db_close();
+		return 1;
+	}
 
         last_flush = (uint64_t)time(NULL);
 		mem_minute = now_minute();
@@ -833,8 +1036,9 @@ run_capture(int live)
                 time_t now = time(NULL);
 
 			if (rc < 0 && rc != PCAP_ERROR_BREAK) {
-                        fprintf(stderr, "ntpgeo: pcap_dispatch: %s\n",
-                            pcap_geterr(pcap_handle));
+				fprintf(stderr, "ntpgeo: pcap_dispatch: %s\n",
+				    pcap_geterr(pcap_handle));
+				fatal = 1;
 				break;
 			}
 			if (verbose)
@@ -847,7 +1051,10 @@ run_capture(int live)
 
 			if (mem_minute != 0 && mem_minute != now_minute()) {
 				if (flush_counters() == -1)
+				{
+					fatal = 1;
 					break;
+				}
 				fprintf(stderr,
 				    "ntpgeo: idle minute advance old_minute=%llu "
 				    "new_minute=%llu\n",
@@ -858,21 +1065,26 @@ run_capture(int live)
 
                 if ((uint64_t)now - last_flush >= FLUSH_INTERVAL) {
 				if (flush_counters() == -1) {
+					fatal = 1;
 					break;
 				}
 
 				if ((uint64_t)now % 3600 < FLUSH_INTERVAL)
-					(void)purge_old();
+					if (purge_old() == -1)
+						fatal = 1;
 			}
 
 			if (now - last_stats >= FLUSH_INTERVAL) {
-				capture_stats("periodic");
+				if (verbose)
+					capture_stats("periodic");
 				last_stats = now;
 			}
 		}
 
-		if (flush_counters() == -1)
+		if (flush_counters() == -1) {
+			fatal = 1;
 			fprintf(stderr, "ntpgeo: shutdown flush failed\n");
+		}
 		fprintf(stderr,
 		    "ntpgeo: stopped seen=%llu parsed=%llu accounted=%llu "
 		    "accounting_failed=%llu flushes=%llu/%llu failures=%llu "
@@ -896,7 +1108,7 @@ run_capture(int live)
         capture_close();
         geoip_close();
         db_close();
-        return 0;
+		return fatal ? 1 : 0;
 }
 
 struct row {
@@ -1053,6 +1265,9 @@ query_rows(int hours, struct row *rows, int *nrows, uint64_t *total)
 {
 	uint64_t newest = 0;
 	uint64_t cutoff;
+	uint64_t end;
+	*nrows = 0;
+	*total = 0;
 
 	/*
 	 * Anchor historical reports to the newest complete minute
@@ -1062,16 +1277,24 @@ query_rows(int hours, struct row *rows, int *nrows, uint64_t *total)
 	 */
 	{
 		const char *latest_sql =
-			"SELECT MAX(minute) FROM traffic";
+			"SELECT MAX(minute) FROM minute_stats";
 		sqlite3_stmt *latest;
 
 		if (sqlite3_prepare_v2(db, latest_sql, -1, &latest, NULL) !=
-		    SQLITE_OK)
+		    SQLITE_OK) {
+			fprintf(stderr, "ntpgeo: sqlite: %s\n", sqlite3_errmsg(db));
 			return -1;
+		}
 
-		if (sqlite3_step(latest) == SQLITE_ROW &&
+		int latest_rc = sqlite3_step(latest);
+		if (latest_rc == SQLITE_ROW &&
 		    sqlite3_column_type(latest, 0) != SQLITE_NULL)
 			newest = (uint64_t)sqlite3_column_int64(latest, 0);
+		else if (latest_rc != SQLITE_ROW && latest_rc != SQLITE_DONE) {
+			fprintf(stderr, "ntpgeo: sqlite: %s\n", sqlite3_errmsg(db));
+			sqlite3_finalize(latest);
+			return -1;
+		}
 
 		sqlite3_finalize(latest);
 	}
@@ -1079,19 +1302,31 @@ query_rows(int hours, struct row *rows, int *nrows, uint64_t *total)
 	if (newest == 0)
 		return 0;
 
-	cutoff = newest - (uint64_t)hours * 60;
+	end = newest + 1;
+	cutoff = newest > (uint64_t)hours * 60 ?
+	    newest - (uint64_t)hours * 60 : 0;
 	sqlite3_stmt *st;
 	const char *sql =
 	    "SELECT country,SUM(packets) FROM traffic "
-	    "WHERE minute >= ? GROUP BY country";
+	    "WHERE minute >= ? AND minute < ? GROUP BY country";
 
-	if (sqlite3_prepare_v2(db, sql, -1, &st, NULL) != SQLITE_OK)
+	if (sqlite3_prepare_v2(db, sql, -1, &st, NULL) != SQLITE_OK) {
+		fprintf(stderr, "ntpgeo: sqlite: %s\n", sqlite3_errmsg(db));
 		return -1;
-	sqlite3_bind_int64(st, 1, (sqlite3_int64)cutoff);
+	}
+	if (sqlite3_bind_int64(st, 1, (sqlite3_int64)cutoff) != SQLITE_OK) {
+		fprintf(stderr, "ntpgeo: sqlite: %s\n", sqlite3_errmsg(db));
+		sqlite3_finalize(st);
+		return -1;
+	}
+	if (sqlite3_bind_int64(st, 2, (sqlite3_int64)end) != SQLITE_OK) {
+		fprintf(stderr, "ntpgeo: sqlite: %s\n", sqlite3_errmsg(db));
+		sqlite3_finalize(st);
+		return -1;
+	}
 
-	*nrows = 0;
-	*total = 0;
-	while (sqlite3_step(st) == SQLITE_ROW) {
+	int rc;
+	while ((rc = sqlite3_step(st)) == SQLITE_ROW) {
 		const unsigned char *c = sqlite3_column_text(st, 0);
 		uint64_t n = (uint64_t)sqlite3_column_int64(st, 1);
 		if (*nrows < NCOUNTRY) {
@@ -1103,6 +1338,10 @@ query_rows(int hours, struct row *rows, int *nrows, uint64_t *total)
 		*total += n;
 	}
 	sqlite3_finalize(st);
+	if (rc != SQLITE_DONE) {
+		fprintf(stderr, "ntpgeo: sqlite query: %s\n", sqlite3_errmsg(db));
+		return -1;
+	}
 
 	for (int i = 0; i < *nrows; i++)
 		rows[i].pct = *total ? (100.0 * rows[i].count / *total) : 0.0;
@@ -1124,6 +1363,10 @@ report_top(int hours, int limit)
 	}
 	if (db_open() == -1)
 		return 1;
+	if (apply_sandbox(0) == -1) {
+		db_close();
+		return 1;
+	}
 	if (query_rows(hours, rows, &n, &total) == -1) {
 		db_close();
 		return 1;
@@ -1179,15 +1422,24 @@ report_countries(void)
 
         if (db_open() == -1)
                 return 1;
+	if (apply_sandbox(0) == -1) {
+		db_close();
+		return 1;
+	}
 
         /*
          * Find the actual history range.
          */
-        if (sqlite3_prepare_v2(db,
-            "SELECT MIN(minute),MAX(minute) FROM traffic",
-            -1, &q, NULL) == SQLITE_OK) {
+		if (sqlite3_prepare_v2(db,
+		    "SELECT MIN(minute),MAX(minute) FROM minute_stats",
+            -1, &q, NULL) != SQLITE_OK) {
+			fprintf(stderr, "ntpgeo: sqlite: %s\n", sqlite3_errmsg(db));
+			db_close();
+			return 1;
+		}
 
-                if (sqlite3_step(q) == SQLITE_ROW) {
+                int rc = sqlite3_step(q);
+                if (rc == SQLITE_ROW) {
                         if (sqlite3_column_type(q, 0) != SQLITE_NULL)
                                 oldest = (uint64_t)
                                     sqlite3_column_int64(q, 0);
@@ -1198,7 +1450,11 @@ report_countries(void)
                 }
 
                 sqlite3_finalize(q);
-        }
+                if (rc != SQLITE_ROW && rc != SQLITE_DONE) {
+				fprintf(stderr, "ntpgeo: sqlite: %s\n", sqlite3_errmsg(db));
+				db_close();
+				return 1;
+			}
 
         /*
          * Anchor historical reporting to the newest bucket actually
@@ -1220,23 +1476,37 @@ report_countries(void)
          */
         for (int j = 0; j < 6; j++) {
                 const char *sql =
-                    "SELECT COUNT(DISTINCT minute) FROM traffic "
+					"SELECT COUNT(DISTINCT minute) FROM minute_stats "
                     "WHERE minute >= ? AND minute < ?";
 
                 if (sqlite3_prepare_v2(db, sql, -1, &q, NULL) !=
-                    SQLITE_OK)
-                        continue;
+                    SQLITE_OK) {
+				fprintf(stderr, "ntpgeo: sqlite: %s\n", sqlite3_errmsg(db));
+				db_close();
+				return 1;
+			}
 
-                sqlite3_bind_int64(q, 1,
-                    (sqlite3_int64)(now - periods[j] * 60));
-                sqlite3_bind_int64(q, 2,
-                    (sqlite3_int64)now);
+                if (sqlite3_bind_int64(q, 1,
+                    (sqlite3_int64)(now - periods[j] * 60)) != SQLITE_OK ||
+                    sqlite3_bind_int64(q, 2,
+                    (sqlite3_int64)now) != SQLITE_OK) {
+				fprintf(stderr, "ntpgeo: sqlite: %s\n", sqlite3_errmsg(db));
+				sqlite3_finalize(q);
+				db_close();
+				return 1;
+			}
 
-                if (sqlite3_step(q) == SQLITE_ROW)
+                int rc = sqlite3_step(q);
+                if (rc == SQLITE_ROW)
                         coverage[j] =
                             (uint64_t)sqlite3_column_int64(q, 0);
 
                 sqlite3_finalize(q);
+				if (rc != SQLITE_ROW && rc != SQLITE_DONE) {
+					fprintf(stderr, "ntpgeo: sqlite: %s\n", sqlite3_errmsg(db));
+					db_close();
+					return 1;
+				}
 
                 if (coverage[j] >=
                     (uint64_t)(periods[j] * 60)) {
@@ -1254,22 +1524,30 @@ report_countries(void)
         /*
          * Number of recorded buckets in the 72-hour retention window.
          */
-        if (sqlite3_prepare_v2(db,
-            "SELECT COUNT(DISTINCT minute) FROM traffic "
+	        if (sqlite3_prepare_v2(db,
+				"SELECT COUNT(DISTINCT minute) FROM minute_stats "
             "WHERE minute >= ? AND minute < ?",
-            -1, &q, NULL) == SQLITE_OK) {
+            -1, &q, NULL) != SQLITE_OK) {
+				fprintf(stderr, "ntpgeo: sqlite: %s\n", sqlite3_errmsg(db));
+				db_close();
+				return 1;
+		}
 
-                sqlite3_bind_int64(q, 1,
-                    (sqlite3_int64)(now - 72 * 60));
-                sqlite3_bind_int64(q, 2,
-                    (sqlite3_int64)now);
+                if (sqlite3_bind_int64(q, 1,
+                    (sqlite3_int64)(now - 72 * 60)) != SQLITE_OK ||
+                    sqlite3_bind_int64(q, 2,
+                    (sqlite3_int64)now) != SQLITE_OK) {
+				fprintf(stderr, "ntpgeo: sqlite: %s\n", sqlite3_errmsg(db));
+				sqlite3_finalize(q);
+				db_close();
+				return 1;
+			}
 
                 if (sqlite3_step(q) == SQLITE_ROW)
                         present_minutes =
                             (uint64_t)sqlite3_column_int64(q, 0);
 
                 sqlite3_finalize(q);
-        }
 
         printf("NTP REQUESTS BY COUNTRY\n\n");
 
@@ -1306,26 +1584,40 @@ report_countries(void)
          */
         if (sqlite3_prepare_v2(db,
             "SELECT country FROM traffic "
-            "WHERE minute >= ? "
+            "WHERE minute >= ? AND minute < ? "
             "GROUP BY country",
-            -1, &q, NULL) == SQLITE_OK) {
+            -1, &q, NULL) != SQLITE_OK) {
+			fprintf(stderr, "ntpgeo: sqlite: %s\n", sqlite3_errmsg(db));
+			db_close();
+			return 1;
+		}
 
-                sqlite3_bind_int64(q, 1,
-                    (sqlite3_int64)(now - 72 * 60));
+                if (sqlite3_bind_int64(q, 1,
+                    now > 72 * 60 ? (sqlite3_int64)(now - 72 * 60) : 0) != SQLITE_OK ||
+                    sqlite3_bind_int64(q, 2, (sqlite3_int64)now) != SQLITE_OK) {
+				fprintf(stderr, "ntpgeo: sqlite: %s\n", sqlite3_errmsg(db));
+				sqlite3_finalize(q);
+				db_close();
+				return 1;
+			}
 
-                while (sqlite3_step(q) == SQLITE_ROW &&
-                    nc < NCOUNTRY) {
+                int list_rc = SQLITE_OK;
+                while ((list_rc = sqlite3_step(q)) == SQLITE_ROW) {
 
                         const unsigned char *c =
                             sqlite3_column_text(q, 0);
 
-                        if (c)
+						if (c && nc < NCOUNTRY)
                                 strlcpy(countries[nc++].code,
                                     (const char *)c, CODELEN);
                 }
 
                 sqlite3_finalize(q);
-        }
+				if (list_rc != SQLITE_DONE) {
+					fprintf(stderr, "ntpgeo: sqlite: %s\n", sqlite3_errmsg(db));
+					db_close();
+					return 1;
+				}
 
         /*
          * Fetch the totals for each complete reporting window.
@@ -1346,22 +1638,35 @@ report_countries(void)
                                 continue;
 
                         if (sqlite3_prepare_v2(db, sql, -1,
-                            &q, NULL) != SQLITE_OK)
-                                continue;
+                            &q, NULL) != SQLITE_OK) {
+						fprintf(stderr, "ntpgeo: sqlite: %s\n", sqlite3_errmsg(db));
+						db_close();
+						return 1;
+					}
 
-                        sqlite3_bind_text(q, 1,
-                            countries[i].code, -1, SQLITE_STATIC);
-                        sqlite3_bind_int64(q, 2,
-                            (sqlite3_int64)(now - periods[j] * 60));
-                        sqlite3_bind_int64(q, 3,
-                            (sqlite3_int64)now);
+                        if (sqlite3_bind_text(q, 1,
+                            countries[i].code, -1, SQLITE_STATIC) != SQLITE_OK ||
+                            sqlite3_bind_int64(q, 2,
+                            (sqlite3_int64)(now - periods[j] * 60)) != SQLITE_OK ||
+                            sqlite3_bind_int64(q, 3,
+                            (sqlite3_int64)now) != SQLITE_OK) {
+						fprintf(stderr, "ntpgeo: sqlite: %s\n", sqlite3_errmsg(db));
+						sqlite3_finalize(q);
+						db_close();
+						return 1;
+					}
 
-                        if (sqlite3_step(q) == SQLITE_ROW)
+                        int rc = db_report_step(q);
+                        if (rc == SQLITE_ROW)
                                 countries[i].values[j] =
                                     (uint64_t)
                                     sqlite3_column_int64(q, 0);
 
                         sqlite3_finalize(q);
+						if (rc < 0) {
+							db_close();
+							return 1;
+						}
                 }
         }
 
@@ -1548,15 +1853,26 @@ report_country(const char *code)
 
 	if (db_open() == -1)
 		return 1;
-	if (sqlite3_prepare_v2(db, "SELECT MAX(minute) FROM minute_stats",
-	    -1, &st, NULL) != SQLITE_OK) {
+	if (apply_sandbox(0) == -1) {
 		db_close();
 		return 1;
 	}
-	if (sqlite3_step(st) == SQLITE_ROW &&
+	if (sqlite3_prepare_v2(db, "SELECT MAX(minute) FROM minute_stats",
+	    -1, &st, NULL) != SQLITE_OK) {
+		fprintf(stderr, "ntpgeo: sqlite: %s\n", sqlite3_errmsg(db));
+		db_close();
+		return 1;
+	}
+	int marker_rc = sqlite3_step(st);
+	if (marker_rc == SQLITE_ROW &&
 	    sqlite3_column_type(st, 0) != SQLITE_NULL)
 		end = (uint64_t)sqlite3_column_int64(st, 0) + 1;
 	sqlite3_finalize(st);
+	if (marker_rc != SQLITE_ROW && marker_rc != SQLITE_DONE) {
+		fprintf(stderr, "ntpgeo: sqlite: %s\n", sqlite3_errmsg(db));
+		db_close();
+		return 1;
+	}
 	if (end == 0) {
 		printf("%s\n\nNo traffic data available.\n", cc);
 		db_close();
@@ -1567,15 +1883,28 @@ report_country(const char *code)
 	for (int i = 0; i < 6; i++) {
 		static const int h[] = {1,6,12,24,48,72};
 		uint64_t n = 0;
-		if (sqlite3_prepare_v2(db, sql, -1, &st, NULL) != SQLITE_OK)
-			continue;
-		sqlite3_bind_text(st, 1, cc, -1, SQLITE_STATIC);
-		sqlite3_bind_int64(st, 2,
-		    (sqlite3_int64)(end - (uint64_t)h[i] * 60));
-		sqlite3_bind_int64(st, 3, (sqlite3_int64)end);
-		if (sqlite3_step(st) == SQLITE_ROW)
+		if (sqlite3_prepare_v2(db, sql, -1, &st, NULL) != SQLITE_OK) {
+			fprintf(stderr, "ntpgeo: sqlite: %s\n", sqlite3_errmsg(db));
+			db_close();
+			return 1;
+		}
+		if (sqlite3_bind_text(st, 1, cc, -1, SQLITE_STATIC) != SQLITE_OK ||
+		    sqlite3_bind_int64(st, 2, end > (uint64_t)h[i] * 60 ?
+		    (sqlite3_int64)(end - (uint64_t)h[i] * 60) : 0) != SQLITE_OK ||
+		    sqlite3_bind_int64(st, 3, (sqlite3_int64)end) != SQLITE_OK) {
+			fprintf(stderr, "ntpgeo: sqlite: %s\n", sqlite3_errmsg(db));
+			sqlite3_finalize(st);
+			db_close();
+			return 1;
+		}
+		int rc = db_report_step(st);
+		if (rc == SQLITE_ROW)
 			n = (uint64_t)sqlite3_column_int64(st, 0);
 		sqlite3_finalize(st);
+		if (rc < 0) {
+			db_close();
+			return 1;
+		}
 		printf("%2dh  %llu\n", h[i], (unsigned long long)n);
 	}
 	db_close();
@@ -1606,6 +1935,10 @@ return 1;
 
 if (db_open() == -1)
 return 1;
+	if (apply_sandbox(0) == -1) {
+		db_close();
+		return 1;
+	}
 
 /*
  * minute is stored as Unix epoch minutes.
@@ -1618,7 +1951,8 @@ db_close();
 return 1;
 }
 
-if (sqlite3_step(st) == SQLITE_ROW) {
+int rc = db_report_step(st);
+if (rc == SQLITE_ROW) {
 if (sqlite3_column_type(st, 0) != SQLITE_NULL)
 oldest = (uint64_t)sqlite3_column_int64(st, 0);
 
@@ -1627,6 +1961,10 @@ newest = (uint64_t)sqlite3_column_int64(st, 1);
 }
 
 sqlite3_finalize(st);
+if (rc < 0) {
+db_close();
+return 1;
+}
 
 if (newest == 0 || oldest == 0) {
 printf("NTP TRAFFIC RATE - LAST %dh\n\n", hours);
@@ -1640,7 +1978,8 @@ return 0;
  * newest + 1 therefore includes the newest bucket.
  */
 end = newest + 1;
-start = end - (uint64_t)hours * 60;
+start = end > (uint64_t)hours * 60 ?
+    end - (uint64_t)hours * 60 : 0;
 expected_minutes = (uint64_t)hours * 60;
 
 /*
@@ -1649,15 +1988,26 @@ expected_minutes = (uint64_t)hours * 60;
 if (sqlite3_prepare_v2(db,
     "SELECT COUNT(*) FROM minute_stats "
     "WHERE minute >= ? AND minute < ?",
-    -1, &st, NULL) == SQLITE_OK) {
+    -1, &st, NULL) != SQLITE_OK) {
+	fprintf(stderr, "ntpgeo: sqlite: %s\n", sqlite3_errmsg(db));
+	db_close();
+	return 1;
+}
 
-sqlite3_bind_int64(st, 1, (sqlite3_int64)start);
-sqlite3_bind_int64(st, 2, (sqlite3_int64)end);
+if (db_bind_window(st, start, end) == -1) {
+	sqlite3_finalize(st);
+	db_close();
+	return 1;
+}
 
-if (sqlite3_step(st) == SQLITE_ROW)
+rc = db_report_step(st);
+if (rc == SQLITE_ROW)
 minutes = (uint64_t)sqlite3_column_int64(st, 0);
 
 sqlite3_finalize(st);
+if (rc < 0) {
+	db_close();
+	return 1;
 }
 
 /*
@@ -1666,15 +2016,26 @@ sqlite3_finalize(st);
 if (sqlite3_prepare_v2(db,
     "SELECT COALESCE(SUM(packets),0) FROM traffic "
     "WHERE minute >= ? AND minute < ?",
-    -1, &st, NULL) == SQLITE_OK) {
+    -1, &st, NULL) != SQLITE_OK) {
+	fprintf(stderr, "ntpgeo: sqlite: %s\n", sqlite3_errmsg(db));
+	db_close();
+	return 1;
+}
 
-sqlite3_bind_int64(st, 1, (sqlite3_int64)start);
-sqlite3_bind_int64(st, 2, (sqlite3_int64)end);
+if (db_bind_window(st, start, end) == -1) {
+	sqlite3_finalize(st);
+	db_close();
+	return 1;
+}
 
-if (sqlite3_step(st) == SQLITE_ROW)
+rc = db_report_step(st);
+if (rc == SQLITE_ROW)
 total = (uint64_t)sqlite3_column_int64(st, 0);
 
 sqlite3_finalize(st);
+if (rc < 0) {
+	db_close();
+	return 1;
 }
 
 /*
@@ -1685,12 +2046,20 @@ if (sqlite3_prepare_v2(db,
     "WHERE minute >= ? AND minute < ? "
     "GROUP BY minute "
     "ORDER BY SUM(packets) DESC LIMIT 1",
-    -1, &st, NULL) == SQLITE_OK) {
+    -1, &st, NULL) != SQLITE_OK) {
+	fprintf(stderr, "ntpgeo: sqlite: %s\n", sqlite3_errmsg(db));
+	db_close();
+	return 1;
+}
 
-sqlite3_bind_int64(st, 1, (sqlite3_int64)start);
-sqlite3_bind_int64(st, 2, (sqlite3_int64)end);
+if (db_bind_window(st, start, end) == -1) {
+	sqlite3_finalize(st);
+	db_close();
+	return 1;
+}
 
-if (sqlite3_step(st) == SQLITE_ROW) {
+rc = db_report_step(st);
+if (rc == SQLITE_ROW) {
 peak_minute =
     (uint64_t)sqlite3_column_int64(st, 0);
 peak_packets =
@@ -1698,6 +2067,9 @@ peak_packets =
 }
 
 sqlite3_finalize(st);
+if (rc < 0) {
+	db_close();
+	return 1;
 }
 
 printf("NTP TRAFFIC RATE - LAST %dh\n\n", hours);
@@ -1775,16 +2147,25 @@ rs = end - w;
 
 if (sqlite3_prepare_v2(db,
     "SELECT COUNT(DISTINCT minute),"
-    "COALESCE(SUM(packets),0) "
-    "FROM traffic "
+    "COALESCE((SELECT SUM(packets) FROM traffic "
+    "WHERE minute >= ? AND minute < ?),0) "
+    "FROM minute_stats "
     "WHERE minute >= ? AND minute < ?",
     -1, &st, NULL) != SQLITE_OK)
 continue;
 
-sqlite3_bind_int64(st, 1, (sqlite3_int64)rs);
-sqlite3_bind_int64(st, 2, (sqlite3_int64)end);
+if (sqlite3_bind_int64(st, 1, (sqlite3_int64)rs) != SQLITE_OK ||
+    sqlite3_bind_int64(st, 2, (sqlite3_int64)end) != SQLITE_OK ||
+    sqlite3_bind_int64(st, 3, (sqlite3_int64)rs) != SQLITE_OK ||
+    sqlite3_bind_int64(st, 4, (sqlite3_int64)end) != SQLITE_OK) {
+fprintf(stderr, "ntpgeo: sqlite: %s\n", sqlite3_errmsg(db));
+sqlite3_finalize(st);
+db_close();
+return 1;
+}
 
-if (sqlite3_step(st) == SQLITE_ROW) {
+int rc = sqlite3_step(st);
+if (rc == SQLITE_ROW) {
 bucket_count =
     (uint64_t)sqlite3_column_int64(st, 0);
 count =
@@ -1792,6 +2173,11 @@ count =
 }
 
 sqlite3_finalize(st);
+if (rc != SQLITE_ROW && rc != SQLITE_DONE) {
+fprintf(stderr, "ntpgeo: sqlite: %s\n", sqlite3_errmsg(db));
+db_close();
+return 1;
+}
 
 if (bucket_count == w) {
 printf("  %-10s %10.2f req/sec\n",
@@ -1821,16 +2207,31 @@ report_status(void)
 
 	if (db_open() == -1)
 		return 1;
+	if (apply_sandbox(0) == -1) {
+		db_close();
+		return 1;
+	}
 
 	if (sqlite3_prepare_v2(db,
 	    "SELECT COUNT(*),COALESCE(MIN(minute),0),COALESCE(MAX(minute),0) "
 	    "FROM traffic", -1, &st, NULL) == SQLITE_OK) {
-		if (sqlite3_step(st) == SQLITE_ROW) {
+		int rc = sqlite3_step(st);
+		if (rc == SQLITE_ROW) {
 			rows = (uint64_t)sqlite3_column_int64(st, 0);
 			oldest = (uint64_t)sqlite3_column_int64(st, 1);
 			newest = (uint64_t)sqlite3_column_int64(st, 2);
 		}
 		sqlite3_finalize(st);
+		if (rc != SQLITE_ROW && rc != SQLITE_DONE) {
+			fprintf(stderr, "ntpgeo: sqlite status: %s\n", sqlite3_errmsg(db));
+			db_close();
+			return 1;
+		}
+	} else {
+		fprintf(stderr, "ntpgeo: sqlite status prepare: %s\n",
+		    sqlite3_errmsg(db));
+		db_close();
+		return 1;
 	}
 
 	printf("ntpgeo %s\n", VERSION);
@@ -1858,6 +2259,10 @@ main(int argc, char **argv)
 		usage(stderr);
 		return 1;
 	}
+	if (argc == 2 && strcmp(argv[1], "-V") == 0) {
+		printf("ntpgeo %s\n", VERSION);
+		return 0;
+	}
 
 	cmd = argv[1];
 
@@ -1865,14 +2270,16 @@ main(int argc, char **argv)
 	while ((ch = getopt(argc, argv, "i:r:d:g:s:n:vV")) != -1) {
 		switch (ch) {
 		case 'i':
-			if (strlcpy(iface_name, optarg, sizeof(iface_name)) >= sizeof(iface_name)) {
+			iface_option_seen = 1;
+			if (optarg == NULL || *optarg == '\0' ||
+			    strlcpy(iface_name, optarg, sizeof(iface_name)) >= sizeof(iface_name)) {
 				fprintf(stderr, "ntpgeo: interface name too long\n");
 				return 1;
 			}
 			break;
 		case 'r':
-			update_interval = atoi(optarg);
-			if (update_interval < 1) {
+			refresh_option_seen = 1;
+			if (parse_positive(optarg, &update_interval, "refresh interval") == -1) {
 				fprintf(stderr,
 				    "ntpgeo: refresh interval must be >= 1 second\n");
 				return 1;
@@ -1880,20 +2287,23 @@ main(int argc, char **argv)
 			break;
 
 		case 'd':
-			if (strlcpy(db_path, optarg, sizeof(db_path)) >= sizeof(db_path)) {
+			if (validate_path(optarg, "database") == -1 ||
+			    strlcpy(db_path, optarg, sizeof(db_path)) >= sizeof(db_path)) {
 				fprintf(stderr, "ntpgeo: database path too long\n");
 				return 1;
 			}
 			break;
 		case 'g':
 			geoip_option_seen = 1;
-			if (strlcpy(geoip_path, optarg, sizeof(geoip_path)) >= sizeof(geoip_path)) {
+			if (validate_path(optarg, "GeoIP") == -1 ||
+			    strlcpy(geoip_path, optarg, sizeof(geoip_path)) >= sizeof(geoip_path)) {
 				fprintf(stderr, "ntpgeo: GeoIP path too long\n");
 				return 1;
 			}
 			break;
 	case 's':
-		hours = atoi(optarg);
+		if (parse_positive(optarg, &hours, "hours") == -1)
+			return 1;
 
 		if (hours != 1 && hours != 6 && hours != 12 &&
 		    hours != 24 && hours != 48 && hours != 72) {
@@ -1905,9 +2315,10 @@ main(int argc, char **argv)
 
 		break;
 		case 'n':
-			limit = atoi(optarg);
-			if (limit < 1) limit = 1;
-			if (limit > NCOUNTRY) limit = NCOUNTRY;
+			if (parse_positive(optarg, &limit, "country count") == -1)
+				return 1;
+			if (limit > NCOUNTRY)
+				limit = NCOUNTRY;
 			break;
 		case 'v':
 			verbose = 1;
@@ -1922,6 +2333,10 @@ main(int argc, char **argv)
 	}
 
 	if (strcmp(cmd, "capture") == 0 || strcmp(cmd, "live") == 0) {
+		if (optind != argc) {
+			usage(stderr);
+			return 1;
+		}
 		struct sigaction sa;
 		memset(&sa, 0, sizeof(sa));
 		sa.sa_handler = on_signal;
@@ -1932,7 +2347,17 @@ main(int argc, char **argv)
 	}
 
 	if (strcmp(cmd, "top") == 0)
+		if (optind != argc) {
+			usage(stderr);
+			return 1;
+		}
+	if (strcmp(cmd, "top") == 0)
 		return report_top(hours, limit);
+	if (strcmp(cmd, "countries") == 0)
+		if (optind != argc) {
+			usage(stderr);
+			return 1;
+		}
 	if (strcmp(cmd, "countries") == 0)
 		return report_countries();
 	if (strcmp(cmd, "country") == 0) {
@@ -1940,9 +2365,17 @@ main(int argc, char **argv)
 			fprintf(stderr, "ntpgeo: country requires a code\n");
 			return 1;
 		}
+		if (optind + 1 != argc) {
+			usage(stderr);
+			return 1;
+		}
 		return report_country(argv[optind]);
 	}
 	if (strcmp(cmd, "rate") == 0) {
+		if (optind != argc || iface_option_seen || refresh_option_seen) {
+			usage(stderr);
+			return 1;
+		}
 		if (geoip_option_seen) {
 			fprintf(stderr,
 			    "ntpgeo: rate does not accept -g; "
@@ -1952,6 +2385,11 @@ main(int argc, char **argv)
 		return report_rate(hours);
 	}
 
+	if (strcmp(cmd, "status") == 0)
+		if (optind != argc) {
+			usage(stderr);
+			return 1;
+		}
 	if (strcmp(cmd, "status") == 0)
 		return report_status();
 
