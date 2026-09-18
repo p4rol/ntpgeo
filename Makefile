@@ -7,7 +7,7 @@ CFLAGS+=	-I/usr/local/include
 
 LDADD+=		-L/usr/local/lib -lpcap -lmaxminddb -lsqlite3
 
-NOMAN=
+MAN=		ntpgeo.1
 
 test: ${PROG}
 	@sh tests/test_cli.sh ./${PROG}

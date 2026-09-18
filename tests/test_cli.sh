@@ -22,7 +22,10 @@ if "$prog" country US extra >/dev/null 2>&1; then
 	echo "extra country argument accepted" >&2
 	exit 1
 fi
-"$prog" status -d "$db" >/dev/null
+status=$($prog status -d "$db")
+printf '%s\n' "$status" | grep -F "database: $db" >/dev/null
+printf '%s\n' "$status" | grep -E '^size: +([0-9]+ bytes|[0-9]+\.[0-9] (KiB|MiB|GiB|TiB) \([0-9]+ bytes\))$' >/dev/null
+# oldest/newest only appear when rows > 0; not checking for empty database
 "$prog" rate -s 1 -d "$db" >/dev/null
 "$prog" top -s 1 -d "$db" >/dev/null
 "$prog" countries -d "$db" >/dev/null

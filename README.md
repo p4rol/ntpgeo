@@ -58,6 +58,10 @@ The program keeps counters in memory and flushes them to SQLite every 10 seconds
 ./ntpgeo live -i pppoe0
 ```
 
+`status` prints the database filepath and its current size using a human-readable
+binary unit, followed by the exact byte count, along with the stored row and
+time-range information.
+
 `top` accepts 1, 6, 12, 24, 48 and 72 hours.
 
 `countries` prints all countries observed in the last 72 hours with the requested standard interval columns.

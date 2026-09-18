@@ -1,0 +1,191 @@
+.Dd Sep 18, 2026
+.Dt NTPGEO 1
+.Os
+.Sh NAME
+.Nm ntpgeo
+.Nd account public NTP requests by source country
+.Sh SYNOPSIS
+.Nm
+.Cm capture
+.Op Fl i Ar interface
+.Op Fl d Ar database
+.Op Fl g Ar geoip
+.Op Fl v
+.Nm
+.Cm live
+.Op Fl i Ar interface
+.Op Fl r Ar seconds
+.Op Fl d Ar database
+.Op Fl g Ar geoip
+.Op Fl v
+.Nm
+.Cm top
+.Op Fl s Ar hours
+.Op Fl n Ar count
+.Op Fl d Ar database
+.Nm
+.Cm rate
+.Op Fl s Ar hours
+.Op Fl d Ar database
+.Nm
+.Cm countries
+.Op Fl s Ar hours
+.Op Fl d Ar database
+.Nm
+.Cm country
+.Ar code
+.Op Fl s Ar hours
+.Op Fl d Ar database
+.Nm
+.Cm status
+.Op Fl d Ar database
+.Nm
+.Fl V
+.Sh DESCRIPTION
+.Nm
+captures NTP requests addressed to UDP port 123, looks up source addresses
+in a MaxMind GeoIP country database, and stores UTC minute, country, and
+address-family counters in SQLite.
+.Pp
+The database is retained for seven days.  Capture records a minute marker
+in addition to traffic rows.  Reporting uses these markers to distinguish
+complete minute coverage from missing data; missing minutes are not treated
+as zero traffic and historical gaps are not backfilled.
+.Pp
+The default database is
+.Pa /var/db/ntpgeo/ntpgeo.db .
+The default GeoIP database is
+.Pa /var/db/GeoIP/GeoLite2-Country.mmdb .
+The default capture interface is
+.Dq pppoe0 .
+.Sh COMMANDS
+.Bl -tag -width Ds
+.It Cm capture
+Capture packets from the selected interface and periodically flush counters
+to the database.  The process continues until it receives SIGINT or SIGTERM.
+.It Cm live
+Capture packets and display a live country summary.  The display is refreshed
+every two seconds by default.
+.It Cm top
+Display the countries with the most requests in the selected reporting
+interval.  The default interval is 24 hours and the default limit is 15
+countries.
+.It Cm rate
+Display request totals, coverage, average and peak rates, and rolling rates
+for the selected interval.  Rates that lack complete minute coverage are
+reported as unavailable.
+.It Cm countries
+Display country totals for the standard reporting intervals of 1, 6, 12,
+24, 48, and 72 hours, when each interval has complete coverage.
+.It Cm country
+Display the totals for the two-letter ISO-3166 country code
+.Ar code
+for the standard reporting intervals.
+.It Cm status
+Display the program version, database path, main SQLite database file size,
+row count, and the oldest and newest stored minutes when available.  The
+size is the file size reported by
+.Xr stat 2
+and does not include SQLite WAL or shared-memory sidecar files.
+.El
+.Sh OPTIONS
+.Bl -tag -width Ds
+.It Fl d Ar database
+Use
+.Ar database
+as the SQLite database path.  The parent directory must be writable when
+the database is opened because SQLite WAL mode and schema initialization are
+used.
+.It Fl g Ar geoip
+Use
+.Ar geoip
+as the MaxMind country database path.  This option applies to capture modes.
+.It Fl i Ar interface
+Capture from
+.Ar interface
+instead of the default
+.Dq pppoe0 .
+.It Fl n Ar count
+Show at most
+.Ar count
+countries in
+.Cm top .
+The default is 15.
+.It Fl r Ar seconds
+Set the
+.Cm live
+display refresh interval to a positive number of seconds.  The default is 2.
+.It Fl s Ar hours
+Select a reporting interval.  Valid values are 1, 6, 12, 24, 48, and 72.
+.It Fl v
+Enable verbose capture diagnostics.
+.It Fl V
+Print the version and exit.
+.El
+.Sh FILES
+.Bl -tag -width Ds
+.It Pa /var/db/ntpgeo/ntpgeo.db
+Default SQLite database.
+.It Pa /var/db/GeoIP/GeoLite2-Country.mmdb
+Default MaxMind GeoLite2 Country database.
+.El
+.Sh PACKET CAPTURE
+Capture uses libpcap and installs the filter
+.Dq udp dst port 123 .
+The PPPoE decoder supports the OpenBSD 7.9 packet layout used by
+.Dq pppoe0 .
+The account running capture must be permitted to access the BPF device.
+Packet, parse, accounting, flush, and BPF drop diagnostics are written to
+standard error; these diagnostics should be correlated before historical
+counters are treated as lossless.
+.Sh DATABASE
+Traffic is stored in UTC-minute buckets keyed by country and address family.
+The
+.Cm rate
+and
+.Cm countries
+commands use the minute marker table to report coverage.  A missing marker
+means that the collector did not durably report that minute; it does not
+prove that traffic was absent.
+.Sh OPENBSD
+.Ox , after initialization capture and reporting modes restrict their
+filesystem view with
+.Xr unveil 2
+and apply mode-specific
+.Xr pledge 2
+promises.  Capture needs BPF access and read access to the GeoIP file;
+reporting modes need access to the database directory.  The database
+directory must be writable by the runtime account.
+.Sh EXIT STATUS
+.Nm
+exits 0 after a successful command.  It exits 1 for invalid arguments,
+unavailable input files or interfaces, database or GeoIP errors, packet
+capture failures, or report query failures.
+.Sh EXAMPLES
+.Bl -tag -width Ds
+.It Li doas ./ntpgeo capture -i pppoe0
+Capture NTP requests from the PPPoE interface.
+.It Li ./ntpgeo top -s 24 -n 10
+Show the ten leading countries over the last 24 hours.
+.It Li ./ntpgeo status
+Show status for the default database, including its on-disk size.
+.It Li ./ntpgeo country US
+Show the retained totals for the United States.
+.El
+.Sh DIAGNOSTICS
+Errors and operational diagnostics are prefixed with
+.Dq ntpgeo:
+and written to standard error.  Human-readable timestamps in status output
+are in the local timezone represented by
+.Xr ctime 3 ;
+stored minute values are UTC Unix epoch minutes.
+.Sh SEE ALSO
+.Xr mandoc 1 ,
+.Xr stat 2 ,
+.Xr pledge 2 ,
+.Xr unveil 2 ,
+.Xr ctime 3 ,
+.Xr pcap 3 ,
+.Xr sqlite3 3
+.Sh AUTHORS
+.An ntpgeo authors

@@ -2203,11 +2203,24 @@ static int
 report_status(void)
 {
 	sqlite3_stmt *st;
+	struct stat db_stat;
+	static const char *const size_units[] = {
+		"bytes", "KiB", "MiB", "GiB", "TiB"
+	};
+	double size_value;
+	size_t size_unit;
+	unsigned long long size_bytes;
 	uint64_t rows = 0, oldest = 0, newest = 0;
 
 	if (db_open() == -1)
 		return 1;
 	if (apply_sandbox(0) == -1) {
+		db_close();
+		return 1;
+	}
+	if (stat(db_path, &db_stat) == -1) {
+		fprintf(stderr, "ntpgeo: cannot stat database %s: %s\n",
+		    db_path, strerror(errno));
 		db_close();
 		return 1;
 	}
@@ -2236,14 +2249,35 @@ report_status(void)
 
 	printf("ntpgeo %s\n", VERSION);
 	printf("database: %s\n", db_path);
+	size_bytes = (unsigned long long)db_stat.st_size;
+	size_value = (double)size_bytes;
+	size_unit = 0;
+	while (size_value >= 1024.0 &&
+	    size_unit + 1 < sizeof(size_units) / sizeof(size_units[0])) {
+		size_value /= 1024.0;
+		size_unit++;
+	}
+	if (size_unit == 0)
+		printf("size:     %llu %s\n", size_bytes, size_units[size_unit]);
+	else
+		printf("size:     %.1f %s (%llu bytes)\n", size_value,
+		    size_units[size_unit], size_bytes);
 	printf("rows:     %llu\n", (unsigned long long)rows);
         if (oldest) {
                 time_t t = (time_t)(oldest * 60);
-                printf("oldest:   %llu (%s)", (unsigned long long)oldest, ctime(&t));
+                char *stamp = ctime(&t);
+                if (stamp != NULL)
+                        stamp[strcspn(stamp, "\n")] = '\0';
+                printf("oldest:   %llu (%s)\n", (unsigned long long)oldest,
+                    stamp ? stamp : "unknown");
         }
         if (newest) {
                 time_t t = (time_t)(newest * 60);
-                printf("newest:   %llu (%s)", (unsigned long long)newest, ctime(&t));
+                char *stamp = ctime(&t);
+                if (stamp != NULL)
+                        stamp[strcspn(stamp, "\n")] = '\0';
+                printf("newest:   %llu (%s)\n", (unsigned long long)newest,
+                    stamp ? stamp : "unknown");
         }
 	db_close();
 	return 0;
