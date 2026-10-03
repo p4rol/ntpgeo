@@ -10,6 +10,7 @@
 .Op Fl i Ar interface
 .Op Fl d Ar database
 .Op Fl g Ar geoip
+.Op Fl a Ar mode
 .Op Fl v
 .Nm
 .Cm live
@@ -17,6 +18,7 @@
 .Op Fl r Ar seconds
 .Op Fl d Ar database
 .Op Fl g Ar geoip
+.Op Fl a Ar mode
 .Op Fl v
 .Nm
 .Cm top
@@ -56,6 +58,11 @@ The default database is
 .Pa /var/db/ntpgeo/ntpgeo.db .
 The default GeoIP database is
 .Pa /var/db/GeoIP/GeoLite2-Country.mmdb .
+ASN lookups use the IPtoASN combined TSV database
+.Pa /var/db/GeoIP/ip2asn-combined.tsv by default and can be disabled with
+.Fl a Ar off .
+Automatic provisioning uses libcurl and zlib; it refreshes the default file
+after 24 hours and falls back to the previous valid file on update failure.
 The default capture interface is
 .Dq pppoe0 .
 .Sh COMMANDS
@@ -64,8 +71,22 @@ The default capture interface is
 Capture packets from the selected interface and periodically flush counters
 to the database.  The process continues until it receives SIGINT or SIGTERM.
 .It Cm live
-Capture packets and display a live country summary.  The display is refreshed
-every two seconds by default.
+Capture packets and display a live country and source summary.  The display is
+refreshed every two seconds by default.  An exact, dynamically growing
+open-addressed hash table tracks distinct IPv4/IPv6 source addresses in memory,
+including ASN (or Dq unknown ), packet count, country, and first/last-seen times.
+The top source addresses table includes these columns.  The display also
+reports address-family totals, NTP version/mode/stratum summaries, malformed and
+unknown-country counters, and the exact unique-source count.  If allocation or
+rehashing fails, new sources cannot be retained and an explicit allocation
+failure counter is displayed.  Normal operation has no fixed source-count
+limit.  Source data is not stored in SQLite.  The display also shows the top 15
+ASNs with source counts, packets, share, and organization. The TSV is loaded
+before capture and lookups are binary searches over in-memory ranges.
+Capture and live startup print each preparation stage on stderr and then print
+.Dq startup complete; starting capture in 1 second before entering the capture
+loop.  The live Traffic/source summary, NTP summary, and Capture health
+sections use explicit Statistic and Value columns; the top tables are unchanged.
 .It Cm top
 Display the countries with the most requests in the selected reporting
 interval.  The default interval is 24 hours and the default limit is 15
@@ -100,6 +121,22 @@ used.
 Use
 .Ar geoip
 as the MaxMind country database path.  This option applies to capture modes.
+.It Fl a Ar path
+Select a local IPtoASN combined TSV for capture and live modes. Custom paths are
+never downloaded. Its columns are range start, range end, ASN, country code,
+and organization. The default is
+.Pa /var/db/GeoIP/ip2asn-combined.tsv ; use .Dq off to disable ASN mode.
+When the default file is missing or older than 24 hours, it is downloaded from
+.Pa https://iptoasn.com/data/ip2asn-combined.tsv.gz , validated, and atomically
+replaced. A failed update falls back to the existing valid file; if no file is
+available, startup fails. Rows with ASN 0, country Dq None , and organization
+Dq Not routed are valid unrouted ranges. Their stored country is Dq ?? and they
+are counted separately; malformed rows are skipped and counted.
+.It Fl U
+Force an update of the default ASN database before capture starts.
+.It Fl u Ar url
+Use a different URL for automatic updates of the default ASN database. HTTPS
+certificate and host verification are enabled.
 .It Fl i Ar interface
 Capture from
 .Ar interface
@@ -128,6 +165,10 @@ Print the version and exit.
 Default SQLite database.
 .It Pa /var/db/GeoIP/GeoLite2-Country.mmdb
 Default MaxMind GeoLite2 Country database.
+.It Pa /var/db/GeoIP/ip2asn-combined.tsv
+Default IPtoASN combined IPv4/IPv6 ASN database.
+.It Pa /var/db/GeoIP/.ip2asn.lock
+Lock used to serialize automatic ASN updates.
 .El
 .Sh PACKET CAPTURE
 Capture uses libpcap and installs the filter
@@ -153,7 +194,8 @@ filesystem view with
 .Xr unveil 2
 and apply mode-specific
 .Xr pledge 2
-promises.  Capture needs BPF access and read access to the GeoIP file;
+promises.  Capture needs BPF access, read access to the GeoIP and ASN files when
+ASN mode is enabled;
 reporting modes need access to the database directory.  The database
 directory must be writable by the runtime account.
 .Sh EXIT STATUS
@@ -169,6 +211,9 @@ Capture NTP requests from the PPPoE interface.
 Show the ten leading countries over the last 24 hours.
 .It Li ./ntpgeo status
 Show status for the default database, including its on-disk size.
+.It Li ./ntpgeo live -i pppoe0
+Display live source addresses with ASN, packet share, country, and first/last-seen
+timestamps; sources without an ASN show Dq unknown .
 .It Li ./ntpgeo country US
 Show the retained totals for the United States.
 .El

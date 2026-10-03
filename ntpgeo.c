@@ -29,6 +29,12 @@
 #include <sys/socket.h>
 #include <time.h>
 #include <unistd.h>
+#include <sys/file.h>
+#include <curl/curl.h>
+#include <zlib.h>
+#ifdef __OpenBSD__
+#include <err.h>
+#endif
 
 #ifdef __OpenBSD__
 #include <grp.h>
@@ -63,17 +69,59 @@
 #define NCOUNTRY 256
 #define DEFAULT_DB "/var/db/ntpgeo/ntpgeo.db"
 #define DEFAULT_GEOIP "/var/db/GeoIP/GeoLite2-Country.mmdb"
+#define DEFAULT_ASN_MODE "/var/db/GeoIP/ip2asn-combined.tsv"
+#define DEFAULT_ASN_URL "https://iptoasn.com/data/ip2asn-combined.tsv.gz"
+#define ASN_REFRESH_SECONDS (24 * 60 * 60)
+#define ASN_MAX_DOWNLOAD (64ULL * 1024ULL * 1024ULL)
+#define ASN_MAX_OUTPUT (512ULL * 1024ULL * 1024ULL)
 #define DEFAULT_IFACE "pppoe0"
 #define FLUSH_INTERVAL 10
 #define DEFAULT_UPDATE_INTERVAL 2
 #define RETENTION_MINUTES (7 * 24 * 60)
 #define MAX_SQL 512
+#define INITIAL_LIVE_SOURCE_CAPACITY 1024
+#define INITIAL_ASN_RANGE_CAPACITY 4096
+#define TOP_LIVE_SOURCES 15
+#define TOP_LIVE_ASNS 15
+#define NTP_VERSION_MAX 5
+#define NTP_MODE_MAX 8
+#define ASN_ORG_LEN 128
 
 struct mem_country {
 	char code[CODELEN];
 	uint64_t v4;
 	uint64_t v6;
 	uint64_t total;
+};
+
+struct live_source {
+	int used;
+	int family;
+	struct in_addr addr4;
+	struct in6_addr addr6;
+	char text[INET6_ADDRSTRLEN];
+	char country[CODELEN];
+	uint32_t asn;
+	char asn_org[ASN_ORG_LEN];
+	uint64_t packets;
+	time_t first_seen;
+	time_t last_seen;
+};
+
+struct live_asn {
+	uint32_t asn;
+	char org[128];
+	uint64_t sources;
+	uint64_t packets;
+};
+
+struct asn_range {
+	int family;
+	unsigned char start[16];
+	unsigned char end[16];
+	uint32_t asn;
+	char country[CODELEN];
+	char org[ASN_ORG_LEN];
 };
 
 static volatile sig_atomic_t stop_requested;
@@ -83,6 +131,12 @@ static sqlite3_stmt *stmt_upsert;
 static sqlite3_stmt *stmt_minute;
 static struct mem_country mem[NCOUNTRY];
 static struct mem_country live_mem[NCOUNTRY];
+static struct live_source *live_sources;
+static size_t live_source_capacity;
+static size_t live_source_count;
+static struct live_asn *live_asns;
+static size_t live_asn_count;
+static size_t live_asn_capacity;
 static uint64_t packets_seen;
 static uint64_t packets_ntp;
 static uint64_t packets_accounted;
@@ -91,7 +145,17 @@ static uint64_t packets_ipv4;
 static uint64_t packets_ipv6;
 static uint64_t packets_unknown;
 static uint64_t live_unknown;
+static uint64_t source_tracking_alloc_failures;
+static uint64_t asn_unknown;
+static uint64_t asn_tracking_alloc_failures;
+static uint64_t asn_malformed_rows;
+static uint64_t asn_unrouted_rows;
 static uint64_t packets_malformed;
+static uint64_t ntp_truncated;
+static uint64_t ntp_invalid;
+static uint64_t ntp_versions[NTP_VERSION_MAX];
+static uint64_t ntp_modes[NTP_MODE_MAX];
+static uint64_t ntp_strata[17];
 static uint64_t last_flush;
 static uint64_t mem_minute;
 static uint64_t flush_attempts;
@@ -105,14 +169,23 @@ static uint64_t last_accounted_minute;
 static time_t live_start;
 static char db_path[PATH_MAX] = DEFAULT_DB;
 static char geoip_path[PATH_MAX] = DEFAULT_GEOIP;
+static char asn_mode[PATH_MAX] = DEFAULT_ASN_MODE;
 static char iface_name[IFNAMSIZ] = DEFAULT_IFACE;
 static MMDB_s mmdb;
 static int mmdb_opened;
+static struct asn_range *asn_ranges;
+static size_t asn_range_count;
+static size_t asn_range_capacity;
 static int verbose;
 static int update_interval = DEFAULT_UPDATE_INTERVAL;
+static int live_mode;
 static int geoip_option_seen;
+static int asn_option_seen;
 static int iface_option_seen;
 static int refresh_option_seen;
+static int asn_force_update;
+static int asn_update_option_seen;
+static char asn_url[PATH_MAX] = DEFAULT_ASN_URL;
 
 static int
 parse_positive(const char *s, int *value, const char *what)
@@ -163,7 +236,8 @@ apply_sandbox(int capture)
 		*slash = '\0';
 	else
 		strlcpy(dbdir, ".", sizeof(dbdir));
-	if ((capture && unveil(geoip_path, "r") == -1) ||
+	if ((capture && (unveil(geoip_path, "r") == -1 ||
+	    (strcmp(asn_mode, "off") != 0 && unveil(asn_mode, "r") == -1))) ||
 	    unveil(dbdir, "rwc") == -1 || unveil(NULL, NULL) == -1) {
 		warn("unveil");
 		return -1;
@@ -192,23 +266,26 @@ usage(FILE *f)
 {
 	fprintf(f,
 	    "Usage:\n"
-	    "  ntpgeo capture [-i interface] [-d database] [-g geoip]\n"
+	    "  ntpgeo capture [-i interface] [-d database] [-g geoip] [-a mode]\n"
 	    "  ntpgeo top [-s hours] [-n count] [-d database]\n\tntpgeo rate [-s hours] [-d database]\n"
 	    "  ntpgeo countries [-s hours] [-d database]\n"
 	    "  ntpgeo country CODE [-s hours] [-d database]\n"
 	    "  ntpgeo status [-d database]\n"
-	    "  ntpgeo live [-i interface] [-r seconds] [-d database] [-g geoip]\n"
+	    "  ntpgeo live [-i interface] [-r seconds] [-d database] [-g geoip] [-a mode]\n"
 	    "\n"
 	    "Options:\n"
 	    "  -i IFACE   capture interface (default: %s)\n"
 	    "  -r SECONDS live display refresh interval (default: 2)\n"
 	    "  -d FILE    SQLite database (default: %s)\n"
 	    "  -g FILE    MaxMind country database (default: %s)\n"
+	    "  -a PATH    local IPtoASN TSV, or off (default: %s)\n"
+	    "  -U         force IPtoASN update (default path only)\n"
+	    "  -u URL     IPtoASN download URL (default: %s)\n"
 	    "  -s HOURS   reporting interval: 1, 6, 12, 24, 48, 72\n"
 	    "  -n COUNT   number of countries (default: 15)\n"
 	    "  -v         verbose\n"
 	    "  -V         version\n",
-	    DEFAULT_IFACE, DEFAULT_DB, DEFAULT_GEOIP);
+	    DEFAULT_IFACE, DEFAULT_DB, DEFAULT_GEOIP, DEFAULT_ASN_MODE, DEFAULT_ASN_URL);
 }
 
 static void
@@ -571,6 +648,472 @@ country_slot_live(const char *code)
         return -1;
 }
 
+static void
+parse_ntp_header(const u_char *payload, size_t len)
+{
+	uint8_t first, version, mode, stratum;
+
+	if (len < 48) {
+		ntp_truncated++;
+		packets_malformed++;
+		return;
+	}
+	first = payload[0];
+	version = (first >> 3) & 7;
+	mode = first & 7;
+	stratum = payload[1];
+	if (version == 0 || version >= NTP_VERSION_MAX || mode == 0 ||
+	    mode >= NTP_MODE_MAX || stratum > 16) {
+		ntp_invalid++;
+		packets_malformed++;
+		return;
+	}
+	ntp_versions[version]++;
+	ntp_modes[mode]++;
+	ntp_strata[stratum]++;
+}
+
+static uint64_t
+live_source_hash(int family, const void *address, size_t address_len)
+{
+	const unsigned char *p = address;
+	uint64_t hash = UINT64_C(1469598103934665603);
+
+	hash ^= (unsigned char)family;
+	hash *= UINT64_C(1099511628211);
+	for (size_t i = 0; i < address_len; i++) {
+		hash ^= p[i];
+		hash *= UINT64_C(1099511628211);
+	}
+	return hash;
+}
+
+static struct live_source *
+live_source_lookup(int family, const void *address, size_t address_len,
+    uint64_t hash)
+{
+	size_t index;
+
+	if (live_source_capacity == 0)
+		return NULL;
+	index = (size_t)hash & (live_source_capacity - 1);
+	for (;;) {
+		struct live_source *src = &live_sources[index];
+		if (!src->used)
+			return NULL;
+		if (src->family == family &&
+		    ((family == AF_INET && memcmp(&src->addr4, address,
+		    address_len) == 0) ||
+		    (family == AF_INET6 && memcmp(&src->addr6, address,
+		    address_len) == 0)))
+			return src;
+		index = (index + 1) & (live_source_capacity - 1);
+	}
+}
+
+static int
+live_source_rehash(size_t new_capacity)
+{
+	struct live_source *new_sources;
+
+	if (new_capacity < INITIAL_LIVE_SOURCE_CAPACITY ||
+	    new_capacity > SIZE_MAX / sizeof(*new_sources)) {
+		errno = ENOMEM;
+		return -1;
+	}
+	errno = ENOMEM;
+	new_sources = calloc(new_capacity, sizeof(*new_sources));
+	if (new_sources == NULL)
+		return -1;
+	for (size_t i = 0; i < live_source_capacity; i++) {
+		struct live_source *src = &live_sources[i];
+		const void *address;
+		size_t address_len, index;
+		uint64_t hash;
+
+		if (!src->used)
+			continue;
+		address = src->family == AF_INET ? (const void *)&src->addr4 :
+		    (const void *)&src->addr6;
+		address_len = src->family == AF_INET ? sizeof(src->addr4) :
+		    sizeof(src->addr6);
+		hash = live_source_hash(src->family, address, address_len);
+		index = (size_t)hash & (new_capacity - 1);
+		while (new_sources[index].used)
+			index = (index + 1) & (new_capacity - 1);
+		new_sources[index] = *src;
+	}
+	free(live_sources);
+	live_sources = new_sources;
+	live_source_capacity = new_capacity;
+	return 0;
+}
+
+static int
+live_source_ensure_capacity(void)
+{
+	size_t new_capacity;
+
+	if (live_source_capacity != 0 &&
+	    live_source_count + 1 <=
+	    live_source_capacity - live_source_capacity / 4)
+		return 0;
+	if (live_source_capacity == 0)
+		new_capacity = INITIAL_LIVE_SOURCE_CAPACITY;
+	else {
+		if (live_source_capacity > SIZE_MAX / 2) {
+			errno = ENOMEM;
+			return -1;
+		}
+		new_capacity = live_source_capacity * 2;
+	}
+	return live_source_rehash(new_capacity);
+}
+
+static int
+asn_range_cmp(const void *a, const void *b)
+{
+	const struct asn_range *ra = a, *rb = b;
+	if (ra->family != rb->family)
+		return ra->family < rb->family ? -1 : 1;
+	return memcmp(ra->start, rb->start, sizeof(ra->start));
+}
+
+static int asn_load(void);
+
+static void
+asn_clear(void)
+{
+	free(asn_ranges);
+	asn_ranges = NULL;
+	asn_range_count = 0;
+	asn_range_capacity = 0;
+}
+
+struct asn_download {
+	FILE *f;
+	uint64_t bytes;
+};
+
+static size_t
+asn_write_cb(char *ptr, size_t size, size_t nmemb, void *arg)
+{
+	struct asn_download *d = arg;
+	size_t n;
+	if (size != 0 && nmemb > SIZE_MAX / size)
+		return 0;
+	n = size * nmemb;
+	if (d->bytes > ASN_MAX_DOWNLOAD || n > ASN_MAX_DOWNLOAD - d->bytes)
+		return 0;
+	if (fwrite(ptr, 1, n, d->f) != n)
+		return 0;
+	d->bytes += n;
+	return n;
+}
+
+static int
+asn_provision(void)
+{
+	struct stat st;
+	char dir[PATH_MAX], gzpath[PATH_MAX], tmppath[PATH_MAX], lockpath[PATH_MAX];
+	char oldpath[PATH_MAX];
+	char *slash;
+	int lockfd = -1, rc = -1;
+	FILE *out = NULL;
+	gzFile gz = NULL;
+	CURL *curl = NULL;
+	long response_code = 0;
+	struct asn_download dl;
+	unsigned char buf[32768];
+	uint64_t output = 0;
+	dl.f = NULL;
+	dl.bytes = 0;
+
+	if (strcmp(asn_mode, "off") == 0 ||
+	    strcmp(asn_mode, DEFAULT_ASN_MODE) != 0)
+		return 0;
+	if (!asn_force_update && stat(asn_mode, &st) == 0 &&
+	    st.st_mtime > time(NULL) - ASN_REFRESH_SECONDS)
+		return 0;
+	if (strlcpy(dir, asn_mode, sizeof(dir)) >= sizeof(dir)) return -1;
+	slash = strrchr(dir, '/');
+	if (slash == NULL) strlcpy(dir, ".", sizeof(dir));
+	else if (slash == dir) slash[1] = '\0';
+	else *slash = '\0';
+	if (snprintf(lockpath, sizeof(lockpath), "%s/.ip2asn.lock", dir) >= (int)sizeof(lockpath) ||
+	    snprintf(gzpath, sizeof(gzpath), "%s/.ip2asn.%ld.gz", dir, (long)getpid()) >= (int)sizeof(gzpath) ||
+	    snprintf(tmppath, sizeof(tmppath), "%s/.ip2asn.%ld.tsv", dir, (long)getpid()) >= (int)sizeof(tmppath))
+		return -1;
+	lockfd = open(lockpath, O_CREAT | O_RDWR, 0600);
+	if (lockfd == -1 || flock(lockfd, LOCK_EX) == -1) goto done;
+	if (!asn_force_update && stat(asn_mode, &st) == 0 &&
+	    st.st_mtime > time(NULL) - ASN_REFRESH_SECONDS) { rc = 0; goto done; }
+	dl.f = fopen(gzpath, "wb");
+	if (dl.f == NULL) goto done;
+	curl = curl_easy_init();
+	if (curl == NULL) goto done;
+	curl_easy_setopt(curl, CURLOPT_URL, asn_url);
+	curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, asn_write_cb);
+	curl_easy_setopt(curl, CURLOPT_WRITEDATA, &dl);
+	curl_easy_setopt(curl, CURLOPT_FOLLOWLOCATION, 1L);
+	curl_easy_setopt(curl, CURLOPT_MAXREDIRS, 5L);
+	curl_easy_setopt(curl, CURLOPT_CONNECTTIMEOUT, 15L);
+	curl_easy_setopt(curl, CURLOPT_TIMEOUT, 120L);
+	curl_easy_setopt(curl, CURLOPT_SSL_VERIFYPEER, 1L);
+	curl_easy_setopt(curl, CURLOPT_SSL_VERIFYHOST, 2L);
+	if (curl_easy_perform(curl) != CURLE_OK ||
+	    curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &response_code) != CURLE_OK ||
+	    response_code < 200 || response_code >= 300) goto done;
+	if (fclose(dl.f) != 0) { dl.f = NULL; goto done; }
+	dl.f = NULL;
+	gz = gzopen(gzpath, "rb");
+	out = fopen(tmppath, "wb");
+	if (gz == NULL || out == NULL) goto done;
+	for (;;) {
+		int n = gzread(gz, buf, sizeof(buf));
+		if (n < 0 || (n == 0 && !gzeof(gz))) goto done;
+		if (n == 0) break;
+		if (output > ASN_MAX_OUTPUT || (uint64_t)n > ASN_MAX_OUTPUT - output ||
+		    fwrite(buf, 1, (size_t)n, out) != (size_t)n) goto done;
+		output += (uint64_t)n;
+	}
+	if (fclose(out) != 0) { out = NULL; goto done; }
+	out = NULL;
+	/* Reuse the production parser to reject malformed downloads before commit. */
+	strlcpy(oldpath, asn_mode, sizeof(oldpath));
+	strlcpy(asn_mode, tmppath, sizeof(asn_mode));
+	asn_clear();
+	if (asn_load() == -1) { strlcpy(asn_mode, oldpath, sizeof(asn_mode)); asn_clear(); goto done; }
+	asn_clear();
+	strlcpy(asn_mode, oldpath, sizeof(asn_mode));
+	if (rename(tmppath, asn_mode) == -1) goto done;
+	rc = 0;
+done:
+	if (curl != NULL) curl_easy_cleanup(curl);
+	if (dl.f != NULL) fclose(dl.f);
+	if (gz != NULL) gzclose(gz);
+	if (out != NULL) fclose(out);
+	unlink(gzpath);
+	if (rc != 0) { unlink(tmppath); fprintf(stderr, "ntpgeo: ASN update failed; using existing database if available\n"); }
+	if (lockfd != -1) { flock(lockfd, LOCK_UN); close(lockfd); }
+	return rc;
+}
+
+static int
+asn_load(void)
+{
+	FILE *f;
+	char line[4096];
+	struct asn_range r;
+	size_t line_no = 0;
+
+	if (strcmp(asn_mode, "off") == 0)
+		return 0;
+	asn_malformed_rows = 0;
+	asn_unrouted_rows = 0;
+	asn_clear();
+	f = fopen(asn_mode, "r");
+	if (f == NULL) {
+		fprintf(stderr, "ntpgeo: unable to open ASN database %s: %s\n",
+		    asn_mode, strerror(errno));
+		return -1;
+	}
+	while (fgets(line, sizeof(line), f) != NULL) {
+		char *a, *n, *cc, *org, *save;
+		char *fields[6];
+		int nf = 0, family;
+		unsigned char start[16], end[16];
+		unsigned long number;
+		line_no++;
+		if (strchr(line, '\n') == NULL && !feof(f)) {
+			asn_malformed_rows++;
+			while (fgets(line, sizeof(line), f) != NULL && strchr(line, '\n') == NULL)
+				;
+			continue;
+		}
+		a = line;
+		while (nf < 6 && (fields[nf] = strsep(&a, "\t\n\r")) != NULL)
+			nf++;
+		if (nf != 5 && nf != 6) { asn_malformed_rows++; continue; }
+		n = fields[2]; cc = fields[3]; org = fields[4];
+		family = strchr(fields[0], ':') != NULL ? AF_INET6 : AF_INET;
+		if (inet_pton(family, fields[0], start) != 1 ||
+		    inet_pton(family, fields[1], end) != 1 ||
+		    memcmp(start, end, family == AF_INET ? 4 : 16) > 0) {
+			asn_malformed_rows++; continue;
+		}
+		save = NULL;
+		errno = 0; number = strtoul(n, &save, 10);
+		if (errno == ERANGE || save == n || *save != '\0' || number > UINT32_MAX ||
+		    strlen(org) >= ASN_ORG_LEN ||
+		    (number != 0 && strlen(cc) != 2) ||
+		    (number == 0 && strcmp(cc, "None") != 0 && strlen(cc) != 2)) {
+			asn_malformed_rows++; continue;
+		}
+		if (number == 0)
+			asn_unrouted_rows++;
+		memset(&r, 0, sizeof(r)); r.family = family;
+		memcpy(r.start, start, family == AF_INET ? 4 : 16);
+		memcpy(r.end, end, family == AF_INET ? 4 : 16);
+		r.asn = (uint32_t)number;
+		if (number == 0 && strcmp(cc, "None") == 0)
+			strlcpy(r.country, "??", sizeof(r.country));
+		else {
+			r.country[0] = toupper((unsigned char)cc[0]);
+			r.country[1] = toupper((unsigned char)cc[1]);
+		}
+		strlcpy(r.org, org, sizeof(r.org));
+		if (asn_range_count == asn_range_capacity) {
+			size_t new_capacity;
+
+			if (asn_range_capacity == 0)
+				new_capacity = INITIAL_ASN_RANGE_CAPACITY;
+			else {
+				if (asn_range_capacity > SIZE_MAX / 2) {
+					fprintf(stderr, "ntpgeo: unable to allocate ASN database\n");
+					fclose(f); return -1;
+				}
+				new_capacity = asn_range_capacity * 2;
+			}
+			if (new_capacity > SIZE_MAX / sizeof(*asn_ranges)) {
+				fprintf(stderr, "ntpgeo: unable to allocate ASN database\n");
+				fclose(f); return -1;
+			}
+			struct asn_range *v = realloc(asn_ranges,
+			    new_capacity * sizeof(*asn_ranges));
+			if (v == NULL) {
+				fprintf(stderr, "ntpgeo: unable to allocate ASN database\n");
+				fclose(f); return -1;
+			}
+			asn_ranges = v;
+			asn_range_capacity = new_capacity;
+		}
+		asn_ranges[asn_range_count++] = r;
+	}
+	fclose(f);
+	if (asn_range_count == 0) {
+		fprintf(stderr,
+		    "ntpgeo: ASN database %s contains no valid ranges "
+		    "(empty or malformed-only)\n", asn_mode);
+		return -1;
+	}
+	qsort(asn_ranges, asn_range_count, sizeof(*asn_ranges), asn_range_cmp);
+	fprintf(stderr, "ntpgeo: loaded ASN database %s ranges=%llu unrouted=%llu malformed=%llu\n",
+	    asn_mode, (unsigned long long)asn_range_count,
+	    (unsigned long long)asn_unrouted_rows,
+	    (unsigned long long)asn_malformed_rows);
+	(void)line_no;
+	return 0;
+}
+
+static const struct asn_range *
+asn_lookup(const struct sockaddr *sa)
+{
+	unsigned char address[16] = {0};
+	int family = sa->sa_family, width = family == AF_INET ? 4 : 16;
+	ssize_t lo = 0, hi = (ssize_t)asn_range_count - 1, best = -1;
+	if (family == AF_INET) memcpy(address, &((const struct sockaddr_in *)sa)->sin_addr, 4);
+	else if (family == AF_INET6) memcpy(address, &((const struct sockaddr_in6 *)sa)->sin6_addr, 16);
+	else return NULL;
+	while (lo <= hi) {
+		ssize_t mid = lo + (hi - lo) / 2;
+		const struct asn_range *r = &asn_ranges[mid];
+		if (r->family < family) { lo = mid + 1; continue; }
+		if (r->family > family) { hi = mid - 1; continue; }
+		if (memcmp(r->start, address, width) <= 0) { best = mid; lo = mid + 1; }
+		else hi = mid - 1;
+	}
+	if (best >= 0 && memcmp(address, asn_ranges[best].end, width) <= 0)
+		return &asn_ranges[best];
+	return NULL;
+}
+
+static void
+track_source(const struct sockaddr *sa, const char *country, time_t seen)
+{
+	struct live_source *src;
+	const void *address;
+	size_t address_len;
+	char text[INET6_ADDRSTRLEN];
+	uint64_t hash;
+
+	if (sa->sa_family == AF_INET) {
+		address = &((const struct sockaddr_in *)sa)->sin_addr;
+		address_len = sizeof(struct in_addr);
+		if (inet_ntop(AF_INET, address, text, sizeof(text)) == NULL)
+			return;
+	} else if (sa->sa_family == AF_INET6) {
+		address = &((const struct sockaddr_in6 *)sa)->sin6_addr;
+		address_len = sizeof(struct in6_addr);
+		if (inet_ntop(AF_INET6, address, text, sizeof(text)) == NULL)
+			return;
+	} else
+		return;
+
+	hash = live_source_hash(sa->sa_family, address, address_len);
+	src = live_source_lookup(sa->sa_family, address, address_len, hash);
+	if (src == NULL) {
+		if (live_source_ensure_capacity() == -1) {
+			source_tracking_alloc_failures++;
+			if (source_tracking_alloc_failures == 1)
+				fprintf(stderr, "ntpgeo: unable to grow live source table: %s\n",
+				    strerror(errno));
+			return;
+		}
+		src = live_source_lookup(sa->sa_family, address, address_len, hash);
+		if (src == NULL) {
+			size_t index = (size_t)hash & (live_source_capacity - 1);
+			while (live_sources[index].used)
+				index = (index + 1) & (live_source_capacity - 1);
+			src = &live_sources[index];
+			memset(src, 0, sizeof(*src));
+			src->used = 1;
+			src->family = sa->sa_family;
+			if (sa->sa_family == AF_INET)
+				memcpy(&src->addr4, address, sizeof(src->addr4));
+			else
+				memcpy(&src->addr6, address, sizeof(src->addr6));
+			strlcpy(src->text, text, sizeof(src->text));
+			strlcpy(src->country, country, sizeof(src->country));
+			src->first_seen = seen;
+			live_source_count++;
+			if (strcmp(asn_mode, "off") != 0) {
+				const struct asn_range *range = asn_lookup(sa);
+				if (range != NULL) {
+					src->asn = range->asn;
+					strlcpy(src->asn_org, range->org, sizeof(src->asn_org));
+					if (src->asn != 0 && live_asn_count == live_asn_capacity) {
+						size_t cap = live_asn_capacity == 0 ? 64 : live_asn_capacity * 2;
+						struct live_asn *v = realloc(live_asns, cap * sizeof(*v));
+						if (v == NULL) { asn_tracking_alloc_failures++; src->asn = 0; }
+						else { live_asns = v; live_asn_capacity = cap; }
+					}
+					if (src->asn != 0) {
+						struct live_asn *asn = NULL;
+						for (size_t i = 0; i < live_asn_count; i++)
+							if (live_asns[i].asn == src->asn) { asn = &live_asns[i]; break; }
+						if (asn == NULL) {
+							asn = &live_asns[live_asn_count++]; memset(asn, 0, sizeof(*asn));
+							asn->asn = src->asn; strlcpy(asn->org, src->asn_org, sizeof(asn->org));
+						}
+						asn->sources++;
+					}
+				}
+				if (src->asn == 0) asn_unknown++;
+			}
+		}
+	}
+	src->packets++;
+	src->last_seen = seen;
+	if (src->asn != 0) {
+		for (size_t i = 0; i < live_asn_count; i++)
+			if (live_asns[i].asn == src->asn) {
+				live_asns[i].packets++;
+				break;
+			}
+	}
+}
+
 static int
 account_packet(const struct sockaddr *sa)
 {
@@ -666,7 +1209,9 @@ if (family == AF_INET)
         live_mem[slot].v4++;
 else
         live_mem[slot].v6++;
-packets_accounted++;
+ if (live_mode)
+         track_source(sa, country, time(NULL));
+ packets_accounted++;
 last_accounted_packet = time(NULL);
 last_accounted_minute = mem_minute;
 return 0;
@@ -707,6 +1252,8 @@ parse_ipv4(const u_char *p, size_t len)
 	if (ntohs(dport) != 123)
 		return 0;
 	packets_ntp++;
+	parse_ntp_header(p + ihl + sizeof(struct udphdr),
+	    udplen - sizeof(struct udphdr));
 	last_parsed_packet = time(NULL);
 	last_parsed_minute = now_minute();
 
@@ -779,6 +1326,8 @@ parse_ipv6(const u_char *p, size_t len)
 	if (ntohs(dport) != 123)
 		return 0;
 	packets_ntp++;
+	parse_ntp_header(p + off + sizeof(struct udphdr),
+	    udplen - sizeof(struct udphdr));
 	last_parsed_packet = time(NULL);
 	last_parsed_minute = now_minute();
 
@@ -988,14 +1537,26 @@ capture_close(void)
 		pcap_close(pcap_handle);
 	}
 	pcap_handle = NULL;
+	free(live_sources);
+	live_sources = NULL;
+	live_source_capacity = 0;
+	live_source_count = 0;
+	free(live_asns);
+	live_asns = NULL;
+	live_asn_capacity = 0;
+	live_asn_count = 0;
+	free(asn_ranges);
+	asn_ranges = NULL;
+	asn_range_count = 0;
+	asn_range_capacity = 0;
 }
-
 
 static void print_live_countries(uint64_t *, time_t *, uint32_t *, time_t *);
 
 static int
 run_capture(int live)
 {
+        live_mode = live;
         time_t last_report = 0;
         time_t rate_time = 0;
         uint64_t rate_total = 0;
@@ -1004,32 +1565,38 @@ run_capture(int live)
 		time_t last_stats = 0;
 		int fatal = 0;
 
-        if (db_open() == -1)
-                return 1;
-        if (geoip_open() == -1) {
-                db_close();
-                return 1;
-        }
-	if (capture_open() == -1) {
-                geoip_close();
-                db_close();
-                return 1;
-        }
-	if (apply_sandbox(1) == -1) {
-		capture_close();
-		geoip_close();
-		db_close();
-		return 1;
-	}
-
-        last_flush = (uint64_t)time(NULL);
+		fprintf(stderr, "ntpgeo: opening SQLite database\n");
+		if (db_open() == -1)
+			return 1;
+		fprintf(stderr, "ntpgeo: opening GeoIP database\n");
+		if (geoip_open() == -1) {
+			db_close();
+			return 1;
+		}
+		fprintf(stderr, "ntpgeo: checking/updating ASN database\n");
+		(void)asn_provision();
+		fprintf(stderr, "ntpgeo: loading ASN ranges\n");
+		if (asn_load() == -1) {
+			geoip_close(); db_close(); return 1;
+		}
+		fprintf(stderr, "ntpgeo: opening packet capture\n");
+		if (capture_open() == -1) {
+			geoip_close();
+			db_close();
+			return 1;
+		}
+		last_flush = (uint64_t)time(NULL);
 		mem_minute = now_minute();
-        live_start = time(NULL);
-		fprintf(stderr,
-		    "ntpgeo: started pid=%ld iface=%s database=%s wall_minute=%llu\n",
-		    (long)getpid(), iface_name, db_path,
-		    (unsigned long long)now_minute());
-        fprintf(stderr, "ntpgeo: running; press Ctrl-C to stop\n");
+		live_start = time(NULL);
+		fprintf(stderr, "ntpgeo: applying sandbox\n");
+		if (apply_sandbox(1) == -1) {
+			capture_close();
+			geoip_close();
+			db_close();
+			return 1;
+		}
+		fprintf(stderr, "ntpgeo: startup complete; starting capture in 1 second\n");
+		sleep(1);
 
         while (!stop_requested) {
                 int rc = pcap_dispatch(pcap_handle, -1, packet_cb, NULL);
@@ -1126,11 +1693,37 @@ cmp_row_desc(const void *a, const void *b)
 	return strcmp(ra->country, rb->country);
 }
 
+static int
+cmp_source_desc(const void *a, const void *b)
+{
+	const struct live_source *const *sa = a, *const *sb = b;
+	if ((*sa)->packets < (*sb)->packets)
+		return 1;
+	if ((*sa)->packets > (*sb)->packets)
+		return -1;
+	return strcmp((*sa)->text, (*sb)->text);
+}
+
+static int
+cmp_asn_desc(const void *a, const void *b)
+{
+	const struct live_asn *const *aa = a, *const *bb = b;
+	if ((*aa)->packets < (*bb)->packets)
+		return 1;
+	if ((*aa)->packets > (*bb)->packets)
+		return -1;
+	return (*aa)->asn > (*bb)->asn ? 1 : (*aa)->asn < (*bb)->asn ? -1 : 0;
+}
+
 static void
 print_live_countries(uint64_t *last_total, time_t *last_time, uint32_t *last_bpf_drop, time_t *bpf_drop_time)
 {
-        struct row rows[NCOUNTRY];
-        int nrows = 0;
+	struct row rows[NCOUNTRY];
+	const struct live_source *sources[TOP_LIVE_SOURCES];
+	const struct live_asn *asns[TOP_LIVE_ASNS];
+	int nrows = 0;
+	int nsources = 0;
+	int nasns = 0;
         uint64_t total = 0;
         uint64_t live_v4 = 0;
         uint64_t live_v6 = 0;
@@ -1140,6 +1733,7 @@ print_live_countries(uint64_t *last_total, time_t *last_time, uint32_t *last_bpf
 		double bpf_drop_pct = 0.0;
         double instant_rate = 0.0;
         time_t now = time(NULL);
+
 
         for (int i = 0; i < NCOUNTRY; i++) {
                 if (live_mem[i].total == 0)
@@ -1154,13 +1748,24 @@ print_live_countries(uint64_t *last_total, time_t *last_time, uint32_t *last_bpf
                 nrows++;
         }
 
-        if (total == 0) {
-                printf("\033[H\033[J");
-                printf("NTP REQUEST ORIGINS - LIVE\n\n");
-                printf("Waiting for NTP requests...\n");
-                fflush(stdout);
-                return;
-        }
+	for (size_t i = 0; i < live_source_capacity; i++) {
+		const struct live_source *src = &live_sources[i];
+		if (!src->used)
+			continue;
+		if (nsources < TOP_LIVE_SOURCES)
+			sources[nsources++] = src;
+		else if (cmp_source_desc(&src, &sources[nsources - 1]) < 0)
+			sources[nsources - 1] = src;
+		qsort(sources, (size_t)nsources, sizeof(sources[0]), cmp_source_desc);
+	}
+	for (size_t i = 0; i < live_asn_count; i++) {
+		const struct live_asn *asn = &live_asns[i];
+		if (nasns < TOP_LIVE_ASNS)
+			asns[nasns++] = asn;
+		else if (cmp_asn_desc(&asn, &asns[nasns - 1]) < 0)
+			asns[nasns - 1] = asn;
+		qsort(asns, (size_t)nasns, sizeof(asns[0]), cmp_asn_desc);
+	}
 
         for (int i = 0; i < nrows; i++)
                 rows[i].pct = ((double)rows[i].count * 100.0) /
@@ -1183,6 +1788,9 @@ print_live_countries(uint64_t *last_total, time_t *last_time, uint32_t *last_bpf
                 if (pcap_stats(pcap_handle, &ps) == 0) {
                         bpf_recv = ps.ps_recv;
                         bpf_drop = ps.ps_drop;
+                        if ((uint64_t)bpf_recv + bpf_drop != 0)
+                                bpf_drop_pct = (double)bpf_drop * 100.0 /
+                                    (double)((uint64_t)bpf_recv + bpf_drop);
 if (*bpf_drop_time != 0 &&
     now > *bpf_drop_time &&
     bpf_drop >= *last_bpf_drop) {
@@ -1197,7 +1805,8 @@ bpf_drop_rate =
         }
 
         printf("\033[H\033[J");
-        printf("NTP REQUEST ORIGINS - LIVE\n\n");
+	if (total == 0)
+		printf("Waiting for NTP requests...\n\n");
 
         printf("Requests: %llu",
             (unsigned long long)total);
@@ -1229,27 +1838,114 @@ bpf_drop_rate =
                     rows[i].pct);
         }
 
-        printf("\n");
-        printf("IPv4 requests:    %llu\n",
+	printf("\nTraffic/source summary\n");
+	printf("%-32s %s\n", "Statistic", "Value");
+	printf("%-32s %s\n", "--------------------------------", "----------------");
+	printf("%-32s %llu\n", "IPv4 requests",
             (unsigned long long)live_v4);
-        printf("IPv6 requests:    %llu\n",
+	printf("%-32s %llu\n", "IPv6 requests",
             (unsigned long long)live_v6);
-        printf("GeoIP unknown:    %llu\n",
+	printf("%-32s %llu\n", "GeoIP unknown",
             (unsigned long long)live_unknown);
+	printf("%-32s %llu\n", "Unique sources", (unsigned long long)live_source_count);
+	printf("%-32s %llu\n", "Source allocation failures",
+            (unsigned long long)source_tracking_alloc_failures);
+	printf("%-32s %llu\n", "ASN unknown sources", (unsigned long long)asn_unknown);
+	printf("%-32s %llu\n", "ASN allocation failures",
+            (unsigned long long)asn_tracking_alloc_failures);
+	printf("%-32s %llu\n", "ASN malformed database rows",
+            (unsigned long long)asn_malformed_rows);
+	printf("%-32s %llu\n", "ASN unrouted database rows",
+            (unsigned long long)asn_unrouted_rows);
 
-        printf("\n");
-        printf("Packets seen:      %llu\n",
+	printf("\nTop ASNs:\n");
+	printf("%-4s %-12s %12s %9s %12s %s\n", "Rank", "ASN", "Sources",
+	    "Packets", "Share", "Organization");
+	for (int i = 0; i < nasns; i++)
+		printf("%-4d %-12u %12llu %9llu %11.2f%% %s\n", i + 1,
+		    asns[i]->asn, (unsigned long long)asns[i]->sources,
+		    (unsigned long long)asns[i]->packets,
+		    total == 0 ? 0.0 : (double)asns[i]->packets * 100.0 /
+		    (double)total, asns[i]->org[0] ? asns[i]->org : "unknown");
+
+	printf("\nTop source addresses:\n");
+	printf("%-4s %-40s %12s %12s %9s %-7s %19s %19s\n", "Rank", "Source",
+	    "ASN", "Packets", "Share", "Country", "First seen", "Last seen");
+	for (int i = 0; i < nsources && i < 15; i++) {
+		char asn[16], first_seen[32], last_seen[32];
+		struct tm tm_seen;
+		if (sources[i]->asn != 0)
+			snprintf(asn, sizeof(asn), "%u", sources[i]->asn);
+		else
+			strlcpy(asn, "unknown", sizeof(asn));
+		if (localtime_r(&sources[i]->first_seen, &tm_seen) != NULL)
+			strftime(first_seen, sizeof(first_seen), "%Y-%m-%d %H:%M:%S", &tm_seen);
+		else
+			strlcpy(first_seen, "unknown", sizeof(first_seen));
+		if (localtime_r(&sources[i]->last_seen, &tm_seen) != NULL)
+			strftime(last_seen, sizeof(last_seen), "%Y-%m-%d %H:%M:%S", &tm_seen);
+		else
+			strlcpy(last_seen, "unknown", sizeof(last_seen));
+		printf("%-4d %-40s %12s %12llu %8.2f%% %-7s %19s %19s\n", i + 1,
+		    sources[i]->text, asn, (unsigned long long)sources[i]->packets,
+		    total == 0 ? 0.0 : (double)sources[i]->packets * 100.0 /
+		    (double)total, sources[i]->country, first_seen, last_seen);
+	}
+
+	printf("\nNTP summary\n");
+	printf("%-32s %s\n", "Statistic", "Value");
+	printf("%-32s %s\n", "--------------------------------", "----------------");
+	{
+		char versions[256] = "", modes[256] = "", strata[512] = "";
+		size_t used;
+
+		for (int i = 1; i < NTP_VERSION_MAX; i++)
+			if (ntp_versions[i] != 0) {
+				used = strlen(versions);
+				snprintf(versions + used, sizeof(versions) - used,
+				    "%sv%d=%llu", used ? " " : "", i,
+				    (unsigned long long)ntp_versions[i]);
+			}
+		for (int i = 1; i < NTP_MODE_MAX; i++)
+			if (ntp_modes[i] != 0) {
+				used = strlen(modes);
+				snprintf(modes + used, sizeof(modes) - used,
+				    "%sm%d=%llu", used ? " " : "", i,
+				    (unsigned long long)ntp_modes[i]);
+			}
+		for (int i = 0; i <= 16; i++)
+			if (ntp_strata[i] != 0) {
+				used = strlen(strata);
+				snprintf(strata + used, sizeof(strata) - used,
+				    "%ss%d=%llu", used ? " " : "", i,
+				    (unsigned long long)ntp_strata[i]);
+			}
+		if (versions[0] == '\0') strlcpy(versions, "none", sizeof(versions));
+		if (modes[0] == '\0') strlcpy(modes, "none", sizeof(modes));
+		if (strata[0] == '\0') strlcpy(strata, "none", sizeof(strata));
+		printf("%-32s %s\n", "Versions", versions);
+		printf("%-32s %s\n", "Modes", modes);
+		printf("%-32s %s\n", "Strata", strata);
+	}
+
+	printf("%-32s %llu\n", "Packets seen",
             (unsigned long long)packets_seen);
-        printf("NTP packets:       %llu\n",
+	printf("%-32s %llu\n", "NTP packets",
             (unsigned long long)packets_ntp);
-        printf("Malformed:         %llu\n",
+	printf("%-32s %llu\n", "Malformed",
             (unsigned long long)packets_malformed);
+	printf("%-32s %llu\n", "NTP truncated",
+            (unsigned long long)ntp_truncated);
+	printf("%-32s %llu\n", "NTP invalid",
+            (unsigned long long)ntp_invalid);
 
-        printf("\n");
-        printf("BPF ps_recv:       %u\n", bpf_recv);
-        printf("BPF ps_drop:       %u\n", bpf_drop);
-		printf("BPF drop rate:     %8.2f/sec\n", bpf_drop_rate);
-		printf("BPF drop pct:      %8.4f%%\n", bpf_drop_pct);
+	printf("\nCapture health\n");
+	printf("%-32s %s\n", "Statistic", "Value");
+	printf("%-32s %s\n", "--------------------------------", "----------------");
+	printf("%-32s %u\n", "BPF ps_recv", bpf_recv);
+	printf("%-32s %u\n", "BPF ps_drop", bpf_drop);
+	printf("%-32s %.2f/sec\n", "BPF drop rate", bpf_drop_rate);
+	printf("%-32s %.4f%%\n", "BPF drop pct", bpf_drop_pct);
 
         fflush(stdout);
 }
@@ -2301,7 +2997,7 @@ main(int argc, char **argv)
 	cmd = argv[1];
 
 	optind = 2;
-	while ((ch = getopt(argc, argv, "i:r:d:g:s:n:vV")) != -1) {
+	while ((ch = getopt(argc, argv, "i:r:d:g:a:u:Us:n:vV")) != -1) {
 		switch (ch) {
 		case 'i':
 			iface_option_seen = 1;
@@ -2334,6 +3030,29 @@ main(int argc, char **argv)
 				fprintf(stderr, "ntpgeo: GeoIP path too long\n");
 				return 1;
 			}
+			break;
+		case 'a':
+			asn_option_seen = 1;
+			if (validate_path(optarg, "ASN database") == -1 ||
+			    (optarg != NULL && strcmp(optarg, "off") != 0 &&
+			    strlcpy(asn_mode, optarg, sizeof(asn_mode)) >= sizeof(asn_mode))) {
+				fprintf(stderr, "ntpgeo: ASN mode must be a TSV path or off\n");
+				return 1;
+			}
+			if (strcmp(optarg, "off") == 0)
+				strlcpy(asn_mode, optarg, sizeof(asn_mode));
+			break;
+		case 'U':
+			asn_force_update = 1;
+			asn_update_option_seen = 1;
+			break;
+		case 'u':
+			asn_update_option_seen = 1;
+			if (*optarg == '\0' || strlen(optarg) >= sizeof(asn_url)) {
+				fprintf(stderr, "ntpgeo: invalid ASN update URL\n");
+				return 1;
+			}
+			strlcpy(asn_url, optarg, sizeof(asn_url));
 			break;
 	case 's':
 		if (parse_positive(optarg, &hours, "hours") == -1)
@@ -2379,6 +3098,10 @@ main(int argc, char **argv)
 		sigaction(SIGTERM, &sa, NULL);
 		return run_capture(strcmp(cmd, "live") == 0);
 	}
+	if (asn_option_seen || asn_update_option_seen) {
+		fprintf(stderr, "ntpgeo: -a applies only to capture and live\n");
+		return 1;
+	}
 
 	if (strcmp(cmd, "top") == 0)
 		if (optind != argc) {
@@ -2406,7 +3129,8 @@ main(int argc, char **argv)
 		return report_country(argv[optind]);
 	}
 	if (strcmp(cmd, "rate") == 0) {
-		if (optind != argc || iface_option_seen || refresh_option_seen) {
+		if (optind != argc || iface_option_seen || refresh_option_seen ||
+		    asn_option_seen || asn_update_option_seen) {
 			usage(stderr);
 			return 1;
 		}

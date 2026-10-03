@@ -3,7 +3,8 @@
 set -eu
 prog=$1
 db=$(mktemp "${TMPDIR:-/tmp}/ntpgeo-test.XXXXXX")
-trap 'rm -f "$db" "$db-wal" "$db-shm"' EXIT HUP INT TERM
+asn=$(mktemp "${TMPDIR:-/tmp}/ntpgeo-asn.XXXXXX")
+trap 'rm -f "$db" "$db-wal" "$db-shm" "$asn"' EXIT HUP INT TERM
 
 test "$("$prog" -V 2>/dev/null)" = "ntpgeo 0.2.0"
 if "$prog" rate -s nope >/dev/null 2>&1; then
@@ -12,6 +13,27 @@ if "$prog" rate -s nope >/dev/null 2>&1; then
 fi
 if "$prog" live -r 0 >/dev/null 2>&1; then
 	echo "zero refresh accepted" >&2
+	exit 1
+fi
+if "$prog" live -a /no/such/ip2asn.tsv >/dev/null 2>&1; then
+	echo "invalid ASN database path accepted" >&2
+	exit 1
+fi
+if "$prog" top -a "$asn" >/dev/null 2>&1; then
+	echo "ASN option accepted for report mode" >&2
+	exit 1
+fi
+if "$prog" top -U >/dev/null 2>&1; then
+	echo "ASN update option accepted for report mode" >&2
+	exit 1
+fi
+if "$prog" top -u https://example.invalid/ip2asn.tsv.gz >/dev/null 2>&1; then
+	echo "ASN URL option accepted for report mode" >&2
+	exit 1
+fi
+printf '192.0.2.0\t192.0.2.255\t64500\tZZ\tTest ASN\n' >"$asn"
+if "$prog" live -a "$asn" >/dev/null 2>&1; then
+	echo "unavailable capture accepted" >&2
 	exit 1
 fi
 if "$prog" status -d '' >/dev/null 2>&1; then

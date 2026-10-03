@@ -9,6 +9,8 @@ Requires:
 - libpcap
 - libmaxminddb
 - SQLite3
+- libcurl
+- zlib
 - MaxMind GeoLite2 Country MMDB
 
 On OpenBSD, install the required packages/ports as appropriate for your system.
@@ -68,6 +70,37 @@ time-range information.
 
 `rate` uses `minute_stats` for minute coverage. An incomplete interval reports unavailable average and peak-derived rates rather than treating missing minutes as zero traffic. A missing marker means that the collector did not durably report that minute; it does not prove that traffic was zero.
 
+`live` keeps an exact, dynamically growing in-memory hash table of distinct
+IPv4/IPv6 source addresses. Its display includes the total unique-source count,
+the busiest source addresses with ASN (or `unknown`), packet shares, GeoIP country
+and first/last-seen
+times, family totals, NTP version/mode/stratum summaries, and malformed and
+unknown-country counters. Source data is not written to SQLite. If the process
+cannot allocate or rehash the table, new sources cannot be retained; the display
+reports those allocation failures explicitly, while normal operation has no
+fixed source-count limit.
+
+Live mode looks up each new source in an IPtoASN combined TSV database and
+prints the top 15 ASNs with source counts, packets, share, and organization.
+The default is `/var/db/GeoIP/ip2asn-combined.tsv`. When that default file is
+missing or older than 24 hours, ntpgeo downloads and validates
+`https://iptoasn.com/data/ip2asn-combined.tsv.gz`, then atomically replaces it.
+Use `-U` to force an update or `-u URL` to select the download URL. Updates use
+HTTPS verification, bounded time/decompression/output sizes, and an exclusive
+lock; a failed update leaves an existing valid file untouched. `-a PATH`
+selects a local database and disables automatic updates; `-a off` disables ASN
+lookups. Rows with ASN 0, country `None`, and organization `Not routed` are
+valid unrouted ranges; their stored country is `??` and they are reported
+separately. Malformed rows are skipped with their own diagnostic counter. A
+missing database remains fatal when ASN mode is enabled. Lookups use sorted in-memory
+IPv4/IPv6 ranges and do not perform DNS or worker-thread I/O.
+
+Capture and live startup report each preparation stage on stderr, then print
+`startup complete; starting capture in 1 second` before entering the capture
+loop. Live `Traffic/source summary`, `NTP summary`, and `Capture health`
+sections use explicit `Statistic` and `Value` columns; the top tables are
+unchanged.
+
 ## Notes
 
 The reported country is the MaxMind country associated with the observed source IP. It is not proof of physical client location, and spoofed UDP source addresses are possible.
@@ -76,6 +109,8 @@ Capture diagnostics on stderr periodically report libpcap/BPF received and dropp
 
 On OpenBSD, capture and report modes lock their filesystem view with
 `unveil(2)` after initialization and apply mode-specific `pledge(2)` promises.
-The database directory must be writable by the runtime account; the GeoIP file
-is opened read-only. Capture currently requires the account running the program
-to have access to the BPF device.
+The database directory must be writable by the runtime account. Automatic ASN
+provisioning additionally requires libcurl and zlib and write access to the
+default ASN database directory. Capture requires
+the account running the program to have access to the BPF device and read access
+to the ASN TSV when ASN mode is enabled.

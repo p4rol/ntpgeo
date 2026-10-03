@@ -5,7 +5,7 @@ CFLAGS+=	-Wall -Wextra -O2
 CFLAGS+=	-Wshadow -Wconversion -Wpointer-arith -Wstrict-prototypes
 CFLAGS+=	-I/usr/local/include
 
-LDADD+=		-L/usr/local/lib -lpcap -lmaxminddb -lsqlite3
+LDADD+=		-L/usr/local/lib -lpcap -lmaxminddb -lsqlite3 -lcurl -lz
 
 MAN=		ntpgeo.1
 
