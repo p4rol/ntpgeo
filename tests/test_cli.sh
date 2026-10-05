@@ -15,6 +15,18 @@ if "$prog" live -r 0 >/dev/null 2>&1; then
 	echo "zero refresh accepted" >&2
 	exit 1
 fi
+if "$prog" live -b 0 >/dev/null 2>&1; then
+	echo "zero BPF buffer accepted" >&2
+	exit 1
+fi
+if "$prog" live -b 16X >/dev/null 2>&1; then
+	echo "invalid BPF buffer suffix accepted" >&2
+	exit 1
+fi
+if "$prog" top -o plain >/dev/null 2>&1; then
+	echo "output option accepted for report mode" >&2
+	exit 1
+fi
 if "$prog" live -a /no/such/ip2asn.tsv >/dev/null 2>&1; then
 	echo "invalid ASN database path accepted" >&2
 	exit 1

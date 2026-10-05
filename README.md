@@ -49,6 +49,10 @@ udp dst port 123
 
 The program keeps counters in memory and flushes them to SQLite every 10 seconds. Historical data is stored as UTC-minute/country/family buckets and retained for seven days. Capture also records authoritative collector minute markers in `minute_stats` in the same transaction; existing historical gaps are not backfilled.
 
+Capture accepts `-b SIZE` to set the libpcap/BPF buffer before activation. Sizes
+are bytes or use a `K`, `M`, or `G` suffix; the default is 16 MiB. Dispatch is
+bounded to keep flushing and live rendering responsive.
+
 ## Reports
 
 ```sh
@@ -99,16 +103,30 @@ Capture and live startup report each preparation stage on stderr, then print
 `startup complete; starting capture in 1 second` before entering the capture
 loop. Live `Traffic/source summary`, `NTP summary`, and `Capture health`
 sections use explicit `Statistic` and `Value` columns; the top tables are
-unchanged.
+adaptive to terminal width and height.
+
+Live output accepts `-o auto|compact|full|plain` (default `auto`). Auto uses a
+terminal layout when stdout is a terminal and plain output otherwise. Terminal
+width is read with `TIOCGWINSZ`; window changes are handled safely. Compact
+layouts show fewer top rows, while wide terminals place the ASN and source
+tables side by side. Top source and ASN rows are cached and refreshed less
+often than scalar counters.
 
 ## Notes
 
 The reported country is the MaxMind country associated with the observed source IP. It is not proof of physical client location, and spoofed UDP source addresses are possible.
 
-Capture diagnostics on stderr periodically report libpcap/BPF received and dropped packet counts, parsed NTP packets, accounted packets, active minute, flush/rollover results, and the last parsed/accounted packet timestamps. A final snapshot is printed at shutdown. These values should be correlated before treating historical counters as lossless; a missing minute is not proof of zero traffic.
+Capture diagnostics on stderr periodically report libpcap/BPF received and
+dropped packet counts, cumulative and interval BPF drops, parsed NTP packets,
+accounted packets, active minute, flush/rollover results, and the last
+parsed/accounted packet timestamps. A final snapshot is printed at shutdown.
+These values should be correlated before treating historical counters as
+lossless; a missing minute is not proof of zero traffic.
 
 On OpenBSD, capture and report modes lock their filesystem view with
 `unveil(2)` after initialization and apply mode-specific `pledge(2)` promises.
+Live additionally promises `tty` so it can query terminal dimensions; non-live
+capture and report modes omit that promise.
 The database directory must be writable by the runtime account. Automatic ASN
 provisioning additionally requires libcurl and zlib and write access to the
 default ASN database directory. Capture requires

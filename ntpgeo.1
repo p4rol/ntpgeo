@@ -11,6 +11,7 @@
 .Op Fl d Ar database
 .Op Fl g Ar geoip
 .Op Fl a Ar mode
+.Op Fl b Ar size
 .Op Fl v
 .Nm
 .Cm live
@@ -19,6 +20,8 @@
 .Op Fl d Ar database
 .Op Fl g Ar geoip
 .Op Fl a Ar mode
+.Op Fl b Ar size
+.Op Fl o Ar mode
 .Op Fl v
 .Nm
 .Cm top
@@ -133,7 +136,11 @@ available, startup fails. Rows with ASN 0, country Dq None , and organization
 Dq Not routed are valid unrouted ranges. Their stored country is Dq ?? and they
 are counted separately; malformed rows are skipped and counted.
 .It Fl U
-Force an update of the default ASN database before capture starts.
+ Force an update of the default ASN database before capture starts.
+.It Fl b Ar size
+Set the libpcap/BPF capture buffer before activation.  The value is a positive
+byte count and may use a binary K, M, or G suffix.  The default is 16 MiB.
+Packet dispatch is bounded so periodic accounting remains responsive.
 .It Fl u Ar url
 Use a different URL for automatic updates of the default ASN database. HTTPS
 certificate and host verification are enabled.
@@ -153,7 +160,13 @@ Set the
 .Cm live
 display refresh interval to a positive number of seconds.  The default is 2.
 .It Fl s Ar hours
-Select a reporting interval.  Valid values are 1, 6, 12, 24, 48, and 72.
+ Select a reporting interval.  Valid values are 1, 6, 12, 24, 48, and 72.
+.It Fl o Ar mode
+Select the live terminal layout: Dq auto , Dq compact , Dq full , or Dq plain .
+The default is Dq auto , which uses plain output when standard output is not a
+terminal.  Terminal size is read with TIOCGWINSZ and SIGWINCH is handled
+without performing unsafe work in the signal handler.  Compact layouts reduce
+the top-row count; wide layouts place top ASN and source tables side by side.
 .It Fl v
 Enable verbose capture diagnostics.
 .It Fl V
@@ -196,6 +209,9 @@ and apply mode-specific
 .Xr pledge 2
 promises.  Capture needs BPF access, read access to the GeoIP and ASN files when
 ASN mode is enabled;
+live additionally promises
+.Dq tty
+to query terminal dimensions, while non-live capture omits it;
 reporting modes need access to the database directory.  The database
 directory must be writable by the runtime account.
 .Sh EXIT STATUS

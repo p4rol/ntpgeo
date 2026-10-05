@@ -27,6 +27,7 @@
 #include <sys/stat.h>
 #include <sys/types.h>
 #include <sys/socket.h>
+#include <sys/ioctl.h>
 #include <time.h>
 #include <unistd.h>
 #include <sys/file.h>
@@ -86,6 +87,11 @@
 #define NTP_VERSION_MAX 5
 #define NTP_MODE_MAX 8
 #define ASN_ORG_LEN 128
+#define DEFAULT_BPF_BUFFER (16U * 1024U * 1024U)
+#define CAPTURE_BATCH 512
+#define TOP_CACHE_REFRESH 10
+
+enum output_mode { OUTPUT_AUTO, OUTPUT_COMPACT, OUTPUT_FULL, OUTPUT_PLAIN };
 
 struct mem_country {
 	char code[CODELEN];
@@ -125,6 +131,7 @@ struct asn_range {
 };
 
 static volatile sig_atomic_t stop_requested;
+static volatile sig_atomic_t resize_requested;
 static pcap_t *pcap_handle;
 static sqlite3 *db;
 static sqlite3_stmt *stmt_upsert;
@@ -166,6 +173,10 @@ static time_t last_parsed_packet;
 static uint64_t last_parsed_minute;
 static time_t last_accounted_packet;
 static uint64_t last_accounted_minute;
+static uint32_t bpf_buffer_size = DEFAULT_BPF_BUFFER;
+static enum output_mode output_mode = OUTPUT_AUTO;
+static int terminal_width = 80;
+static int terminal_height = 24;
 static time_t live_start;
 static char db_path[PATH_MAX] = DEFAULT_DB;
 static char geoip_path[PATH_MAX] = DEFAULT_GEOIP;
@@ -183,9 +194,19 @@ static int geoip_option_seen;
 static int asn_option_seen;
 static int iface_option_seen;
 static int refresh_option_seen;
+static int bpf_option_seen;
+static int output_option_seen;
 static int asn_force_update;
 static int asn_update_option_seen;
 static char asn_url[PATH_MAX] = DEFAULT_ASN_URL;
+
+static struct live_source cached_sources[TOP_LIVE_SOURCES];
+static int cached_source_count;
+static struct live_asn cached_asns[TOP_LIVE_ASNS];
+static int cached_asn_count;
+static time_t top_cache_time;
+static uint32_t stats_last_bpf_drop;
+static time_t stats_last_bpf_time;
 
 static int
 parse_positive(const char *s, int *value, const char *what)
@@ -223,7 +244,7 @@ validate_path(const char *path, const char *what)
 
 #ifdef __OpenBSD__
 static int
-apply_sandbox(int capture)
+apply_sandbox(int capture, int terminal_needed)
 {
 	char dbdir[PATH_MAX];
 	char *slash;
@@ -242,8 +263,12 @@ apply_sandbox(int capture)
 		warn("unveil");
 		return -1;
 	}
-	promises = capture ? "stdio rpath wpath cpath bpf unix flock" :
-	    "stdio rpath wpath cpath unix flock";
+	if (capture && terminal_needed)
+		promises = "stdio rpath wpath cpath bpf unix flock tty";
+	else if (capture)
+		promises = "stdio rpath wpath cpath bpf unix flock";
+	else
+		promises = "stdio rpath wpath cpath unix flock";
 	if (pledge(promises, NULL) == -1) {
 		warn("pledge");
 		return -1;
@@ -254,9 +279,10 @@ apply_sandbox(int capture)
 }
 #else
 static int
-apply_sandbox(int capture)
+apply_sandbox(int capture, int terminal_needed)
 {
 	(void)capture;
+	(void)terminal_needed;
 	return 0;
 }
 #endif
@@ -275,6 +301,8 @@ usage(FILE *f)
 	    "\n"
 	    "Options:\n"
 	    "  -i IFACE   capture interface (default: %s)\n"
+	    "  -b SIZE    BPF buffer size, bytes or K/M/G (default: 16M)\n"
+	    "  -o MODE    live layout: auto, compact, full, or plain (default: auto)\n"
 	    "  -r SECONDS live display refresh interval (default: 2)\n"
 	    "  -d FILE    SQLite database (default: %s)\n"
 	    "  -g FILE    MaxMind country database (default: %s)\n"
@@ -291,7 +319,10 @@ usage(FILE *f)
 static void
 on_signal(int sig)
 {
-	(void)sig;
+	if (sig == SIGWINCH) {
+		resize_requested = 1;
+		return;
+	}
 	stop_requested = 1;
 	if (pcap_handle != NULL)
 		pcap_breakloop(pcap_handle);
@@ -646,6 +677,64 @@ country_slot_live(const char *code)
         }
 
         return -1;
+}
+
+static void
+update_terminal_size(void)
+{
+	struct winsize ws;
+	if (ioctl(STDOUT_FILENO, TIOCGWINSZ, &ws) == 0 && ws.ws_col != 0) {
+		terminal_width = ws.ws_col;
+		terminal_height = ws.ws_row ? ws.ws_row : 24;
+	}
+	resize_requested = 0;
+}
+
+static int
+parse_bpf_size(const char *s)
+{
+	char *end;
+	unsigned long long value, multiplier = 1;
+	if (s == NULL || *s == '\0' || s[0] == '-')
+		goto invalid;
+	errno = 0;
+	value = strtoull(s, &end, 10);
+	if (errno == ERANGE || end == s)
+		goto invalid;
+	if (*end != '\0') {
+		if (end[1] != '\0')
+			goto invalid;
+		switch (tolower((unsigned char)*end)) {
+		case 'k': multiplier = 1024ULL; break;
+		case 'm': multiplier = 1024ULL * 1024ULL; break;
+		case 'g': multiplier = 1024ULL * 1024ULL * 1024ULL; break;
+		default: goto invalid;
+		}
+	}
+	if (value == 0 || value > (unsigned long long)INT_MAX / multiplier)
+		goto invalid;
+	bpf_buffer_size = (uint32_t)(value * multiplier);
+	return 0;
+invalid:
+	fprintf(stderr, "ntpgeo: invalid BPF buffer size: %s (use bytes or K/M/G)\n",
+	    s ? s : "(null)");
+	return -1;
+}
+
+static int
+parse_output_mode(const char *s)
+{
+	if (s == NULL)
+		return -1;
+	if (strcmp(s, "auto") == 0) output_mode = OUTPUT_AUTO;
+	else if (strcmp(s, "compact") == 0) output_mode = OUTPUT_COMPACT;
+	else if (strcmp(s, "full") == 0) output_mode = OUTPUT_FULL;
+	else if (strcmp(s, "plain") == 0) output_mode = OUTPUT_PLAIN;
+	else {
+		fprintf(stderr, "ntpgeo: output mode must be auto, compact, full, or plain\n");
+		return -1;
+	}
+	return 0;
 }
 
 static void
@@ -1476,6 +1565,19 @@ capture_open(void)
 		pcap_handle = NULL;
 		return -1;
 	}
+	if (pcap_set_buffer_size(pcap_handle, (int)bpf_buffer_size) != 0) {
+		if (bpf_option_seen) {
+			fprintf(stderr, "ntpgeo: pcap_set_buffer_size: %s\n",
+			    pcap_geterr(pcap_handle));
+			pcap_close(pcap_handle);
+			pcap_handle = NULL;
+			return -1;
+		}
+		fprintf(stderr,
+		    "ntpgeo: warning: pcap_set_buffer_size failed for default "
+		    "16M buffer: %s; using system default\n",
+		    pcap_geterr(pcap_handle));
+	}
 
 	if (pcap_activate(pcap_handle) != 0) {
 		fprintf(stderr, "ntpgeo: pcap_activate: %s\n",
@@ -1517,13 +1619,18 @@ static void
 capture_stats(const char *reason)
 {
 	struct pcap_stat ps;
+	uint32_t interval_drop = 0;
 
 	if (pcap_handle == NULL || pcap_stats(pcap_handle, &ps) != 0)
 		return;
+	if (stats_last_bpf_time != 0 && ps.ps_drop >= stats_last_bpf_drop)
+		interval_drop = ps.ps_drop - stats_last_bpf_drop;
+	stats_last_bpf_drop = ps.ps_drop;
+	stats_last_bpf_time = time(NULL);
 	fprintf(stderr,
-	    "ntpgeo: pcap stats reason=%s recv=%u drop=%u "
+	    "ntpgeo: pcap stats reason=%s recv=%u drop=%u drop_interval=%u "
 	    "parsed=%llu accounted=%llu current_minute=%llu\n",
-	    reason, ps.ps_recv, ps.ps_drop,
+	    reason, ps.ps_recv, ps.ps_drop, interval_drop,
 	    (unsigned long long)packets_ntp,
 	    (unsigned long long)packets_accounted,
 	    (unsigned long long)mem_minute);
@@ -1589,7 +1696,7 @@ run_capture(int live)
 		mem_minute = now_minute();
 		live_start = time(NULL);
 		fprintf(stderr, "ntpgeo: applying sandbox\n");
-		if (apply_sandbox(1) == -1) {
+		if (apply_sandbox(1, live) == -1) {
 			capture_close();
 			geoip_close();
 			db_close();
@@ -1599,7 +1706,7 @@ run_capture(int live)
 		sleep(1);
 
         while (!stop_requested) {
-                int rc = pcap_dispatch(pcap_handle, -1, packet_cb, NULL);
+				int rc = pcap_dispatch(pcap_handle, CAPTURE_BATCH, packet_cb, NULL);
                 time_t now = time(NULL);
 
 			if (rc < 0 && rc != PCAP_ERROR_BREAK) {
@@ -1715,43 +1822,26 @@ cmp_asn_desc(const void *a, const void *b)
 	return (*aa)->asn > (*bb)->asn ? 1 : (*aa)->asn < (*bb)->asn ? -1 : 0;
 }
 
-static void
-print_live_countries(uint64_t *last_total, time_t *last_time, uint32_t *last_bpf_drop, time_t *bpf_drop_time)
+/* Return a string field width that cannot extend beyond the terminal row. */
+static int
+live_field_width(int available, int minimum)
 {
-	struct row rows[NCOUNTRY];
+	if (available < minimum)
+		return available > 0 ? available : 0;
+	return available;
+}
+
+static void
+refresh_live_top_cache(time_t now)
+{
 	const struct live_source *sources[TOP_LIVE_SOURCES];
 	const struct live_asn *asns[TOP_LIVE_ASNS];
-	int nrows = 0;
-	int nsources = 0;
-	int nasns = 0;
-        uint64_t total = 0;
-        uint64_t live_v4 = 0;
-        uint64_t live_v6 = 0;
-        uint32_t bpf_recv = 0;
-        uint32_t bpf_drop = 0;
-		double bpf_drop_rate = 0.0;
-		double bpf_drop_pct = 0.0;
-        double instant_rate = 0.0;
-        time_t now = time(NULL);
-
-
-        for (int i = 0; i < NCOUNTRY; i++) {
-                if (live_mem[i].total == 0)
-                        continue;
-
-                strlcpy(rows[nrows].country, live_mem[i].code,
-                    sizeof(rows[nrows].country));
-                rows[nrows].count = live_mem[i].total;
-                total += live_mem[i].total;
-                live_v4 += live_mem[i].v4;
-                live_v6 += live_mem[i].v6;
-                nrows++;
-        }
-
+	int nsources = 0, nasns = 0;
+	if (top_cache_time != 0 && now - top_cache_time < TOP_CACHE_REFRESH)
+		return;
 	for (size_t i = 0; i < live_source_capacity; i++) {
 		const struct live_source *src = &live_sources[i];
-		if (!src->used)
-			continue;
+		if (!src->used) continue;
 		if (nsources < TOP_LIVE_SOURCES)
 			sources[nsources++] = src;
 		else if (cmp_source_desc(&src, &sources[nsources - 1]) < 0)
@@ -1766,6 +1856,59 @@ print_live_countries(uint64_t *last_total, time_t *last_time, uint32_t *last_bpf
 			asns[nasns - 1] = asn;
 		qsort(asns, (size_t)nasns, sizeof(asns[0]), cmp_asn_desc);
 	}
+	for (int i = 0; i < nsources; i++) cached_sources[i] = *sources[i];
+	for (int i = 0; i < nasns; i++) cached_asns[i] = *asns[i];
+	cached_source_count = nsources;
+	cached_asn_count = nasns;
+	top_cache_time = now;
+}
+
+static void
+print_live_countries(uint64_t *last_total, time_t *last_time, uint32_t *last_bpf_drop, time_t *bpf_drop_time)
+{
+	struct row rows[NCOUNTRY];
+	const struct live_source *sources[TOP_LIVE_SOURCES];
+	const struct live_asn *asns[TOP_LIVE_ASNS];
+	int nrows = 0;
+	int nsources = 0;
+	int nasns = 0;
+        uint64_t total = 0;
+        uint64_t live_v4 = 0;
+        uint64_t live_v6 = 0;
+	uint32_t bpf_recv = 0;
+	uint32_t bpf_drop = 0;
+	uint32_t bpf_drop_interval = 0;
+		double bpf_drop_rate = 0.0;
+		double bpf_drop_pct = 0.0;
+        double instant_rate = 0.0;
+		time_t now = time(NULL);
+	int compact, wide, top_limit;
+
+	if (resize_requested || top_cache_time == 0)
+		update_terminal_size();
+	if (output_mode == OUTPUT_AUTO)
+		compact = !isatty(STDOUT_FILENO) || terminal_height < 40;
+	else
+		compact = output_mode == OUTPUT_COMPACT || output_mode == OUTPUT_PLAIN;
+	wide = !compact && (output_mode == OUTPUT_FULL || terminal_width >= 140);
+	top_limit = compact ? 8 : 15;
+	refresh_live_top_cache(now);
+	for (int i = 0; i < cached_source_count; i++) sources[nsources++] = &cached_sources[i];
+	for (int i = 0; i < cached_asn_count; i++) asns[nasns++] = &cached_asns[i];
+
+
+        for (int i = 0; i < NCOUNTRY; i++) {
+                if (live_mem[i].total == 0)
+                        continue;
+
+                strlcpy(rows[nrows].country, live_mem[i].code,
+                    sizeof(rows[nrows].country));
+                rows[nrows].count = live_mem[i].total;
+                total += live_mem[i].total;
+                live_v4 += live_mem[i].v4;
+                live_v6 += live_mem[i].v6;
+                nrows++;
+        }
 
         for (int i = 0; i < nrows; i++)
                 rows[i].pct = ((double)rows[i].count * 100.0) /
@@ -1794,7 +1937,8 @@ print_live_countries(uint64_t *last_total, time_t *last_time, uint32_t *last_bpf
 if (*bpf_drop_time != 0 &&
     now > *bpf_drop_time &&
     bpf_drop >= *last_bpf_drop) {
-bpf_drop_rate =
+					bpf_drop_interval = bpf_drop - *last_bpf_drop;
+					bpf_drop_rate =
     (double)(bpf_drop - *last_bpf_drop) /
     (double)(now - *bpf_drop_time);
 }
@@ -1804,7 +1948,8 @@ bpf_drop_rate =
                 }
         }
 
-        printf("\033[H\033[J");
+	if (output_mode != OUTPUT_PLAIN && isatty(STDOUT_FILENO))
+		printf("\033[H\033[J");
 	if (total == 0)
 		printf("Waiting for NTP requests...\n\n");
 
@@ -1828,7 +1973,7 @@ bpf_drop_rate =
         printf("%-4s %-10s %16s %10s\n",
             "----", "----------", "----------------", "----------");
 
-        int limit = nrows < 15 ? nrows : 15;
+	int limit = nrows < (compact ? 8 : 15) ? nrows : (compact ? 8 : 15);
 
         for (int i = 0; i < limit; i++) {
                 printf("%-4d %-10s %16llu %9.2f%%\n",
@@ -1858,20 +2003,29 @@ bpf_drop_rate =
 	printf("%-32s %llu\n", "ASN unrouted database rows",
             (unsigned long long)asn_unrouted_rows);
 
+	if (!wide) {
+	int org_width = live_field_width(terminal_width - 59, 1);
 	printf("\nTop ASNs:\n");
-	printf("%-4s %-12s %12s %9s %12s %s\n", "Rank", "ASN", "Sources",
-	    "Packets", "Share", "Organization");
+	printf("%-4s %-12s %12s %9s %12s %.*s\n", "Rank", "ASN", "Sources",
+	    "Packets", "Share", org_width, "Organization");
 	for (int i = 0; i < nasns; i++)
-		printf("%-4d %-12u %12llu %9llu %11.2f%% %s\n", i + 1,
+		printf("%-4d %-12u %12llu %9llu %11.2f%% %.*s\n", i + 1,
 		    asns[i]->asn, (unsigned long long)asns[i]->sources,
 		    (unsigned long long)asns[i]->packets,
 		    total == 0 ? 0.0 : (double)asns[i]->packets * 100.0 /
-		    (double)total, asns[i]->org[0] ? asns[i]->org : "unknown");
+		    (double)total, org_width,
+		    asns[i]->org[0] ? asns[i]->org : "unknown");
 
 	printf("\nTop source addresses:\n");
-	printf("%-4s %-40s %12s %12s %9s %-7s %19s %19s\n", "Rank", "Source",
-	    "ASN", "Packets", "Share", "Country", "First seen", "Last seen");
-	for (int i = 0; i < nsources && i < 15; i++) {
+	int source_width = live_field_width(terminal_width - 105, 1);
+	int source_timestamps = terminal_width >= 105;
+	printf("%-4s %-*.*s %12s %12s %9s %-7s", "Rank", source_width,
+	    source_width, "Source",
+	    "ASN", "Packets", "Share", "Country");
+	if (source_timestamps)
+		printf(" %19s %19s", "First seen", "Last seen");
+	printf("\n");
+	for (int i = 0; i < nsources && i < top_limit; i++) {
 		char asn[16], first_seen[32], last_seen[32];
 		struct tm tm_seen;
 		if (sources[i]->asn != 0)
@@ -1886,10 +2040,66 @@ bpf_drop_rate =
 			strftime(last_seen, sizeof(last_seen), "%Y-%m-%d %H:%M:%S", &tm_seen);
 		else
 			strlcpy(last_seen, "unknown", sizeof(last_seen));
-		printf("%-4d %-40s %12s %12llu %8.2f%% %-7s %19s %19s\n", i + 1,
+		printf("%-4d %-*.*s %12s %12llu %8.2f%% %-7s", i + 1,
+		    source_width, source_width,
 		    sources[i]->text, asn, (unsigned long long)sources[i]->packets,
 		    total == 0 ? 0.0 : (double)sources[i]->packets * 100.0 /
-		    (double)total, sources[i]->country, first_seen, last_seen);
+		    (double)total, sources[i]->country);
+		if (source_timestamps)
+			printf(" %19s %19s", first_seen, last_seen);
+		printf("\n");
+	}
+	} else {
+		int panel_width = (terminal_width - 3) / 2;
+		int left_org_width = live_field_width(panel_width - 53, 1);
+		int right_source_width = live_field_width(panel_width - 49, 1);
+		int show_timestamps = panel_width >= 105;
+		if (show_timestamps)
+			right_source_width = live_field_width(panel_width - 87, 1);
+		printf("\n%-*s %-*s\n", panel_width, "Top ASNs", panel_width,
+		    "Top source addresses");
+		printf("%-4s %-10s %9s %9s %8s %-*s   %-4s %-*s %8s %8s %7s %-2s",
+		    "Rank", "ASN", "Sources", "Packets", "Share", left_org_width,
+		    "Organization", "Rank", right_source_width, "Source", "ASN",
+		    "Packets", "Share", "Country");
+		if (show_timestamps)
+			printf(" %19s %19s", "First seen", "Last seen");
+		printf("\n");
+		for (int i = 0; i < top_limit && (i < nasns || i < nsources); i++) {
+			if (i < nasns) {
+				printf("%-4d %-10u %9llu %9llu %7.2f%% %-*.*s", i + 1,
+				    asns[i]->asn, (unsigned long long)asns[i]->sources,
+				    (unsigned long long)asns[i]->packets,
+				    total == 0 ? 0.0 : (double)asns[i]->packets * 100.0 /
+				    (double)total, left_org_width, left_org_width,
+				    asns[i]->org[0] ? asns[i]->org : "unknown");
+			} else
+				printf("%*s", panel_width, "");
+			if (i < nsources) {
+				char asn[16], first_seen[32], last_seen[32];
+				struct tm tm_seen;
+				if (sources[i]->asn != 0)
+					snprintf(asn, sizeof(asn), "%u", sources[i]->asn);
+				else
+					strlcpy(asn, "unknown", sizeof(asn));
+				if (localtime_r(&sources[i]->first_seen, &tm_seen) != NULL)
+					strftime(first_seen, sizeof(first_seen), "%Y-%m-%d %H:%M:%S", &tm_seen);
+				else
+					strlcpy(first_seen, "unknown", sizeof(first_seen));
+				if (localtime_r(&sources[i]->last_seen, &tm_seen) != NULL)
+					strftime(last_seen, sizeof(last_seen), "%Y-%m-%d %H:%M:%S", &tm_seen);
+				else
+					strlcpy(last_seen, "unknown", sizeof(last_seen));
+				printf("   %-4d %-*.*s %8s %8llu %6.2f%% %-7s", i + 1,
+				    right_source_width, right_source_width, sources[i]->text, asn,
+				    (unsigned long long)sources[i]->packets,
+				    total == 0 ? 0.0 : (double)sources[i]->packets * 100.0 /
+				    (double)total, sources[i]->country);
+				if (show_timestamps)
+					printf(" %19s %19s", first_seen, last_seen);
+			}
+			printf("\n");
+		}
 	}
 
 	printf("\nNTP summary\n");
@@ -1944,6 +2154,7 @@ bpf_drop_rate =
 	printf("%-32s %s\n", "--------------------------------", "----------------");
 	printf("%-32s %u\n", "BPF ps_recv", bpf_recv);
 	printf("%-32s %u\n", "BPF ps_drop", bpf_drop);
+	printf("%-32s %u\n", "BPF drops this interval", bpf_drop_interval);
 	printf("%-32s %.2f/sec\n", "BPF drop rate", bpf_drop_rate);
 	printf("%-32s %.4f%%\n", "BPF drop pct", bpf_drop_pct);
 
@@ -2059,7 +2270,7 @@ report_top(int hours, int limit)
 	}
 	if (db_open() == -1)
 		return 1;
-	if (apply_sandbox(0) == -1) {
+	if (apply_sandbox(0, 0) == -1) {
 		db_close();
 		return 1;
 	}
@@ -2118,7 +2329,7 @@ report_countries(void)
 
         if (db_open() == -1)
                 return 1;
-	if (apply_sandbox(0) == -1) {
+	if (apply_sandbox(0, 0) == -1) {
 		db_close();
 		return 1;
 	}
@@ -2549,7 +2760,7 @@ report_country(const char *code)
 
 	if (db_open() == -1)
 		return 1;
-	if (apply_sandbox(0) == -1) {
+	if (apply_sandbox(0, 0) == -1) {
 		db_close();
 		return 1;
 	}
@@ -2631,7 +2842,7 @@ return 1;
 
 if (db_open() == -1)
 return 1;
-	if (apply_sandbox(0) == -1) {
+	if (apply_sandbox(0, 0) == -1) {
 		db_close();
 		return 1;
 	}
@@ -2910,7 +3121,7 @@ report_status(void)
 
 	if (db_open() == -1)
 		return 1;
-	if (apply_sandbox(0) == -1) {
+	if (apply_sandbox(0, 0) == -1) {
 		db_close();
 		return 1;
 	}
@@ -2997,7 +3208,7 @@ main(int argc, char **argv)
 	cmd = argv[1];
 
 	optind = 2;
-	while ((ch = getopt(argc, argv, "i:r:d:g:a:u:Us:n:vV")) != -1) {
+	while ((ch = getopt(argc, argv, "i:r:d:g:a:u:b:o:Us:n:vV")) != -1) {
 		switch (ch) {
 		case 'i':
 			iface_option_seen = 1;
@@ -3030,6 +3241,16 @@ main(int argc, char **argv)
 				fprintf(stderr, "ntpgeo: GeoIP path too long\n");
 				return 1;
 			}
+			break;
+		case 'b':
+			bpf_option_seen = 1;
+			if (parse_bpf_size(optarg) == -1)
+				return 1;
+			break;
+		case 'o':
+			output_option_seen = 1;
+			if (parse_output_mode(optarg) == -1)
+				return 1;
 			break;
 		case 'a':
 			asn_option_seen = 1;
@@ -3086,6 +3307,10 @@ main(int argc, char **argv)
 	}
 
 	if (strcmp(cmd, "capture") == 0 || strcmp(cmd, "live") == 0) {
+		if (strcmp(cmd, "capture") == 0 && output_option_seen) {
+			fprintf(stderr, "ntpgeo: -o applies only to live\n");
+			return 1;
+		}
 		if (optind != argc) {
 			usage(stderr);
 			return 1;
@@ -3096,10 +3321,15 @@ main(int argc, char **argv)
 		sigemptyset(&sa.sa_mask);
 		sigaction(SIGINT, &sa, NULL);
 		sigaction(SIGTERM, &sa, NULL);
+		sigaction(SIGWINCH, &sa, NULL);
 		return run_capture(strcmp(cmd, "live") == 0);
 	}
 	if (asn_option_seen || asn_update_option_seen) {
 		fprintf(stderr, "ntpgeo: -a applies only to capture and live\n");
+		return 1;
+	}
+	if (bpf_option_seen || output_option_seen) {
+		fprintf(stderr, "ntpgeo: -b and -o apply only to capture and live\n");
 		return 1;
 	}
 
