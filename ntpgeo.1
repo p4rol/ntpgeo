@@ -33,6 +33,14 @@
 .Op Fl s Ar hours
 .Op Fl d Ar database
 .Nm
+.Cm population
+.Op Fl s Ar hours
+.Op Fl c Ar country
+.Op Fl A Ar asn
+.Op Fl f Ar 4|6
+.Op Fl n Ar count
+.Op Fl d Ar database
+.Nm
 .Cm countries
 .Op Fl s Ar hours
 .Op Fl d Ar database
@@ -83,13 +91,23 @@ reports address-family totals, NTP version/mode/stratum summaries, malformed and
 unknown-country counters, and the exact unique-source count.  If allocation or
 rehashing fails, new sources cannot be retained and an explicit allocation
 failure counter is displayed.  Normal operation has no fixed source-count
-limit.  Source data is not stored in SQLite.  The display also shows the top 15
-ASNs with source counts, packets, share, and organization. The TSV is loaded
-before capture and lookups are binary searches over in-memory ranges.
+limit.  Minute source aggregates are stored in SQLite for the population report.
+The ASN page shows all tracked ASNs with source counts, packets, share,
+observed country, and organization.  It refreshes those values on every page
+render.  Press s to sort by sources, P by packets, or S by share; ties are
+ordered by ASN.  An ASN is marked multi when source countries differ.  The TSV
+is loaded before capture and lookups are binary searches over in-memory ranges.
 Capture and live startup print each preparation stage on stderr and then print
 .Dq startup complete; starting capture in 1 second before entering the capture
-loop.  The live Traffic/source summary, NTP summary, and Capture health
-sections use explicit Statistic and Value columns; the top tables are unchanged.
+loop.  Live has five adaptive pages: Traffic/source summary with country and
+source tables, ASN information, NTP version/mode/stratum tables, Capture health
+with parser-stage discard explanations, and a session-live client-population
+estimate.  Press 1--5 to select a page, Tab or Right Arrow for next, Shift-Tab
+or Left Arrow for previous, and q or Ctrl-C to quit.  Keyboard input is
+nonblocking and terminal settings are restored on exit; rows and fields are
+clipped to terminal dimensions and available height. Population values are
+session estimates, not unique-client identities; NAT, spoofing, outages, and
+incomplete observation windows are caveats.
 .It Cm top
 Display the countries with the most requests in the selected reporting
 interval.  The default interval is 24 hours and the default limit is 15
@@ -98,6 +116,16 @@ countries.
 Display request totals, coverage, average and peak rates, and rolling rates
 for the selected interval.  Rates that lack complete minute coverage are
 reported as unavailable.
+.It Cm population
+Report retained per-source minute aggregates, request and lifetime buckets,
+polling interval histogram with approximate percentiles, top-source
+concentration, and traffic-equivalent client scenarios.  Use
+.Fl c ,
+.Fl A ,
+and
+.Fl f
+to filter country, ASN, and address family.  Scenarios are estimates and do
+not identify physical clients.
 .It Cm countries
 Display country totals for the standard reporting intervals of 1, 6, 12,
 24, 48, and 72 hours, when each interval has complete coverage.
@@ -154,6 +182,9 @@ Show at most
 .Ar count
 countries in
 .Cm top .
+For
+.Cm population ,
+this limits the displayed interval rows.
 The default is 15.
 .It Fl r Ar seconds
 Set the
@@ -166,7 +197,8 @@ Select the live terminal layout: Dq auto , Dq compact , Dq full , or Dq plain .
 The default is Dq auto , which uses plain output when standard output is not a
 terminal.  Terminal size is read with TIOCGWINSZ and SIGWINCH is handled
 without performing unsafe work in the signal handler.  Compact layouts reduce
-the top-row count; wide layouts place top ASN and source tables side by side.
+the top-row count and field widths to the terminal; the Dq full layout places
+top ASN and source tables side by side.
 .It Fl v
 Enable verbose capture diagnostics.
 .It Fl V
@@ -194,6 +226,12 @@ standard error; these diagnostics should be correlated before historical
 counters are treated as lossless.
 .Sh DATABASE
 Traffic is stored in UTC-minute buckets keyed by country and address family.
+.Pp
+Per-source minute aggregates are stored in
+.Pa source_minute
+with source address BLOB keys, country, ASN, packet/timestamp totals, interval
+summaries, and a text histogram.  They are written transactionally at minute
+flush and retained for seven days.
 The
 .Cm rate
 and

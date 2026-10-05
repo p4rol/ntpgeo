@@ -47,7 +47,7 @@ The kernel BPF filter is:
 udp dst port 123
 ```
 
-The program keeps counters in memory and flushes them to SQLite every 10 seconds. Historical data is stored as UTC-minute/country/family buckets and retained for seven days. Capture also records authoritative collector minute markers in `minute_stats` in the same transaction; existing historical gaps are not backfilled.
+The program keeps counters in memory and flushes them to SQLite every 10 seconds. Historical data is stored as UTC-minute/country/family buckets and retained for seven days. Capture also records authoritative collector minute markers in `minute_stats` in the same transaction; existing historical gaps are not backfilled. Per-source minute aggregates are stored in `source_minute` in the same transaction, including packet counts, timestamps, interval summaries, and a logarithmic histogram; capture performs no per-packet SQLite writes.
 
 Capture accepts `-b SIZE` to set the libpcap/BPF buffer before activation. Sizes
 are bytes or use a `K`, `M`, or `G` suffix; the default is 16 MiB. Dispatch is
@@ -61,6 +61,8 @@ bounded to keep flushing and live rendering responsive.
 ./ntpgeo countries
 ./ntpgeo country US
 ./ntpgeo status
+./ntpgeo population -s 24
+./ntpgeo population -s 24 -c US -A 64500 -f 4
 ./ntpgeo live -i pppoe0
 ```
 
@@ -69,6 +71,8 @@ binary unit, followed by the exact byte count, along with the stored row and
 time-range information.
 
 `top` accepts 1, 6, 12, 24, 48 and 72 hours.
+
+`population` reports source counts, request-per-source and lifetime buckets, polling interval statistics and approximate P50/P75/P90/P95/P99 intervals, top-source concentration, filters, and traffic-equivalent client scenarios. Scenarios are estimates, not unique-client identities; NAT, spoofing, outages, and incomplete coverage are caveats. Use `-c CODE`, `-A ASN`, `-f 4|6`, and `-n COUNT`.
 
 `countries` prints all countries observed in the last 72 hours with the requested standard interval columns.
 
@@ -79,13 +83,18 @@ IPv4/IPv6 source addresses. Its display includes the total unique-source count,
 the busiest source addresses with ASN (or `unknown`), packet shares, GeoIP country
 and first/last-seen
 times, family totals, NTP version/mode/stratum summaries, and malformed and
-unknown-country counters. Source data is not written to SQLite. If the process
+unknown-country counters. Source data is persisted as minute aggregates in SQLite; live retains its detailed hash table only in memory. If the process
 cannot allocate or rehash the table, new sources cannot be retained; the display
 reports those allocation failures explicitly, while normal operation has no
 fixed source-count limit.
 
 Live mode looks up each new source in an IPtoASN combined TSV database and
-prints the top 15 ASNs with source counts, packets, share, and organization.
+prints the ASN page with dynamically growing source counts, packets, share,
+observed country, and organization. The page is refreshed on every render, so
+all three counters advance together. Press `s` to sort by sources, `P` by
+packets, or `S` by share; ties are deterministic by ASN. ASN rows are not
+limited to the top 64. An ASN is marked `multi` when observed source countries
+differ.
 The default is `/var/db/GeoIP/ip2asn-combined.tsv`. When that default file is
 missing or older than 24 hours, ntpgeo downloads and validates
 `https://iptoasn.com/data/ip2asn-combined.tsv.gz`, then atomically replaces it.
@@ -101,16 +110,25 @@ IPv4/IPv6 ranges and do not perform DNS or worker-thread I/O.
 
 Capture and live startup report each preparation stage on stderr, then print
 `startup complete; starting capture in 1 second` before entering the capture
-loop. Live `Traffic/source summary`, `NTP summary`, and `Capture health`
-sections use explicit `Statistic` and `Value` columns; the top tables are
+loop. Live is a five-page interface: traffic/source summary with adaptive
+country and source tables, ASN information, NTP version/mode/stratum tables,
+capture health with parser-stage discard explanations, and a session-live
+client-population dashboard.
+Press `1`-`5` to select a page, Tab or Right Arrow for next, Shift-Tab or Left
+Arrow for previous, and `q` or Ctrl-C to quit. Keyboard input is nonblocking
+and terminal settings are restored on every exit path. All layouts remain
 adaptive to terminal width and height.
 
 Live output accepts `-o auto|compact|full|plain` (default `auto`). Auto uses a
 terminal layout when stdout is a terminal and plain output otherwise. Terminal
-width is read with `TIOCGWINSZ`; window changes are handled safely. Compact
-layouts show fewer top rows, while wide terminals place the ASN and source
-tables side by side. Top source and ASN rows are cached and refreshed less
-often than scalar counters.
+width is read with `TIOCGWINSZ`; window changes are handled safely. Auto uses a
+stacked layout whose top-row count and field widths adapt to the terminal;
+`full` places the ASN and source tables side by side. Top source rows are
+cached and refreshed less often than scalar counters; ASN rows are refreshed
+on every ASN-page render. Tables truncate organizations to terminal width and
+use available height. Population values are session
+estimates rather than unique-client identities; NAT, spoofing, outages, and
+incomplete observation windows are material caveats.
 
 ## Notes
 

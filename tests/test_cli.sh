@@ -64,4 +64,18 @@ printf '%s\n' "$status" | grep -E '^size: +([0-9]+ bytes|[0-9]+\.[0-9] (KiB|MiB|
 "$prog" top -s 1 -d "$db" >/dev/null
 "$prog" countries -d "$db" >/dev/null
 "$prog" country -d "$db" US >/dev/null
+"$prog" population -s 1 -d "$db" >/dev/null
+"$prog" population -s 1 -d "$db" -c US -A 64500 -f 4 -n 5 >/dev/null
+if "$prog" population -s 1 -f 5 -d "$db" >/dev/null 2>&1; then
+	echo "invalid population family accepted" >&2
+	exit 1
+fi
+grep -F "Page %d/5" ntpgeo.c >/dev/null
+grep -F "Shift-Tab/left previous" ntpgeo.c >/dev/null
+grep -F "ASN sort: s sources P packets S share" ntpgeo.c >/dev/null
+grep -F "Rank Country ASN" ntpgeo.c >/dev/null
+if grep -F "TOP_LIVE_ASNS" ntpgeo.c >/dev/null; then
+	echo "ASN display cache is still capped" >&2
+	exit 1
+fi
 echo "ntpgeo CLI tests passed"
