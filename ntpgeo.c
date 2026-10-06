@@ -2995,18 +2995,23 @@ render_live_population_page(void)
 	if (terminal_height <= 0 || terminal_height < 40) {
 		char line[2048];
 		int used;
+		int compact_gap_budget = live_budget(4) - 7;
+#define POP_COMPACT_GAP() do { if (compact_gap_budget > 0) { live_text(""); compact_gap_budget--; } } while (0)
 		live_text("Overview: session estimates, not unique-client identities");
 		live_limited_text("Requests=%llu Sources=%llu Active(5m)=%llu", (unsigned long long)requests,
 		    (unsigned long long)live_source_count, (unsigned long long)active);
+		POP_COMPACT_GAP();
 		used = snprintf(line, sizeof(line), "Requests/source: 1=%llu 2-5=%llu 6-20=%llu 21-100=%llu >100=%llu",
 		    (unsigned long long)request_buckets[0], (unsigned long long)request_buckets[1],
 		    (unsigned long long)request_buckets[2], (unsigned long long)request_buckets[3],
 		    (unsigned long long)request_buckets[4]);
 		live_text(line);
+		POP_COMPACT_GAP();
 		used = snprintf(line, sizeof(line), "Lifetime: <1m=%llu 1-5m=%llu 5-30m=%llu >30m=%llu",
 		    (unsigned long long)lifetime[0], (unsigned long long)lifetime[1],
 		    (unsigned long long)lifetime[2], (unsigned long long)lifetime[3]);
 		live_text(line);
+		POP_COMPACT_GAP();
 		if (intervals) {
 			used = snprintf(line, sizeof(line), "Intervals: count=%llu mean=%.3fs",
 			    (unsigned long long)intervals, sum / intervals);
@@ -3016,7 +3021,9 @@ render_live_population_page(void)
 			snprintf(line, sizeof(line), "Intervals: count=0 mean=unavailable P50/P75/P90/P95/P99=unavailable");
 		}
 		live_text(line);
+		POP_COMPACT_GAP();
 		live_limited_text("Concentration: top10=%.1f%% of requests", requests ? 100.0 * top / requests : 0.0);
+		POP_COMPACT_GAP();
 		if (intervals) {
 			double qps = (double)requests / (double)(time(NULL) - live_start + 1);
 			live_limited_text("Equivalent estimate: mean=%.2f median=%.2f P90=%.2f clients (QPS*interval)",
@@ -3024,26 +3031,31 @@ render_live_population_page(void)
 		} else {
 			live_text("Equivalent estimate: unavailable until repeated source observations");
 		}
+		#undef POP_COMPACT_GAP
 		return;
 	}
 	int budget = live_budget(4);
 #define POP_HEAD(text) do { if (budget > 0) { live_text(text); budget--; } } while (0)
 #define POP_ROW(label, value, meaning) do { if (budget > 0) { live_row3(label, value, meaning); budget--; } } while (0)
+#define POP_GAP() do { if (budget > 1) { live_text(""); budget--; } } while (0)
 	POP_HEAD("Overview (session estimates, not unique-client identities)");
 	POP_ROW("Requests", requests, "observed during this live session");
 	POP_ROW("Sources", live_source_count, "distinct addresses retained in memory");
 	POP_ROW("Active (5m)", active, "source seen in last five minutes");
+	POP_GAP();
 	POP_HEAD("Requests/source buckets (exact source counts)");
 	POP_ROW("1", request_buckets[0], "exactly one request");
 	POP_ROW("2-5", request_buckets[1], "two through five requests");
 	POP_ROW("6-20", request_buckets[2], "six through twenty requests");
 	POP_ROW("21-100", request_buckets[3], "twenty-one through one hundred");
 	POP_ROW(">100", request_buckets[4], "more than one hundred requests");
+	POP_GAP();
 	POP_HEAD("Lifetime buckets (exact source counts)");
 	POP_ROW("<1m", lifetime[0], "observed lifetime");
 	POP_ROW("1-5m", lifetime[1], "observed lifetime");
 	POP_ROW("5-30m", lifetime[2], "observed lifetime");
 	POP_ROW(">30m", lifetime[3], "observed lifetime");
+	POP_GAP();
 	POP_HEAD("Polling interval statistics and quantiles");
 	if (intervals) {
 		POP_ROW("Intervals", intervals, "observed source intervals");
@@ -3054,8 +3066,10 @@ render_live_population_page(void)
 			if (budget > 0) { live_row3(label, (unsigned long long)(quantiles[q] * 1000.0), "histogram estimate"); budget--; }
 		}
 	} else POP_HEAD("No interval observations yet; quantiles unavailable");
+	POP_GAP();
 	POP_HEAD("Top-source concentration");
 	if (budget > 0) { live_limited_text("Top 10: %.1f%% of requests", requests ? 100.0 * top / requests : 0.0); budget--; }
+	POP_GAP();
 	POP_HEAD("Equivalent-client estimates (QPS * observed interval)");
 	if (intervals) {
 		double qps = (double)requests / (double)(time(NULL) - live_start + 1);
@@ -3065,6 +3079,7 @@ render_live_population_page(void)
 	} else POP_HEAD("Unavailable until repeated source observations");
 #undef POP_HEAD
 #undef POP_ROW
+#undef POP_GAP
 }
 
 static void
