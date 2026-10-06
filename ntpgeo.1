@@ -61,7 +61,8 @@ in a MaxMind GeoIP country database, and stores UTC minute, country, and
 address-family counters in SQLite.
 .Pp
 The database is retained for seven days.  Capture records a minute marker
-in addition to traffic rows.  Reporting uses these markers to distinguish
+in addition to traffic rows and hands copied minute snapshots to a bounded
+SQLite writer worker. Reporting uses these markers to distinguish
 complete minute coverage from missing data; missing minutes are not treated
 as zero traffic and historical gaps are not backfilled.
 .Pp
@@ -79,8 +80,9 @@ The default capture interface is
 .Sh COMMANDS
 .Bl -tag -width Ds
 .It Cm capture
-Capture packets from the selected interface and periodically flush counters
-to the database.  The process continues until it receives SIGINT or SIGTERM.
+Capture packets from the selected interface and periodically enqueue copied
+counters for the database writer. The queue is drained before the process
+exits after SIGINT or SIGTERM.
 .It Cm live
 Capture packets and display a live country and source summary.  The display is
 refreshed every two seconds by default.  An exact, dynamically growing
@@ -107,7 +109,9 @@ or Left Arrow for previous, and q or Ctrl-C to quit.  Keyboard input is
 nonblocking and terminal settings are restored on exit; rows and fields are
 clipped to terminal dimensions and available height. Population values are
 session estimates, not unique-client identities; NAT, spoofing, outages, and
-incomplete observation windows are caveats.
+incomplete observation windows are caveats. The analysis worker publishes
+immutable ranking and population snapshots; Capture health reports packet
+batch duration, analysis age/duration, database backlog, and last flush time.
 .It Cm top
 Display the countries with the most requests in the selected reporting
 interval.  The default interval is 24 hours and the default limit is 15
@@ -252,6 +256,12 @@ live additionally promises
 to query terminal dimensions, while non-live capture omits it;
 reporting modes need access to the database directory.  The database
 directory must be writable by the runtime account.
+.Pp
+Capture health breaks NTP validation failures into invalid version, mode, and
+stratum counters, as well as truncated and total-invalid counters.  A packet
+with multiple invalid header fields increments each applicable field counter,
+but total-invalid increments once; validation failures are discarded and do
+not enter the valid NTP version, mode, or stratum tables.
 .Sh EXIT STATUS
 .Nm
 exits 0 after a successful command.  It exits 1 for invalid arguments,

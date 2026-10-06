@@ -47,11 +47,17 @@ The kernel BPF filter is:
 udp dst port 123
 ```
 
-The program keeps counters in memory and flushes them to SQLite every 10 seconds. Historical data is stored as UTC-minute/country/family buckets and retained for seven days. Capture also records authoritative collector minute markers in `minute_stats` in the same transaction; existing historical gaps are not backfilled. Per-source minute aggregates are stored in `source_minute` in the same transaction, including packet counts, timestamps, interval summaries, and a logarithmic histogram; capture performs no per-packet SQLite writes.
+The program keeps counters in memory and hands copied minute snapshots to a bounded SQLite writer queue. The writer owns the capture database connection, drains queued transactions during shutdown, and reports queue backlog and commit duration on the live Capture health page. Historical data is stored as UTC-minute/country/family buckets and retained for seven days. Capture also records authoritative collector minute markers in `minute_stats` in the same transaction; existing historical gaps are not backfilled. Per-source minute aggregates are copied into `source_minute` in the same transaction, including packet counts, timestamps, interval summaries, and a logarithmic histogram; capture performs no per-packet SQLite writes.
 
 Capture accepts `-b SIZE` to set the libpcap/BPF buffer before activation. Sizes
 are bytes or use a `K`, `M`, or `G` suffix; the default is 16 MiB. Dispatch is
 bounded to keep flushing and live rendering responsive.
+
+An analysis worker copies live source state under a short mutex, computes
+top-source, top-ASN, and population summaries, and publishes immutable
+snapshots for rendering. The main thread remains the sole owner of keyboard
+input and terminal rendering. Capture health displays analysis age/duration,
+database backlog/last flush duration, and packet-batch duration.
 
 ## Reports
 
@@ -87,6 +93,12 @@ unknown-country counters. Source data is persisted as minute aggregates in SQLit
 cannot allocate or rehash the table, new sources cannot be retained; the display
 reports those allocation failures explicitly, while normal operation has no
 fixed source-count limit.
+
+Capture health breaks NTP validation failures into invalid version, mode, and
+stratum counters, plus truncated and total-invalid counters. A packet with
+multiple invalid header fields increments each applicable field counter, while
+the total-invalid counter increments once; every validation failure is
+discarded and does not enter the valid version/mode/stratum tables.
 
 Live mode looks up each new source in an IPtoASN combined TSV database and
 prints the ASN page with dynamically growing source counts, packets, share,
