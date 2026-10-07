@@ -20,8 +20,13 @@ make
 ```
 
 The OpenBSD build enables strict warnings. Run `make test` for CLI validation
-smoke tests; packet regression tests should be run with captured pcap fixtures
-on the target OpenBSD release.
+smoke tests, capture-health layout regressions, and deterministic tests of the
+capture scheduler used by the real event loop. `make test-schedule` runs only
+the scheduling tests, without capture or external libraries. These cover
+timer-only service, retained full batches,
+idle waits, cooperative work limits, monotonic deadlines, and rate sampling
+independent of navigation. Packet regression tests should still be run with
+captured pcap fixtures on the target OpenBSD release.
 
 ## Capture
 
@@ -47,17 +52,37 @@ The kernel BPF filter is:
 udp dst port 123
 ```
 
-The program keeps counters in memory and hands copied minute snapshots to a bounded SQLite writer queue. The writer owns the capture database connection, drains queued transactions during shutdown, and reports queue backlog and commit duration on the live Capture health page. Historical data is stored as UTC-minute/country/family buckets and retained for seven days. Capture also records authoritative collector minute markers in `minute_stats` in the same transaction; existing historical gaps are not backfilled. Per-source minute aggregates are copied into `source_minute` in the same transaction, including packet counts, timestamps, interval summaries, and a logarithmic histogram; capture performs no per-packet SQLite writes.
+The program keeps counters in memory and hands copied minute snapshots to a bounded SQLite writer queue. The writer owns the capture database connection and reports queue backlog and commit duration on the live Capture health page. Queued jobs are not drained on shutdown and may be discarded. Historical data is stored as UTC-minute/country/family buckets and retained for seven days. Capture also records authoritative collector minute markers in `minute_stats` in the same transaction; existing historical gaps are not backfilled. Per-source minute aggregates are copied into `source_minute` in the same transaction, including packet counts, timestamps, interval summaries, and a logarithmic histogram; capture performs no per-packet SQLite writes.
 
 Capture accepts `-b SIZE` to set the libpcap/BPF buffer before activation. Sizes
-are bytes or use a `K`, `M`, or `G` suffix; the default is 16 MiB. Dispatch is
-bounded to keep flushing and live rendering responsive.
+are bytes or use a `K`, `M`, or `G` suffix; the default is 16 MiB. After activation,
+capture enables and verifies libpcap nonblocking mode; startup fails if this is
+not possible. On OpenBSD, before sandboxing, it requests a 100 ms BPF partial-buffer
+wait timeout (`BIOCSWTIMEOUT`) and reads the effective buffer size (`BIOCGBLEN`).
+Failed timeout/buffer ioctls produce warnings rather than stopping capture.
+
+Capture is serviced on fd readiness and by a 50 ms monotonic timer, including
+when libpcap has no selectable fd. A full 512-packet dispatch schedules another
+batch even if the fd is no longer readable. Each event-loop iteration performs
+at most four batches with a cooperative 5 ms budget checked between batches;
+one batch can exceed that budget. Pending capture work survives either limit,
+but an empty or smaller batch clears continuation and idle capture waits rather
+than spinning. Poll waits for the earliest service, redraw, or rate deadline.
+These limits let keyboard, rendering, and accounting maintenance run between
+capture bursts; they are not hard real-time guarantees.
 
 An analysis worker copies live source state under a short mutex, computes
 top-source, top-ASN, and population summaries, and publishes immutable
 snapshots for rendering. The main thread remains the sole owner of keyboard
 input and terminal rendering. Capture health displays analysis age/duration,
-database backlog/last flush duration, and packet-batch duration.
+database backlog/last flush duration, and packet-batch duration. It also reports
+nonblocking poll/timer mode, requested/effective buffer sizes, effective BPF wait
+timeout, dispatch/full-batch counts, maximum dispatch-start gap, last/maximum
+dispatch duration, and last/maximum packet delivery lag. An effective buffer of
+0 or wait timeout of -1 means unknown (including unsupported platforms). Delivery
+lag is the realtime callback time minus the packet timestamp, clamped to 0--60
+seconds; clock changes or timestamp differences can distort this diagnostic.
+It never controls scheduling or persistence.
 
 ## Reports
 
@@ -131,6 +156,12 @@ Arrow for previous, and `q` or Ctrl-C to quit. Keyboard input is nonblocking
 and terminal settings are restored on every exit path. All layouts remain
 adaptive to terminal width and height.
 
+Periodic live refresh uses monotonic time, independent of wall-clock changes
+and UTC-minute database persistence. Instantaneous QPS samples accounted packets
+on its own one-second monotonic timer, divided by actual elapsed sample time.
+Page changes, sorting, and resize redraws display the last sample without
+resetting it; `-r` changes display cadence, not the sampling interval.
+
 Live output accepts `-o auto|compact|full|plain` (default `auto`). Auto uses a
 terminal layout when stdout is a terminal and plain output otherwise. Terminal
 width is read with `TIOCGWINSZ`; window changes are handled safely. Auto uses a
@@ -155,8 +186,10 @@ lossless; a missing minute is not proof of zero traffic.
 
 On OpenBSD, capture and report modes lock their filesystem view with
 `unveil(2)` after initialization and apply mode-specific `pledge(2)` promises.
-Live additionally promises `tty` so it can query terminal dimensions; non-live
-capture and report modes omit that promise.
+Live additionally promises `tty` when either stdin or stdout is a terminal.
+Terminal status is cached before sandboxing; redirected stdout uses an 80x24
+fallback without terminal ioctls. Fully redirected live, non-live capture,
+and report modes omit the `tty` promise.
 The database directory must be writable by the runtime account. Automatic ASN
 provisioning additionally requires libcurl and zlib and write access to the
 default ASN database directory. Capture requires

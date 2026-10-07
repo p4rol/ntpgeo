@@ -27,7 +27,7 @@ if "$prog" top -o plain >/dev/null 2>&1; then
 	echo "output option accepted for report mode" >&2
 	exit 1
 fi
-if "$prog" live -a /no/such/ip2asn.tsv >/dev/null 2>&1; then
+if "$prog" live -d "$db" -a /no/such/ip2asn.tsv >/dev/null 2>&1; then
 	echo "invalid ASN database path accepted" >&2
 	exit 1
 fi
@@ -44,7 +44,8 @@ if "$prog" top -u https://example.invalid/ip2asn.tsv.gz >/dev/null 2>&1; then
 	exit 1
 fi
 printf '192.0.2.0\t192.0.2.255\t64500\tZZ\tTest ASN\n' >"$asn"
-if "$prog" live -a "$asn" >/dev/null 2>&1; then
+# Never activate capture or open the production database in this smoke test.
+if "$prog" live -d "$db" -g /no/such/ntpgeo-test.mmdb -a "$asn" >/dev/null 2>&1; then
 	echo "unavailable capture accepted" >&2
 	exit 1
 fi

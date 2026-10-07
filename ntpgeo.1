@@ -1,4 +1,4 @@
-.Dd Sep 18, 2026
+.Dd October 7, 2026
 .Dt NTPGEO 1
 .Os
 .Sh NAME
@@ -81,7 +81,8 @@ The default capture interface is
 .Bl -tag -width Ds
 .It Cm capture
 Capture packets from the selected interface and periodically enqueue copied
-counters for the database writer. The queue is drained before the process
+counters for the database writer.
+Queued jobs are not drained on shutdown and may be discarded when the process
 exits after SIGINT or SIGTERM.
 .It Cm live
 Capture packets and display a live country and source summary.  The display is
@@ -194,6 +195,11 @@ The default is 15.
 Set the
 .Cm live
 display refresh interval to a positive number of seconds.  The default is 2.
+Refresh deadlines use monotonic time independently of wall-clock minute
+persistence.
+Instantaneous QPS samples accounted packets on an independent
+one-second monotonic timer using actual elapsed time; navigation and resize
+redraws reuse the last sample and do not reset sampling.
 .It Fl s Ar hours
  Select a reporting interval.  Valid values are 1, 6, 12, 24, 48, and 72.
 .It Fl o Ar mode
@@ -225,6 +231,35 @@ Capture uses libpcap and installs the filter
 The PPPoE decoder supports the OpenBSD 7.9 packet layout used by
 .Dq pppoe0 .
 The account running capture must be permitted to access the BPF device.
+After activation, libpcap nonblocking mode is enabled and verified; startup
+fails if nonblocking capture is unavailable.
+Capture is serviced on descriptor readiness and every 50 milliseconds using
+monotonic time, even without a selectable descriptor.
+A full 512-packet dispatch continues without requiring another readiness event.
+Each event-loop iteration allows at most four batches and a cooperative
+5-millisecond work budget checked between batches; a single batch may exceed
+the budget.
+Pending work survives either limit, while an empty or smaller
+batch clears continuation so idle capture waits without spinning.
+Poll waits for the earliest capture service, redraw, or rate sample deadline.
+.Pp
+On
+.Ox ,
+before sandboxing, capture requests a 100-millisecond BPF
+partial-buffer wait timeout with BIOCSWTIMEOUT and reads the effective buffer
+size with BIOCGBLEN.
+Failed ioctls warn but do not stop capture.
+Capture health, verbose periodic diagnostics, and unconditional shutdown
+diagnostics report nonblocking
+poll/timer mode, requested/effective buffer, effective wait timeout,
+dispatch/full-batch counts, maximum dispatch-start gap, last/maximum dispatch
+duration, and last/maximum timestamp delivery lag.
+Effective buffer 0 or wait timeout -1 means unknown or unsupported.
+Delivery lag is realtime callback time minus the packet timestamp, clamped
+to 0--60 seconds; clock changes and differing timestamp sources can distort
+it.
+This diagnostic never controls scheduling or database persistence.
+.Pp
 Packet, parse, accounting, flush, and BPF drop diagnostics are written to
 standard error; these diagnostics should be correlated before historical
 counters are treated as lossless.
@@ -253,7 +288,12 @@ promises.  Capture needs BPF access, read access to the GeoIP and ASN files when
 ASN mode is enabled;
 live additionally promises
 .Dq tty
-to query terminal dimensions, while non-live capture omits it;
+when either standard input or standard output is a terminal.
+Terminal status is cached before sandboxing; redirected standard output uses
+an 80x24 fallback without terminal ioctls.
+Fully redirected live and non-live capture omit the
+.Dq tty
+promise;
 reporting modes need access to the database directory.  The database
 directory must be writable by the runtime account.
 .Pp

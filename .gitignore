@@ -1,4 +1,6 @@
 ntpgeo
+/tests/test_capture_schedule
+/tests/test_health_layout
 *.o
 
 ntpgeo.c.before-*
