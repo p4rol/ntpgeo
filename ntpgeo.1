@@ -131,6 +131,88 @@ Press 1--5 to select a page, Tab or Right Arrow for next, Shift-Tab
 or Left Arrow for previous, and q or Ctrl-C to quit.  Keyboard input is
 nonblocking and terminal settings are restored on exit; rows and fields are
 clipped to terminal dimensions and available height.
+.Pp
+The shared header shows a local clock, session uptime, and selected page tabs.
+Press ? for page-specific help, Esc to close help, and C to toggle monochrome.
+The footer includes context controls only when they fit.
+Foreground color is disabled for plain output, redirected stdout,
+TERM=dumb, or any present NO_COLOR value, including an empty value.
+Original stdin status flags are restored on exit.
+ASCII display aliases replace controls and non-ASCII bytes with ?;
+stored organization bytes are unchanged.
+.Pp
+Live formatting is centralized and locale-independent.
+Detailed integer values use thousands separators and remain exact.
+Existing percentages use one decimal at one percent and above, two below one
+percent, and less than 0.01 percent for a smaller positive value.
+Unknown denominators are N/A, not zero.
+Timings retain supplied precision with readable units; byte summaries use IEC
+units.
+Shortened fields have visible markers, with full addresses and original
+organization bytes available in detail views.
+Counts, sampling and model calculations are unchanged.
+.Pp
+Styles change foreground colors only, leaving the terminal background and
+palette in the user's control.
+Selected navigation and sort headings use cyan and bold;
+known healthy status is green, existing warning states amber, and existing
+capture failures red.
+No new loss threshold or health predicate is introduced.
+Monochrome retains literal statuses and the selected-sort marker.
+The standard ANSI subset also works on 256-color terminals.
+Plain and redirected output contain no color or cursor-control sequences.
+.Pp
+Presentation tests cover all five pages and their views at 80x24, 100x30,
+120x40, 160x45 and 200x60, plus narrower detail-recovery cases.
+The UI benchmark uses immutable fixture values and a mock write sink,
+including existing ASN copy/sorting, but no packet acquisition, workers,
+database or external lookups.
+Sampled redesigned primary redraw means ranged from approximately
+0.129ms to 2.490ms; presentation costs more than the prior renderer.
+Small samples do not establish live BPF loss or terminal/network tail latency.
+Capture and statistical calculations are unchanged.
+.Pp
+Page 1 separates mode-3 requests and completed-second request rates from
+accounted data and its existing latest rate sample.
+Count columns use exact comma grouping; unknown denominators display N/A.
+Press d to cycle diagnostics, source detail, country detail, and the overview.
+The [ and ] keys select detail records or scroll the r and v views.
+The { and } keys scroll detail text independently, including on narrow screens.
+Source detail preserves full addresses and reversibly escaped organization bytes.
+Country names come from a static common-code catalog, with code fallback.
+.Pp
+Page 2 retains descending s/P/S/a/r sorts; * marks the selected column.
+Press n to toggle the user-provided cosmetic ASN-name catalog, enabled by default.
+These names are not ASN database facts; off/unmapped rows use stored text.
+Press d for full escaped original organization detail, [ or ] to select a row,
+and { or } to scroll long detail or oversized version groups.
+Narrow version tables fold into complete per-value rows instead of clipping counts.
+CC/MIXED is range metadata, not physical geography.
+Known top-3/5/10 shares keep their existing accounted-data denominator.
+.Pp
+Page 3 separates protocol outcomes from accounted data in VERSION, MODE,
+and STRATUM tables. Press d for full protocol diagnostics; [ and ] scroll
+the overview/detail or page existing cross-tab columns.
+The { and } keys page matrix rows independently, with visible omission indicators.
+Matrices retain their original data-only membership and exact cell values.
+Version source masks overlap; ratios use tracked data, not all header packets.
+Stratum 0 is unspecified-client / possible server KoD context, not itself an error.
+Diagnostic reasons may overlap and are not added to invalid outcomes.
+.Pp
+Page 4 retains its original health predicate and highwater operation.
+Press d for full technical detail; [ and ] scroll all diagnostic rows.
+Raw BPF platform counters do not measure an NTP loss fraction (displayed N/A).
+The BPF delta is since the capture-stat baseline, not the previous UI frame.
+Dispatch/DB integer milliseconds are coarse, including quantized zero values.
+Analysis completion age uses wall clock, unlike monotonic session uptime.
+Allocated source blocks/index/retired byte sizes are not measured RSS.
+.Pp
+Page 5 distinguishes measured source IPs from inferred polling and EXPERIMENTAL
+association scenarios. Existing b/p/m views are unchanged; d adds methods/raw
+values, and [ or ] scrolls. Young windows display N/A without discarding raw data.
+Polling keeps its original bounded ranges; no representative cohort mean is invented.
+Confidence is not quantified. Model brackets remain two-significant-figure
+scenarios, not confidence intervals or physical-device estimates.
 Population values count retained source addresses, not physical clients.
 NAT, spoofing, outages, and incomplete observation windows are caveats.
 The analysis worker publishes

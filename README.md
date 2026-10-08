@@ -704,6 +704,114 @@ Arrow for previous, and `q` or Ctrl-C to quit. Keyboard input is nonblocking
 and terminal settings are restored on every exit path. All layouts remain
 adaptive to terminal width and height.
 
+The shared header shows a local clock, monotonic session uptime, and selected
+Traffic/Networks/Protocol/Health/Population tabs. The footer lists only controls
+that fit; `?` opens page-specific help, Esc closes it, and `C` toggles monochrome.
+Existing navigation, view, sort, and quit keys are unchanged. Foreground-only
+color is disabled for `-o plain`, redirected stdout, `TERM=dumb`, or any present
+`NO_COLOR` value (including empty). Keyboard teardown restores original stdin
+status flags as well as terminal settings. Display aliases use ASCII: controls
+and non-ASCII bytes become `?`; stored organization bytes are not changed.
+
+Live formatting is centralized and locale-independent. Detailed integer values
+use thousands separators and remain exact. Existing percentage values use one
+decimal at 1% and above, two decimals below 1%, and `<0.01%` for a positive value
+smaller than 0.01%; an unknown denominator is `N/A`, not zero. Timings retain
+their supplied precision and switch between `us`, `ms`, seconds, and longer
+durations. Byte summaries use IEC units. Shortened text has a visible marker,
+and full source addresses and original organization bytes remain accessible in
+detail views. No renderer changes the underlying sampling, counts, or model.
+
+Styles use terminal foreground colors only, so the user's background and palette
+remain in control. Selected navigation/sort headers use cyan/bold, known healthy
+status uses green, existing warning/unavailable states use amber, and existing
+capture failure states use red. No new packet-loss threshold or health predicate
+is introduced. Monochrome retains literal status labels and the `*` sort marker.
+The standard ANSI subset also works on 256-color terminals; plain and redirected
+output contain no color or cursor-control sequences.
+
+`make test-ui-format`, `make test-ui-layout`, and `make test-ui-bench` cover
+formatting, all views, navigation, styling, and exact-value/snapshot immutability.
+The layout matrix includes 80x24, 100x30, 120x40, 160x45, and 200x60; additional
+40-column and 20-row cases verify complete detail and matrix-cell recovery.
+`make bench-ui` measures frame construction, final clipping/styling, and a mock
+write sink without capture, workers, MMDB, SQLite, or live network operations.
+`./tests/bench_ui --extended` adds detail/help/sort views.
+`./tests/bench_ui --preview 1 120 40` prints a single deterministic, capture-free
+page for visual inspection (page, columns, rows); it is fixture data, not live
+traffic. The preview is plain output and never acquires packets or opens a
+database.
+
+In an isolated OpenBSD comparison against `ae2abd2`, sampled primary-page
+mean/p95/maximum redraw times were:
+
+| Page | Baseline (ms) | Redesigned (ms) |
+|---|---:|---:|
+| Traffic | 0.193 / 0.421 / 0.487 | 1.516 / 1.751 / 2.105 |
+| Networks | 0.928 / 1.090 / 1.491 | 2.490 / 2.738 / 2.969 |
+| Protocol | 0.114 / 0.157 / 0.168 | 0.305 / 0.468 / 0.523 |
+| Health | 0.116 / 0.169 / 0.171 | 0.143 / 0.153 / 0.274 |
+| Population | 0.094 / 0.121 / 0.150 | 0.129 / 0.179 / 0.212 |
+
+The comparison uses identical fixture values and harness files, including the
+real copy/sort of 1,000 ASNs. Presentation is measurably heavier, despite unchanged
+capture/statistical code. Small samples and a mock sink do not establish actual
+terminal/network tail latency or unchanged live BPF loss. No new dependency,
+packet-path formatting, statistical calculation, or database operation is added.
+
+Page 1 separates mode-3 `REQUESTS`, completed-second `REQS/s`, and the existing
+request session average from accounted `DATA` and its latest rate sample.
+Count columns are exact comma-grouped integers; share and ratio denominators
+are unchanged, with unavailable denominators displayed as `N/A`. Country names
+use a static common-code catalog with code fallback, not additional lookups.
+`d` cycles diagnostics, source detail, country detail, and the overview;
+`[`/`]` select detail records or scroll the `r`/`v` views; `{`/`}` scroll detail
+text independently of record selection, including on 40x24 screens. Detail preserves full
+addresses and reversibly escaped stored organization bytes. Narrow tables hide
+lower-priority columns before shortening addresses or clipping text.
+
+Page 2 keeps the existing descending `s/P/S/a/r` sorts and `v` views. The selected
+column has `*` plus a trusted color span when color is enabled. `n` toggles the
+small user-provided cosmetic ASN-name catalog (default on); these labels are not
+ASN database facts. Off/unmapped rows use stored organization text safely clipped
+for display. `d` shows the selected row's full escaped original, `[`/`]` select
+ranked records, and `{`/`}` scroll long detail or oversized version groups.
+Narrow version tables fold into complete per-value rows rather than clip counts.
+CC/MIXED is ASN range metadata,
+not physical geography. Known top-3/5/10 shares retain their original denominator.
+
+Page 3 presents protocol outcomes separately from accounted data, with VERSION,
+MODE, and STRATUM tables. Wide screens use three panels when exact fields fit;
+otherwise tables stack. `[`/`]` scroll overview/diagnostics or page existing
+cross-tab columns, `{`/`}` page matrix rows independently, and `d` opens full
+protocol diagnostics. Row/column omission indicators keep every cell reachable,
+including on 80x20 screens. Matrix membership and
+cell values are unchanged, including zero columns for excluded data modes.
+Version header counts include control/private; per-source ratios use tracked
+data and overlapping version-source masks. Stratum 0 is context-dependent
+(unspecified client / possible server KoD), not inherently an error. Reason
+counters can overlap and are not summed into invalid outcomes.
+
+Page 4 keeps the original health predicate and highwater update. `d` toggles the
+complete technical view; `[`/`]` scroll, including rows that cannot fit the
+overview. BPF drops/receive are raw platform counters, with NTP loss fraction
+explicitly `N/A`; the delta is since the capture-stat baseline, not the last UI
+frame. Performance uses supplied units: dispatch/DB integer milliseconds remain
+coarse, while nanosecond peaks and measured millisecond doubles use readable
+durations. Analysis completion age is wall-clock age, not monotonic snapshot age.
+Source block/index/retired byte sizes are allocated-accounting values, not RSS.
+
+Page 5 separates measured source-IP population/activity from inferred polling and
+EXPERIMENTAL association scenarios. `b` toggles request/lifetime buckets, `p`
+cycles observed intervals/cohorts/overview, `m` toggles the guarded model, and
+`d` adds methodology/raw values. `[`/`]` scroll every view without changing its
+sample or membership. Young activity windows display `N/A`; raw observations
+remain in detail. Churn and all-data concentration retain their original
+denominators and availability masks. Polling reports the original interval
+ranges (not invented midpoint medians); source-weighted cohort means are not
+retained and display `N/A`. Model brackets retain two significant figures and
+are scenarios, not confidence intervals or physical-device counts.
+
 Periodic live refresh uses monotonic time, independent of wall-clock changes
 and UTC-minute database persistence. Instantaneous QPS samples accounted packets
 on its own one-second monotonic timer, divided by actual elapsed sample time.

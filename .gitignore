@@ -11,6 +11,9 @@ ntpgeo
 /tests/test_source_history
 /tests/test_source_growth
 /tests/test_sandbox
+/tests/test_ui_format
+/tests/test_ui_layout
+/tests/bench_ui
 /tests/bench_replay
 *.o
 

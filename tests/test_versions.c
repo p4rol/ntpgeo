@@ -175,15 +175,15 @@ check_layout(struct analysis_result *r)
 			if (page == 1) { country_view = view; render_country_alternate(r); }
 			else if (page == 2) { asn_view = view; render_live_asn_page(r); }
 			else { ntp_view = view; render_live_ntp_page(&r->phase4, r->asof_ns, r->start_ns); }
-			active_live_frame = NULL; assert(!frame.failed);
+			active_live_frame = NULL; live_frame_finish(&frame); assert(!frame.failed);
 			if (page <= 2 && view == 2) assert(strstr(frame.data, "Invalid%") != NULL && strstr(frame.data, "UNATTR") != NULL);
 			if (page == 3 && view >= 2) assert(strstr(frame.data, "s16") != NULL);
-			if (page == 3 && view == 0) assert(strstr(frame.data, "p/src=") != NULL && strstr(frame.data, "mixed=") != NULL);
+			if (page == 3 && view == 0) assert(strstr(frame.data, "VERSION") != NULL && strstr(frame.data, "Pkt/src") != NULL);
 			int lines = 0;
 			for (const char *line = frame.data, *end; (end = strchr(line, '\n')) != NULL; line = end + 1) {
 				assert(end - line <= 80); lines++;
 			}
-			assert(lines <= 21); free(frame.data);
+			assert(lines == 23); free(frame.data); /* Header/footer plus safety row. */
 		}
 	}
 	country_view = asn_view = ntp_view = 0;

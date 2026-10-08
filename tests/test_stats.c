@@ -126,27 +126,42 @@ check_ui(struct analysis_result *r, int bucket_view)
 	live_page = 5; population_bucket_view = bucket_view;
 	active_live_frame = &frame;
 	render_live_population_page(r);
+	live_frame_finish(&frame);
 	active_live_frame = NULL;
 	assert(!frame.failed && strstr(frame.data, "As-of session") != NULL);
 	if (bucket_view) {
-		assert(strstr(frame.data, ">10000:") != NULL);
-		assert(strstr(frame.data, ">24h:") != NULL);
+		assert(strstr(frame.data, "Mode3 bucket") != NULL || strstr(frame.data, "Zero-mode3 retained sources") != NULL);
 	} else {
-		assert(strstr(frame.data, "Mode3 counts") != NULL);
-		assert(strstr(frame.data, "Data counts") != NULL);
-		assert(strstr(frame.data, "60m: active=") != NULL);
-		assert(strstr(frame.data, "Data share: top10=") != NULL);
-		if (r->asof_ns / 1000000000ULL == 102) {
-			assert(strstr(frame.data, "end+1.500s [partial-start]") != NULL);
-			assert(strstr(frame.data, "N/A(young)") != NULL);
-		}
+		assert(strstr(frame.data, "SESSION unique IPs") != NULL);
+		assert(strstr(frame.data, "MODE3 requests") != NULL && strstr(frame.data, "DATA accounted") != NULL);
+		assert(strstr(frame.data, "Data share: top10") != NULL);
 	}
 	int lines = 0;
 	for (const char *line = frame.data, *end; (end = strchr(line, '\n')) != NULL; line = end + 1) {
 		assert(end - line <= terminal_width); lines++;
 	}
-	assert(lines <= terminal_height - 3);
+	assert(lines == terminal_height - 1); /* Chrome/footer, with one safety row. */
 	free(frame.data);
+	/* Old raw fields remain fully available in detail, not silently dropped by
+	 * the primary hierarchy. Only their presentation strings/units changed. */
+	int request_last = 0, lifetime_last = 0, mode3 = 0, data = 0, last_window = 0, peak = 0, partial = 0, young = 0;
+	population_detail_visible = 1;
+	for (size_t offset = 0; offset < 180; offset += 10) {
+		memset(&frame, 0, sizeof(frame)); population_row_offset = offset; active_live_frame = &frame;
+		render_live_population_page(r); active_live_frame = NULL;
+		request_last |= strstr(frame.data, ">10000") != NULL; lifetime_last |= strstr(frame.data, ">24h") != NULL;
+		mode3 |= strstr(frame.data, "Mode3 counts") != NULL; data |= strstr(frame.data, "Data counts") != NULL;
+		last_window |= strstr(frame.data, "60m") != NULL;
+		peak |= strstr(frame.data, "end+ 1.5s") != NULL; partial |= strstr(frame.data, "[partial-start]") != NULL;
+		young |= strstr(frame.data, "N/A(young)") != NULL;
+		free(frame.data);
+	}
+	if (bucket_view) assert(request_last && lifetime_last);
+	else {
+		assert(mode3 && data && last_window);
+		if (r->asof_ns / 1000000000ULL == 102) assert(peak && partial && young);
+	}
+	population_detail_visible = 0; population_row_offset = 0;
 }
 
 static void

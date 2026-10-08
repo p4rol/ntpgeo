@@ -275,7 +275,7 @@ test_pressure(void)
 	memcpy(partial.hist, live_interval_hist, sizeof(partial.hist));
 	terminal_width = 80; terminal_height = 24; population_poll_view = 2;
 	active_live_frame = &frame; render_live_population_page(&partial); active_live_frame = NULL;
-	assert(strstr(frame.data, "PARTIAL/stale") != NULL && strstr(frame.data, "overflow=3000") != NULL);
+	assert(strstr(frame.data, "PARTIAL/stale") != NULL && strstr(frame.data, "overflow=3,000") != NULL);
 	free(frame.data); population_poll_view = 0;
 	drain(); assert(votes(0) == clients && live_polling.analyzed_sources == clients);
 	assert(live_polling.common[0][2] == clients);
@@ -312,6 +312,7 @@ test_schema_and_ui(void)
 		struct live_frame frame = {0};
 		terminal_width = 80; terminal_height = 24; population_poll_view = panel;
 		active_live_frame = &frame; render_live_population_page(&r); active_live_frame = NULL;
+		live_frame_finish(&frame);
 		assert(!frame.failed && strstr(frame.data, "no device counts") != NULL);
 		assert(strstr(frame.data, "46.341") == NULL);
 		assert(strstr(frame.data, panel == 1 ? "overflow <=24h" : "one median-bucket vote") != NULL);
@@ -319,7 +320,7 @@ test_schema_and_ui(void)
 		for (const char *line = frame.data, *end; (end = strchr(line, '\n')) != NULL; line = end + 1) {
 			assert(end - line <= 80); lines++;
 		}
-		assert(lines <= 21); free(frame.data);
+		assert(lines == 23); free(frame.data); /* Header/footer plus safety row. */
 	}
 	population_poll_view = 0;
 }
@@ -370,6 +371,7 @@ check_model_ui(struct analysis_result *r, const char *expected)
 	terminal_width = 80; terminal_height = 24; live_page = 5;
 	population_model_view = 1;
 	active_live_frame = &frame; render_live_population_page(r); active_live_frame = NULL;
+	live_frame_finish(&frame);
 	assert(!frame.failed && strstr(frame.data, "physical devices not identifiable") != NULL);
 	assert(strstr(frame.data, "not confidence intervals") != NULL);
 	assert(strstr(frame.data, "Cannot exclude top1%") != NULL);
@@ -378,7 +380,7 @@ check_model_ui(struct analysis_result *r, const char *expected)
 	for (const char *line = frame.data, *end; (end = strchr(line, '\n')) != NULL; line = end + 1) {
 		assert(end - line <= 80); lines++;
 	}
-	assert(lines <= 21); free(frame.data); population_model_view = 0;
+	assert(lines == 23); free(frame.data); population_model_view = 0;
 }
 
 static void

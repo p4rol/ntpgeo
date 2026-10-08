@@ -81,13 +81,13 @@ fi
 grep -F "Page %d/5" ntpgeo.c >/dev/null
 grep -F "Shift-Tab/left previous" ntpgeo.c >/dev/null
 grep -F "ASN sort: s sources P packets S share" ntpgeo.c >/dev/null
-grep -F "Rank Country ASN" ntpgeo.c >/dev/null
-grep -F "DB backlog" ntpgeo.c >/dev/null
-grep -F "NTP validation reasons (%% of UDP123; categories overlap)" ntpgeo.c >/dev/null
-grep -F "Version invalid" ntpgeo.c >/dev/null
-grep -F "Mode invalid" ntpgeo.c >/dev/null
-grep -F "Stratum invalid" ntpgeo.c >/dev/null
-grep -F "Total invalid" ntpgeo.c >/dev/null
+grep -F '"Rank", "ASN", "CC", "Network", "Sources"' ui_page2.h >/dev/null
+grep -F "DB backlog" ui_page4.h >/dev/null
+grep -F "NTP validation reasons (% of UDP123; categories overlap)" ui_page4.h >/dev/null
+grep -F "Version invalid" ui_page4.h >/dev/null
+grep -F "Mode invalid" ui_page4.h >/dev/null
+grep -F "Stratum invalid" ui_page4.h >/dev/null
+grep -F "Total invalid" ui_page4.h >/dev/null
 grep -F "analysis worker" README.md >/dev/null
 grep -F "pthread_cond" ntpgeo.c >/dev/null
 if grep -F "TOP_LIVE_ASNS" ntpgeo.c >/dev/null; then

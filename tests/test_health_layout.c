@@ -17,6 +17,25 @@ static unsigned int terminal_ioctl_calls, isatty_calls;
 static unsigned short test_terminal_width = 120, test_terminal_height = 40;
 static char rendered_frame[65536];
 static size_t rendered_length;
+static unsigned int bpf_calls, bpf_drop;
+static int bpf_unavailable;
+
+/* Width assertions use visible text, not bytes in trusted SGR/clear controls. */
+static void
+decode_rendered_frame(void)
+{
+	char *dst = rendered_frame;
+	for (const char *src = rendered_frame; *src != '\0'; src++) {
+		if (*src == '\033') {
+			assert(src[1] == '[');
+			src += 2;
+			while ((*src >= '0' && *src <= '9') || *src == ';') src++;
+			assert(*src == 'm' || *src == 'H' || *src == 'J');
+		} else *dst++ = *src;
+	}
+	*dst = '\0';
+	rendered_length = (size_t)(dst - rendered_frame);
+}
 
 int
 health_test_ioctl(int fd, unsigned long request, ...)
@@ -57,8 +76,11 @@ int
 health_test_pcap_stats(pcap_t *handle, struct pcap_stat *stats)
 {
 	assert(handle == pcap_handle);
+	bpf_calls++;
+	if (bpf_unavailable) return -1;
 	memset(stats, 0, sizeof(*stats));
 	stats->ps_recv = 123456;
+	stats->ps_drop = bpf_drop;
 	return 0;
 }
 
@@ -72,47 +94,36 @@ check_layout(int height, int width)
 	terminal_width = width;
 	output_mode = OUTPUT_PLAIN;
 	live_page = 4;
+	health_detail_visible = 0; health_row_offset = 0;
 	active_live_frame = &frame;
 	pcap_handle = (pcap_t *)&frame;
 	render_live_health_page();
+	live_frame_finish(&frame);
 	active_live_frame = NULL;
 	pcap_handle = NULL;
 	assert(!frame.failed && frame.data != NULL);
-	assert(strstr(frame.data, "Page 4/5 | Capture health") == frame.data);
+	assert(strstr(frame.data, "ntpgeo | local ") == frame.data);
+	assert(strstr(frame.data, "Page 4/5 | Capture health") != NULL);
+	assert(strstr(frame.data, "1-5 Pages  Tab Next  ? Help  q Quit") != NULL);
 	assert(strstr(frame.data, "Uptime:") != NULL);
 	assert(strstr(frame.data, "monotonic") != NULL);
 	assert(strstr(frame.data, "IPv6 decoder=enabled DLT=1 BPF=udp dst 123 observed data=0") != NULL);
-	assert(strstr(frame.data, "Valid headers:") != NULL);
-	assert(strstr(frame.data, "Total invalid:") != NULL);
-	assert(strstr(frame.data, "Truncated:") != NULL);
-	assert(strstr(frame.data, "Requests (mode 3)") != NULL);
+	assert(strstr(frame.data, "Accounting failures 0") != NULL);
+	assert(strstr(frame.data, "DB write failures 0") != NULL);
 	assert(strstr(frame.data, "Reconciliation gaps: seen=0 UDP123=0 data=0") != NULL);
 	assert(strstr(frame.data, "Accounting gaps: country=0 family=0 source=0") != NULL);
 	assert(strstr(frame.data, "Table gaps: mode/version=0 data-strata=0") != NULL);
-	assert(strstr(frame.data, "BPF capture health") != NULL);
-	assert(strstr(frame.data, "\n\nBPF capture health") != NULL);
+	assert(strstr(frame.data, "RAW_BPF_DROPS 0 | raw recv 123,456 | baseline delta 0") != NULL);
+	assert(strstr(frame.data, "NTP loss fraction N/A") != NULL);
 	assert(strstr(frame.data, "packet discarded") == NULL);
 	for (line = frame.data; (end = strchr(line, '\n')) != NULL; line = end + 1) {
 		assert(end - line <= width);
 		lines++;
 	}
-	assert(lines <= height - 3);
-	assert(strstr(frame.data, "Analysis: age") != NULL);
-	if (height >= 40 && width == 120) {
-		assert(strstr(frame.data, "Source growth: backlog=0 units=0/64 chunk(last/max)=0.000/0.000ms") != NULL);
-		assert(strstr(frame.data, "buf(req/eff)=16777216/2097152B wait=100ms") != NULL);
-		assert(strstr(frame.data, "Dispatch=123456 full=123 gap(max)=62.000ms") != NULL);
-		assert(strstr(frame.data, "dur(last/max)=2/3.000ms lag(last/max)=4.000/5.000ms") != NULL);
-		assert(strstr(frame.data, "NTP validation reasons (% of UDP123; categories overlap)") != NULL);
-	}
-	if (height >= 60) {
-		assert(strstr(frame.data, "ASN/source diagnostics") != NULL);
-		assert(strstr(frame.data, "\n\nNTP validation reasons") != NULL);
-		assert(strstr(frame.data, "\n\nParser stage reasons") != NULL);
-		assert(strstr(frame.data, "\n\nASN/source diagnostics") != NULL);
-		assert(strstr(frame.data, "IPv4 non-UDP") != NULL);
-		assert(strstr(frame.data, "ignored, not malformed") != NULL);
-	}
+	assert(lines == height - 1); /* Three header rows, footer, final safety row. */
+	assert(strstr(frame.data, "PERFORMANCE") != NULL && strstr(frame.data, "Completion age (wall)") != NULL);
+	assert(strstr(frame.data, "Dispatch time") != NULL && strstr(frame.data, "2ms") != NULL && strstr(frame.data, "3ms") != NULL);
+	assert(strstr(frame.data, "Retained sources") != NULL && strstr(frame.data, "Allocated blocks") != NULL);
 	free(frame.data);
 }
 
@@ -124,6 +135,7 @@ check_validation_telemetry(void)
 	terminal_height = 60;
 	live_page = 4;
 	output_mode = OUTPUT_PLAIN;
+	health_detail_visible = 1; health_row_offset = 0;
 	packets_seen = packets_ntp = 20;
 	ntp_data = packets_accounted = packets_ipv4 = live_tracked_packets = 10;
 	ntp_control = 2; ntp_private = 3; ntp_invalid = 4; ntp_truncated = 1;
@@ -132,23 +144,35 @@ check_validation_telemetry(void)
 	live_mem[0].total = 10;
 	ntp_modes[3] = 10; ntp_modes[6] = 2; ntp_modes[7] = 3;
 	ntp_versions[4] = 15; ntp_strata[1] = 10;
-	active_live_frame = &frame;
-	render_live_health_page();
-	assert(strstr(frame.data, "Valid headers: 15 (75.00% of UDP123)") != NULL);
-	assert(strstr(frame.data, "Total invalid: 4 (20.00% of UDP123)") != NULL);
-	assert(strstr(frame.data, "Truncated: 1 (5.00% of UDP123)") != NULL);
-	assert(strstr(frame.data, "Reconciliation gaps: seen=0 UDP123=0 data=0") != NULL);
-	assert(strstr(frame.data, "10.00%  versions outside 1-4") != NULL);
-	assert(strstr(frame.data, "15.00%  reserved mode 0") != NULL);
-	free(frame.data);
+	uint64_t before_gaps[8], after_gaps[8];
+	accounting_discrepancies(before_gaps);
+	for (int i = 0; i < 8; i++) assert(before_gaps[i] == 0);
+	int found_valid = 0, found_invalid = 0, found_truncated = 0, found_version = 0, found_mode = 0;
+	for (size_t offset = 0; offset < 110; offset += 10) {
+		memset(&frame, 0, sizeof(frame)); health_row_offset = offset; active_live_frame = &frame;
+		render_live_health_page();
+		found_valid |= strstr(frame.data, "Valid headers: 15 | Share 75.0%") != NULL;
+		found_invalid |= strstr(frame.data, "Total invalid: 4 | Share 20.0%") != NULL;
+		found_truncated |= strstr(frame.data, "Truncated: 1 | Share 5.0%") != NULL;
+		found_version |= strstr(frame.data, "Version invalid 2 | Share 10.0%") != NULL;
+		found_mode |= strstr(frame.data, "Mode invalid 3 | Share 15.0%") != NULL;
+		accounting_discrepancies(after_gaps); assert(memcmp(before_gaps, after_gaps, sizeof(before_gaps)) == 0);
+		assert(packets_seen == 20 && packets_ntp == 20 && ntp_invalid == 4 && ntp_invalid_mode == 3 && ntp_invalid_version == 2);
+		free(frame.data);
+	}
+	assert(found_valid && found_invalid && found_truncated && found_version && found_mode);
 	memset(&frame, 0, sizeof(frame));
 	packets_seen++;
 	live_tracked_packets--;
+	accounting_discrepancies(before_gaps);
+	assert(before_gaps[0] == 1 && before_gaps[5] == 1);
+	health_row_offset = 0;
 	active_live_frame = &frame;
 	render_live_health_page();
 	assert(strstr(frame.data, "Reconciliation gaps: seen=1 UDP123=0 data=0") != NULL);
 	assert(strstr(frame.data, "Accounting gaps: country=0 family=0 source=1") != NULL);
 	assert(strstr(frame.data, "health=LOSS/FAILURE") != NULL);
+	accounting_discrepancies(after_gaps); assert(memcmp(before_gaps, after_gaps, sizeof(before_gaps)) == 0);
 	active_live_frame = NULL;
 	free(frame.data);
 	packets_seen = packets_ntp = ntp_data = packets_accounted = packets_ipv4 = 0;
@@ -158,6 +182,54 @@ check_validation_telemetry(void)
 	memset(ntp_modes, 0, sizeof(ntp_modes));
 	memset(ntp_versions, 0, sizeof(ntp_versions));
 	memset(ntp_strata, 0, sizeof(ntp_strata));
+	health_detail_visible = 0; health_row_offset = 0;
+}
+
+static void
+check_health_predicate_and_highwater(void)
+{
+	const int widths[] = {80,100,120,160,200}, heights[] = {24,30,40,45,60};
+	time_t saved_completed = analysis_last_completed;
+	double saved_highwater = analysis_age_highwater;
+	analysis_last_completed = time(NULL) - 9;
+	analysis_age_highwater = 1000.0; /* Existing maximum must never drift down. */
+	for (int state = 0; state < 4; state++) {
+		bpf_unavailable = state == 0; bpf_drop = state == 2 ? 4 : 0;
+		stats_last_bpf_drop = state == 3 ? 10 : 0; /* Counter reset => baseline delta 0. */
+		const char *expected = state == 0 ? "health=WAITING/UNKNOWN" : state == 2 ? "health=LOSS/FAILURE" : "health=OK";
+		for (int size = 0; size < 5; size++) {
+			terminal_width = widths[size]; terminal_height = heights[size];
+			for (int detail = 0; detail < 2; detail++) {
+				struct live_frame frame = {0}; struct phase4_stats phase_before = live_phase4;
+				struct source_store store_before = live_source_store;
+				struct capture_schedule schedule_before = capture_schedule;
+				uint64_t before[8], after[8]; accounting_discrepancies(before);
+				unsigned int calls = bpf_calls;
+				health_detail_visible = detail; health_row_offset = 0; live_page = 4; output_mode = OUTPUT_PLAIN;
+				pcap_handle = (pcap_t *)&frame; active_live_frame = &frame;
+				render_live_health_page();
+				assert(bpf_calls == calls + 1 && analysis_age_highwater == 1000.0);
+				assert(strstr(frame.data, expected) != NULL);
+				accounting_discrepancies(after); assert(memcmp(before, after, sizeof(before)) == 0);
+				assert(memcmp(&live_phase4, &phase_before, sizeof(phase_before)) == 0);
+				assert(memcmp(&live_source_store, &store_before, sizeof(store_before)) == 0);
+				assert(memcmp(&capture_schedule, &schedule_before, sizeof(schedule_before)) == 0);
+				live_frame_finish(&frame); active_live_frame = NULL; pcap_handle = NULL; free(frame.data);
+			}
+		}
+	}
+	/* Zero callbacks/UDP123 are a known zero denominator, not a healthy score.
+	 * The original highwater operation still runs while analysis is unavailable. */
+	analysis_last_completed = 0; analysis_age_highwater = 0; bpf_unavailable = 1; bpf_drop = 0;
+	{
+		struct live_frame frame = {0}; health_detail_visible = 1; health_row_offset = 0;
+		pcap_handle = (pcap_t *)&frame; active_live_frame = &frame; render_live_health_page();
+		assert(analysis_age_highwater == 0 && strstr(frame.data, "health=WAITING/UNKNOWN") != NULL);
+		assert(strstr(frame.data, "Valid headers: 0 | Share N/A") != NULL);
+		free(frame.data); pcap_handle = NULL; active_live_frame = NULL;
+	}
+	analysis_last_completed = saved_completed; analysis_age_highwater = saved_highwater;
+	bpf_unavailable = bpf_drop = 0; stats_last_bpf_drop = 0; health_detail_visible = 0; health_row_offset = 0;
 }
 
 static void
@@ -241,17 +313,18 @@ check_rates_view(void)
 	output_mode = OUTPUT_PLAIN;
 	active_live_frame = &frame;
 	render_live_rates_page(&snapshot);
+	live_frame_finish(&frame);
 	active_live_frame = NULL;
 	assert(!frame.failed);
-	assert(strstr(frame.data, "Current (last completed second)      2500/sec") != NULL);
-	assert(strstr(frame.data, "15m average                          2500.00/sec") != NULL);
-	assert(strstr(frame.data, "3000.00/sec at +799.0s") != NULL);
-	assert(strstr(frame.data, "60m          N/A (young session)") != NULL);
+	assert(strstr(frame.data, "Current (completed 1s) 2,500/s") != NULL);
+	assert(strstr(frame.data, "15m average 2.5K/s") != NULL);
+	assert(strstr(frame.data, "Peak 1m 3.0K/s | at + 13m19s") != NULL);
+	assert(strstr(frame.data, "60m N/A (young session)") != NULL);
 	int lines = 0;
 	for (const char *line = frame.data, *end; (end = strchr(line, '\n')) != NULL; line = end + 1) {
 		assert(end - line <= 80); lines++;
 	}
-	assert(lines <= 21);
+	assert(lines == 23);
 	free(frame.data);
 	live_key('r'); assert(traffic_rates_view);
 	live_key('r'); assert(!traffic_rates_view);
@@ -304,17 +377,22 @@ check_summary_viewport(void)
 		rendered_length = 0;
 		print_live_countries();
 		assert(terminal_width == 80 && terminal_height == 24 && !resize_requested);
-		assert(strstr(rendered_frame, "\033[H\033[JPage 1/5 | Traffic/source summary") == rendered_frame);
+		assert(strstr(rendered_frame, "\033[H\033[J") == rendered_frame);
+		decode_rendered_frame();
+		assert(strstr(rendered_frame, "ntpgeo | local ") == rendered_frame);
+		assert(strstr(rendered_frame, "Page 1/5 | Traffic/source summary") != NULL);
 		assert(strstr(rendered_frame, "Country ranking\n") != NULL);
 		assert(strstr(rendered_frame, "Top source addresses\n") != NULL);
 		assert(strstr(rendered_frame, "AA") != NULL);
 		if (capped)
-			assert(strstr(rendered_frame, "source cache limited to 1024 rows") != NULL);
+			assert(strstr(rendered_frame, "Partial source cache 1,024 | retained 1,025") != NULL);
 		else
 			assert(strstr(rendered_frame, "192.0.2.1") != NULL);
 		lines = 0;
-		for (line = rendered_frame; (end = strchr(line, '\n')) != NULL; line = end + 1)
+		for (line = rendered_frame; (end = strchr(line, '\n')) != NULL; line = end + 1) {
+			assert(end - line <= terminal_width);
 			lines++;
+		}
 		assert(lines < 24);
 	}
 	/* Wide mode keeps the side-by-side table and the same populated row budget. */
@@ -326,6 +404,7 @@ check_summary_viewport(void)
 	resize_requested = 1;
 	rendered_length = 0;
 	print_live_countries();
+	decode_rendered_frame();
 	country_heading = strstr(rendered_frame, "Country ranking");
 	assert(country_heading != NULL);
 	end = strchr(country_heading, '\n');
@@ -334,11 +413,13 @@ check_summary_viewport(void)
 	assert(line != NULL && line < end);
 	assert(strstr(rendered_frame, "192.0.2.10") != NULL);
 	lines = 0;
-	for (line = rendered_frame; (end = strchr(line, '\n')) != NULL; line = end + 1)
+	for (line = rendered_frame; (end = strchr(line, '\n')) != NULL; line = end + 1) {
+		assert(end - line <= terminal_width);
 		lines++;
+	}
 	assert(lines < 40);
 	assert(strstr(rendered_frame, "M3/src") != NULL);
-	assert(strstr(rendered_frame, "Snapshot +1.000s") != NULL);
+	assert(strstr(rendered_frame, "Snapshot + 1s") != NULL);
 	published_analysis = NULL;
 	cached_sources = NULL;
 	cached_source_capacity = 0;
@@ -352,6 +433,7 @@ check_summary_viewport(void)
 int
 main(void)
 {
+	assert(setenv("TERM", "xterm", 1) == 0);
 	capture_selectable_fd = 1;
 	capture_dlt = DLT_EN10MB;
 	capture_filter_installed = 1;
@@ -371,6 +453,7 @@ main(void)
 	check_layout(45, 120);
 	check_layout(60, 120);
 	check_validation_telemetry();
+	check_health_predicate_and_highwater();
 	check_terminal_access();
 	check_summary_viewport();
 	check_rates_view();
