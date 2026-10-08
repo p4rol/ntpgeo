@@ -1,6 +1,17 @@
 ntpgeo
 /tests/test_capture_schedule
 /tests/test_health_layout
+/tests/test_parser
+/tests/test_observability
+/tests/test_stats
+/tests/test_polling
+/tests/test_versions
+/tests/test_model
+/tests/test_history
+/tests/test_source_history
+/tests/test_source_growth
+/tests/test_sandbox
+/tests/bench_replay
 *.o
 
 ntpgeo.c.before-*

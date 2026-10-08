@@ -67,6 +67,13 @@ printf '%s\n' "$status" | grep -E '^size: +([0-9]+ bytes|[0-9]+\.[0-9] (KiB|MiB|
 "$prog" country -d "$db" US >/dev/null
 "$prog" population -s 1 -d "$db" >/dev/null
 "$prog" population -s 1 -d "$db" -c US -A 64500 -f 4 -n 5 >/dev/null
+for window in 5m 1h 6h 24h 72h 7d; do
+	"$prog" stats "$window" -d "$db" -c US -A 64500 -f 4 | grep -F 'Request QPS: N/A' >/dev/null
+done
+if "$prog" stats 15m -d "$db" >/dev/null 2>&1; then
+	echo "unsupported historical window accepted" >&2
+	exit 1
+fi
 if "$prog" population -s 1 -f 5 -d "$db" >/dev/null 2>&1; then
 	echo "invalid population family accepted" >&2
 	exit 1
@@ -76,7 +83,7 @@ grep -F "Shift-Tab/left previous" ntpgeo.c >/dev/null
 grep -F "ASN sort: s sources P packets S share" ntpgeo.c >/dev/null
 grep -F "Rank Country ASN" ntpgeo.c >/dev/null
 grep -F "DB backlog" ntpgeo.c >/dev/null
-grep -F "NTP validation (count and discard semantics)" ntpgeo.c >/dev/null
+grep -F "NTP validation reasons (%% of UDP123; categories overlap)" ntpgeo.c >/dev/null
 grep -F "Version invalid" ntpgeo.c >/dev/null
 grep -F "Mode invalid" ntpgeo.c >/dev/null
 grep -F "Stratum invalid" ntpgeo.c >/dev/null

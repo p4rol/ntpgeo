@@ -1,0 +1,108 @@
+#ifndef HISTORICAL_STATS_H
+#define HISTORICAL_STATS_H
+
+#include <stdint.h>
+#include <string.h>
+
+#define HISTORY_SCHEMA_VERSION 2
+#define HISTORY_SOURCE_FORMAT 1
+#define HISTORY_SESSION_FORMAT 1
+#define HISTORY_METRIC_FORMAT 1
+#define HISTORY_GROUP_SLOTS 4096
+#define HISTORY_GROUP_LIMIT 3072
+#define DB_DRAIN_TIMEOUT_MS 5000
+#define DB_CANCEL_TIMEOUT_MS 1000
+
+struct history_protocol {
+	uint64_t outcomes[5], requests, versions[5], modes[8];
+};
+struct history_group {
+	struct history_protocol counts;
+	uint32_t asn;
+	int family, used;
+	char country[3];
+};
+struct history_totals {
+	uint64_t seen, rejected, ignored, pre_truncated, accounted, account_errors;
+	uint64_t source_errors, gap_epoch, intervals, hist[11];
+	double interval_sum;
+};
+struct history_period {
+	char session[33];
+	uint64_t minute, start_us, end_us, duration_us, errors;
+	uint64_t session_start_us;
+	struct history_protocol protocol;
+	struct history_totals totals;
+	int closed, session_closed;
+};
+struct historical_result {
+	uint64_t start_minute, end_minute, requested_minutes, covered_minutes;
+	uint64_t complete_minutes, partial_minutes, missing_minutes, incompatible_minutes;
+	uint64_t observed_us, countries, asns;
+	uint64_t actual_end_us;
+	uint64_t sources, associations;
+	int sources_available;
+	struct history_protocol protocol;
+	int qps_available;
+	double request_qps;
+};
+
+struct source_history_result {
+	uint64_t sources, associations, runs, packets, requests, new_sources, preexisting;
+	uint64_t intervals, hist[11], boundary_excluded, ambiguous_rows, incompatible_rows;
+	double interval_sum;
+	struct poll_summary cohorts;
+};
+
+static inline unsigned int
+history_window_minutes(const char *window)
+{
+	static const char *const names[] = {"5m", "1h", "6h", "24h", "72h", "7d"};
+	static const unsigned int minutes[] = {5, 60, 360, 1440, 4320, 10080};
+	for (unsigned int i = 0; i < 6; i++) if (strcmp(window, names[i]) == 0) return minutes[i];
+	return 0;
+}
+
+static const char history_schema_sql[] =
+	"CREATE TABLE IF NOT EXISTS schema_version(id INTEGER PRIMARY KEY CHECK(id=1),version INTEGER NOT NULL);"
+	"CREATE TABLE IF NOT EXISTS capture_session("
+	"session_id TEXT PRIMARY KEY,session_format INTEGER NOT NULL,metric_format INTEGER NOT NULL,"
+	"interval_format INTEGER NOT NULL,start_us INTEGER NOT NULL,end_us INTEGER,closed INTEGER NOT NULL DEFAULT 0,"
+	"lost_jobs INTEGER NOT NULL DEFAULT 0,lost_packets INTEGER NOT NULL DEFAULT 0,write_failures INTEGER NOT NULL DEFAULT 0);"
+	"CREATE TABLE IF NOT EXISTS capture_minute("
+	"session_id TEXT NOT NULL,minute INTEGER NOT NULL,start_us INTEGER NOT NULL,end_us INTEGER NOT NULL,"
+	"duration_us INTEGER NOT NULL,closed INTEGER NOT NULL,complete INTEGER NOT NULL,"
+	"metric_format INTEGER NOT NULL,interval_format INTEGER NOT NULL,errors INTEGER NOT NULL,"
+	"seen INTEGER NOT NULL,rejected INTEGER NOT NULL,ignored INTEGER NOT NULL,pre_truncated INTEGER NOT NULL,"
+	"accounted INTEGER NOT NULL,requests INTEGER NOT NULL,data INTEGER NOT NULL,control INTEGER NOT NULL,"
+	"private INTEGER NOT NULL,invalid INTEGER NOT NULL,truncated INTEGER NOT NULL,"
+	"interval_count INTEGER NOT NULL,interval_sum REAL NOT NULL,interval_hist TEXT NOT NULL,"
+	"PRIMARY KEY(session_id,minute));"
+	"CREATE INDEX IF NOT EXISTS capture_minute_time ON capture_minute(minute);"
+	"CREATE TABLE IF NOT EXISTS capture_dimension("
+	"session_id TEXT NOT NULL,minute INTEGER NOT NULL,country TEXT NOT NULL,asn INTEGER NOT NULL,family INTEGER NOT NULL,"
+	"requests INTEGER NOT NULL,data INTEGER NOT NULL,control INTEGER NOT NULL,private INTEGER NOT NULL,"
+	"invalid INTEGER NOT NULL,truncated INTEGER NOT NULL,"
+	"v1 INTEGER NOT NULL,v2 INTEGER NOT NULL,v3 INTEGER NOT NULL,v4 INTEGER NOT NULL,"
+	"m1 INTEGER NOT NULL,m2 INTEGER NOT NULL,m3 INTEGER NOT NULL,m4 INTEGER NOT NULL,"
+	"m5 INTEGER NOT NULL,m6 INTEGER NOT NULL,m7 INTEGER NOT NULL,"
+	"PRIMARY KEY(session_id,minute,country,asn,family));"
+	"CREATE INDEX IF NOT EXISTS capture_dimension_time ON capture_dimension(minute);"
+	"CREATE TABLE IF NOT EXISTS capture_interval(session_id TEXT NOT NULL,minute INTEGER NOT NULL,"
+	"bin INTEGER NOT NULL,interval_format INTEGER NOT NULL,count INTEGER NOT NULL,PRIMARY KEY(session_id,minute,bin));"
+	"CREATE INDEX IF NOT EXISTS capture_interval_time ON capture_interval(minute);";
+
+static const char history_source_schema_sql[] =
+	"CREATE TABLE IF NOT EXISTS capture_source("
+	"session_id TEXT NOT NULL,minute INTEGER NOT NULL,family INTEGER NOT NULL,source BLOB NOT NULL,"
+	"country TEXT NOT NULL,asn INTEGER NOT NULL,packets INTEGER NOT NULL,client_requests INTEGER NOT NULL,"
+	"first_seen REAL NOT NULL,last_seen REAL NOT NULL,client_first REAL NOT NULL,client_last REAL NOT NULL,"
+	"interval_format INTEGER NOT NULL,interval_count INTEGER NOT NULL,interval_sum REAL NOT NULL,"
+	"interval_hist TEXT NOT NULL,version_mask INTEGER NOT NULL,poll_flags INTEGER NOT NULL,"
+	"first_interval_prev REAL NOT NULL,first_interval REAL NOT NULL,"
+	"PRIMARY KEY(session_id,minute,family,source)) WITHOUT ROWID;"
+	"CREATE INDEX IF NOT EXISTS capture_source_time ON capture_source(minute);"
+	"CREATE INDEX IF NOT EXISTS capture_source_country_time ON capture_source(country,minute);"
+	"CREATE INDEX IF NOT EXISTS capture_source_asn_time ON capture_source(asn,minute);";
+
+#endif

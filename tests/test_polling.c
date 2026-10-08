@@ -1,0 +1,464 @@
+#include <assert.h>
+
+/* Production callback, dirty analysis, UI and SQLite migration; clock/country/
+ * pcap stats are explicit stubs. Dead pcap and in-memory SQLite only. */
+#define main ntpgeo_cli_main
+#define clock_gettime polling_test_clock
+#define MMDB_lookup_sockaddr polling_test_country_lookup
+#define MMDB_get_value polling_test_country_value
+#define pcap_stats polling_test_pcap_stats
+#include "../ntpgeo.c"
+#undef pcap_stats
+#undef MMDB_get_value
+#undef MMDB_lookup_sockaddr
+#undef clock_gettime
+#undef main
+
+static uint64_t mono_ns = 1000000000000ULL;
+static double realtime_seconds;
+static uint32_t test_drops;
+static unsigned int callbacks, scenarios;
+
+int
+polling_test_clock(clockid_t clock, struct timespec *ts)
+{
+	double value = clock == CLOCK_REALTIME ? realtime_seconds : (double)mono_ns / 1000000000.0;
+	ts->tv_sec = (time_t)value;
+	ts->tv_nsec = (long)((value - (double)ts->tv_sec) * 1000000000.0);
+	return 0;
+}
+
+int
+polling_test_pcap_stats(pcap_t *handle, struct pcap_stat *stats)
+{
+	assert(handle == pcap_handle);
+	memset(stats, 0, sizeof(*stats));
+	stats->ps_drop = test_drops;
+	return 0;
+}
+
+MMDB_lookup_result_s
+polling_test_country_lookup(const MMDB_s *database, const struct sockaddr *sa, int *error)
+{
+	MMDB_lookup_result_s result = {0};
+	assert(database == &mmdb && sa->sa_family == AF_INET);
+	*error = MMDB_SUCCESS; result.found_entry = 1;
+	return result;
+}
+
+int
+polling_test_country_value(MMDB_entry_s *entry, MMDB_entry_data_s *data, ...)
+{
+	(void)entry;
+	memset(data, 0, sizeof(*data));
+	data->has_data = 1; data->type = MMDB_DATA_TYPE_UTF8_STRING;
+	data->utf8_string = "US"; data->data_size = 2;
+	return MMDB_SUCCESS;
+}
+
+static void
+reset_case(void)
+{
+	live_source_dispose();
+	for (size_t i = 0; i < db_queue_count; i++) free(db_queue[(db_queue_head + i) % DB_QUEUE_CAPACITY].sources);
+	db_queue_count = db_queue_head = db_queue_tail = 0;
+	memset(mem, 0, sizeof(mem)); memset(live_mem, 0, sizeof(live_mem));
+	memset(mem_country_index, 0, sizeof(mem_country_index));
+	memset(live_country_index, 0, sizeof(live_country_index));
+	memset(live_country_stats, 0, sizeof(live_country_stats));
+	memset(&live_observation, 0, sizeof(live_observation));
+	memset(&live_phase4, 0, sizeof(live_phase4));
+	memset(&live_polling, 0, sizeof(live_polling));
+	memset(live_request_buckets, 0, sizeof(live_request_buckets));
+	memset(live_bucket_requests, 0, sizeof(live_bucket_requests));
+	memset(live_bucket_packets, 0, sizeof(live_bucket_packets));
+	memset(live_lifetime, 0, sizeof(live_lifetime));
+	memset(live_interval_hist, 0, sizeof(live_interval_hist));
+	live_interval_count = live_tracked_packets = 0; live_interval_sum = 0;
+	ntp_requests = packets_accounted = packets_accounting_failed = 0;
+	packets_seen = packets_ntp = packets_ipv4 = packets_ipv6 = ntp_data = 0;
+	poll_queue_head = poll_queue_tail = poll_queue_count = 0;
+	poll_scan_cursor = poll_scan_capacity = 0;
+	poll_last_drop = poll_last_ifdrop = test_drops = 0; poll_last_capture_check = 0;
+	mem_minute = now_minute(); mono_ns = 1000000000000ULL;
+	capture_start_ns = mono_ns; scenarios++;
+}
+
+static struct live_source *
+source(uint32_t id)
+{
+	struct in_addr address = {htonl(0xc0000000U + id)};
+	return live_source_lookup(AF_INET, &address, sizeof(address), live_source_hash(AF_INET, &address, sizeof(address)));
+}
+
+static void
+emit(uint32_t id, unsigned int mode, double timestamp, unsigned int advance, double lag)
+{
+	u_char bytes[90] = {0};
+	struct ip ip = {0};
+	struct pcap_pkthdr h = {0};
+	uint16_t port = htons(123), length = htons(56);
+	ip.ip_v = 4; ip.ip_hl = 5; ip.ip_len = htons(76); ip.ip_p = IPPROTO_UDP;
+	ip.ip_src.s_addr = htonl(0xc0000000U + id);
+	bytes[12] = 8; memcpy(bytes + 14, &ip, sizeof(ip));
+	memcpy(bytes + 36, &port, 2); memcpy(bytes + 38, &length, 2);
+	bytes[42] = (u_char)(32 | mode); bytes[43] = 1;
+	h.len = h.caplen = sizeof(bytes);
+	h.ts.tv_sec = (bpf_u_int32)timestamp;
+	h.ts.tv_usec = (bpf_u_int32)((timestamp - (double)h.ts.tv_sec) * 1000000.0 + 0.25);
+	mono_ns += (uint64_t)advance * 1000000000ULL;
+	realtime_seconds = timestamp + lag;
+	packet_cb(NULL, &h, bytes); callbacks++;
+	assert(packets_accounting_failed == 0);
+	assert(live_polling.observations == live_interval_count + live_polling.first +
+	    live_polling.reversed + live_polling.late + live_polling.gap + live_polling.overlong);
+}
+
+static void
+drain(void)
+{
+	struct poll_work *work = calloc(POLL_WORK_BATCH, sizeof(*work));
+	assert(work != NULL);
+	for (int i = 0; i < 100 && live_polling.pending; i++) poll_analyze_bounded(work);
+	assert(live_polling.pending == 0 && !live_polling.rescan && poll_queue_count == 0);
+	/* Shared model deltas must match current membership, not all traffic. */
+	for (int c = 0; c < POLL_COHORTS; c++) {
+		uint64_t requests = 0, intervals = 0;
+		struct source_cursor cursor = source_store_cursor(&live_source_store);
+		const struct live_source *src;
+		while ((src = source_census_next(&cursor)) != NULL) {
+			if (src->used && (src->poll.vote_mask & (1U << c))) {
+				requests += src->requests_mode3; intervals += src->poll.count;
+				assert(src->poll.vote_requests == src->requests_mode3 && src->poll.vote_intervals == src->poll.count);
+			}
+		}
+		assert(live_polling.requests[c] == requests && live_polling.intervals[c] == intervals);
+	}
+	free(work);
+}
+
+static uint64_t
+votes(int cohort)
+{
+	uint64_t count = 0;
+	for (int i = 0; i < POLL_BINS; i++) count += live_polling.votes[cohort][i];
+	return count;
+}
+
+static void
+test_bins_and_cohorts(void)
+{
+	for (int i = 0; i < POLL_BINS - 1; i++) {
+		assert(poll_bin(poll_upper[i] - 0.01) == i);
+		assert(poll_bin(poll_upper[i]) == i + 1);
+	}
+	struct poll_input input = {0};
+	input.count = 4; input.requests = 5; input.hist[4] = 4; input.sums[4] = 256;
+	assert(poll_infer(&input).mask == 1 && poll_infer(&input).common == 2);
+	input.last_tick = 299; assert(poll_infer(&input).mask == 1);
+	input.last_tick = 300; assert(poll_infer(&input).mask == 3);
+	input.last_tick = 900; assert(poll_infer(&input).mask == 7);
+	input.last_tick = 1800; input.requests = 9; assert(poll_infer(&input).mask == 7);
+	input.requests = 10; assert(poll_infer(&input).mask == 15);
+	input.last_tick = 3600; assert(poll_infer(&input).mask == 31);
+	input.count = 3; assert(poll_infer(&input).mask == 0);
+	input.count = 4; input.requests = 4; assert(poll_infer(&input).mask == 0);
+	for (int i = 0; i < POLL_COMMON; i++) {
+		memset(&input, 0, sizeof(input)); input.count = 4; input.requests = 5;
+		double value = poll_nominal[i] * 1.05;
+		int bin = poll_bin(value); input.hist[bin] = 4; input.sums[bin] = value * 4;
+		assert(poll_infer(&input).common == i);
+	}
+}
+
+static void
+test_periodic_and_rollover(void)
+{
+	const unsigned int periods[] = {64, 128, 1024};
+	for (int p = 0; p < 3; p++) {
+		reset_case();
+		for (int i = 0; i < 10; i++) emit(1, 3, (double)i * periods[p], periods[p], 0);
+		assert(source(1)->poll.count == 9 && live_interval_count == 9);
+		int bin = poll_bin(periods[p]);
+		assert(live_interval_hist[bin] == 9 && source(1)->poll.hist[bin] == 9);
+		assert(poll_quantile(live_interval_hist, 9, 50) == bin);
+		drain(); assert(votes(0) == 1);
+		assert(live_polling.common[0][p == 0 ? 2 : p == 1 ? 3 : 6] == 1);
+		uint64_t old_count = live_interval_count;
+		double old_sum = live_interval_sum;
+		source(1)->minute = mem_minute - 1;
+		emit(1, 3, 10.0 * periods[p], periods[p], 0);
+		assert(source(1)->interval_count == 1 && source(1)->poll.count == 10);
+		assert(live_interval_count == old_count + 1 && live_interval_sum == old_sum + periods[p]);
+	}
+	for (int p = 0; p < 3; p++) {
+		reset_case();
+		double timestamp = 0;
+		for (int i = 0; i < 7; i++) {
+			if (i) timestamp += (double)periods[p] + (i % 2 ? -1.0 : 1.0);
+			emit(1, 3, timestamp, periods[p], 0);
+		}
+		drain(); assert(live_polling.common[0][p == 0 ? 2 : p == 1 ? 3 : 6] == 1 && votes(1) == 1);
+	}
+	reset_case();
+	for (int i = 0; i < 5; i++) emit(1, 3, (double)i * 16, 16, 0);
+	drain(); assert(votes(0) == 1 && votes(1) == 0);
+}
+
+static void
+test_exclusions_and_modes(void)
+{
+	reset_case();
+	emit(1, 3, 0, 1, 0);
+	emit(1, 4, 32, 32, 0);
+	emit(1, 3, 64, 32, 0);
+	assert(live_interval_count == 1 && live_interval_sum == 64);
+	for (unsigned int mode = 1; mode <= 5; mode++) if (mode != 3) emit(1, mode, 96, 1, 0);
+	emit(1, 3, 128, 32, 0);
+	assert(live_interval_count == 2 && live_interval_sum == 128);
+	emit(1, 3, 100, 1, 0); assert(live_polling.reversed == 1);
+	emit(1, 3, 192, 64, 0); assert(live_interval_sum == 192);
+	emit(1, 3, 192, 1, 0); assert(live_polling.same_second == 1);
+	test_drops = 1; poll_capture_check(mono_ns);
+	assert(live_polling.gap_epoch == 1);
+	emit(1, 3, 256, 64, 0); assert(live_polling.gap == 1);
+	emit(1, 3, 320, 64, 6); assert(live_polling.late == 1);
+	emit(1, 3, 384, 64, 0); assert(source(1)->poll.have_previous);
+	emit(1, 3, 384 + 86401.0, 1, 0); assert(live_polling.overlong == 1);
+	emit(1, 3, 384 + 86401.0 + 86400, 1, 0);
+	assert(live_interval_hist[10] == 1);
+	emit(1, 3, 384 + 86401.0 + 86400 + 3600, 1, 0);
+	assert(live_interval_hist[10] == 2);
+	drain(); assert(live_polling.low_confidence[0] == 1);
+}
+
+static void
+test_weights_and_stale_copy(void)
+{
+	reset_case();
+	for (int i = 0; i <= 500; i++) emit(1, 3, (double)i * 16, 16, 0);
+	for (uint32_t id = 2; id <= 101; id++)
+		for (int i = 0; i < 5; i++) emit(id, 3, (double)i * 1024, 1024, 0);
+	assert(votes(0) == 0); /* callbacks do no median/cohort inference */
+	drain(); assert(votes(0) == 101);
+	assert(live_polling.common[0][0] == 1 && live_polling.common[0][6] == 100);
+	assert(poll_quantile(live_interval_hist, live_interval_count, 50) == 2);
+	assert(poll_quantile(live_polling.votes[0], votes(0), 50) == 8);
+	reset_case();
+	for (int i = 0; i < 5; i++) emit(1, 3, (double)i * 64, 64, 0);
+	struct poll_work work[POLL_WORK_BATCH];
+	size_t count = poll_take_work(work); assert(count == 1);
+	assert(pthread_mutex_trylock(&state_lock) == 0); pthread_mutex_unlock(&state_lock);
+	work[0].vote = poll_infer(&work[0].input);
+	size_t old_capacity = live_source_capacity;
+	for (uint32_t id = 2; id <= 1025; id++) emit(id, 3, 0, 1, 0);
+	assert(live_source_capacity > old_capacity); /* copied work must survive rehash */
+	emit(1, 3, 320, 64, 0);
+	poll_apply_work(work, count);
+	assert(live_polling.pending == 1025 && votes(0) == 1 && votes(1) == 0);
+	drain(); assert(votes(0) == 1 && votes(1) == 1);
+}
+
+static void
+test_pressure(void)
+{
+	reset_case();
+	uint32_t clients = POLL_DIRTY_CAPACITY + 3000;
+	for (uint32_t id = 1; id <= clients; id++)
+		for (int i = 0; i < 5; i++) emit(id, 3, (double)i * 64, 64, 0);
+	assert(poll_queue_count == POLL_DIRTY_CAPACITY && live_polling.pending == clients);
+	assert(live_polling.overflows == 3000 && live_polling.rescan && votes(0) == 0);
+	struct analysis_result partial = {0};
+	struct live_frame frame = {0};
+	partial.start_ns = capture_start_ns; partial.asof_ns = mono_ns;
+	partial.polling = live_polling; partial.intervals = live_interval_count;
+	memcpy(partial.hist, live_interval_hist, sizeof(partial.hist));
+	terminal_width = 80; terminal_height = 24; population_poll_view = 2;
+	active_live_frame = &frame; render_live_population_page(&partial); active_live_frame = NULL;
+	assert(strstr(frame.data, "PARTIAL/stale") != NULL && strstr(frame.data, "overflow=3000") != NULL);
+	free(frame.data); population_poll_view = 0;
+	drain(); assert(votes(0) == clients && live_polling.analyzed_sources == clients);
+	assert(live_polling.common[0][2] == clients);
+}
+
+static void
+test_schema_and_ui(void)
+{
+	strlcpy(db_path, ":memory:", sizeof(db_path));
+	assert(db_open() == 0);
+	assert(db_source_minute(source(1)) == 0);
+	sqlite3_stmt *st = NULL;
+	assert(sqlite3_prepare_v2(db, "SELECT interval_format,interval_count,interval_hist FROM source_minute", -1, &st, NULL) == SQLITE_OK);
+	assert(sqlite3_step(st) == SQLITE_ROW && sqlite3_column_int(st, 0) == POLL_FORMAT_VERSION);
+	assert(sqlite3_column_int64(st, 1) == 4);
+	assert(strcmp((const char *)sqlite3_column_text(st, 2), "0,0,0,0,4,0,0,0,0,0,0") == 0);
+	sqlite3_finalize(st);
+	assert(sqlite3_exec(db, "UPDATE source_minute SET interval_hist='0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0'", NULL, NULL, NULL) == SQLITE_CONSTRAINT);
+	db_close();
+	assert(sqlite3_open(":memory:", &db) == SQLITE_OK);
+	assert(db_exec("CREATE TABLE source_minute(interval_hist TEXT NOT NULL);") == 0);
+	assert(db_exec("INSERT INTO source_minute VALUES('1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16');") == 0);
+	assert(db_source_interval_schema() == 0 && db_source_interval_schema() == 0);
+	assert(sqlite3_prepare_v2(db, "SELECT interval_format,interval_hist FROM source_minute", -1, &st, NULL) == SQLITE_OK);
+	assert(sqlite3_step(st) == SQLITE_ROW && sqlite3_column_int(st, 0) == 0);
+	assert(strcmp((const char *)sqlite3_column_text(st, 1), "1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16") == 0);
+	sqlite3_finalize(st); db_close();
+	struct analysis_result r = {0};
+	r.start_ns = capture_start_ns; r.asof_ns = mono_ns;
+	r.intervals = live_interval_count; r.interval_sum = live_interval_sum;
+	memcpy(r.hist, live_interval_hist, sizeof(r.hist));
+	r.polling = live_polling; r.polling.observed_asof_ns = mono_ns;
+	for (int panel = 1; panel <= 2; panel++) {
+		struct live_frame frame = {0};
+		terminal_width = 80; terminal_height = 24; population_poll_view = panel;
+		active_live_frame = &frame; render_live_population_page(&r); active_live_frame = NULL;
+		assert(!frame.failed && strstr(frame.data, "no device counts") != NULL);
+		assert(strstr(frame.data, "46.341") == NULL);
+		assert(strstr(frame.data, panel == 1 ? "overflow <=24h" : "one median-bucket vote") != NULL);
+		int lines = 0;
+		for (const char *line = frame.data, *end; (end = strchr(line, '\n')) != NULL; line = end + 1) {
+			assert(end - line <= 80); lines++;
+		}
+		assert(lines <= 21); free(frame.data);
+	}
+	population_poll_view = 0;
+}
+
+static void
+model_snapshot(struct analysis_result *r)
+{
+	memset(r, 0, sizeof(*r));
+	pthread_mutex_lock(&state_lock);
+	r->asof_ns = monotonic_ns(); r->start_ns = capture_start_ns;
+	r->polling = live_polling; r->polling.observed_asof_ns = r->asof_ns;
+	r->requests = packets_accounted; r->mode3_requests = ntp_requests;
+	r->source_tracking_alloc_failures = source_tracking_alloc_failures;
+	pthread_mutex_unlock(&state_lock);
+}
+
+static struct association_result
+current_model(void)
+{
+	struct analysis_result r;
+	model_snapshot(&r);
+	return association_evaluate(&r.polling, r.start_ns, r.asof_ns, mono_ns, r.source_tracking_alloc_failures);
+}
+
+static void
+model_emit(uint32_t id, unsigned int mode, unsigned int second)
+{
+	assert(capture_start_ns + (uint64_t)second * 1000000000ULL >= mono_ns);
+	mono_ns = capture_start_ns + (uint64_t)second * 1000000000ULL;
+	emit(id, mode, 1700000000.0 + second, 0, 0);
+}
+
+static void
+model_cohort(unsigned int sources, unsigned int requests, unsigned int period, int jitter)
+{
+	reset_case();
+	for (unsigned int i = 0; i < requests; i++) {
+		unsigned int second = i * period - (unsigned int)(jitter && i % 2);
+		for (uint32_t id = 1; id <= sources; id++) model_emit(id, 3, second);
+	}
+	drain();
+}
+
+static void
+check_model_ui(struct analysis_result *r, const char *expected)
+{
+	struct live_frame frame = {0};
+	terminal_width = 80; terminal_height = 24; live_page = 5;
+	population_model_view = 1;
+	active_live_frame = &frame; render_live_population_page(r); active_live_frame = NULL;
+	assert(!frame.failed && strstr(frame.data, "physical devices not identifiable") != NULL);
+	assert(strstr(frame.data, "not confidence intervals") != NULL);
+	assert(strstr(frame.data, "Cannot exclude top1%") != NULL);
+	assert(strstr(frame.data, expected) != NULL);
+	int lines = 0;
+	for (const char *line = frame.data, *end; (end = strchr(line, '\n')) != NULL; line = end + 1) {
+		assert(end - line <= 80); lines++;
+	}
+	assert(lines <= 21); free(frame.data); population_model_view = 0;
+}
+
+static void
+test_models(void)
+{
+	model_cohort(30, 16, 64, 0);
+	struct association_result result = current_model();
+	assert(result.status == ASSOCIATION_READY && result.requests == 480 && result.intervals == 450);
+	assert(result.qps == 0.5 && result.scenarios[1].bin == 4);
+	assert(result.scenarios[1].lower == 32 && result.scenarios[1].upper == 64);
+	struct analysis_result r; model_snapshot(&r); check_model_ui(&r, "[32, 64)");
+	model_cohort(30, 10, 128, 0);
+	result = current_model(); assert(result.status == ASSOCIATION_READY && result.requests == 300);
+	assert(result.qps == 300.0 / 1152.0 && result.scenarios[1].bin == 5);
+	model_emit(1, 4, 1152); /* all-data accounting changes, qualified mode3 does not */
+	assert(current_model().qps == result.qps && live_polling.requests[2] == 300);
+	struct analysis_result frozen; model_snapshot(&frozen);
+	model_emit(1, 3, 1280);
+	assert(current_model().status == ASSOCIATION_PARTIAL && live_polling.requests[2] == 300);
+	model_snapshot(&r); check_model_ui(&r, "PARTIAL/stale");
+	drain(); assert(live_polling.requests[2] == 301 && live_polling.intervals[2] == 271);
+	assert(frozen.polling.requests[2] == 300 && frozen.polling.intervals[2] == 270);
+	for (unsigned int i = 0; i < 5; i++) model_emit(31, 3, 1280 + i * 64);
+	drain(); assert(live_polling.requests[2] == 301); /* short new member excluded */
+	model_emit(31, 3, 2240); drain();
+	assert(live_polling.requests[2] == 307 && live_polling.intervals[2] == 276);
+	assert(current_model().sources == 31 && current_model().status == ASSOCIATION_READY);
+	model_cohort(30, 16, 64, 1);
+	assert(current_model().status == ASSOCIATION_READY && current_model().scenarios[1].bin == 3);
+	model_cohort(30, 5, 3600, 0);
+	assert(current_model().status == ASSOCIATION_READY && current_model().scenarios[2].open_upper);
+	model_snapshot(&r); check_model_ui(&r, "[38, open)");
+	model_cohort(29, 16, 64, 0); assert(current_model().status == ASSOCIATION_TOO_FEW);
+	model_cohort(30, 4, 512, 0); assert(current_model().status == ASSOCIATION_TOO_FEW);
+	model_cohort(30, 5, 64, 0); assert(current_model().status == ASSOCIATION_TOO_YOUNG);
+	mono_ns = capture_start_ns + 1800000000000ULL;
+	assert(current_model().status == ASSOCIATION_TOO_FEW); /* idle alone never qualifies */
+	model_cohort(30, 10, 128, 0);
+	struct association_result baseline = current_model();
+	reset_case();
+	for (unsigned int second = 0; second <= 1152; second++) {
+		if (second % 128 == 0) for (uint32_t id = 1; id <= 30; id++) model_emit(id, 3, second);
+		model_emit(31, 3, second); /* 1-second cadence is high-volume, not subsecond */
+	}
+	drain(); result = current_model();
+	assert(result.status == ASSOCIATION_READY && result.sources == 31 && result.requests == 1453);
+	assert(result.scenarios[1].bin == baseline.scenarios[1].bin && result.qps > baseline.qps * 4);
+	assert(result.scenarios[1].lower > baseline.scenarios[1].lower * 4);
+	model_snapshot(&r); check_model_ui(&r, "High-volume outliers");
+	mono_ns += 6000000000ULL; check_model_ui(&r, "stale observed snapshot");
+	model_snapshot(&r); r.polling.gap_epoch = 1; check_model_ui(&r, "known capture-loss");
+	r.polling.gap_epoch = 0; r.polling.low_confidence[2] = 1; check_model_ui(&r, "low-confidence");
+	r.polling.low_confidence[2] = 0; r.polling.requests[2] = 123456789012ULL;
+	check_model_ui(&r, "e+10"); /* inferred output is rounded, not raw request count */
+	live_page = 5; live_key('m'); assert(population_model_view == 1);
+	live_key('p'); assert(!population_model_view && population_poll_view == 1);
+	live_key('m'); live_key('b'); assert(!population_model_view && population_bucket_view == 1);
+	population_poll_view = population_bucket_view = 0;
+	printf("ntpgeo model callback tests passed: %u callbacks, %u cohorts/cases; source=%llu profile=%llu summary=%llu snapshot=%llu result=%llu bytes; heavy requests=%llu\n",
+	    callbacks, scenarios, (unsigned long long)sizeof(struct live_source), (unsigned long long)sizeof(struct poll_source),
+	    (unsigned long long)sizeof(struct poll_summary), (unsigned long long)sizeof(struct analysis_result),
+	    (unsigned long long)sizeof(struct association_result), (unsigned long long)result.requests);
+}
+
+int
+main(int argc, char **argv)
+{
+	strlcpy(asn_mode, "off", sizeof(asn_mode));
+	pcap_handle = pcap_open_dead(DLT_EN10MB, 512); assert(pcap_handle != NULL);
+	if (argc == 2 && strcmp(argv[1], "--model") == 0) {
+		test_models(); reset_case(); pcap_close(pcap_handle); pcap_handle = NULL; return 0;
+	}
+	test_bins_and_cohorts(); test_periodic_and_rollover(); test_exclusions_and_modes();
+	test_weights_and_stale_copy(); test_pressure(); test_schema_and_ui();
+	printf("ntpgeo polling tests passed: %u callbacks, %u scenarios; sizeof(source)=%llu profile=%llu input=%llu work=%llu summary=%llu snapshot=%llu; queue=%llu batch=%llu bytes; eligible=%llu recovered-overflows=%llu\n",
+	    callbacks, scenarios, (unsigned long long)sizeof(struct live_source), (unsigned long long)sizeof(struct poll_source),
+	    (unsigned long long)sizeof(struct poll_input), (unsigned long long)sizeof(struct poll_work),
+	    (unsigned long long)sizeof(struct poll_summary), (unsigned long long)sizeof(struct analysis_result),
+	    (unsigned long long)sizeof(poll_dirty_queue), (unsigned long long)(POLL_WORK_BATCH * sizeof(struct poll_work)),
+	    (unsigned long long)votes(0), (unsigned long long)live_polling.overflows);
+	reset_case(); pcap_close(pcap_handle); pcap_handle = NULL;
+	return 0;
+}
