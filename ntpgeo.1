@@ -111,7 +111,7 @@ limit.  Minute source aggregates are stored in SQLite for the population report.
 The ASN page shows all tracked ASNs with source counts, packets, share,
 range country, and organization.
 It uses the latest immutable analysis snapshot.
-Press s for sources, P for packets, S for share, a for active5, or r for
+Press s for sources, P for packets, S for share, a for five-minute packets, or r for
 packets/source; ties are ordered by ASN.
 An ASN is marked multi when observed TSV range countries differ.
 This metadata is separate from GeoIP source country.
@@ -132,7 +132,7 @@ or Left Arrow for previous, and q or Ctrl-C to quit.  Keyboard input is
 nonblocking and terminal settings are restored on exit; rows and fields are
 clipped to terminal dimensions and available height.
 .Pp
-The shared header shows a local clock, session uptime, and selected page tabs.
+The shared header shows a local clock, capture runtime, and selected page tabs.
 Press ? for page-specific help, Esc to close help, and C to toggle monochrome.
 The footer includes context controls only when they fit.
 Foreground color is disabled for plain output, redirected stdout,
@@ -184,7 +184,9 @@ Country names come from a static common-code catalog, with code fallback.
 Page 2 retains descending s/P/S/a/r sorts; * marks the selected column.
 Press n to toggle the user-provided cosmetic ASN-name catalog, enabled by default.
 These names are not ASN database facts; off/unmapped rows use stored text.
-Press d for full escaped original organization detail, [ or ] to select a row,
+On the Traffic and Networks pages, press Up/Down to scroll one row (the first
+visible row is underlined), Page Up/Page Down to scroll a page, and d for
+full escaped original organization detail; [ or ] select a row,
 and { or } to scroll long detail or oversized version groups.
 Narrow version tables fold into complete per-value rows instead of clipping counts.
 CC/MIXED is range metadata, not physical geography.
@@ -439,7 +441,7 @@ They never enter source or inter-arrival inference.
 Checksums, authentication, extensions, opcode semantics, and full protocol
 validity are not verified.
 .Pp
-Page 4 displays monotonic capture uptime, exclusive valid/invalid/truncated
+Page 4 displays capture health and exclusive valid/invalid/truncated
 counts and percentages of recognized UDP destination port 123 packets.
 Reconciliation checks seen callbacks against pre-NTP rejects, pre-NTP capture
 truncation, ignored traffic, and recognized UDP123; recognized UDP123 against
@@ -504,9 +506,9 @@ Country rows show insertion-only retained unique sources and successfully
 accounted mode-3 requests per source, N/A when no source exists.
 Country count and top-2/top-5 ranking exclude the unknown-country bucket;
 share denominators include all accounted data packets.
-ASN rows show packets/source and exact five-minute activity, backed by one
+ASN rows show packets/source and exact five-minute packet totals, backed by one
 301-slot ring allocated on first ASN insertion.
-Press a for active5 or r for packets/source sorting; s, P, and S are preserved.
+Press a for five-minute packets or r for packets/source sorting; s, P, and S are preserved.
 Known-ASN top-3/top-5/top-10 shares use all accounted data as denominator.
 Snapshots carry one monotonic as-of stamp; calculation and sorting are outside
 packet callbacks.

@@ -128,7 +128,7 @@ check_ui(struct analysis_result *r, int bucket_view)
 	render_live_population_page(r);
 	live_frame_finish(&frame);
 	active_live_frame = NULL;
-	assert(!frame.failed && strstr(frame.data, "As-of session") != NULL);
+	assert(!frame.failed && strstr(frame.data, "SESSION unique IPs") != NULL);
 	if (bucket_view) {
 		assert(strstr(frame.data, "Mode3 bucket") != NULL || strstr(frame.data, "Zero-mode3 retained sources") != NULL);
 	} else {

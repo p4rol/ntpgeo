@@ -105,8 +105,7 @@ check_layout(int height, int width)
 	assert(strstr(frame.data, "ntpgeo | local ") == frame.data);
 	assert(strstr(frame.data, "Page 4/5 | Capture health") != NULL);
 	assert(strstr(frame.data, "1-5 Pages  Tab Next  ? Help  q Quit") != NULL);
-	assert(strstr(frame.data, "Uptime:") != NULL);
-	assert(strstr(frame.data, "monotonic") != NULL);
+	assert(strstr(frame.data, "Health: OK") != NULL);
 	assert(strstr(frame.data, "IPv6 decoder=enabled DLT=1 BPF=udp dst 123 observed data=0") != NULL);
 	assert(strstr(frame.data, "Accounting failures 0") != NULL);
 	assert(strstr(frame.data, "DB write failures 0") != NULL);
@@ -171,7 +170,7 @@ check_validation_telemetry(void)
 	render_live_health_page();
 	assert(strstr(frame.data, "Reconciliation gaps: seen=1 UDP123=0 data=0") != NULL);
 	assert(strstr(frame.data, "Accounting gaps: country=0 family=0 source=1") != NULL);
-	assert(strstr(frame.data, "health=LOSS/FAILURE") != NULL);
+	assert(strstr(frame.data, "Health: LOSS/FAILURE") != NULL);
 	accounting_discrepancies(after_gaps); assert(memcmp(before_gaps, after_gaps, sizeof(before_gaps)) == 0);
 	active_live_frame = NULL;
 	free(frame.data);
@@ -196,7 +195,7 @@ check_health_predicate_and_highwater(void)
 	for (int state = 0; state < 4; state++) {
 		bpf_unavailable = state == 0; bpf_drop = state == 2 ? 4 : 0;
 		stats_last_bpf_drop = state == 3 ? 10 : 0; /* Counter reset => baseline delta 0. */
-		const char *expected = state == 0 ? "health=WAITING/UNKNOWN" : state == 2 ? "health=LOSS/FAILURE" : "health=OK";
+		const char *expected = state == 0 ? "Health: WAITING/UNKNOWN" : state == 2 ? "Health: LOSS/FAILURE" : "Health: OK";
 		for (int size = 0; size < 5; size++) {
 			terminal_width = widths[size]; terminal_height = heights[size];
 			for (int detail = 0; detail < 2; detail++) {
@@ -224,7 +223,7 @@ check_health_predicate_and_highwater(void)
 	{
 		struct live_frame frame = {0}; health_detail_visible = 1; health_row_offset = 0;
 		pcap_handle = (pcap_t *)&frame; active_live_frame = &frame; render_live_health_page();
-		assert(analysis_age_highwater == 0 && strstr(frame.data, "health=WAITING/UNKNOWN") != NULL);
+		assert(analysis_age_highwater == 0 && strstr(frame.data, "Health: WAITING/UNKNOWN") != NULL);
 		assert(strstr(frame.data, "Valid headers: 0 | Share N/A") != NULL);
 		free(frame.data); pcap_handle = NULL; active_live_frame = NULL;
 	}
@@ -419,7 +418,6 @@ check_summary_viewport(void)
 	}
 	assert(lines < 40);
 	assert(strstr(rendered_frame, "M3/src") != NULL);
-	assert(strstr(rendered_frame, "Snapshot + 1s") != NULL);
 	published_analysis = NULL;
 	cached_sources = NULL;
 	cached_source_capacity = 0;

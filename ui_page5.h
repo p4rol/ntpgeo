@@ -13,17 +13,6 @@ page5_count_pair(const char *label, uint64_t value, const char *other, uint64_t 
 }
 
 static void
-page5_age(const struct analysis_result *snapshot, double elapsed, uint64_t now)
-{
-	char session[64], age[64];
-	ui_format_duration(session, sizeof(session), elapsed, UI_TIME_S, 1);
-	ui_format_duration(age, sizeof(age), now > snapshot->asof_ns ?
-	    (double)(now - snapshot->asof_ns) / 1000000000.0 : 0.0, UI_TIME_S, 1);
-	strlcat(age, " ago", sizeof(age));
-	page1_pair("As-of session +", session, "Updated", age);
-}
-
-static void
 page5_warnings(const struct analysis_result *snapshot)
 {
 	const struct poll_summary *summary = &snapshot->polling;
@@ -33,7 +22,7 @@ page5_warnings(const struct analysis_result *snapshot)
 		ui_format_count(overflow, sizeof(overflow), summary->overflows);
 		snprintf(line, sizeof(line), "Inference PARTIAL/stale: pending=%s overflow=%s rescan=%d", pending, overflow, summary->rescan);
 		if (strlen(line) <= (size_t)terminal_width) live_text(line);
-		else { live_text("Inference PARTIAL/stale (mixed as-of)"); page1_pair("Pending", pending, "overflow", overflow); }
+		else { live_text("Inference PARTIAL/stale (mixed snapshot ages)"); page1_pair("Pending", pending, "overflow", overflow); }
 	}
 	if (snapshot->source_tracking_alloc_failures != 0)
 		page5_count_pair("Tracking loss", snapshot->source_tracking_alloc_failures, NULL, 0);
@@ -115,7 +104,7 @@ page5_poll_metadata(const struct analysis_result *snapshot)
 	page5_count_pair("Known gap epochs", summary->gap_epoch, "Excluded gaps", summary->gap);
 	page5_count_pair("Subsecond low-confidence", summary->same_second, "Pending", summary->pending);
 	page5_count_pair("Queue overflow", summary->overflows, "Reanalysis passes", summary->reanalysis_passes);
-	live_frame_printf("Inference rescan=%d; mixed as-of while PARTIAL/stale\n", summary->rescan);
+	live_frame_printf("Inference rescan=%d; mixed snapshot ages while PARTIAL/stale\n", summary->rescan);
 }
 
 /* This UI helper deliberately retains the original printf two-significant-
@@ -150,7 +139,7 @@ page5_model(const struct analysis_result *snapshot, const struct association_res
 		}
 		page5_table(headers, cells, 3, 3, 4);
 	}
-	live_text("Same-as-of membership/requests, not all-traffic QPS x subset times.");
+	live_text("Same-snapshot membership/requests, not all-traffic QPS x subset times.");
 	live_text("Assumes cadence/cohort stationarity; churn and late joining distort QPS.");
 	live_text("NAT/spoofing/mixed clients: associations are not device identities.");
 	live_text("High-volume outliers distort QPS despite one median vote per source.");

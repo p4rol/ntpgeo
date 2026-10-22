@@ -82,9 +82,8 @@ page4_reason(const char *label, uint64_t count, uint64_t denominator, const char
 static void
 page4_start(const struct ui_health_view *view)
 {
-	char uptime[40], age[64], duration[64];
-	ui_format_uptime(uptime, sizeof(uptime), view->uptime);
-	live_frame_printf("Uptime: %s monotonic; health=%s; structural admission\n", uptime, view->health);
+	char age[64], duration[64];
+	live_frame_printf("Health: %s\n", view->health);
 	page4_ipv6(view);
 	if (health_detail_visible) {
 		live_text(""); live_text("PACKET OUTCOMES / ACCOUNTING");

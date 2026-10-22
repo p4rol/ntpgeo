@@ -184,7 +184,7 @@ test_chrome(void)
 			assert(!frame.failed && frame.data != NULL);
 			assert(decode_frame(plain, sizeof(plain), frame.data, terminal_width) == terminal_height - 1);
 			assert(strstr(plain, "ntpgeo | local ") == plain);
-			assert(strstr(plain, "uptime 25:01:01\n") != NULL);
+			assert(strstr(plain, "runtime 25:01:01\n") != NULL);
 			assert(strstr(plain, "Organization: Org?]0;bad???\n") != NULL);
 			assert(strstr(plain, "Embedded?newline??? and ?[31m style\n") != NULL);
 			snprintf(selected, sizeof(selected), "[%d %s]", page, names[page - 1]);
@@ -230,7 +230,7 @@ test_capabilities_help(void)
 			assert(strstr(frame.data, "\033[1;36m") != NULL ? mode == 0 : mode != 0);
 			if (mode >= 1 && mode <= 3) assert(strchr(frame.data, '\033') == NULL);
 			if (page == 1) assert(strstr(plain, "r toggles rate/activity") != NULL);
-			if (page == 2) assert(strstr(plain, "ASN sort: s sources P packets S share a active5 r pkt/src") != NULL);
+			if (page == 2) assert(strstr(plain, "ASN sort: s sources P packets S share a 5m packets r pkt/src") != NULL);
 			if (page == 3) assert(strstr(plain, "control/private have no data stratum") != NULL);
 			if (page == 4) assert(strstr(plain, "Zero reconciliation gaps do not establish DB durability") != NULL);
 			if (page == 5) assert(strstr(plain, "not physical devices") != NULL);
@@ -240,18 +240,26 @@ test_capabilities_help(void)
 	live_help_visible = live_monochrome = 0;
 	live_stdout_tty = 1; output_mode = OUTPUT_AUTO;
 	assert(unsetenv("NO_COLOR") == 0 && setenv("TERM", "xterm", 1) == 0);
-	assert(ui_presentation_row_style(4, "Uptime: 00:00:00; health=OK; admission") == UI_STYLE_HEALTHY);
-	assert(ui_presentation_row_style(4, "Uptime: 00:00:00; health=WAITING/UNKNOWN;") == UI_STYLE_WARNING);
-	assert(ui_presentation_row_style(4, "Uptime: 00:00:00; health=LOSS/FAILURE;") == UI_STYLE_FAILURE);
-	assert(ui_presentation_row_style(2, "Uptime: health=OK;") == UI_STYLE_NONE);
+	assert(ui_presentation_row_style(4, "Health: OK") == UI_STYLE_HEALTHY);
+	assert(ui_presentation_row_style(4, "Health: WAITING/UNKNOWN") == UI_STYLE_WARNING);
+	assert(ui_presentation_row_style(4, "Health: LOSS/FAILURE") == UI_STYLE_FAILURE);
+	assert(ui_presentation_row_style(2, "Health: OK") == UI_STYLE_NONE);
 	assert(ui_presentation_row_style(4, "Organization: health=OK;") == UI_STYLE_NONE);
+	assert(ui_presentation_row_style(2, "Rank ASN Country Network") == UI_STYLE_HEADING);
+	assert(ui_presentation_row_style(2, "  Rank ASN Country Network") == UI_STYLE_HEADING);
+	assert(ui_presentation_row_style(3, "Version Headers Data pkts Tracked pkts Sources Pkts/src Data%") == UI_STYLE_HEADING);
+	assert(ui_presentation_row_style(3, "Mode Headers Header%") == UI_STYLE_HEADING);
+	assert(ui_presentation_row_style(4, "Metric Current Peak") == UI_STYLE_HEADING);
+	assert(ui_presentation_row_style(5, "Window Active New Returning") == UI_STYLE_HEADING);
+	assert(ui_presentation_row_style(5, "Mode3 bucket Sources Src%") == UI_STYLE_HEADING);
+	assert(ui_presentation_row_style(5, "Accepted interval range Count") == UI_STYLE_HEADING);
 	for (int state = 0; state < 3; state++) {
 		static const char *const labels[] = {"OK", "WAITING/UNKNOWN", "LOSS/FAILURE"};
 		static const char *const sgr[] = {"\033[32m", "\033[33m", "\033[31m"};
 		struct live_frame frame = {0};
 		live_page = 4; active_live_frame = &frame;
 		live_page_header("Capture health", 0, 0, 0);
-		live_frame_printf("Uptime: 00:00:00 monotonic; health=%s; structural admission\n", labels[state]);
+			live_frame_printf("Health: %s\n", labels[state]);
 		live_frame_finish(&frame); active_live_frame = NULL;
 		assert(strstr(frame.data, sgr[state]) != NULL);
 		assert(decode_frame(plain, sizeof(plain), frame.data, 80) == 23);
@@ -304,6 +312,19 @@ test_keys(void)
 	live_key('v'); assert(country_view == 2); live_key('v'); assert(country_view == 0);
 	live_page = 2; asn_view = 0;
 	live_key('v'); assert(asn_view == 1); live_key('v'); live_key('v'); assert(asn_view == 0);
+	cached_asn_count = 100; asn_detail_visible = 0; asn_row_offset = 5;
+	feed("\033[A", 3); live_keyboard_poll(); assert(asn_row_offset == 4);
+	feed("\033[B", 3); live_keyboard_poll(); assert(asn_row_offset == 5);
+	feed("\033[5~", 4); live_keyboard_poll(); assert(asn_row_offset == 0);
+	feed("\033[6~", 4); live_keyboard_poll(); assert(asn_row_offset > 0);
+	cached_asn_count = 0;
+	live_page = 1; traffic_rates_view = country_view = traffic_detail_view = 0;
+	traffic_row_count = 100; traffic_row_offset = 5;
+	feed("\033[A", 3); live_keyboard_poll(); assert(traffic_row_offset == 4);
+	feed("\033[B", 3); live_keyboard_poll(); assert(traffic_row_offset == 5);
+	feed("\033[5~", 4); live_keyboard_poll(); assert(traffic_row_offset == 0);
+	feed("\033[6~", 4); live_keyboard_poll(); assert(traffic_row_offset > 0);
+	traffic_row_count = 0;
 	static const unsigned char sorts[] = {'s', 'P', 'S', 'a', 'r'};
 	static const enum asn_sort_mode modes[] = {ASN_SORT_SOURCES, ASN_SORT_PACKETS,
 	    ASN_SORT_SHARE, ASN_SORT_ACTIVE5, ASN_SORT_PACKET_SOURCE};
@@ -410,6 +431,49 @@ test_page1(void)
 	uint64_t diagnostics[9] = {0};
 	assert(strcmp(ui_country_name("US"), "United States") == 0);
 	assert(strcmp(ui_country_name("DE"), "Germany") == 0);
+	assert(strcmp(ui_country_name("AZ"), "Azerbaijan") == 0);
+	assert(strcmp(ui_country_name("YE"), "Yemen") == 0);
+	assert(strcmp(ui_country_name("MM"), "Myanmar") == 0);
+	assert(strcmp(ui_country_name("SN"), "Senegal") == 0);
+	assert(strcmp(ui_country_name("ZM"), "Zambia") == 0);
+	assert(strcmp(ui_country_name("TJ"), "Tajikistan") == 0);
+	assert(strcmp(ui_country_name("KH"), "Cambodia") == 0);
+	assert(strcmp(ui_country_name("SY"), "Syria") == 0);
+	assert(strcmp(ui_country_name("LA"), "Laos") == 0);
+	assert(strcmp(ui_country_name("LK"), "Sri Lanka") == 0);
+	assert(strcmp(ui_country_name("NP"), "Nepal") == 0);
+	assert(strcmp(ui_country_name("VI"), "U.S. Virgin Islands") == 0);
+	assert(strcmp(ui_country_name("MO"), "Macau") == 0);
+	assert(strcmp(ui_country_name("AL"), "Albania") == 0);
+	assert(strcmp(ui_country_name("AM"), "Armenia") == 0);
+	assert(strcmp(ui_country_name("BA"), "Bosnia and Herzegovina") == 0);
+	assert(strcmp(ui_country_name("BN"), "Brunei") == 0);
+	assert(strcmp(ui_country_name("CR"), "Costa Rica") == 0);
+	assert(strcmp(ui_country_name("CY"), "Cyprus") == 0);
+	assert(strcmp(ui_country_name("DO"), "Dominican Republic") == 0);
+	assert(strcmp(ui_country_name("EC"), "Ecuador") == 0);
+	assert(strcmp(ui_country_name("ET"), "Ethiopia") == 0);
+	assert(strcmp(ui_country_name("GE"), "Georgia") == 0);
+	assert(strcmp(ui_country_name("KG"), "Kyrgyzstan") == 0);
+	assert(strcmp(ui_country_name("MC"), "Monaco") == 0);
+	assert(strcmp(ui_country_name("MN"), "Mongolia") == 0);
+	assert(strcmp(ui_country_name("SD"), "Sudan") == 0);
+	assert(strcmp(ui_country_name("SK"), "Slovakia") == 0);
+	assert(strcmp(ui_country_name("UZ"), "Uzbekistan") == 0);
+	assert(strcmp(ui_country_name("VU"), "Vanuatu") == 0);
+	assert(strcmp(ui_country_name("AF"), "Afghanistan") == 0);
+	assert(strcmp(ui_country_name("BO"), "Bolivia") == 0);
+	assert(strcmp(ui_country_name("GT"), "Guatemala") == 0);
+	assert(strcmp(ui_country_name("HN"), "Honduras") == 0);
+	assert(strcmp(ui_country_name("PS"), "Palestine") == 0);
+	assert(strcmp(ui_country_name("SI"), "Slovenia") == 0);
+	assert(strcmp(ui_country_name("TZ"), "Tanzania") == 0);
+	assert(strcmp(ui_country_name("UG"), "Uganda") == 0);
+	assert(strcmp(ui_country_name("AD"), "Andorra") == 0);
+	assert(strcmp(ui_country_name("SS"), "South Sudan") == 0);
+	assert(strcmp(ui_country_name("VG"), "British Virgin Islands") == 0);
+	assert(strcmp(ui_country_name("ZW"), "Zimbabwe") == 0);
+	assert(strcmp(ui_country_name("IY"), "IY") == 0);
 	assert(strcmp(ui_country_name("ZZ"), "ZZ") == 0);
 	assert(strcmp(ui_country_name("??"), "Unknown") == 0);
 	snapshot.sources = sources; snapshot.asns = asns;
@@ -483,10 +547,10 @@ test_page1(void)
 					assert(!frame.failed && decode_frame(plain, sizeof(plain), frame.data, terminal_width) == terminal_height - 1);
 					assert(strstr(plain, "d ") != NULL);
 					if (detail == 0) {
-						assert(strstr(plain, "REQUESTS ") != NULL && strstr(plain, "SOURCES ") != NULL);
-						assert(strstr(plain, state == 0 ? "REQS/s (1s) 0.0/s" : "REQS/s (1s) 2.5K/s") != NULL);
-						assert(strstr(plain, state == 0 ? "SESSION avg 0.0/s" : "SESSION avg 500.0/s") != NULL);
-						assert(strstr(plain, "DATA sample 12.3K/s") != NULL);
+						assert(strstr(plain, "REQUESTS (UDP123) ") != NULL && strstr(plain, "SOURCES (retained) ") != NULL);
+						assert(strstr(plain, state == 0 ? "RATE (last 1s) 0.0/s" : "RATE (last 1s) 2.5K/s") != NULL);
+						assert(strstr(plain, state == 0 ? "RATE (session avg) 0.0/s" : "RATE (session avg) 500.0/s") != NULL);
+						assert(strstr(plain, "DATA rate (last 1s) 12.3K/s") != NULL);
 						assert(strstr(plain, "Countries omitted ") != NULL && strstr(plain, "Source rows omitted ") != NULL);
 						if (state != 0) assert(strstr(plain, ipv6) != NULL);
 						if (state == 2) {
@@ -562,7 +626,7 @@ test_page1(void)
 		render_page1_primary(NULL, NULL, 0, NULL, 0, 0, 0, 0.0, 0.0, 0, empty);
 		live_frame_finish(&frame); active_live_frame = NULL;
 		assert(decode_frame(plain, sizeof(plain), frame.data, 80) == 23);
-		assert(strstr(plain, "REQS/s (1s) N/A") != NULL && strstr(plain, "SESSION avg N/A") != NULL);
+		assert(strstr(plain, "RATE (last 1s) N/A") != NULL && strstr(plain, "RATE (session avg) N/A") != NULL);
 		assert(strstr(plain, "Source rows N/A: awaiting immutable snapshot") != NULL);
 		free(frame.data);
 	}
@@ -964,8 +1028,8 @@ test_page4(void)
 					for (const char *line = frame.data, *end; (end = strchr(line, '\n')) != NULL; line = end + 1)
 						assert(end - line <= terminal_width);
 					live_frame_finish(&frame); active_live_frame = NULL;
-					assert(!frame.failed && decode_frame(plain, sizeof(plain), frame.data, terminal_width) == terminal_height - 1);
-					assert(strstr(plain, "Uptime: 25:01:01 monotonic; health=") != NULL);
+			assert(!frame.failed && decode_frame(plain, sizeof(plain), frame.data, terminal_width) == terminal_height - 1);
+			assert(strstr(plain, "Health: ") != NULL);
 					if (!detail && state != 3) {
 						assert(strstr(plain, "RAW_BPF_DROPS") != NULL && strstr(plain, "NTP loss fraction N/A") != NULL);
 						assert(strstr(plain, "Completion age (wall)") != NULL);

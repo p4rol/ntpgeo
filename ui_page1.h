@@ -274,19 +274,22 @@ render_page1_primary(const struct analysis_result *snapshot, const struct row *r
     uint64_t requests, double elapsed, double data_sample, int wide,
     const uint64_t diagnostics[9])
 {
-	static const char *const country_headers[] = {"Country", "DataPkts", "Sources", "M3/src", "Share"};
+	static const char *const country_headers[] = {"Rank", "Country", "DataPkts", "Sources", "M3/src", "Share"};
 	static const char *const source_headers[] = {"Source address", "Org", "ASN", "DataPkts", "Share", "CC"};
-	char request[32], retained[32], current[32], average[32], data[32], sample[32], data_avg[32], asof[64];
-	char cells[6][128], left_line[512], right_line[512], count[32], other[32];
+	char request[32], retained[32], current[32], average[32], data[32], sample[32], data_avg[32];
+	char cells[6][128], left_line[512], right_line[512], count[32], other[32], rank[32];
 	int width = terminal_width > 0 ? terminal_width : 80;
 	int height = terminal_height > 0 ? terminal_height : 24;
 	int left = wide ? (width - 3) * 38 / 100 : width, right = wide ? width - 3 - left : width;
-	int cw[] = {2, 8, 7, 6, 6}, sw[] = {16, 8, 7, 8, 6, 2};
+	int cw[] = {4, 8, 8, 7, 6, 6}, sw[] = {16, 8, 7, 8, 6, 2};
 	int source_columns_omitted = 0, country_columns_omitted = 0, numeric, space;
 	int country_shown, source_shown, rows_left, org_width;
 	uint64_t coverage = page1_rate_coverage(snapshot);
 	const struct obs_rate_view *rate = snapshot != NULL ? &snapshot->rates[0] : NULL;
 	if (traffic_detail_view != 0) { render_page1_detail(snapshot, rows, nrows, sources, nsources, total, diagnostics); return; }
+	traffic_row_count = nrows > nsources ? (size_t)nrows : (size_t)nsources;
+	if (traffic_row_count != 0) traffic_row_offset %= traffic_row_count;
+	else traffic_row_offset = 0;
 	live_page_begin("Traffic/source summary");
 	ui_format_count(request, sizeof(request), requests);
 	ui_format_count(retained, sizeof(retained), diagnostics[3]);
@@ -296,14 +299,12 @@ render_page1_primary(const struct analysis_result *snapshot, const struct row *r
 	ui_format_count(data, sizeof(data), total);
 	ui_format_rate(sample, sizeof(sample), data_sample, 1);
 	ui_format_rate(data_avg, sizeof(data_avg), elapsed > 0.0 ? (double)total / elapsed : 0.0, elapsed > 0.0);
-	ui_format_duration(asof, sizeof(asof), snapshot != NULL && snapshot->start_ns != 0 ?
-	    (double)(snapshot->asof_ns - snapshot->start_ns) / 1000000000.0 : 0.0, UI_TIME_S,
-	    snapshot != NULL && snapshot->start_ns != 0);
-	page1_pair("REQUESTS", request, "SOURCES", retained);
-	page1_pair("REQS/s (1s)", current, "SESSION avg", average);
-	page1_pair("DATA", data, "DATA sample", sample);
-	page1_pair("DATA avg", data_avg, "Snapshot +", asof);
-	live_text("DataPkts/Share: accounted data; M3/src: retained mode3 / sources.");
+	page1_pair("REQUESTS (UDP123)", request, "SOURCES (retained)", retained);
+	page1_pair("RATE (last 1s)", current, "RATE (session avg)", average);
+	page1_pair("DATA packets", data, "DATA rate (last 1s)", sample);
+	page1_pair("DATA rate (session avg)", data_avg, NULL, NULL);
+	live_text("Requests = recognized UDP123 requests; sources = retained source records.");
+	live_text("Data = accounted packets; rates are packets per second; M3/src = retained mode3 / sources.");
 	if (snapshot == NULL) live_text("Source rows N/A: awaiting immutable snapshot; request rates N/A.");
 	else if ((uint64_t)nsources < diagnostics[3]) {
 		ui_format_count(count, sizeof(count), (uint64_t)nsources);
@@ -311,19 +312,19 @@ render_page1_primary(const struct analysis_result *snapshot, const struct row *r
 	}
 	if (diagnostics[4] != 0) live_text("Source allocation loss recorded; d diagnostics for exact failure counts.");
 	for (int i = 0; i < nrows; i++) {
-		page1_country_cells(&rows[i], total, cells);
-		for (int c = 1; c < 5; c++) if ((int)strlen(cells[c]) > cw[c]) cw[c] = (int)strlen(cells[c]);
+		page1_country_cells(&rows[i], total, cells + 1);
+		for (int c = 1; c < 6; c++) if ((int)strlen(cells[c]) > cw[c]) cw[c] = (int)strlen(cells[c]);
 	}
 	for (int i = 0; i < nsources; i++) {
 		page1_source_cells(&sources[i], total, cells);
 		for (int c = 0; c < 6; c++) if (c != 1 && (int)strlen(cells[c]) > sw[c]) sw[c] = (int)strlen(cells[c]);
 	}
-	static const int country_drop[] = {3, 4, 2}, source_drop[] = {5, 4, 1, 2};
-	for (size_t i = 0; i < sizeof(country_drop) / sizeof(country_drop[0]) && page1_columns_width(cw, 5) > left; i++) {
+	static const int country_drop[] = {4, 5, 3}, source_drop[] = {5, 4, 1, 2};
+	for (size_t i = 0; i < sizeof(country_drop) / sizeof(country_drop[0]) && page1_columns_width(cw, 6) > left; i++) {
 		cw[country_drop[i]] = 0; country_columns_omitted = 1;
 	}
-	numeric = page1_columns_width(cw, 5) - cw[0];
-	cw[0] = left > numeric ? left - numeric : 1;
+	numeric = page1_columns_width(cw, 6) - cw[1];
+	cw[1] = left > numeric ? left - numeric : 1;
 	for (size_t i = 0; i < sizeof(source_drop) / sizeof(source_drop[0]) && page1_columns_width(sw, 6) > right; i++) {
 		sw[source_drop[i]] = 0; source_columns_omitted = 1;
 	}
@@ -336,18 +337,24 @@ render_page1_primary(const struct analysis_result *snapshot, const struct row *r
 	rows_left = height - 2 - page1_rows(active_live_frame) - (wide ? 3 : 6);
 	if (!wide) rows_left -= (nrows == 0) + (nsources == 0);
 	if (rows_left < 0) rows_left = 0;
+	active_live_frame->focus_row = (size_t)page1_rows(active_live_frame) + 2;
+	active_live_frame->focus_row_set = traffic_row_count != 0;
 	if (wide) {
-		country_shown = nrows < rows_left ? nrows : rows_left;
-		source_shown = nsources < rows_left ? nsources : rows_left;
+		country_shown = nrows > (int)traffic_row_offset ? nrows - (int)traffic_row_offset : 0;
+		country_shown = country_shown < rows_left ? country_shown : rows_left;
+		source_shown = nsources > (int)traffic_row_offset ? nsources - (int)traffic_row_offset : 0;
+		source_shown = source_shown < rows_left ? source_shown : rows_left;
 	} else {
-		country_shown = nrows < rows_left / 2 ? nrows : rows_left / 2;
-		source_shown = nsources < rows_left - country_shown ? nsources : rows_left - country_shown;
+		country_shown = nrows > (int)traffic_row_offset ? nrows - (int)traffic_row_offset : 0;
+		country_shown = country_shown < rows_left / 2 ? country_shown : rows_left / 2;
+		source_shown = nsources > (int)traffic_row_offset ? nsources - (int)traffic_row_offset : 0;
+		source_shown = source_shown < rows_left - country_shown ? source_shown : rows_left - country_shown;
 	}
 	for (int panel = 0; panel < (wide ? 1 : 2); panel++) {
 		if (wide) live_frame_printf("%-*s | %s\n", left, "Country ranking", "Top source addresses");
 		else live_text(panel == 0 ? "Country ranking" : "Top source addresses");
-		const char *ch[] = {cw[0] >= 7 ? "Country" : "CC", country_headers[1], country_headers[2], country_headers[3], country_headers[4]};
-		page1_table_row(left_line, sizeof(left_line), ch, cw, 5, 30);
+		const char *ch[] = {country_headers[0], cw[1] >= 7 ? country_headers[1] : "CC", country_headers[2], country_headers[3], country_headers[4], country_headers[5]};
+		page1_table_row(left_line, sizeof(left_line), ch, cw, 6, 60);
 		page1_table_row(right_line, sizeof(right_line), source_headers, sw, 6, 28);
 		if (wide) live_frame_printf("%-*s | %s\n", left, left_line, right_line);
 		else live_text(panel == 0 ? left_line : right_line);
@@ -360,13 +367,14 @@ render_page1_primary(const struct analysis_result *snapshot, const struct row *r
 		for (int i = 0; i < limit; i++) {
 			left_line[0] = right_line[0] = '\0';
 			if (i < country_shown) {
-				page1_country_cells(&rows[i], total, cells);
-				const char *name = ui_country_name(rows[i].country);
-				const char *values[] = {strlen(name) <= (size_t)cw[0] ? name : cells[0], cells[1], cells[2], cells[3], cells[4]};
-				page1_table_row(left_line, sizeof(left_line), values, cw, 5, 30);
+				ui_format_count(rank, sizeof(rank), (uint64_t)traffic_row_offset + (uint64_t)i + 1);
+				page1_country_cells(&rows[traffic_row_offset + (size_t)i], total, cells + 1);
+				const char *name = ui_country_name(cells[1]);
+				const char *values[] = {rank, strlen(name) <= (size_t)cw[1] ? name : cells[1], cells[2], cells[3], cells[4], cells[5]};
+				page1_table_row(left_line, sizeof(left_line), values, cw, 6, 60);
 			}
 			if (i < source_shown) {
-				page1_source_cells(&sources[i], total, cells);
+				page1_source_cells(&sources[traffic_row_offset + (size_t)i], total, cells);
 				const char *values[] = {cells[0], cells[1], cells[2], cells[3], cells[4], cells[5]};
 				page1_table_row(right_line, sizeof(right_line), values, sw, 6, 28);
 			}

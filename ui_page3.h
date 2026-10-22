@@ -27,9 +27,9 @@ page3_tables(const struct phase4_stats *stats, const uint64_t data[NTP_VERSION_M
     uint64_t mode_total, uint64_t strata_total, struct page3_table tables[3])
 {
 	static const int mode_order[] = {3, 4, 1, 2, 5, 6, 7, 0};
-	static const char *const version_headers[] = {"V", "Hdr", "Data", "Tracked", "Src", "Pkt/src", "Data%"};
+	static const char *const version_headers[] = {"Version", "Headers", "Data pkts", "Tracked pkts", "Sources", "Pkts/src", "Data%"};
 	tables[0].title = "VERSION";
-	tables[0].legend = "Hdr includes ctl/private; Data% / admitted data";
+	tables[0].legend = "Headers include ctl/private; Data% / admitted packets";
 	tables[0].columns = 7; tables[0].rows = NTP_VERSION_MAX - 1;
 	for (int c = 0; c < 7; c++) tables[0].headers[c] = version_headers[c];
 	for (int v = 1; v < NTP_VERSION_MAX; v++) {
@@ -50,8 +50,8 @@ page3_tables(const struct phase4_stats *stats, const uint64_t data[NTP_VERSION_M
 	for (int i = 1; i < 3; i++) {
 		tables[i].columns = 3; tables[i].rows = i == 1 ? NTP_MODE_MAX : 17;
 		tables[i].headers[0] = i == 1 ? "Mode" : "Stratum";
-		tables[i].headers[1] = i == 1 ? "Hdr" : "Data";
-		tables[i].headers[2] = i == 1 ? "Hdr%" : "Data%";
+		tables[i].headers[1] = i == 1 ? "Headers" : "Data pkts";
+		tables[i].headers[2] = i == 1 ? "Header%" : "Data%";
 		for (int row = 0; row < tables[i].rows; row++) {
 			int index = i == 1 ? mode_order[row] : row;
 			uint64_t value = i == 1 ? stats->header_modes[index] : stats->data_strata[index];
@@ -138,7 +138,7 @@ page3_matrix_value(const struct phase4_stats *stats, int row, int col)
 }
 
 static void
-page3_matrix(const struct phase4_stats *stats, const char *asof)
+page3_matrix(const struct phase4_stats *stats)
 {
 	int rows = ntp_view == 1 ? NTP_VERSION_MAX : 17;
 	int columns = ntp_view == 3 ? NTP_VERSION_MAX : NTP_MODE_MAX;
@@ -158,7 +158,7 @@ page3_matrix(const struct phase4_stats *stats, const char *asof)
 	if (end == first) { live_text("Exact matrix cell does not fit; use a wider terminal."); return; }
 	snprintf(title, sizeof(title), "DATA only: %s x %s", ntp_view == 1 ? "version" : "stratum", ntp_view == 3 ? "version" : "mode");
 	live_page_begin(title);
-	live_frame_printf("As-of + %s | DATA only; %c%d-%c%d; [/] columns\n", asof,
+	live_frame_printf("DATA only; %c%d-%c%d; [/] columns\n",
 	    ntp_view == 3 ? 'v' : 'm', first, ntp_view == 3 ? 'v' : 'm', end - 1);
 	int shown_widths[9] = {3};
 	strlcpy(fields[0], ntp_view == 1 ? "Ver" : "Str", 64); cells[0] = fields[0];
@@ -193,15 +193,13 @@ render_page3(const struct phase4_stats *stats, uint64_t asof_ns, uint64_t start_
 {
 	struct live_frame *parent = active_live_frame, body = {0}, panels[3] = {{0}};
 	struct page3_table tables[3] = {{0}};
-	char asof[64], value[32], second[32], third[32], line[1024], field[512];
+	char value[32], second[32], third[32], line[1024], field[512];
 	int width = terminal_width > 0 ? terminal_width : 80, height = terminal_height > 0 ? terminal_height : 24;
-	ui_format_duration(asof, sizeof(asof), start_ns && asof_ns >= start_ns ?
-	    (double)(asof_ns - start_ns) / 1000000000.0 : 0.0, UI_TIME_S, start_ns != 0 && asof_ns >= start_ns);
+	(void)asof_ns; (void)start_ns;
 	if (stats == NULL) { live_page_begin("NTP PROTOCOL OVERVIEW"); live_text("N/A: immutable protocol snapshot unavailable"); return; }
-	if (ntp_view != 0 && !ntp_detail_visible) { page3_matrix(stats, asof); return; }
+	if (ntp_view != 0 && !ntp_detail_visible) { page3_matrix(stats); return; }
 	live_page_begin(ntp_detail_visible ? "NTP PROTOCOL DIAGNOSTICS" : "NTP PROTOCOL OVERVIEW");
 	active_live_frame = &body;
-	page1_pair("As-of +", asof, NULL, NULL);
 	ui_format_count(value, sizeof(value), stats->seen); ui_format_count(second, sizeof(second), stats->recognized);
 	page1_pair("CAPTURE callbacks", value, "UDP123 recognized", second);
 	uint64_t valid = stats->data + stats->control + stats->private;

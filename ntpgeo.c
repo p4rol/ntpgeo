@@ -412,6 +412,7 @@ static int traffic_rates_view;
 static int traffic_detail_view;
 static size_t traffic_detail_offset;
 static size_t traffic_detail_scroll;
+static size_t traffic_row_offset, traffic_row_count;
 static int asn_aliases = 1, asn_detail_visible;
 static size_t asn_row_offset, asn_detail_scroll;
 static int ntp_detail_visible;
@@ -450,6 +451,8 @@ struct live_frame {
 	int failed;
 	int chrome;
 	size_t sort_row, sort_start, sort_length;
+	size_t focus_row;
+	int focus_row_set;
 };
 
 static struct live_frame *active_live_frame;
@@ -622,7 +625,7 @@ workers_request_stop(void)
 
 enum asn_sort_mode { ASN_SORT_PACKETS, ASN_SORT_SOURCES, ASN_SORT_SHARE,
     ASN_SORT_ACTIVE5, ASN_SORT_PACKET_SOURCE };
-static enum asn_sort_mode asn_sort_mode = ASN_SORT_PACKETS;
+static enum asn_sort_mode asn_sort_mode = ASN_SORT_SHARE;
 
 static int
 parse_positive(const char *s, int *value, const char *what)
@@ -1383,7 +1386,8 @@ db_shutdown(unsigned int timeout_ms)
 	int cancelled = !db_worker_exited;
 	if (cancelled) {
 		db_cancel_requested = 1; db_history_tainted = 1;
-		fprintf(stderr, "ntpgeo: DB drain timeout; interrupting SQLite; queued=%zu active=%d\n", db_queue_count, db_worker_busy);
+		fprintf(stderr, "ntpgeo: database shutdown timed out; interrupting SQLite\n");
+		fprintf(stderr, "  Database drain | queued jobs=%zu | active job=%s\n", db_queue_count, db_worker_busy ? "yes" : "no");
 		sqlite3_interrupt(db);
 		pthread_cond_broadcast(&db_queue_cond);
 		deadline=monotonic_ns()+(uint64_t)DB_CANCEL_TIMEOUT_MS*1000000ULL;
@@ -3354,6 +3358,38 @@ capture_open(void)
 }
 
 static void
+shutdown_report_u64(const char *field, unsigned long long value, const char *meaning)
+{
+	fprintf(stderr, "    %-20s %-20llu  %s\n", field, value, meaning);
+}
+
+static void
+shutdown_report_header(void)
+{
+	fprintf(stderr, "\033[1m    %-20s %-20s  %s\033[0m\n", "Field", "Value", "Meaning");
+}
+
+static void
+shutdown_report_u32(const char *field, unsigned int value, const char *meaning)
+{
+	fprintf(stderr, "    %-20s %-20u  %s\n", field, value, meaning);
+}
+
+static void
+shutdown_report_text(const char *field, const char *value, const char *meaning)
+{
+	fprintf(stderr, "    %-20s %-20s  %s\n", field, value, meaning);
+}
+
+static void
+shutdown_report_double(const char *field, double value, const char *meaning)
+{
+	char formatted[64];
+	snprintf(formatted, sizeof(formatted), "%.3f ms", value);
+	fprintf(stderr, "    %-20s %-20s  %s\n", field, formatted, meaning);
+}
+
+static void
 capture_stats(const char *reason)
 {
 	struct pcap_stat ps;
@@ -3361,41 +3397,50 @@ capture_stats(const char *reason)
 
 	if (pcap_handle == NULL)
 		return;
-	fprintf(stderr, "ntpgeo: capture health reason=%s mode=nonblocking/%s "
-	    "buffer_requested=%u buffer_effective=%u waittimeout_ms=%d "
-	    "dispatches=%llu full_batches=%llu max_gap_ms=%.3f "
-	    "dispatch_ms=%llu max_dispatch_ms=%.3f lag_ms=%.3f max_lag_ms=%.3f\n",
-	    reason, capture_selectable_fd == -1 ? "timer" : "poll+timer",
-	    bpf_buffer_size, capture_effective_buffer, capture_wait_timeout_ms,
-	    (unsigned long long)capture_dispatches,
-	    (unsigned long long)capture_full_batches,
-	    (double)capture_max_gap_ns / 1000000.0,
-	    (unsigned long long)capture_batch_ms,
-	    (double)capture_max_duration_ns / 1000000.0,
-	    capture_lag_ms, capture_max_lag_ms);
-	fprintf(stderr, "ntpgeo: admission uptime=%.1fs seen=%llu reject=%llu "
-	    "pre_truncated=%llu ignored=%llu udp123=%llu data=%llu control=%llu "
-	    "private=%llu invalid=%llu truncated=%llu accounted=%llu failed=%llu requests_mode3=%llu\n",
-	    capture_uptime(), (unsigned long long)packets_seen,
-	    (unsigned long long)packets_parse_rejected, (unsigned long long)parse_capture_truncated,
-	    (unsigned long long)packets_ignored, (unsigned long long)packets_ntp,
-	    (unsigned long long)ntp_data, (unsigned long long)ntp_control,
-	    (unsigned long long)ntp_private, (unsigned long long)ntp_invalid,
-	    (unsigned long long)ntp_truncated, (unsigned long long)packets_accounted,
-	    (unsigned long long)packets_accounting_failed, (unsigned long long)ntp_requests);
+	fprintf(stderr, "\nntpgeo: shutdown report (reason: %s)\n", reason);
+	fprintf(stderr, "  Capture admission\n");
+	shutdown_report_header();
+	shutdown_report_u64("Seen", (unsigned long long)packets_seen, "Packets received by the parser");
+	shutdown_report_u64("UDP123", (unsigned long long)packets_ntp, "Packets addressed to NTP port 123");
+	shutdown_report_u64("Ignored", (unsigned long long)packets_ignored, "Valid packets not used for NTP accounting");
+	shutdown_report_u64("Rejected", (unsigned long long)packets_parse_rejected, "Packets rejected during parsing");
+	shutdown_report_u64("Truncated", (unsigned long long)ntp_truncated, "Packets cut short by capture or protocol limits");
+	fprintf(stderr, "  Accounting\n");
+	shutdown_report_header();
+	shutdown_report_u64("Data", (unsigned long long)ntp_data, "NTP data packets");
+	shutdown_report_u64("Control", (unsigned long long)ntp_control, "NTP control packets");
+	shutdown_report_u64("Private", (unsigned long long)ntp_private, "NTP private packets");
+	shutdown_report_u64("Invalid", (unsigned long long)ntp_invalid, "Structurally invalid packets");
+	shutdown_report_u64("Accounted", (unsigned long long)packets_accounted, "Packets included in totals");
+	shutdown_report_u64("Failures", (unsigned long long)packets_accounting_failed, "Packets that could not be accounted");
+	fprintf(stderr, "  Capture timing\n");
+	shutdown_report_header();
+	shutdown_report_u64("Dispatches", (unsigned long long)capture_dispatches, "Capture-loop dispatch count");
+	shutdown_report_u64("Full batches", (unsigned long long)capture_full_batches, "Dispatches that filled a batch");
+	shutdown_report_double("Max gap", (double)capture_max_gap_ns / 1000000.0, "Longest capture polling gap");
+	shutdown_report_double("Max dispatch", (double)capture_max_duration_ns / 1000000.0, "Longest packet-processing dispatch");
+	shutdown_report_double("Max lag", capture_max_lag_ms, "Worst capture processing lag");
+	fprintf(stderr, "  Capture buffer\n");
+	shutdown_report_header();
+	shutdown_report_u32("Requested", bpf_buffer_size, "Requested kernel capture buffer");
+	shutdown_report_u32("Effective", capture_effective_buffer, "Buffer actually provided by kernel");
+	fprintf(stderr, "    %-20s %-20d ms  Poll wait timeout\n", "Wait timeout", capture_wait_timeout_ms);
 	if (pcap_stats(pcap_handle, &ps) != 0)
 		return;
 	if (stats_last_bpf_time != 0 && ps.ps_drop >= stats_last_bpf_drop)
 		interval_drop = ps.ps_drop - stats_last_bpf_drop;
 	stats_last_bpf_drop = ps.ps_drop;
 	stats_last_bpf_time = time(NULL);
-	fprintf(stderr,
-	    "ntpgeo: pcap stats reason=%s recv=%u drop=%u drop_interval=%u "
-	    "udp123=%llu accounted=%llu current_minute=%llu\n",
-	    reason, ps.ps_recv, ps.ps_drop, interval_drop,
-	    (unsigned long long)packets_ntp,
-	    (unsigned long long)packets_accounted,
-	    (unsigned long long)mem_minute);
+	fprintf(stderr, "  Kernel packet capture\n");
+	shutdown_report_header();
+	shutdown_report_u32("Received", ps.ps_recv, "Packets reported by the capture driver");
+	shutdown_report_u32("Dropped", ps.ps_drop, "Packets dropped by the capture driver");
+	shutdown_report_u32("New drops", interval_drop, "Drops since the previous report");
+	fprintf(stderr, "  Packet totals\n");
+	shutdown_report_header();
+	shutdown_report_u64("UDP123", (unsigned long long)packets_ntp, "Parsed NTP packets");
+	shutdown_report_u64("Accounted", (unsigned long long)packets_accounted, "Packets included in data totals");
+	shutdown_report_u64("Current minute", (unsigned long long)mem_minute, "Current capture-minute counter");
 }
 
 static void
@@ -3705,22 +3750,20 @@ run_capture(int live)
 			if(flush_counters(1)==-1) { fatal=1; history_discard_current(); fprintf(stderr,"ntpgeo: unsaved final minute\n"); }
 			pthread_mutex_unlock(&state_lock);
 		}
-		fprintf(stderr,
-		    "ntpgeo: stopped seen=%llu udp123=%llu accounted=%llu "
-		    "accounting_failed=%llu flushes=%llu/%llu failures=%llu "
-		    "rollovers=%llu last_parsed=%lld/%llu last_accounted=%lld/%llu\n",
-		    (unsigned long long)packets_seen,
-		    (unsigned long long)packets_ntp,
-		    (unsigned long long)packets_accounted,
-		    (unsigned long long)packets_accounting_failed,
-		    (unsigned long long)flush_successes,
-		    (unsigned long long)flush_attempts,
-		    (unsigned long long)flush_failures,
-		    (unsigned long long)rollover_count,
-		    (long long)last_parsed_packet,
-		    (unsigned long long)last_parsed_minute,
-		    (long long)last_accounted_packet,
-		    (unsigned long long)last_accounted_minute);
+		fprintf(stderr, "\nntpgeo: database shutdown report\n");
+		shutdown_report_header();
+		char flushes[64];
+		snprintf(flushes, sizeof(flushes), "%llu/%llu", (unsigned long long)flush_successes,
+		    (unsigned long long)flush_attempts);
+		shutdown_report_text("Successful flushes", flushes, "Minutes written / attempted");
+		shutdown_report_u64("Flush failures", (unsigned long long)flush_failures, "Write attempts that failed");
+		shutdown_report_u64("Lost jobs", (unsigned long long)db_jobs_dropped, "Queued database jobs discarded");
+		shutdown_report_u64("Lost packets", (unsigned long long)db_packets_lost, "Packets represented by lost jobs");
+		shutdown_report_u64("Queue rejections", (unsigned long long)db_queue_rejections, "Jobs rejected before queueing");
+		fprintf(stderr, "    %-20s %-20zu  Largest queued-job count\n", "Queue high-water", (size_t)db_backlog_highwater);
+		char flush_highwater[64];
+		snprintf(flush_highwater, sizeof(flush_highwater), "%llums", (unsigned long long)db_flush_highwater_ms);
+		shutdown_report_text("Flush high-water", flush_highwater, "Longest observed flush duration");
 
 		if (live)
 				printf("\n");
@@ -3730,9 +3773,9 @@ run_capture(int live)
 			pthread_join(analysis_thread, NULL);
 			analysis_thread_started = 0;
 		}
-		fprintf(stderr,"ntpgeo: DB exit saved=%llu failures=%llu lost_jobs=%llu lost_packets=%llu rejected=%llu highwater=%zu/%llums\n",
-		    (unsigned long long)flush_successes,(unsigned long long)flush_failures,(unsigned long long)db_jobs_dropped,
-		    (unsigned long long)db_packets_lost,(unsigned long long)db_queue_rejections,(size_t)db_backlog_highwater,(unsigned long long)db_flush_highwater_ms);
+		fprintf(stderr, "\nntpgeo: database drain complete=%s; final flush failures=%llu; lost jobs=%llu; lost packets=%llu\n",
+		    fatal ? "no" : "yes", (unsigned long long)flush_failures,
+		    (unsigned long long)db_jobs_dropped, (unsigned long long)db_packets_lost);
 		live_terminal_restore();
 		capture_close();
         geoip_close();
@@ -4200,6 +4243,35 @@ live_key(unsigned char c)
 }
 
 static void
+live_page2_scroll(int direction)
+{
+	size_t step, max;
+	if (live_page != 2 || asn_view != 0 || asn_detail_visible || cached_asn_count == 0)
+		return;
+	step = direction == 2 || direction == -2 ?
+	    (size_t)(terminal_height > 6 ? terminal_height - 6 : 1) : 1;
+	max = (size_t)cached_asn_count - 1;
+	if (direction < 0) asn_row_offset = asn_row_offset > step ? asn_row_offset - step : 0;
+	else if (asn_row_offset < max) asn_row_offset = asn_row_offset + step < max ? asn_row_offset + step : max;
+	live_redraw_requested = 1;
+}
+
+static void
+live_page1_scroll(int direction)
+{
+	size_t step, max;
+	if (live_page != 1 || traffic_rates_view || country_view != 0 || traffic_detail_view != 0 || traffic_row_count == 0)
+		return;
+	step = direction == 2 || direction == -2 ?
+	    (size_t)(terminal_height > 6 ? terminal_height - 6 : 1) : 1;
+	max = traffic_row_count - 1;
+	if (direction < 0) traffic_row_offset = traffic_row_offset > step ? traffic_row_offset - step : 0;
+	else if (traffic_row_offset < max)
+		traffic_row_offset = traffic_row_offset + step < max ? traffic_row_offset + step : max;
+	live_redraw_requested = 1;
+}
+
+static void
 live_keyboard_poll(void)
 {
 	unsigned char buf[256];
@@ -4228,7 +4300,11 @@ live_keyboard_poll(void)
 			if (live_key_decoder.state != 0 || buf[i] == 0x1b)
 				live_key_fragment_ns = now;
 			int key = ui_presentation_key(&live_key_decoder, buf[i]);
-			if (key == UI_KEY_NEXT || key == UI_KEY_PREVIOUS) {
+			if (key == UI_KEY_UP) { live_page1_scroll(-1); live_page2_scroll(-1); }
+			else if (key == UI_KEY_DOWN) { live_page1_scroll(1); live_page2_scroll(1); }
+			else if (key == UI_KEY_PAGE_UP) { live_page1_scroll(-2); live_page2_scroll(-2); }
+			else if (key == UI_KEY_PAGE_DOWN) { live_page1_scroll(2); live_page2_scroll(2); }
+			else if (key == UI_KEY_NEXT || key == UI_KEY_PREVIOUS) {
 				if (live_escape_help)
 					live_help_visible = 1;
 				live_escape_help = 0;
@@ -4318,7 +4394,7 @@ live_page_header(const char *name, time_t now, uint64_t uptime, int available)
 	if (available)
 		ui_format_uptime(elapsed, sizeof(elapsed), uptime);
 	active_live_frame->chrome = 1;
-	live_frame_printf("ntpgeo | local %s | uptime %s\n", clock, elapsed);
+	live_frame_printf("ntpgeo | local %s | runtime %s\n", clock, elapsed);
 	line[0] = '\0';
 	for (int i = 0; i < 5; i++) {
 		snprintf(tab, sizeof(tab), i + 1 == live_page ? "[%d %s]" : "%d %s", i + 1, tabs[i]);
@@ -4339,44 +4415,47 @@ static void
 live_help_page(void)
 {
 	live_page_begin("Help");
-	live_frame_printf("1-5 select a page; Tab/right next; Shift-Tab/left previous\n");
-	live_frame_printf("? toggle help; Esc close help; C toggle monochrome; q/Ctrl-C quit\n\n");
+	live_frame_printf("Use 1-5 to open a page.  Tab or Right Arrow moves forward; Shift-Tab or Left Arrow moves back.\n");
+	live_frame_printf("Press ? to show or hide help.  Press Esc to close help, C to change colour mode, or q/Ctrl-C to quit.\n\n");
 	if (live_page == 1) {
-		live_frame_printf("Traffic: r toggles rate/activity; v cycles country views\n");
-		live_frame_printf("d cycles diagnostics/source/country detail; [/] selects or scrolls\n");
-		live_frame_printf("{/} scrolls detail text independently of selected records\n");
-		live_frame_printf("Packets are accounted data; M3/src uses retained sources\n");
-		live_frame_printf("REQS/s uses completed mode3 ticks; DATA sample is accounted data\n");
+		live_frame_printf("Traffic shows the NTP requests seen by the capture interface and how they are accounted.\n");
+		live_frame_printf("A request is counted after it is recognized as UDP port 123 traffic.  A source is a retained source record.\n");
+		live_frame_printf("The country table groups accounted packets by country.  The source table lists the busiest source addresses.\n");
+		live_frame_printf("Data rates are packets per second.  Mode 3 per source is the average number of retained mode 3 packets per source.\n");
+		live_frame_printf("Press r for rate windows, v for alternate country views, and d for diagnostic and detail views.\n");
+		live_frame_printf("Use Up/Down for one-row scrolling, Page Up/Page Down for page scrolling, and [/] to select a row.\n");
+		live_frame_printf("Use {/} to scroll long detail text.\n");
 	} else if (live_page == 2) {
-		live_frame_printf("Networks: v cycles ASN views\n");
-		live_frame_printf("ASN sort: s sources P packets S share a active5 r pkt/src\n");
-		live_frame_printf("Sorts remain descending; * marks the selected column\n");
-		live_frame_printf("n cosmetic names on/off; d original detail; [/] select; {/} rows\n");
-		live_frame_printf("Aliases are user labels, not ASN database facts; stored text is unchanged\n");
-		live_frame_printf("ASN CC/MIXED is range metadata, not physical geography/device identity\n");
+		live_frame_printf("Networks groups traffic by autonomous system number (ASN).  Each row describes one network operator or range.\n");
+		live_frame_printf("Sources counts retained source records.  Five-minute packets counts packets seen during the latest five minutes.\n");
+		live_frame_printf("Data is accounted packet data.  Packets per source is a ratio; Share is the fraction of all accounted data.\n");
+		live_frame_printf("The country column is ASN registry metadata.  It is not a claim about a device's physical location.\n");
+		live_frame_printf("Press s for sources, P for packets, S for share, a for five-minute packets, or r for packets per source.\n");
+		live_frame_printf("Use v for alternate views, n for display names, d for the original network detail, and {/} for detail scrolling.\n");
+		live_frame_printf("Use Up/Down for one-row scrolling, Page Up/Page Down for page scrolling, and [/] to select a row.\n");
 	} else if (live_page == 3) {
-		live_frame_printf("Protocol: v cycles summary and version/mode/stratum tables\n");
-		live_frame_printf("d full protocol diagnostics; [/] scroll or page matrix columns\n");
-		live_frame_printf("{/} pages matrix rows independently; all zero categories remain accessible\n");
-		live_frame_printf("Admission is structural; control/private have no data stratum\n");
-		live_frame_printf("Modes: 0 reserved; 1 symmetric-active; 2 symmetric-passive\n");
-		live_frame_printf("3 client; 4 server; 5 broadcast; 6 control; 7 private\n");
-		live_frame_printf("s0 unspecified client / possible server KoD; s16 unsynchronized\n");
-		live_frame_printf("Version source masks overlap; no hardware/device inference\n");
+		live_frame_printf("Protocol describes the NTP versions, modes, and strata found in captured packets.\n");
+		live_frame_printf("The version table shows headers, data packets, tracked packets, source count, packets per source, and data share.\n");
+		live_frame_printf("The mode table counts headers by NTP mode.  The stratum table counts data packets by advertised stratum.\n");
+		live_frame_printf("Mode 3 is client traffic and mode 4 is server traffic.  Modes 6 and 7 are control and private traffic.\n");
+		live_frame_printf("Stratum 0 means an unspecified client or possible server KoD; stratum 16 means unsynchronized.\n");
+		live_frame_printf("Press v for another table view, d for diagnostics, [/] to scroll columns, and {/} to scroll matrix rows.\n");
+		live_frame_printf("Zero-valued categories remain available.  Overlapping source masks do not identify hardware or devices.\n");
 	} else if (live_page == 4) {
-		live_frame_printf("Health: exclusive outcomes; reason counters may overlap\n");
-		live_frame_printf("d toggles full technical detail; [/] scroll all rows\n");
-		live_frame_printf("Raw BPF drops are not an NTP loss fraction; allocated blocks are not RSS\n");
-		live_frame_printf("Dispatch/DB integer ms are coarse; analysis completion age is wall clock\n");
-		live_frame_printf("Zero reconciliation gaps do not establish DB durability or no loss\n");
+		live_frame_printf("Health reports whether capture, accounting, storage, and analysis are operating normally.\n");
+		live_frame_printf("Health outcomes are exclusive, but individual reason counters can overlap.\n");
+		live_frame_printf("The performance table shows current and peak dispatch, processing, database, and analysis times.\n");
+		live_frame_printf("BPF drops are kernel capture drops; they are not an NTP loss percentage.  Allocated blocks are not resident memory.\n");
+		live_frame_printf("Reconciliation gaps compare internal totals; zero gaps do not prove database durability or absence of packet loss.\n");
+		live_frame_printf("Press d for technical detail and [/] to scroll the health rows.\n");
 	} else {
-		live_frame_printf("Population: b buckets; p polling views; m experimental scenarios\n");
-		live_frame_printf("d methods/raw detail; [/] scroll every population view\n");
-		live_frame_printf("Retained addresses are not physical devices; young windows are N/A\n");
-		live_frame_printf("Churn=(new+departed)/(active+departed), not survival\n");
-		live_frame_printf("Data shares use all accounted data; NAT/changing IPs affect interpretation\n");
-		live_frame_printf("Observed intervals packet-weighted; inferred cohorts source-weighted\n");
-		live_frame_printf("Confidence not quantified; model scenarios are not confidence intervals\n");
+		live_frame_printf("Population describes retained source addresses and their observed activity over time.\n");
+		live_frame_printf("Active, new, returning, and departed are source-record counts.  Churn is (new + departed) / (active + departed).\n");
+		live_frame_printf("A young window is shown as N/A until enough capture time has elapsed.  An address is not necessarily a device.\n");
+		live_frame_printf("Data concentration is the share contributed by the largest source groups, using all accounted data.\n");
+		live_frame_printf("NAT, changing addresses, and spoofing affect interpretation.  Observed intervals are packet-weighted.\n");
+		live_frame_printf("Inferred cohorts are source-weighted model scenarios, not confidence intervals or device counts.\n");
+		live_frame_printf("Press b for buckets, p for polling views, m for model scenarios, d for methods/detail, and [/] to scroll.\n");
 	}
 	live_frame_printf("\n");
 	live_frame_printf("Display aliases are ASCII; unsafe/non-ASCII bytes become '?'\n");
@@ -4442,17 +4521,24 @@ live_frame_finish(struct live_frame *frame)
 			live_frame_append(&laid_out, "\033[0m", 4);
 			live_frame_append(&laid_out, close + 1, strlen(close + 1));
 			live_frame_append(&laid_out, "\n", 1);
+		} else if ((live_page == 1 || live_page == 2) && colors && frame->focus_row_set &&
+		    (size_t)rows == frame->focus_row) {
+			live_styled_row(&laid_out, row, UI_STYLE_FOCUS, colors);
 		} else if (live_page == 2 && colors && frame->sort_length != 0 &&
 		    (size_t)rows == frame->sort_row && frame->sort_start <= strlen(row) &&
 		    frame->sort_length <= strlen(row) - frame->sort_start) {
 			/* Header span is UI-owned metadata, applied only after plain clipping. */
+			const char *bold = ui_presentation_style(UI_STYLE_HEADING);
 			const char *sgr = ui_presentation_style(UI_STYLE_SELECTED);
+			live_frame_append(&laid_out, bold, strlen(bold));
 			live_frame_append(&laid_out, row, frame->sort_start);
 			live_frame_append(&laid_out, sgr, strlen(sgr));
 			live_frame_append(&laid_out, row + frame->sort_start, frame->sort_length);
 			live_frame_append(&laid_out, "\033[0m", 4);
+			live_frame_append(&laid_out, bold, strlen(bold));
 			live_frame_append(&laid_out, row + frame->sort_start + frame->sort_length,
 			    strlen(row) - frame->sort_start - frame->sort_length);
+			live_frame_append(&laid_out, "\033[0m", 4);
 			live_frame_append(&laid_out, "\n", 1);
 		} else
 			live_styled_row(&laid_out, row, rows == 0 ? UI_STYLE_SELECTED :
@@ -4510,11 +4596,6 @@ render_country_alternate(const struct analysis_result *snapshot)
 	live_page_begin(country_view == 1 ? "Country data versions" : "Country validation outcomes");
 	if (snapshot == NULL) { live_text("N/A: waiting for immutable snapshot; v=next"); return; }
 	active_live_frame = &body;
-	char elapsed[64];
-	ui_format_duration(elapsed, sizeof(elapsed), snapshot->start_ns ?
-	    (double)(snapshot->asof_ns - snapshot->start_ns) / 1000000000.0 : 0.0,
-	    UI_TIME_S, snapshot->start_ns != 0);
-	page1_pair("As-of +", elapsed, NULL, NULL);
 	struct row groups[NCOUNTRY];
 	int count = 0;
 	for (int i = 0; i < NCOUNTRY; i++) {
@@ -4730,9 +4811,8 @@ render_live_polling_page(const struct analysis_result *snapshot)
 		return;
 	}
 	const struct poll_summary *summary = &snapshot->polling;
-	double elapsed = (double)(snapshot->asof_ns - snapshot->start_ns) / 1000000000.0;
 	uint64_t now = monotonic_ns();
-	page5_age(snapshot, elapsed, now); page5_warnings(snapshot);
+	page5_warnings(snapshot);
 	active_live_frame = &body;
 	live_text("Retained source IP observations: no device counts.");
 	page5_count_pair("Tracked mode3 sources", summary->client_sources, "Observations", summary->observations);
@@ -4813,7 +4893,6 @@ render_live_model_page(const struct analysis_result *snapshot)
 	uint64_t now = monotonic_ns();
 	struct association_result model = association_evaluate(&snapshot->polling,
 	    snapshot->start_ns, snapshot->asof_ns, now, snapshot->source_tracking_alloc_failures);
-	page5_age(snapshot, model.seconds, now);
 	if (model.status != ASSOCIATION_READY) {
 		live_frame_printf("N/A: %s\n", association_reasons[model.status]);
 	}
@@ -4837,8 +4916,7 @@ render_live_population_page(const struct analysis_result *snapshot)
 	uint64_t start_tick = snapshot->start_ns / 1000000000ULL;
 	uint64_t age = tick >= start_tick ? tick - start_tick : 0;
 	double elapsed = (double)(snapshot->asof_ns - snapshot->start_ns) / 1000000000.0;
-	uint64_t current_ns = monotonic_ns();
-	page5_age(snapshot, elapsed, current_ns); page5_warnings(snapshot);
+	page5_warnings(snapshot);
 	active_live_frame = &body;
 	if (population_bucket_view) {
 		uint64_t eligible = 0, requests = 0;
@@ -4909,7 +4987,7 @@ static void
 render_live_rates_page(const struct analysis_result *snapshot)
 {
 	struct live_frame *parent = active_live_frame, body = {0};
-	char number[64], value[64], elapsed_text[64], age[64], when[64], label[64];
+	char number[64], value[64], when[64], label[64];
 	live_page_begin("Traffic rates and source activity");
 	if (snapshot == NULL || snapshot->start_ns == 0) {
 		live_text("N/A: awaiting capture snapshot");
@@ -4924,10 +5002,6 @@ render_live_rates_page(const struct analysis_result *snapshot)
 	    snapshot->asof_ns / 1000000000ULL -
 	    (snapshot->start_ns + 999999999ULL) / 1000000000ULL : 0;
 	const struct obs_rate_view *rate = &snapshot->rates[0];
-	ui_format_duration(elapsed_text, sizeof(elapsed_text), elapsed, UI_TIME_S, 1);
-	ui_format_duration(age, sizeof(age),
-	    (double)(monotonic_ns() - snapshot->asof_ns) / 1000000000.0, UI_TIME_S, 1);
-	page1_pair("As-of +", elapsed_text, "Snapshot age", age);
 	if (coverage >= 1) {
 		ui_format_count(number, sizeof(number), rate->current_count);
 		snprintf(value, sizeof(value), "%s/s", number);
@@ -4954,12 +5028,21 @@ render_live_rates_page(const struct analysis_result *snapshot)
 	live_text("");
 	ui_format_count(number, sizeof(number), snapshot->source_total);
 	page1_pair("Session retained sources", number, NULL, NULL);
-	live_text("Window: active / new / returning; exact 1s ticks");
+	{
+		static const char *const headers[] = {"Window", "Active", "New", "Returning"};
+		static const int widths[] = {8, 12, 12, 12};
+		const char *header_values[] = {headers[0], headers[1], headers[2], headers[3]};
+		char line[256];
+		page1_table_row(line, sizeof(line), header_values, widths, 4, 0); live_text(line);
+	}
 	for (int i = 0; i < OBS_WINDOWS; i++) {
 		ui_format_count(number, sizeof(number), obs_windows[i] / 60);
 		snprintf(label, sizeof(label), "%sm", number);
 		if (elapsed < obs_windows[i]) {
-			page1_pair(label, "N/A (young session)", NULL, NULL);
+			const char *values[] = {label, "N/A", "N/A", "N/A"};
+			char line[256];
+			static const int widths[] = {8, 12, 12, 12};
+			page1_table_row(line, sizeof(line), values, widths, 4, 0); live_text(line);
 			continue;
 		}
 		uint64_t active = snapshot->active_windows[i], fresh = snapshot->new_windows[i];
@@ -4967,9 +5050,9 @@ render_live_rates_page(const struct analysis_result *snapshot)
 		ui_format_count(active_text, sizeof(active_text), active);
 		ui_format_count(fresh_text, sizeof(fresh_text), fresh);
 		ui_format_count(returning, sizeof(returning), active >= fresh ? active - fresh : 0);
-		snprintf(line, sizeof(line), "%s active=%s new=%s returning=%s", label, active_text, fresh_text, returning);
-		if (strlen(line) <= (size_t)terminal_width) live_text(line);
-		else { page1_pair(label, active_text, "new", fresh_text); page1_pair("  returning", returning, NULL, NULL); }
+		const char *values[] = {label, active_text, fresh_text, returning};
+		static const int widths[] = {8, 12, 12, 12};
+		page1_table_row(line, sizeof(line), values, widths, 4, 14); live_text(line);
 	}
 	if (elapsed >= 60) {
 		ui_format_count(number, sizeof(number), snapshot->new_windows[0]);

@@ -21,7 +21,7 @@ ui_presentation_color(int stdout_tty, int plain, const char *term,
 }
 
 enum ui_style {
-	UI_STYLE_NONE, UI_STYLE_HEADING, UI_STYLE_SELECTED,
+	UI_STYLE_NONE, UI_STYLE_HEADING, UI_STYLE_SELECTED, UI_STYLE_FOCUS,
 	UI_STYLE_HEALTHY, UI_STYLE_WARNING, UI_STYLE_FAILURE
 };
 
@@ -32,6 +32,7 @@ ui_presentation_style(enum ui_style style)
 	switch (style) {
 	case UI_STYLE_HEADING: return "\033[1m";
 	case UI_STYLE_SELECTED: return "\033[1;36m";
+	case UI_STYLE_FOCUS: return "\033[4;36m";
 	case UI_STYLE_HEALTHY: return "\033[32m";
 	case UI_STYLE_WARNING: return "\033[33m";
 	case UI_STYLE_FAILURE: return "\033[31m";
@@ -43,8 +44,13 @@ ui_presentation_style(enum ui_style style)
 static inline enum ui_style
 ui_presentation_row_style(int page, const char *row)
 {
+	while (*row == ' ' || *row == '\t') row++;
 	if (page == 1) {
-		if (strncmp(row, "REQUESTS ", 9) == 0 || strncmp(row, "REQS/s ", 7) == 0)
+		if (strncmp(row, "REQUESTS ", 9) == 0 || strncmp(row, "REQS/s ", 7) == 0 ||
+		    strncmp(row, "RATE ", 5) == 0 || strncmp(row, "DATA ", 5) == 0 ||
+		    strncmp(row, "Window ", 7) == 0)
+			return UI_STYLE_HEADING;
+		if (strncmp(row, "UDP123 ", 7) == 0 || strncmp(row, "V DataPkts ", 11) == 0)
 			return UI_STYLE_HEADING;
 		if (strncmp(row, "Partial source ", 15) == 0 ||
 		    strncmp(row, "Source allocation loss recorded", 31) == 0)
@@ -52,24 +58,33 @@ ui_presentation_row_style(int page, const char *row)
 	}
 	if (page == 3 && (strcmp(row, "VERSION") == 0 || strcmp(row, "MODE") == 0 ||
 	    strcmp(row, "STRATUM") == 0 || strncmp(row, "CAPTURE callbacks ", 18) == 0 ||
-	    strncmp(row, "STRUCTURAL valid ", 17) == 0))
+	    strncmp(row, "STRUCTURAL valid ", 17) == 0 || strncmp(row, "Version ", 8) == 0 ||
+	    strncmp(row, "Mode ", 5) == 0 || strncmp(row, "Stratum ", 8) == 0 ||
+	    strncmp(row, "v0 ", 3) == 0 || strncmp(row, "m0 ", 3) == 0 ||
+	    strncmp(row, "s0 ", 3) == 0))
 		return UI_STYLE_HEADING;
-	if (page == 4 && strncmp(row, "Uptime:", 7) == 0) {
-		if (strstr(row, "health=LOSS/FAILURE") != NULL) return UI_STYLE_FAILURE;
-		if (strstr(row, "health=WAITING/UNKNOWN") != NULL) return UI_STYLE_WARNING;
-		if (strstr(row, "health=OK;") != NULL) return UI_STYLE_HEALTHY;
+	if (page == 4 && strncmp(row, "Health: ", 8) == 0) {
+		if (strstr(row, "Health: LOSS/FAILURE") != NULL) return UI_STYLE_FAILURE;
+		if (strstr(row, "Health: WAITING/UNKNOWN") != NULL) return UI_STYLE_WARNING;
+		if (strstr(row, "Health: OK") != NULL) return UI_STYLE_HEALTHY;
 	}
 	if (page == 4 && strncmp(row, "RAW_BPF_DROPS ", 14) == 0) {
 		if (strncmp(row + 14, "N/A", 3) == 0) return UI_STYLE_WARNING;
 		return row[14] == '0' && (row[15] == '\0' || row[15] == ' ') ? UI_STYLE_HEALTHY : UI_STYLE_FAILURE;
 	}
 	if (page == 4 && strcmp(row, "PERFORMANCE") == 0) return UI_STYLE_HEADING;
+	if (page == 4 && strncmp(row, "Metric ", 7) == 0) return UI_STYLE_HEADING;
 	if (page == 5) {
 		if (strncmp(row, "Inference PARTIAL/stale", 22) == 0 ||
 		    strncmp(row, "Tracking loss ", 14) == 0 || strncmp(row, "Known capture-loss epochs ", 26) == 0)
 			return UI_STYLE_WARNING;
 		if (strncmp(row, "MEASURED SOURCE ACTIVITY", 24) == 0 ||
 		    strncmp(row, "DATA CONCENTRATION", 18) == 0 || strncmp(row, "SESSION unique IPs ", 19) == 0)
+			return UI_STYLE_HEADING;
+		if (strncmp(row, "Scenario ", 9) == 0 || strncmp(row, "Mode3 bucket ", 13) == 0 ||
+		    strncmp(row, "Lifetime ", 9) == 0 || strncmp(row, "Window ", 7) == 0 ||
+		    strncmp(row, "Accepted interval range ", 24) == 0 ||
+		    strncmp(row, "Cohort ", 7) == 0)
 			return UI_STYLE_HEADING;
 	}
 	if (strncmp(row, "N/A:", 4) == 0 ||
@@ -120,11 +135,12 @@ ui_format_original(char *dst, size_t size, const char *source)
 }
 
 enum ui_key {
-	UI_KEY_NONE = -1, UI_KEY_NEXT = 256, UI_KEY_PREVIOUS, UI_KEY_ESCAPE
+	UI_KEY_NONE = -1, UI_KEY_NEXT = 256, UI_KEY_PREVIOUS, UI_KEY_ESCAPE,
+	UI_KEY_UP, UI_KEY_DOWN, UI_KEY_PAGE_UP, UI_KEY_PAGE_DOWN
 };
 
 struct ui_key_decoder {
-	unsigned int state, length;
+	unsigned int state, length, parameter;
 };
 
 /* Streaming CSI/SS3 decoder, no burst queue. ESC is reported immediately, while
@@ -137,7 +153,7 @@ ui_presentation_key(struct ui_key_decoder *decoder, unsigned char c)
 	unsigned int state = decoder->state;
 	if (c == 0x1b) {
 		decoder->state = 1;
-		decoder->length = 0;
+		decoder->length = decoder->parameter = 0;
 		return UI_KEY_ESCAPE;
 	}
 	if (c == 'q' || c == 3) {
@@ -150,10 +166,19 @@ ui_presentation_key(struct ui_key_decoder *decoder, unsigned char c)
 		decoder->state = c == '[' ? 2 : c == 'O' ? 3 : 0;
 		return decoder->state ? UI_KEY_NONE : c;
 	}
+	if (state == 2 && c >= '0' && c <= '9') {
+		decoder->parameter = decoder->parameter * 10 + (unsigned int)(c - '0');
+		if (++decoder->length >= 31) decoder->state = decoder->length = decoder->parameter = 0;
+		return UI_KEY_NONE;
+	}
 	if (c >= 0x40 && c <= 0x7e) {
 		decoder->state = decoder->length = 0;
 		if (c == 'C') return UI_KEY_NEXT;
 		if (c == 'D' || (state == 2 && c == 'Z')) return UI_KEY_PREVIOUS;
+		if (c == 'A') return UI_KEY_UP;
+		if (c == 'B') return UI_KEY_DOWN;
+		if (state == 2 && c == '~' && decoder->parameter == 5) return UI_KEY_PAGE_UP;
+		if (state == 2 && c == '~' && decoder->parameter == 6) return UI_KEY_PAGE_DOWN;
 		return UI_KEY_NONE;
 	}
 	if (c < 0x20 || c > 0x3f || ++decoder->length >= 32) {

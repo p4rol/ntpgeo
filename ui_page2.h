@@ -112,7 +112,7 @@ page2_detail(const struct analysis_result *snapshot, uint64_t total, uint64_t un
 	page1_pair("Range CC", cells[2], "Name", ui_country_name(cells[2]));
 	live_text("CC/MIXED is ASN range metadata, not physical geography.");
 	if (asn_aliases) page1_pair("Cosmetic display name", cells[3], NULL, NULL);
-	page1_pair("Sources", cells[4], "Active5", cells[5]);
+	page1_pair("Sources", cells[4], "5m packets", cells[5]);
 	page1_pair("Data", cells[6], "Share", cells[8]);
 	page1_pair("Pkt/src", cells[7], NULL, NULL);
 	live_text("Pkt/src = tracked data / sources; Share = all accounted data.");
@@ -124,15 +124,12 @@ page2_detail(const struct analysis_result *snapshot, uint64_t total, uint64_t un
 static void
 page2_alternate(const struct analysis_result *snapshot)
 {
-	char elapsed[64], id[32], label[64], count[32], first[32], shown_text[32], order[128];
+	char id[32], label[64], count[32], first[32], shown_text[32], order[128];
 	live_page_begin(asn_view == 1 ? "ASN data versions" : "ASN validation outcomes");
 	snprintf(order, sizeof(order), "Sort: %s descending; same primary comparator", page2_sort_label());
 	ui_format_layout(label, sizeof(label), order, (size_t)(terminal_width > 0 ? terminal_width : 80), 0, 0);
 	live_text(label);
 	if (snapshot == NULL) { live_text("N/A: waiting for immutable snapshot"); return; }
-	ui_format_duration(elapsed, sizeof(elapsed), snapshot->start_ns ?
-	    (double)(snapshot->asof_ns - snapshot->start_ns) / 1000000000.0 : 0.0, UI_TIME_S, snapshot->start_ns != 0);
-	page1_pair("As-of +", elapsed, NULL, NULL);
 	if (asn_view == 2) {
 		live_text("Invalid% denominator: recognized UDP123, not only accounted data.");
 		page1_validation("UNATTR", &snapshot->phase4.unattributable[ATTR_ASN]);
@@ -169,12 +166,12 @@ page2_alternate(const struct analysis_result *snapshot)
 static void
 page2_primary(const struct analysis_result *snapshot, uint64_t total, uint64_t unknown, uint64_t failures)
 {
-	static const char *const labels[] = {"Rank", "ASN", "CC", "Network", "Sources", "Active5", "Data", "Pkt/src", "Share"};
+	static const char *const labels[] = {"Rank", "ASN", "CC", "Network", "Sources", "5m packets", "Data", "Pkt/src", "Share"};
 	static const int drop[] = {8, 7, 5, 2, 4, 6};
 	int widths[] = {4, 3, 2, 8, 7, 7, 4, 7, 5};
 	int sort = page2_sort_column(), omitted = 0, numeric = 0;
 	int width = terminal_width > 0 ? terminal_width : 80, height = terminal_height > 0 ? terminal_height : 24;
-	char cells[9][128], line[1024], headers[9][32], count[32], concentration[3][32], elapsed[64];
+	char cells[9][128], line[1024], headers[9][32], count[32], concentration[3][32];
 	const char *header_values[9];
 	live_page_begin("NETWORK TRAFFIC");
 	ui_format_count(count, sizeof(count), snapshot != NULL ? snapshot->asn_total : 0);
@@ -186,11 +183,8 @@ page2_primary(const struct analysis_result *snapshot, uint64_t total, uint64_t u
 	else live_text("ASN concentration N/A (no accounted data or complete ASN snapshot)");
 	live_frame_printf("Sort: %s descending | %s\n", page2_sort_label(),
 	    asn_aliases ? "n: cosmetic names ON" : "n: cosmetics OFF; stored text");
-	ui_format_duration(elapsed, sizeof(elapsed), snapshot != NULL && snapshot->start_ns != 0 ?
-	    (double)(snapshot->asof_ns - snapshot->start_ns) / 1000000000.0 : 0.0, UI_TIME_S,
-	    snapshot != NULL && snapshot->start_ns != 0);
-	page1_pair("As-of +", elapsed, NULL, NULL);
-	live_text("Share: all accounted data; Pkt/src: tracked data / sources; Active5: 1s ticks.");
+	live_text("Share: accounted data; Pkt/src: tracked data / sources.");
+	live_text("5m packets: accounted packets in the last five minutes.");
 	if (snapshot == NULL) live_text("N/A: waiting for immutable ASN snapshot");
 	else if ((size_t)cached_asn_count < snapshot->asn_count)
 		live_text("ASN display cache unavailable (allocation/capacity); snapshot unchanged.");
@@ -220,7 +214,7 @@ page2_primary(const struct analysis_result *snapshot, uint64_t total, uint64_t u
 		return;
 	}
 	int space = width - page1_columns_width(widths, 9);
-	if (widths[3] != 0 && space > 0) { int network = widths[3] + space; widths[3] = network > 40 ? 40 : network; }
+	if (widths[3] != 0 && space > 0) { int network = widths[3] + space; widths[3] = network > 80 ? 80 : network; }
 	space = width - page1_columns_width(widths, 9);
 	if (widths[2] != 0 && space > 0) { int cc = widths[2] + space; widths[2] = cc > 20 ? 20 : cc; }
 	if (widths[2] >= 7) {
@@ -238,6 +232,8 @@ page2_primary(const struct analysis_result *snapshot, uint64_t total, uint64_t u
 	else asn_row_offset = 0;
 	int available = height - 3 - page1_rows(active_live_frame), shown = 0;
 	if (available < 0) available = 0;
+	active_live_frame->focus_row = (size_t)page1_rows(active_live_frame);
+	active_live_frame->focus_row_set = cached_asn_count != 0;
 	for (size_t i = asn_row_offset; i < (size_t)cached_asn_count && shown < available; i++, shown++) {
 		page2_cells(&cached_asns[i], i, total, cells);
 		const char *name = ui_country_name(cells[2]);
