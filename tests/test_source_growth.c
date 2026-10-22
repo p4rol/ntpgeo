@@ -396,6 +396,22 @@ test_production_failure(void)
 	stop_requested = 0; reset_live();
 	printf("production source-growth fidelity passed: partial lookup, exact heap, repeated updates, poll revision/rescan, idle expiry, minute census/closure, cancellation, allocation recovery\n");
 }
+
+static void
+test_source_capacity_limit(void)
+{
+	reset_live();
+	source_record_limit = 8;
+	source_limit_rejections = 0;
+	source_tracking_incomplete = 0;
+	for (uint32_t id = 1; id <= 16; id++) emit_source(id, 0, 4, 1);
+	assert(live_source_count == 8);
+	assert(source_limit_rejections == 8 && source_tracking_incomplete);
+	source_record_limit = 0;
+	reset_live();
+	printf("source capacity policy passed: limit, aggregate continuation, incomplete flag, unlimited default\n");
+}
+
 int
 main(void)
 {
@@ -484,6 +500,7 @@ main(void)
 	test_concurrent_service();
 	test_production_fidelity();
 	test_production_failure();
+	test_source_capacity_limit();
 	printf("source store tests passed: collision chain, 100k natural growth, concurrent service, partial lookup/census, stable records, mmap/block failure, bounded release, cancellation; chunk_max_us=%.3f block_alloc_max_us=%.3f block_bytes=%zu\n",
 	    (double)chunk_max / 1000.0, (double)block_max / 1000.0, sizeof(struct source_block));
 	return 0;
