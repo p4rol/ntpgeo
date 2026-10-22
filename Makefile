@@ -124,8 +124,7 @@ bench-replay: tests/bench_replay
 	@./tests/bench_replay
 
 test-stress: tests/bench_replay tests/test_source_growth
-	@./tests/test_source_growth
-	@./tests/bench_replay
+	@sh tests/test_stress.sh
 
 tests/test_sandbox: tests/test_sandbox.c ntpgeo.c capture_schedule.h observability_stats.h polling_stats.h association_model.h historical_stats.h source_store.h
 	${CC} ${CFLAGS} ${CPPFLAGS} -o ${.TARGET} tests/test_sandbox.c ${LDADD}
