@@ -1,0 +1,28 @@
+name: OpenBSD validation
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    name: OpenBSD build and tests
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Build and test on OpenBSD
+        uses: vmactions/openbsd-vm@v1
+        with:
+          usesh: true
+          prepare: |
+            pkg_add sqlite3 curl libmaxminddb
+          run: |
+            make clean
+            make test

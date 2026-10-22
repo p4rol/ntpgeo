@@ -12,6 +12,7 @@ struct shutdown_result {
 	uint64_t payload_rejections;
 	size_t queue_highwater;
 	size_t payload_highwater;
+	uint64_t output_drops;
 };
 
 static inline void

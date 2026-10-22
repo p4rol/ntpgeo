@@ -3832,7 +3832,8 @@ run_capture(int live)
 			.lost_packets = db_packets_lost, .queue_rejections = db_queue_rejections,
 			.payload_rejections = db_payload_rejections,
 			.queue_highwater = (size_t)db_backlog_highwater,
-			.payload_highwater = db_payload_highwater
+			.payload_highwater = db_payload_highwater,
+			.output_drops = live_output_drops
 		};
 		fprintf(stderr, "\nntpgeo: database drain complete=%s; final flush failures=%llu; lost jobs=%llu; lost packets=%llu\n",
 		    final_shutdown.database_drain_complete ? "yes" : "no",
@@ -3850,6 +3851,7 @@ run_capture(int live)
 		shutdown_report_u64("Lost packets", (unsigned long long)final_shutdown.lost_packets, "Packets represented by lost jobs");
 		shutdown_report_u64("Queue rejections", (unsigned long long)final_shutdown.queue_rejections, "Jobs rejected before queueing");
 		shutdown_report_u64("Payload rejections", (unsigned long long)final_shutdown.payload_rejections, "Jobs rejected by byte limit");
+		shutdown_report_u64("Output drops", (unsigned long long)final_shutdown.output_drops, "Live frames skipped because output was busy");
 		fprintf(stderr, "    %-20s %-20zu  Largest queued-job count\n", "Queue high-water", final_shutdown.queue_highwater);
 		fprintf(stderr, "    %-20s %-20zu  Largest queued and active payload\n", "Payload high-water", (size_t)db_payload_highwater);
 		char flush_highwater[64];
