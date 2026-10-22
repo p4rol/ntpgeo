@@ -3825,21 +3825,32 @@ run_capture(int live)
 			pthread_join(analysis_thread, NULL);
 			analysis_thread_started = 0;
 		}
+		struct shutdown_result final_shutdown = {
+			.database_drain_complete = db_shutdown_result == 0,
+			.flush_successes = flush_successes, .flush_attempts = flush_attempts,
+			.flush_failures = flush_failures, .lost_jobs = db_jobs_dropped,
+			.lost_packets = db_packets_lost, .queue_rejections = db_queue_rejections,
+			.payload_rejections = db_payload_rejections,
+			.queue_highwater = (size_t)db_backlog_highwater,
+			.payload_highwater = db_payload_highwater
+		};
 		fprintf(stderr, "\nntpgeo: database drain complete=%s; final flush failures=%llu; lost jobs=%llu; lost packets=%llu\n",
-		    db_shutdown_result == 0 ? "yes" : "no", (unsigned long long)flush_failures,
-		    (unsigned long long)db_jobs_dropped, (unsigned long long)db_packets_lost);
+		    final_shutdown.database_drain_complete ? "yes" : "no",
+		    (unsigned long long)final_shutdown.flush_failures,
+		    (unsigned long long)final_shutdown.lost_jobs,
+		    (unsigned long long)final_shutdown.lost_packets);
 		fprintf(stderr, "ntpgeo: database shutdown report\n");
 		shutdown_report_header();
 		char flushes[64];
-		snprintf(flushes, sizeof(flushes), "%llu/%llu", (unsigned long long)flush_successes,
-		    (unsigned long long)flush_attempts);
+		snprintf(flushes, sizeof(flushes), "%llu/%llu", (unsigned long long)final_shutdown.flush_successes,
+		    (unsigned long long)final_shutdown.flush_attempts);
 		shutdown_report_text("Successful flushes", flushes, "Minutes written / attempted");
-		shutdown_report_u64("Flush failures", (unsigned long long)flush_failures, "Write attempts that failed");
-		shutdown_report_u64("Lost jobs", (unsigned long long)db_jobs_dropped, "Queued database jobs discarded");
-		shutdown_report_u64("Lost packets", (unsigned long long)db_packets_lost, "Packets represented by lost jobs");
-		shutdown_report_u64("Queue rejections", (unsigned long long)db_queue_rejections, "Jobs rejected before queueing");
-		shutdown_report_u64("Payload rejections", (unsigned long long)db_payload_rejections, "Jobs rejected by byte limit");
-		fprintf(stderr, "    %-20s %-20zu  Largest queued-job count\n", "Queue high-water", (size_t)db_backlog_highwater);
+		shutdown_report_u64("Flush failures", (unsigned long long)final_shutdown.flush_failures, "Write attempts that failed");
+		shutdown_report_u64("Lost jobs", (unsigned long long)final_shutdown.lost_jobs, "Queued database jobs discarded");
+		shutdown_report_u64("Lost packets", (unsigned long long)final_shutdown.lost_packets, "Packets represented by lost jobs");
+		shutdown_report_u64("Queue rejections", (unsigned long long)final_shutdown.queue_rejections, "Jobs rejected before queueing");
+		shutdown_report_u64("Payload rejections", (unsigned long long)final_shutdown.payload_rejections, "Jobs rejected by byte limit");
+		fprintf(stderr, "    %-20s %-20zu  Largest queued-job count\n", "Queue high-water", final_shutdown.queue_highwater);
 		fprintf(stderr, "    %-20s %-20zu  Largest queued and active payload\n", "Payload high-water", (size_t)db_payload_highwater);
 		char flush_highwater[64];
 		snprintf(flush_highwater, sizeof(flush_highwater), "%llums", (unsigned long long)db_flush_highwater_ms);

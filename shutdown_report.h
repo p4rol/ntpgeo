@@ -1,6 +1,19 @@
 #ifndef NTPGEO_SHUTDOWN_REPORT_H
 #define NTPGEO_SHUTDOWN_REPORT_H
 
+struct shutdown_result {
+	int database_drain_complete;
+	uint64_t flush_successes;
+	uint64_t flush_attempts;
+	uint64_t flush_failures;
+	uint64_t lost_jobs;
+	uint64_t lost_packets;
+	uint64_t queue_rejections;
+	uint64_t payload_rejections;
+	size_t queue_highwater;
+	size_t payload_highwater;
+};
+
 static inline void
 shutdown_report_u64(const char *field, unsigned long long value, const char *meaning)
 {
