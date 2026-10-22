@@ -244,6 +244,9 @@ static sqlite3_stmt *stmt_source_history;
 static struct mem_country mem[NCOUNTRY];
 static struct mem_country live_mem[NCOUNTRY];
 static struct source_store live_source_store;
+static size_t source_record_limit;
+static uint64_t source_limit_rejections;
+static int source_tracking_incomplete;
 static struct live_source **active_minute_sources;
 static size_t active_minute_count, active_minute_capacity;
 static int active_minute_tracking_failed;
@@ -2799,6 +2802,11 @@ track_source(const struct sockaddr *sa, const char *country, time_t seen, int re
 	hash = live_source_hash(sa->sa_family, address, address_len);
 	src = live_source_lookup(sa->sa_family, address, address_len, hash);
 	if (src == NULL) {
+		if (source_record_limit != 0 && live_source_count >= source_record_limit) {
+			source_limit_rejections++;
+			source_tracking_incomplete = 1;
+			return;
+		}
 		if (live_source_ensure_capacity() == -1 ||
 		    (src = source_store_insert(&live_source_store, hash)) == NULL) {
 			source_tracking_alloc_failures++;
@@ -3833,7 +3841,10 @@ run_capture(int live)
 			.payload_rejections = db_payload_rejections,
 			.queue_highwater = (size_t)db_backlog_highwater,
 			.payload_highwater = db_payload_highwater,
-			.output_drops = live_output_drops
+			.output_drops = live_output_drops,
+			.source_record_limit = source_record_limit,
+			.source_limit_rejections = source_limit_rejections,
+			.source_tracking_incomplete = source_tracking_incomplete
 		};
 		fprintf(stderr, "\nntpgeo: database drain complete=%s; final flush failures=%llu; lost jobs=%llu; lost packets=%llu\n",
 		    final_shutdown.database_drain_complete ? "yes" : "no",
@@ -3852,6 +3863,9 @@ run_capture(int live)
 		shutdown_report_u64("Queue rejections", (unsigned long long)final_shutdown.queue_rejections, "Jobs rejected before queueing");
 		shutdown_report_u64("Payload rejections", (unsigned long long)final_shutdown.payload_rejections, "Jobs rejected by byte limit");
 		shutdown_report_u64("Output drops", (unsigned long long)final_shutdown.output_drops, "Live frames skipped because output was busy");
+		fprintf(stderr, "    %-20s %-20zu  Configured source-record limit (0 means unlimited)\n", "Source limit", final_shutdown.source_record_limit);
+		shutdown_report_u64("Source rejections", (unsigned long long)final_shutdown.source_limit_rejections, "New source records rejected by limit");
+		shutdown_report_text("Source status", final_shutdown.source_tracking_incomplete ? "INCOMPLETE" : "complete", "Whether source-dependent statistics are complete");
 		fprintf(stderr, "    %-20s %-20zu  Largest queued-job count\n", "Queue high-water", final_shutdown.queue_highwater);
 		fprintf(stderr, "    %-20s %-20zu  Largest queued and active payload\n", "Payload high-water", (size_t)db_payload_highwater);
 		char flush_highwater[64];
@@ -6715,6 +6729,8 @@ main(int argc, char **argv)
 {
 	const char *cmd;
 	const char *stats_window = NULL;
+	const char *source_limit_env;
+	char *source_limit_end;
 	int ch, hours = 24, limit = 15;
 
 	if (argc < 2) {
@@ -6724,6 +6740,14 @@ main(int argc, char **argv)
 	if (argc == 2 && strcmp(argv[1], "-V") == 0) {
 		printf("ntpgeo %s\n", VERSION);
 		return 0;
+	}
+	source_limit_env = getenv("NTPGEO_SOURCE_LIMIT");
+	if (source_limit_env != NULL && *source_limit_env != '\0') {
+		unsigned long long configured = strtoull(source_limit_env, &source_limit_end, 10);
+		if (*source_limit_end != '\0' || configured > SIZE_MAX)
+			fprintf(stderr, "ntpgeo: ignoring invalid NTPGEO_SOURCE_LIMIT=%s\n", source_limit_env);
+		else
+			source_record_limit = (size_t)configured;
 	}
 
 	cmd = argv[1];

@@ -13,6 +13,9 @@ struct shutdown_result {
 	size_t queue_highwater;
 	size_t payload_highwater;
 	uint64_t output_drops;
+	size_t source_record_limit;
+	uint64_t source_limit_rejections;
+	int source_tracking_incomplete;
 };
 
 static inline void
