@@ -27,3 +27,5 @@ jobs:
             make clean
             make test
             make test-stress
+            file ntpgeo
+            sha256 -h ntpgeo
