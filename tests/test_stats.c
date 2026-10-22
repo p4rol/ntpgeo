@@ -128,11 +128,11 @@ check_ui(struct analysis_result *r, int bucket_view)
 	render_live_population_page(r);
 	live_frame_finish(&frame);
 	active_live_frame = NULL;
-	assert(!frame.failed && strstr(frame.data, "SESSION unique IPs") != NULL);
+	assert(!frame.failed && strstr(frame.data, "Page 5/5") != NULL);
 	if (bucket_view) {
 		assert(strstr(frame.data, "Mode3 bucket") != NULL || strstr(frame.data, "Zero-mode3 retained sources") != NULL);
 	} else {
-		assert(strstr(frame.data, "SESSION unique IPs") != NULL);
+		assert(strstr(frame.data, "Page 5/5") != NULL);
 		assert(strstr(frame.data, "MODE3 requests") != NULL && strstr(frame.data, "DATA accounted") != NULL);
 		assert(strstr(frame.data, "Data share: top10") != NULL);
 	}

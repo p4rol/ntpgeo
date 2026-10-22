@@ -648,7 +648,7 @@ commit_snapshot(const struct reference *ref, unsigned int cache_kib)
 	assert(scalar("SELECT SUM(complete) FROM capture_minute") == 0);
 	printf("sqlite=temp-after-replay snapshot_ms=%.3f commit_ms=%.3f source_rows=%zu path=%s\n",
 	    (double)(copied - began) / 1000000.0, (double)(committed - copied) / 1000000.0, job.source_count, path);
-	free(job.sources); free(job.groups); db_close(); assert(unlink(path) == 0);
+	free(job.sources); free(job.persist_rows); free(job.groups); db_close(); assert(unlink(path) == 0);
 	char sidecar[PATH_MAX];
 	snprintf(sidecar, sizeof(sidecar), "%s-wal", path); unlink(sidecar);
 	snprintf(sidecar, sizeof(sidecar), "%s-shm", path); unlink(sidecar);

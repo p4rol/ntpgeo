@@ -79,8 +79,8 @@ if "$prog" population -s 1 -f 5 -d "$db" >/dev/null 2>&1; then
 	exit 1
 fi
 grep -F "Page %d/5" ntpgeo.c >/dev/null
-grep -F "Shift-Tab/left previous" ntpgeo.c >/dev/null
-grep -F "ASN sort: s sources P packets S share" ntpgeo.c >/dev/null
+grep -F "Tab or Right Arrow moves forward" ntpgeo.c >/dev/null
+grep -F "Press s for sources, P for packets, S for share" ntpgeo.c >/dev/null
 grep -F '"Rank", "ASN", "CC", "Network", "Sources"' ui_page2.h >/dev/null
 grep -F "DB backlog" ui_page4.h >/dev/null
 grep -F "NTP validation reasons (% of UDP123; categories overlap)" ui_page4.h >/dev/null

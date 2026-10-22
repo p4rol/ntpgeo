@@ -253,9 +253,10 @@ clear_jobs(void)
 {
 	for (size_t i = 0; i < db_queue_count; i++) {
 		struct flush_job *job = &db_queue[(db_queue_head + i) % DB_QUEUE_CAPACITY];
-		free(job->sources); free(job->groups); memset(job, 0, sizeof(*job));
+		free(job->sources); free(job->persist_rows); free(job->groups); memset(job, 0, sizeof(*job));
 	}
 	db_queue_count = db_queue_head = db_queue_tail = 0;
+	db_queue_bytes = db_active_bytes = 0;
 }
 
 static void
@@ -268,6 +269,7 @@ reset_live(void)
 	source_tracking_alloc_failures = live_tracked_packets = 0;
 	strlcpy(asn_mode, "off", sizeof(asn_mode));
 	mem_minute = 1700000040ULL / 60;
+	active_minute_reset();
 }
 
 static void
@@ -279,11 +281,13 @@ check_flush(size_t count, uint64_t packets, uint64_t minute)
 	uint64_t total = 0;
 	assert(job->source_count == count);
 	for (size_t i = 0; i < count; i++) {
-		const struct live_source *src = &job->sources[i];
+		const struct source_persist_row *src = &job->persist_rows[i];
 		uint32_t id = ntohl(src->addr4.s_addr) - 0xc0000000U;
 		assert(id > 0 && id <= 7000 && !seen[id]); seen[id] = 1;
 		assert(src->minute == minute && src->minute_packets != 0);
-		assert(memcmp(src, live_lookup(id), sizeof(*src)) == 0);
+		struct source_persist_row expected;
+		source_persist_project(&expected, live_lookup(id));
+		assert(memcmp(src, &expected, sizeof(*src)) == 0);
 		total += src->minute_packets;
 	}
 	assert(total == packets);
@@ -347,6 +351,7 @@ test_production_fidelity(void)
 	check_flush(population, 35067, minute);
 	assert(live_source_store.old != NULL); /* Closure never forces an unbounded finish. */
 	mem_minute++;
+	active_minute_reset();
 	for (uint32_t n = 1; n <= 257; n++) emit_source(n, 0, 4, 600);
 	struct live_source before = *saved[1];
 	db_cancel_requested = 1;

@@ -1,0 +1,36 @@
+#ifndef NTPGEO_ANALYSIS_SNAPSHOT_H
+#define NTPGEO_ANALYSIS_SNAPSHOT_H
+
+struct analysis_result {
+	atomic_uint references;
+	unsigned char heap_owned;
+	struct live_source *sources;
+	size_t source_count;
+	uint64_t source_total;
+	struct live_asn *asns;
+	size_t asn_count;
+	size_t asn_total;
+	struct mem_country countries[NCOUNTRY];
+	uint64_t requests, active, intervals, request_buckets[OBS_REQUEST_BUCKETS];
+	uint64_t bucket_requests[OBS_REQUEST_BUCKETS], bucket_packets[OBS_REQUEST_BUCKETS];
+	uint64_t lifetime[OBS_LIFETIME_BUCKETS], hist[HIST_BINS];
+	struct obs_country country_stats[NCOUNTRY];
+	struct phase4_stats phase4;
+	struct obs_rate_view rates[2];
+	uint64_t active_windows[OBS_WINDOWS], new_windows[OBS_WINDOWS], departed_windows[OBS_WINDOWS];
+	uint64_t asof_ns, start_ns, mode3_requests;
+	uint64_t source_concentration[6], asn_concentration[3];
+	uint64_t country_top2, country_top5, country_count;
+	int source_concentration_ready;
+	uint32_t source_concentration_mask;
+	double interval_sum;
+	struct poll_summary polling;
+	uint64_t live_v4, live_v6, live_unknown;
+	uint64_t source_tracking_alloc_failures;
+	uint64_t asn_unknown, asn_tracking_alloc_failures;
+	uint64_t asn_malformed_rows, asn_unrouted_rows;
+	time_t completed_at;
+	double duration_ms;
+};
+
+#endif

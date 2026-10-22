@@ -24,7 +24,9 @@ reset_db(void)
 	workers_stop=db_cancel_requested=db_stop_requested=db_history_tainted=0;
 	db_worker_exited=db_worker_busy=db_thread_started=0;
 	db_queue_head=db_queue_tail=db_queue_count=0;
+	db_queue_bytes=db_active_bytes=db_payload_highwater=0;
 	db_jobs_dropped=db_packets_lost=db_write_failures=db_queue_rejections=0;
+	db_payload_rejections=0;
 	flush_successes=flush_failures=0; history_active=history_closing=history_shutdown=0;
 	memset(mem,0,sizeof(mem)); memset(mem_country_index,0,sizeof(mem_country_index));
 	checks++;
@@ -236,8 +238,10 @@ start_worker(void)
 static void
 push_job(struct flush_job job)
 {
+	if (job.payload_bytes == 0) job.payload_bytes = sizeof(job);
 	pthread_mutex_lock(&db_queue_lock);
 	db_queue[db_queue_tail]=job; db_queue_tail=(db_queue_tail+1)%DB_QUEUE_CAPACITY; db_queue_count++;
+	db_queue_bytes += job.payload_bytes;
 	pthread_cond_broadcast(&db_queue_cond); pthread_mutex_unlock(&db_queue_lock);
 }
 
@@ -249,6 +253,9 @@ test_queue_and_shutdown(void)
 	db_queue_count=DB_QUEUE_CAPACITY;
 	assert(enqueue_flush(0)==-1 && mem[0].total==9 && db_queue_rejections==1);
 	db_queue_count=0;
+	db_queue_bytes=DB_PAYLOAD_BYTE_LIMIT;
+	assert(enqueue_flush(0)==-1 && mem[0].total==9 && db_payload_rejections==1);
+	db_queue_bytes=0;
 	assert(enqueue_flush(0)==0 && mem[0].total==0);
 	start_worker(); assert(db_shutdown(1000)==0);
 	assert(flush_successes==1 && db_queue_count==0 && scalar("SELECT SUM(packets) FROM traffic")==9);
