@@ -10,7 +10,7 @@ LDADD+=		-L/usr/local/lib -lpcap -lmaxminddb -lsqlite3 -lcurl -lz -pthread
 
 MAN=		ntpgeo.1
 
-ntpgeo.o: capture_schedule.h observability_stats.h polling_stats.h association_model.h historical_stats.h source_store.h ui_format.h ui_presentation.h ui_catalog.h ui_page1.h ui_page2.h ui_page3.h ui_page4.h ui_page5.h
+ntpgeo.o: capture_schedule.h observability_stats.h polling_stats.h association_model.h historical_stats.h source_store.h source_persist.h source_capacity.h analysis_snapshot.h shutdown_report.h ui_format.h ui_presentation.h ui_catalog.h ui_page1.h ui_page2.h ui_page3.h ui_page4.h ui_page5.h
 
 tests/test_health_layout tests/test_parser tests/test_stats tests/test_polling tests/test_versions tests/test_history tests/test_source_history: source_store.h
 tests/test_health_layout tests/test_parser tests/test_stats tests/test_polling tests/test_versions tests/test_history tests/test_source_history tests/test_source_growth tests/bench_replay tests/test_sandbox: ui_format.h ui_presentation.h ui_catalog.h ui_page1.h ui_page2.h ui_page3.h ui_page4.h ui_page5.h

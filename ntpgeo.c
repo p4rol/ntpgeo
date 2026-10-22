@@ -174,6 +174,7 @@ struct live_source {
 #undef SOURCE_STORE_VALUE
 #include "source_persist.h"
 #include "shutdown_report.h"
+#include "source_capacity.h"
 
 struct live_asn {
 	uint32_t asn;
@@ -244,9 +245,7 @@ static sqlite3_stmt *stmt_source_history;
 static struct mem_country mem[NCOUNTRY];
 static struct mem_country live_mem[NCOUNTRY];
 static struct source_store live_source_store;
-static size_t source_record_limit;
-static uint64_t source_limit_rejections;
-static int source_tracking_incomplete;
+static struct source_capacity_state source_capacity;
 static struct live_source **active_minute_sources;
 static size_t active_minute_count, active_minute_capacity;
 static int active_minute_tracking_failed;
@@ -2802,9 +2801,9 @@ track_source(const struct sockaddr *sa, const char *country, time_t seen, int re
 	hash = live_source_hash(sa->sa_family, address, address_len);
 	src = live_source_lookup(sa->sa_family, address, address_len, hash);
 	if (src == NULL) {
-		if (source_record_limit != 0 && live_source_count >= source_record_limit) {
-			source_limit_rejections++;
-			source_tracking_incomplete = 1;
+		if (source_capacity_reject(&source_capacity, live_source_count)) {
+			source_capacity.limit_rejections++;
+			source_capacity.tracking_incomplete = 1;
 			return;
 		}
 		if (live_source_ensure_capacity() == -1 ||
@@ -3842,9 +3841,9 @@ run_capture(int live)
 			.queue_highwater = (size_t)db_backlog_highwater,
 			.payload_highwater = db_payload_highwater,
 			.output_drops = live_output_drops,
-			.source_record_limit = source_record_limit,
-			.source_limit_rejections = source_limit_rejections,
-			.source_tracking_incomplete = source_tracking_incomplete
+			.source_record_limit = source_capacity.record_limit,
+			.source_limit_rejections = source_capacity.limit_rejections,
+			.source_tracking_incomplete = source_capacity.tracking_incomplete
 		};
 		fprintf(stderr, "\nntpgeo: database drain complete=%s; final flush failures=%llu; lost jobs=%llu; lost packets=%llu\n",
 		    final_shutdown.database_drain_complete ? "yes" : "no",
@@ -4039,17 +4038,17 @@ analysis_worker(void *arg)
 		if (r != NULL) { atomic_init(&r->references, 1); r->heap_owned = 1; }
 		clock_gettime(CLOCK_MONOTONIC, &start);
 		poll_analyze_bounded(poll_work);
-		size_t source_capacity, asn_capacity;
+		size_t source_buffer_capacity, asn_capacity;
 		pthread_mutex_lock(&state_lock);
-		source_capacity = live_top_heap_count;
+		source_buffer_capacity = live_top_heap_count;
 		asn_capacity = live_asn_count;
 		pthread_mutex_unlock(&state_lock);
-		if (source_capacity != 0)
-			r->sources = calloc(source_capacity, sizeof(*r->sources));
+		if (source_buffer_capacity != 0)
+			r->sources = calloc(source_buffer_capacity, sizeof(*r->sources));
 		if (asn_capacity != 0)
 			r->asns = calloc(asn_capacity, sizeof(*r->asns));
 		pthread_mutex_lock(&state_lock);
-		if (live_top_heap_count > source_capacity || live_asn_count > asn_capacity) {
+		if (live_top_heap_count > source_buffer_capacity || live_asn_count > asn_capacity) {
 			pthread_mutex_unlock(&state_lock);
 			analysis_result_release(r);
 			continue;
@@ -6747,7 +6746,7 @@ main(int argc, char **argv)
 		if (*source_limit_end != '\0' || configured > SIZE_MAX)
 			fprintf(stderr, "ntpgeo: ignoring invalid NTPGEO_SOURCE_LIMIT=%s\n", source_limit_env);
 		else
-			source_record_limit = (size_t)configured;
+			source_capacity.record_limit = (size_t)configured;
 	}
 
 	cmd = argv[1];

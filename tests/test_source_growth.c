@@ -401,13 +401,13 @@ static void
 test_source_capacity_limit(void)
 {
 	reset_live();
-	source_record_limit = 8;
-	source_limit_rejections = 0;
-	source_tracking_incomplete = 0;
+	source_capacity.record_limit = 8;
+	source_capacity.limit_rejections = 0;
+	source_capacity.tracking_incomplete = 0;
 	for (uint32_t id = 1; id <= 16; id++) emit_source(id, 0, 4, 1);
 	assert(live_source_count == 8);
-	assert(source_limit_rejections == 8 && source_tracking_incomplete);
-	source_record_limit = 0;
+	assert(source_capacity.limit_rejections == 8 && source_capacity.tracking_incomplete);
+	source_capacity.record_limit = 0;
 	reset_live();
 	printf("source capacity policy passed: limit, aggregate continuation, incomplete flag, unlimited default\n");
 }
