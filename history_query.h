@@ -7,17 +7,19 @@
 
 struct history_query {
 	sqlite3 *database;
-	int readonly;
+	int readonly, owned;
 };
 
 struct history_status_result {
 	uint64_t session_count, source_count, packet_count;
+	uint64_t traffic_rows, oldest_minute, newest_minute;
 	size_t database_bytes;
 	int schema_version;
 };
 
 int history_query_open(struct history_query *, const char *path);
 void history_query_close(struct history_query *);
+void history_query_attach(struct history_query *, sqlite3 *);
 const char *history_query_error(const struct history_query *);
 sqlite3 *history_query_database(struct history_query *);
 int history_query_status(struct history_query *, struct history_status_result *);

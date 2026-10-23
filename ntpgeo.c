@@ -173,6 +173,7 @@ struct live_source {
 #include "ui_context.h"
 #include "db_writer.h"
 #include "db_sql_context.h"
+#include "history_query.h"
 
 struct live_asn {
 	uint32_t asn;
@@ -6068,7 +6069,6 @@ return 0;
 static int
 report_status(void)
 {
-	sqlite3_stmt *st;
 	struct stat db_stat;
 	static const char *const size_units[] = {
 		"bytes", "KiB", "MiB", "GiB", "TiB"
@@ -6077,41 +6077,28 @@ report_status(void)
 	size_t size_unit;
 	unsigned long long size_bytes;
 	uint64_t rows = 0, oldest = 0, newest = 0;
+	struct history_query query;
+	struct history_status_result status;
 
 	if (db_open_readonly() == -1)
 		return 1;
+	history_query_attach(&query, db);
 	if (apply_sandbox(0, 0) == -1) {
-		db_close();
+		history_query_close(&query);
 		return 1;
 	}
 	if (stat(db_path, &db_stat) == -1) {
 		fprintf(stderr, "ntpgeo: cannot stat database %s: %s\n",
 		    db_path, strerror(errno));
-		db_close();
+		history_query_close(&query); db_close();
 		return 1;
 	}
-
-	if (sqlite3_prepare_v2(db,
-	    "SELECT COUNT(*),COALESCE(MIN(minute),0),COALESCE(MAX(minute),0) "
-	    "FROM traffic", -1, &st, NULL) == SQLITE_OK) {
-		int rc = sqlite3_step(st);
-		if (rc == SQLITE_ROW) {
-			rows = (uint64_t)sqlite3_column_int64(st, 0);
-			oldest = (uint64_t)sqlite3_column_int64(st, 1);
-			newest = (uint64_t)sqlite3_column_int64(st, 2);
-		}
-		sqlite3_finalize(st);
-		if (rc != SQLITE_ROW && rc != SQLITE_DONE) {
-			fprintf(stderr, "ntpgeo: sqlite status: %s\n", sqlite3_errmsg(db));
-			db_close();
-			return 1;
-		}
-	} else {
-		fprintf(stderr, "ntpgeo: sqlite status prepare: %s\n",
-		    sqlite3_errmsg(db));
-		db_close();
+	if (history_query_status(&query, &status) == -1) {
+		fprintf(stderr, "ntpgeo: history status: %s\n", history_query_error(&query));
+		history_query_close(&query); db_close();
 		return 1;
 	}
+	rows = status.traffic_rows; oldest = status.oldest_minute; newest = status.newest_minute;
 
 	printf("ntpgeo %s\n", VERSION);
 	printf("database: %s\n", db_path);
