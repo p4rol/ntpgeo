@@ -40,6 +40,7 @@ CLEANFILES+=	tests/test_diagnostics
 CLEANFILES+=	tests/test_capture_io
 CLEANFILES+=	tests/test_history_query
 CLEANFILES+=	tests/test_history_status
+CLEANFILES+=	tests/test_history_stats
 CLEANFILES+=	tests/test_db_sql_context
 CLEANFILES+=	tests/test_source_capacity
 CLEANFILES+=	tests/test_source_history
@@ -166,6 +167,12 @@ tests/test_history_status: tests/test_history_status.c history_query.o
 test-history-status: tests/test_history_status
 	@./tests/test_history_status
 
+tests/test_history_stats: tests/test_history_stats.c history_query.o
+	${CC} ${CFLAGS} ${CPPFLAGS} -o ${.TARGET} tests/test_history_stats.c history_query.o ${LDADD}
+
+test-history-stats: tests/test_history_stats
+	@./tests/test_history_stats
+
 tests/test_db_sql_context: tests/test_db_sql_context.c db_sql_context.o
 	${CC} ${CFLAGS} ${CPPFLAGS} -o ${.TARGET} tests/test_db_sql_context.c db_sql_context.o ${LDADD}
 
@@ -227,8 +234,8 @@ test-sandbox: tests/test_sandbox
 test-cli: ${PROG} README.md
 	@sh tests/test_cli.sh ./${PROG}
 
-test: ${PROG} test-cli test-headers test-dependencies test-stress-validation test-source-capacity test-ui-output test-diagnostics test-capture-io test-db-writer-context test-history-query test-history-status test-db-sql-context test-ui-format test-ui-layout test-ui-bench test-schedule test-health test-parser test-stats test-polling test-versions test-model test-history test-shutdown test-shutdown-report test-source-history test-source-growth test-replay test-sandbox
+test: ${PROG} test-cli test-headers test-dependencies test-stress-validation test-source-capacity test-ui-output test-diagnostics test-capture-io test-db-writer-context test-history-query test-history-status test-history-stats test-db-sql-context test-ui-format test-ui-layout test-ui-bench test-schedule test-health test-parser test-stats test-polling test-versions test-model test-history test-shutdown test-shutdown-report test-source-history test-source-growth test-replay test-sandbox
 
-.PHONY: test-cli test-headers test-dependencies test-stress-validation test-stress test-shutdown test-shutdown-report test-ui-output test-diagnostics test-capture-io test-db-writer-context test-history-query test-history-status test-db-sql-context test-source-capacity
+.PHONY: test-cli test-headers test-dependencies test-stress-validation test-stress test-shutdown test-shutdown-report test-ui-output test-diagnostics test-capture-io test-db-writer-context test-history-query test-history-status test-history-stats test-db-sql-context test-source-capacity
 
 .include <bsd.prog.mk>
