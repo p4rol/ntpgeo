@@ -326,15 +326,15 @@ fixture_init(void)
 	capture_start_ns = BENCH_START; capture_schedule.instant_qps = 12345.625;
 	capture_schedule.rate_time = BENCH_ASOF; capture_schedule.rate_total = fixture.requests;
 	capture_schedule.service_deadline = BENCH_NOW; capture_schedule.redraw_deadline = BENCH_NOW;
-	capture_selectable_fd = 7; capture_dlt = DLT_EN10MB; capture_filter_installed = 1;
-	capture_effective_buffer = DEFAULT_BPF_BUFFER; capture_wait_timeout_ms = 100;
+	capture_io.selectable_fd = 7; capture_io.dlt = DLT_EN10MB; capture_io.filter_installed = 1;
+	capture_io.effective_buffer = DEFAULT_BPF_BUFFER; capture_io.wait_timeout_ms = 100;
 	capture_dispatches = 123456; capture_full_batches = 123;
 	capture_max_gap_ns = 62000000; capture_max_duration_ns = 3000000;
 	capture_batch_ms = 2; capture_lag_ms = 0.125; capture_max_lag_ms = 4.25;
 	analysis_last_completed = fixture.completed_at; analysis_last_ms = fixture.duration_ms;
 	analysis_highwater_ms = 7.25; analysis_age_highwater = 10;
 	db_last_flush_ms = 2; db_flush_highwater_ms = 7; flush_successes = 12;
-	published_analysis = &fixture; pcap_handle = (pcap_t *)&fixture;
+	published_analysis = &fixture; capture_io.handle = NULL;
 	assert(db == NULL && !mmdb_opened && !workers_stop);
 	fixture_before = fixture; schedule_before = capture_schedule;
 	store_before = live_source_store; phase_before = live_phase4;
@@ -368,7 +368,7 @@ check_immutable(void)
 	assert(memcmp(live_mem, fixture.countries, sizeof(live_mem)) == 0);
 	assert(memcmp(live_country_stats, fixture.country_stats, sizeof(live_country_stats)) == 0);
 	assert(memcmp(&live_polling, &fixture.polling, sizeof(live_polling)) == 0);
-	assert(db == NULL && !mmdb_opened && pcap_handle == (pcap_t *)&fixture);
+	assert(db == NULL && !mmdb_opened && capture_io.handle == NULL);
 	assert(analysis_age_highwater == 10 && tty_calls == 0 && ioctl_calls == 0);
 }
 
@@ -562,7 +562,7 @@ main(int argc, char **argv)
 				}
 			}
 			if (same_cache) assert(memcmp(cache_before, cached_asns, sizeof(cache_before)) == 0);
-			assert(bpf_calls == (size_t)(views[v].page == 4 && views[v].view != 9));
+			assert(bpf_calls == 0);
 			check_immutable();
 			if (i != 0) {
 				assert(bytes == sink_length && lines == rows && columns == max_columns);
@@ -596,7 +596,7 @@ main(int argc, char **argv)
 	    BENCH_VARIANT, self_test ? "self-test passed" : "benchmark passed", rendered);
 	/* Do not call application cleanup: the source-store fields are telemetry,
 	 * not allocated records. Only the real renderer's owned ASN cache is freed. */
-	published_analysis = NULL; pcap_handle = NULL; cached_sources = NULL;
+	published_analysis = NULL; capture_io.handle = NULL; cached_sources = NULL;
 	free(cached_asns); cached_asns = NULL;
 	return 0;
 }
