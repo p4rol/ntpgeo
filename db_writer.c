@@ -4,6 +4,32 @@
 #include <string.h>
 
 void
+db_writer_context_init(struct db_writer_context *context)
+{
+	memset(context, 0, sizeof(*context));
+	pthread_mutex_init(&context->queue.lock, NULL);
+	pthread_cond_init(&context->queue.condition, NULL);
+	atomic_init(&context->queue.stop_requested, 0);
+	atomic_init(&context->queue.cancel_requested, 0);
+	context->initialized = 1;
+}
+
+void
+db_writer_context_destroy(struct db_writer_context *context)
+{
+	if (context == NULL || !context->initialized) return;
+	pthread_cond_destroy(&context->queue.condition);
+	pthread_mutex_destroy(&context->queue.lock);
+	memset(context, 0, sizeof(*context));
+}
+
+struct db_writer_result
+db_writer_context_result(const struct db_writer_context *context)
+{
+	return context == NULL ? (struct db_writer_result){0} : context->result;
+}
+
+void
 db_writer_job_destroy(struct flush_job *job)
 {
 	if (job == NULL) return;

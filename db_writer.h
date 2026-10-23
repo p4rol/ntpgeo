@@ -43,5 +43,22 @@ struct db_writer_queue {
 	size_t queued_bytes, active_bytes, payload_highwater;
 };
 
+struct db_writer_result {
+	int worker_stopped, drain_complete, cancelled;
+	uint64_t submitted, committed, failed, discarded;
+	uint64_t lost_packets, queue_rejections, payload_rejections;
+	size_t queue_highwater, payload_highwater;
+};
+
+struct db_writer_context {
+	struct db_writer_queue queue;
+	struct db_writer_result result;
+	int initialized;
+};
+
+void db_writer_context_init(struct db_writer_context *);
+void db_writer_context_destroy(struct db_writer_context *);
+struct db_writer_result db_writer_context_result(const struct db_writer_context *);
+
 
 #endif
