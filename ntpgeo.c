@@ -172,6 +172,7 @@ struct live_source {
 #include "capture_io.h"
 #include "ui_context.h"
 #include "db_writer.h"
+#include "db_sql_context.h"
 
 struct live_asn {
 	uint32_t asn;
@@ -473,6 +474,7 @@ static struct db_writer_context db_writer_context = {
 	.queue.condition = PTHREAD_COND_INITIALIZER,
 	.initialized = 1
 };
+static struct db_sql_context db_writer_sql;
 #define db_writer_queue db_writer_context.queue
 static pthread_t analysis_thread;
 static int analysis_thread_started;
@@ -539,7 +541,7 @@ static int
 db_writer_process_adapter(void *context, struct flush_job *job)
 {
 	struct timespec start, end;
-	(void)context;
+	if (context != NULL) db_sql_context_reset_error(context);
 	clock_gettime(CLOCK_MONOTONIC, &start);
 	sqlite3_busy_timeout(db, 100);
 	sqlite3_progress_handler(db, 1000, db_cancel_progress, NULL);
@@ -3500,7 +3502,8 @@ run_capture(int live)
 		ui_output_init(&live_output);
 		ui_context_init(&ui_context);
 		diagnostic_init(&diagnostic_events);
-		db_writer_context_set_processor(&db_writer_context, db_writer_process_adapter, NULL);
+		db_sql_context_init(&db_writer_sql, db, db_path, 0);
+		db_writer_context_set_processor(&db_writer_context, db_writer_process_adapter, &db_writer_sql);
 		if (live && live_terminal_setup() == -1) {
 			ui_output_destroy(&live_output);
 			diagnostic_destroy(&diagnostic_events);
