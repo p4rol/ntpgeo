@@ -1348,7 +1348,7 @@ db_worker(void *arg)
 				struct flush_job *lost=&db_queue[db_queue_head];
 				db_jobs_dropped++; db_packets_lost+=lost->packets;
 				if (db_queue_bytes >= lost->payload_bytes) db_queue_bytes -= lost->payload_bytes;
-				free(lost->sources); free(lost->persist_rows); free(lost->groups); memset(lost,0,sizeof(*lost));
+				db_writer_job_destroy(lost);
 				db_queue_head=(db_queue_head+1)%DB_QUEUE_CAPACITY; db_queue_count--;
 			}
 			pthread_mutex_unlock(&db_queue_lock);
@@ -1383,7 +1383,7 @@ db_worker(void *arg)
 			pthread_mutex_unlock(&db_queue_lock);
 		}
 		clock_gettime(CLOCK_MONOTONIC, &end);
-		free(job.sources); free(job.persist_rows); free(job.groups);
+		db_writer_job_destroy(&job);
 		pthread_mutex_lock(&db_queue_lock);
 		db_last_flush_ms = (uint64_t)((end.tv_sec - start.tv_sec) * 1000 +
 		    (end.tv_nsec - start.tv_nsec) / 1000000);
@@ -1493,7 +1493,7 @@ enqueue_flush(int persist_sources)
 		if (job.source_count != 0) {
 			job.persist_rows = calloc(job.source_count, sizeof(*job.persist_rows));
 			if (job.persist_rows == NULL)
-				{ free(job.groups); history_errors |= 32; return -1; }
+				{ db_writer_job_destroy(&job); history_errors |= 32; return -1; }
 		}
 		job.source_count = 0;
 		if (!active_minute_tracking_failed) {
@@ -1522,7 +1522,7 @@ enqueue_flush(int persist_sources)
 			db_payload_rejections++;
 		history_errors |= 16;
 		pthread_mutex_unlock(&db_queue_lock);
-		free(job.sources); free(job.persist_rows); free(job.groups);
+		db_writer_job_destroy(&job);
 		fprintf(stderr,"ntpgeo: enqueue rejected minute=%llu packets=%llu; counters retained\n",(unsigned long long)mem_minute,(unsigned long long)packets);
 		return -1;
 	}
