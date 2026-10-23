@@ -40,6 +40,8 @@ struct db_writer_result {
 	size_t queue_highwater, payload_highwater;
 };
 
+typedef int (*db_writer_process_fn)(void *, struct flush_job *);
+
 struct db_writer_queue {
 	pthread_mutex_t lock;
 	pthread_cond_t condition;
@@ -55,10 +57,13 @@ struct db_writer_queue {
 struct db_writer_context {
 	struct db_writer_queue queue;
 	struct db_writer_result result;
+	db_writer_process_fn process;
+	void *process_context;
 	int initialized;
 };
 
 void db_writer_context_init(struct db_writer_context *);
+void db_writer_context_set_processor(struct db_writer_context *, db_writer_process_fn, void *);
 void db_writer_context_destroy(struct db_writer_context *);
 struct db_writer_result db_writer_context_result(const struct db_writer_context *);
 int db_writer_start(struct db_writer_queue *, void *(*)(void *), void *);

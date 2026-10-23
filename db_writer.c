@@ -23,6 +23,15 @@ db_writer_context_destroy(struct db_writer_context *context)
 	memset(context, 0, sizeof(*context));
 }
 
+void
+db_writer_context_set_processor(struct db_writer_context *context,
+    db_writer_process_fn process, void *process_context)
+{
+	if (context == NULL || !context->initialized) return;
+	context->process = process;
+	context->process_context = process_context;
+}
+
 struct db_writer_result
 db_writer_context_result(const struct db_writer_context *context)
 {
