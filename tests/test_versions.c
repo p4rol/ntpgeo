@@ -221,7 +221,7 @@ check_layout(struct analysis_result *r)
 int
 main(void)
 {
-	pcap_handle = pcap_open_dead(DLT_EN10MB, 512); assert(pcap_handle != NULL);
+	capture_io.handle = pcap_open_dead(DLT_EN10MB, 512); assert(capture_io.handle != NULL); capture_io.dlt = DLT_EN10MB;
 	strlcpy(asn_mode, "test-local", sizeof(asn_mode)); capture_start_ns = mono_ns;
 	mem_minute = now_minute(); asn_range_count = 5;
 	asn_ranges = calloc(asn_range_count, sizeof(*asn_ranges)); assert(asn_ranges != NULL);
@@ -319,6 +319,6 @@ main(void)
 	    (unsigned long long)sizeof(live_country_stats));
 	free(cached_asns); live_source_dispose(); free(asn_ranges); free(live_asn_index);
 	for (size_t i = 0; i < live_asn_count; i++) free(live_asns[i].activity);
-	free(live_asns); pcap_close(pcap_handle); pcap_handle = NULL;
+	free(live_asns); pcap_close(capture_io.handle); capture_io.handle = NULL;
 	return 0;
 }

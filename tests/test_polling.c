@@ -31,7 +31,7 @@ polling_test_clock(clockid_t clock, struct timespec *ts)
 int
 polling_test_pcap_stats(pcap_t *handle, struct pcap_stat *stats)
 {
-	assert(handle == pcap_handle);
+	assert(handle == capture_io.handle);
 	memset(stats, 0, sizeof(*stats));
 	stats->ps_drop = test_drops;
 	return 0;
@@ -450,9 +450,9 @@ int
 main(int argc, char **argv)
 {
 	strlcpy(asn_mode, "off", sizeof(asn_mode));
-	pcap_handle = pcap_open_dead(DLT_EN10MB, 512); assert(pcap_handle != NULL);
+	capture_io.handle = pcap_open_dead(DLT_EN10MB, 512); assert(capture_io.handle != NULL); capture_io.dlt = DLT_EN10MB; capture_io.stats_override = polling_test_pcap_stats;
 	if (argc == 2 && strcmp(argv[1], "--model") == 0) {
-		test_models(); reset_case(); pcap_close(pcap_handle); pcap_handle = NULL; return 0;
+		test_models(); reset_case(); pcap_close(capture_io.handle); capture_io.handle = NULL; return 0;
 	}
 	test_bins_and_cohorts(); test_periodic_and_rollover(); test_exclusions_and_modes();
 	test_weights_and_stale_copy(); test_pressure(); test_schema_and_ui();
@@ -462,6 +462,6 @@ main(int argc, char **argv)
 	    (unsigned long long)sizeof(struct poll_summary), (unsigned long long)sizeof(struct analysis_result),
 	    (unsigned long long)sizeof(poll_dirty_queue), (unsigned long long)(POLL_WORK_BATCH * sizeof(struct poll_work)),
 	    (unsigned long long)votes(0), (unsigned long long)live_polling.overflows);
-	reset_case(); pcap_close(pcap_handle); pcap_handle = NULL;
+	reset_case(); pcap_close(capture_io.handle); capture_io.handle = NULL;
 	return 0;
 }

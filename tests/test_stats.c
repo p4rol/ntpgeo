@@ -318,7 +318,7 @@ main(void)
 		memcpy(asn_ranges[i].start, &start, 4); memcpy(asn_ranges[i].end, &end, 4);
 		strlcpy(asn_ranges[i].country, "US", CODELEN);
 	}
-	pcap_handle = pcap_open_dead(DLT_EN10MB, 512); assert(pcap_handle != NULL);
+	capture_io.handle = pcap_open_dead(DLT_EN10MB, 512); assert(capture_io.handle != NULL); capture_io.dlt = DLT_EN10MB;
 	test_capacity_quality(1);
 	test_capacity_quality(0);
 	uint64_t n = 20000;
@@ -388,7 +388,7 @@ main(void)
 	    (unsigned long long)sizeof(struct live_asn), (unsigned long long)(OBS_ASN_SLOTS * sizeof(struct obs_bin)),
 	    (unsigned long long)sizeof(live_observation), (unsigned long long)sizeof(live_country_stats),
 	    (unsigned long long)sizeof(struct analysis_result), (unsigned long long)(live_asn_count * OBS_ASN_SLOTS * sizeof(struct obs_bin)));
-	pcap_close(pcap_handle); pcap_handle = NULL;
+	pcap_close(capture_io.handle); capture_io.handle = NULL;
 	live_source_dispose(); free(asn_ranges); free(live_asn_index);
 	for (size_t i = 0; i < live_asn_count; i++) free(live_asns[i].activity);
 	free(live_asns);

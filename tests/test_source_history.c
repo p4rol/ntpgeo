@@ -249,7 +249,7 @@ test_minute_fields(void)
 	struct sockaddr_in sa={0}; sa.sin_family=AF_INET; sa.sin_addr.s_addr=htonl(0xc0000201);
 	strlcpy(asn_mode,"off",sizeof(asn_mode)); mem_minute=now_minute();
 	int slot=country_slot_live("US"); assert(slot>=0); live_mem[slot].total=1;
-	pcap_handle=pcap_open_dead(DLT_EN10MB,512); assert(pcap_handle!=NULL);
+	capture_io.handle=pcap_open_dead(DLT_EN10MB,512); assert(capture_io.handle!=NULL); capture_io.dlt=DLT_EN10MB;
 	packet_mono_tick=1000; packet_timestamp=100; packet_poll_late=0;
 	track_source((struct sockaddr *)&sa,"US",time(NULL),1,4);
 	struct live_source *source=cached_source((struct sockaddr *)&sa); assert(source && source->minute_client_requests==1 && source->minute_version_mask==8);
@@ -259,7 +259,7 @@ test_minute_fields(void)
 	track_source((struct sockaddr *)&sa,"US",time(NULL),1,1);
 	assert(source->minute_client_requests==1 && source->minute_client_first==228 && source->minute_client_last==228 && source->minute_version_mask==1);
 	assert(source->interval_count==1 && source->minute_first_interval_prev==100 && source->minute_first_interval==128);
-	pcap_close(pcap_handle); pcap_handle=NULL; live_source_dispose();
+	pcap_close(capture_io.handle); capture_io.handle=NULL; live_source_dispose();
 }
 
 int

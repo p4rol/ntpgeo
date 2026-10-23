@@ -232,12 +232,6 @@ struct asn_range {
 static volatile sig_atomic_t stop_requested;
 static volatile sig_atomic_t resize_requested;
 static struct capture_io capture_io;
-#define pcap_handle capture_io.handle
-#define capture_selectable_fd capture_io.selectable_fd
-#define capture_dlt capture_io.dlt
-#define capture_filter_installed capture_io.filter_installed
-#define capture_effective_buffer capture_io.effective_buffer
-#define capture_wait_timeout_ms capture_io.wait_timeout_ms
 static struct capture_schedule capture_schedule;
 static uint64_t capture_dispatches, capture_full_batches;
 static uint64_t capture_last_dispatch_ns, capture_max_gap_ns;
@@ -771,8 +765,7 @@ on_signal(int sig)
 		return;
 	}
 	stop_requested = 1;
-	if (pcap_handle != NULL)
-		pcap_breakloop(pcap_handle);
+	capture_io_break_active();
 }
 
 static uint64_t
@@ -2980,13 +2973,15 @@ else
 live_mem[live_slot].total++;
 live_country_stats[live_slot].versions.packets[version]++;
 if (request) live_country_stats[live_slot].requests_mode3++;
-if (family == AF_INET)
-        live_mem[live_slot].v4++;
-else
-        live_mem[live_slot].v6++;
-	  /* Source tracking is part of capture persistence, not just live display. */
-	  if (pcap_handle != NULL)
+	if (family == AF_INET) {
+		live_mem[live_slot].v4++;
+	} else {
+		live_mem[live_slot].v6++;
+	}
+	/* Source tracking is part of capture persistence, not just live display. */
+	if (capture_io_is_open(&capture_io)) {
 		track_source(sa, country, time(NULL), request, version);
+	}
  packets_accounted++;
 obs_rate_add(&live_observation.rates[1], packet_mono_tick, 1);
 last_accounted_packet = time(NULL);
@@ -3187,11 +3182,11 @@ parse_packet(const struct pcap_pkthdr *h, const u_char *p)
 	size_t off = 0;
 	uint16_t proto;
 
-	if (h == NULL || p == NULL || pcap_handle == NULL || h->caplen > h->len) {
+	if (h == NULL || p == NULL || !capture_io_is_open(&capture_io) || h->caplen > h->len) {
 		malformed_link++;
 		return -1;
 	}
-	dlt = pcap_datalink(pcap_handle);
+	dlt = capture_io_datalink(&capture_io);
 	packet_timestamp = (double)h->ts.tv_sec + (double)h->ts.tv_usec / 1000000.0;
 
 	if (dlt == DLT_PPP_ETHER) {
@@ -3370,7 +3365,7 @@ capture_stats(const char *reason)
 	struct pcap_stat ps;
 	uint32_t interval_drop = 0;
 
-	if (pcap_handle == NULL)
+	if (!capture_io_is_open(&capture_io))
 		return;
 	fprintf(stderr, "\nntpgeo: %s report\n", reason);
 	struct shutdown_report_row admission[] = {
@@ -3399,14 +3394,14 @@ capture_stats(const char *reason)
 	};
 	capture_report_section("Capture timing", timing, sizeof(timing) / sizeof(timing[0]));
 	char timeout[32];
-	snprintf(timeout, sizeof(timeout), "%d ms", capture_wait_timeout_ms);
+	snprintf(timeout, sizeof(timeout), "%d ms", capture_io_wait_timeout_ms(&capture_io));
 	struct shutdown_report_row buffer[] = {
 		shutdown_count("Requested", bpf_buffer_size, "Requested kernel capture buffer bytes"),
-		shutdown_count("Effective", capture_effective_buffer, "Buffer bytes actually provided by kernel"),
+		shutdown_count("Effective", capture_io_effective_buffer(&capture_io), "Buffer bytes actually provided by kernel"),
 		shutdown_text("Wait timeout", timeout, "Poll wait timeout")
 	};
 	capture_report_section("Capture buffer", buffer, sizeof(buffer) / sizeof(buffer[0]));
-	if (pcap_stats(pcap_handle, &ps) != 0)
+	if (capture_io_stats(&capture_io, &ps) != 0)
 		return;
 	if (stats_last_bpf_time != 0 && ps.ps_drop >= stats_last_bpf_drop)
 		interval_drop = ps.ps_drop - stats_last_bpf_drop;
@@ -3432,7 +3427,7 @@ poll_capture_check(uint64_t now)
 	struct pcap_stat ps;
 	if (now - poll_last_capture_check < 1000000000ULL) return;
 	poll_last_capture_check = now;
-	if (pcap_handle == NULL || pcap_stats(pcap_handle, &ps) != 0) return;
+	if (!capture_io_is_open(&capture_io) || capture_io_stats(&capture_io, &ps) != 0) return;
 	if (ps.ps_drop != poll_last_drop || ps.ps_ifdrop != poll_last_ifdrop) {
 		pthread_mutex_lock(&state_lock);
 		live_polling.gap_epoch++;
@@ -3645,9 +3640,9 @@ run_capture(int live)
 			pollfds[poll_count].revents = 0;
 			poll_count++;
 		}
-		if (capture_selectable_fd != -1) {
+		if (capture_io_fd(&capture_io) != -1) {
 			pcap_index = (int)poll_count;
-			pollfds[poll_count].fd = capture_selectable_fd;
+			pollfds[poll_count].fd = capture_io_fd(&capture_io);
 			pollfds[poll_count].events = POLLIN;
 			pollfds[poll_count].revents = 0;
 			poll_count++;
@@ -3704,7 +3699,7 @@ run_capture(int live)
 					capture_max_gap_ns = batch_start - capture_last_dispatch_ns;
 				capture_last_dispatch_ns = batch_start;
 				if(capture_max_gap_ns>1000000000ULL) history_errors |= 64;
-				rc = pcap_dispatch(pcap_handle, CAPTURE_BATCH, packet_cb, NULL);
+				rc = capture_io_dispatch(&capture_io, CAPTURE_BATCH, packet_cb, NULL);
 				batch_end = monotonic_ns();
 				capture_batch_ms = (batch_end - batch_start) / 1000000ULL;
 				if (batch_end - batch_start > capture_max_duration_ns)
@@ -3717,7 +3712,7 @@ run_capture(int live)
 				if (rc < 0) {
 					if (rc != PCAP_ERROR_BREAK) {
 						fprintf(stderr, "ntpgeo: pcap_dispatch: %s\n",
-						    pcap_geterr(pcap_handle));
+						    capture_io_error(&capture_io));
 						pthread_mutex_lock(&state_lock);
 						live_polling.gap_epoch++;
 						pthread_mutex_unlock(&state_lock);
@@ -4101,8 +4096,7 @@ live_key(unsigned char c)
 {
 	if (c == 'q' || c == 3) {
 		stop_requested = 1;
-		if (pcap_handle != NULL)
-			pcap_breakloop(pcap_handle);
+	capture_io_break_active();
 		return;
 	}
 	if (c == '?') {
@@ -4764,7 +4758,7 @@ render_live_health_page(void)
 	source_failures = source_tracking_alloc_failures;
 	pthread_mutex_unlock(&state_lock);
 	accounting_discrepancies(gaps);
-	int bpf_available = pcap_handle != NULL && pcap_stats(pcap_handle, &ps) == 0;
+	int bpf_available = capture_io_is_open(&capture_io) && capture_io_stats(&capture_io, &ps) == 0;
 	int degraded = packets_accounting_failed != 0 || dropped != 0 ||
 	    commits_failed != 0 || !source_tracking_complete(source_failures, source_rejections) ||
 	    asn_tracking_alloc_failures != 0;
@@ -4774,12 +4768,12 @@ render_live_health_page(void)
 	struct ui_health_view view = {
 		.health = degraded ? "LOSS/FAILURE" :
 		    bpf_available && analysis_last_completed ? "OK" : "WAITING/UNKNOWN",
-		.ipv6 = capture_dlt == DLT_PPP_ETHER || capture_dlt == DLT_PPP || capture_dlt == DLT_LOOP ||
-		    capture_dlt == DLT_EN10MB ? "enabled" : "unavailable",
-		.filter = capture_filter_installed ? "udp dst 123" : "not installed",
-		.wait_mode = capture_selectable_fd == -1 ? "timer" : "poll+timer",
+		.ipv6 = capture_io_datalink(&capture_io) == DLT_PPP_ETHER || capture_io_datalink(&capture_io) == DLT_PPP || capture_io_datalink(&capture_io) == DLT_LOOP ||
+		    capture_io_datalink(&capture_io) == DLT_EN10MB ? "enabled" : "unavailable",
+		.filter = capture_io_filter_installed(&capture_io) ? "udp dst 123" : "not installed",
+		.wait_mode = capture_io_fd(&capture_io) == -1 ? "timer" : "poll+timer",
 		.bpf_available = bpf_available, .analysis_available = analysis_last_completed != 0,
-		.dlt = capture_dlt, .wait_ms = capture_wait_timeout_ms, .uptime = uptime,
+		.dlt = capture_io_datalink(&capture_io), .wait_ms = capture_io_wait_timeout_ms(&capture_io), .uptime = uptime,
 		.retained_sources = retained_sources, .seen = packets_seen, .recognized = packets_ntp,
 		.valid = valid, .data = ntp_data, .control = ntp_control, .private_packets = ntp_private,
 		.invalid = ntp_invalid, .truncated = ntp_truncated, .requests = ntp_requests,
@@ -4800,7 +4794,7 @@ render_live_health_page(void)
 		.index_failures = index_failures, .release_failures = release_failures,
 		.dispatches = capture_dispatches, .full_batches = capture_full_batches, .gap_max_ns = capture_max_gap_ns,
 		.batch_ms = capture_batch_ms, .duration_max_ns = capture_max_duration_ns,
-		.buffer_req = bpf_buffer_size, .buffer_eff = capture_effective_buffer,
+		.buffer_req = bpf_buffer_size, .buffer_eff = capture_io_effective_buffer(&capture_io),
 		.lag_ms = capture_lag_ms, .lag_peak_ms = capture_max_lag_ms,
 		.analysis_ms = analysis_last_ms, .analysis_peak_ms = analysis_highwater_ms, .analysis_age = analysis_age,
 		.protocol_reasons = {ntp_invalid_version, ntp_invalid_mode, ntp_invalid_stratum, ntp_short_header, ntp_invalid_format, capture_short},

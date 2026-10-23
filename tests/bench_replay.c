@@ -94,7 +94,7 @@ replay_time(time_t *out)
 int
 replay_pcap_stats(pcap_t *handle, struct pcap_stat *stats)
 {
-	assert(handle == pcap_handle);
+	assert(handle == capture_io.handle);
 	memset(stats, 0, sizeof(*stats));
 	stats->ps_drop = stub_drops;
 	/* Deliberately no ps_recv: replay callbacks are not measured BPF receive. */
@@ -756,7 +756,7 @@ main(int argc, char **argv)
 	if (reference_count / GROUPS >= 0x80000U || !memory_safe(&opt, reference_count)) return 2;
 	struct reference ref = {0};
 	ref.capacity = reference_count; ref.sources = calloc(reference_count, sizeof(*ref.sources)); assert(ref.sources != NULL);
-	pcap_handle = pcap_open_dead(DLT_EN10MB, 512); assert(pcap_handle != NULL);
+	capture_io.handle = pcap_open_dead(DLT_EN10MB, 512); assert(capture_io.handle != NULL); capture_io.dlt = DLT_EN10MB;
 	init_ranges();
 	measure_unmaps = 1;
 	/* All replay modes intentionally stay inside one synthetic UTC minute.
@@ -969,7 +969,7 @@ main(int argc, char **argv)
 		free(live_asns[i].activity);
 #endif
 	}
-	pcap_close(pcap_handle);
+	pcap_close(capture_io.handle);
 	measure_unmaps = 0;
 #ifdef SOURCE_STORE_H
 	live_source_dispose();

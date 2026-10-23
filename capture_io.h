@@ -18,6 +18,7 @@ struct capture_io {
 	int filter_installed;
 	unsigned int effective_buffer;
 	int wait_timeout_ms;
+	int (*stats_override)(pcap_t *, struct pcap_stat *);
 };
 
 void capture_io_init(struct capture_io *);
@@ -26,6 +27,9 @@ void capture_io_close(struct capture_io *);
 int capture_io_is_open(const struct capture_io *);
 int capture_io_fd(const struct capture_io *);
 int capture_io_datalink(const struct capture_io *);
+int capture_io_filter_installed(const struct capture_io *);
+unsigned int capture_io_effective_buffer(const struct capture_io *);
+int capture_io_wait_timeout_ms(const struct capture_io *);
 int capture_io_dispatch(struct capture_io *, int, pcap_handler, u_char *);
 int capture_io_stats(struct capture_io *, struct pcap_stat *);
 const char *capture_io_error(const struct capture_io *);

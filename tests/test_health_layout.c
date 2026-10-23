@@ -75,7 +75,7 @@ health_test_write(int fd, const void *data, size_t length)
 int
 health_test_pcap_stats(pcap_t *handle, struct pcap_stat *stats)
 {
-	assert(handle == pcap_handle);
+	assert(handle == capture_io.handle);
 	bpf_calls++;
 	if (bpf_unavailable) return -1;
 	memset(stats, 0, sizeof(*stats));
@@ -96,11 +96,13 @@ check_layout(int height, int width)
 	live_page = 4;
 	health_detail_visible = 0; health_row_offset = 0;
 	active_live_frame = &frame;
-	pcap_handle = (pcap_t *)&frame;
+	capture_io.handle = (pcap_t *)&frame;
+	capture_io.stats_override = health_test_pcap_stats;
 	render_live_health_page();
 	live_frame_finish(&frame);
 	active_live_frame = NULL;
-	pcap_handle = NULL;
+	capture_io.handle = NULL;
+	capture_io.stats_override = NULL;
 	assert(!frame.failed && frame.data != NULL);
 	assert(strstr(frame.data, "ntpgeo | local ") == frame.data);
 	assert(strstr(frame.data, "Page 4/5 | Capture health") != NULL);
@@ -205,7 +207,7 @@ check_health_predicate_and_highwater(void)
 				uint64_t before[8], after[8]; accounting_discrepancies(before);
 				unsigned int calls = bpf_calls;
 				health_detail_visible = detail; health_row_offset = 0; live_page = 4; output_mode = OUTPUT_PLAIN;
-				pcap_handle = (pcap_t *)&frame; active_live_frame = &frame;
+						capture_io.handle = (pcap_t *)&frame; capture_io.stats_override = health_test_pcap_stats; active_live_frame = &frame;
 				render_live_health_page();
 				assert(bpf_calls == calls + 1 && analysis_age_highwater == 1000.0);
 				assert(strstr(frame.data, expected) != NULL);
@@ -213,7 +215,7 @@ check_health_predicate_and_highwater(void)
 				assert(memcmp(&live_phase4, &phase_before, sizeof(phase_before)) == 0);
 				assert(memcmp(&live_source_store, &store_before, sizeof(store_before)) == 0);
 				assert(memcmp(&capture_schedule, &schedule_before, sizeof(schedule_before)) == 0);
-				live_frame_finish(&frame); active_live_frame = NULL; pcap_handle = NULL; free(frame.data);
+						live_frame_finish(&frame); active_live_frame = NULL; capture_io.handle = NULL; capture_io.stats_override = NULL; free(frame.data);
 			}
 		}
 	}
@@ -222,10 +224,10 @@ check_health_predicate_and_highwater(void)
 	analysis_last_completed = 0; analysis_age_highwater = 0; bpf_unavailable = 1; bpf_drop = 0;
 	{
 		struct live_frame frame = {0}; health_detail_visible = 1; health_row_offset = 0;
-		pcap_handle = (pcap_t *)&frame; active_live_frame = &frame; render_live_health_page();
+				capture_io.handle = (pcap_t *)&frame; capture_io.stats_override = health_test_pcap_stats; active_live_frame = &frame; render_live_health_page();
 		assert(analysis_age_highwater == 0 && strstr(frame.data, "Health: WAITING/UNKNOWN") != NULL);
 		assert(strstr(frame.data, "Valid headers: 0 | Share N/A") != NULL);
-		free(frame.data); pcap_handle = NULL; active_live_frame = NULL;
+				free(frame.data); capture_io.handle = NULL; capture_io.stats_override = NULL; active_live_frame = NULL;
 	}
 	analysis_last_completed = saved_completed; analysis_age_highwater = saved_highwater;
 	bpf_unavailable = bpf_drop = 0; stats_last_bpf_drop = 0; health_detail_visible = 0; health_row_offset = 0;
@@ -435,11 +437,12 @@ int
 main(void)
 {
 	assert(setenv("TERM", "xterm", 1) == 0);
-	capture_selectable_fd = 1;
-	capture_dlt = DLT_EN10MB;
-	capture_filter_installed = 1;
-	capture_effective_buffer = 2097152;
-	capture_wait_timeout_ms = 100;
+	capture_io.selectable_fd = 1;
+	capture_io.dlt = DLT_EN10MB;
+	capture_io.filter_installed = 1;
+	capture_io.effective_buffer = 2097152;
+	capture_io.wait_timeout_ms = 100;
+	capture_io.stats_override = health_test_pcap_stats;
 	capture_dispatches = 123456;
 	capture_full_batches = 123;
 	capture_max_gap_ns = 62000000;

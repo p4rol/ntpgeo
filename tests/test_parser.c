@@ -62,8 +62,9 @@ make_fixture(int dlt, int family, unsigned int version, unsigned int mode,
 	size_t iplen, header, extensions = 0;
 	uint16_t proto = family == AF_INET ? 0x0021 : 0x0057;
 	assert(payload_len <= 1024);
-	pcap_handle = pcap_open_dead(dlt, 512);
-	assert(pcap_handle != NULL);
+	capture_io.handle = pcap_open_dead(dlt, 512);
+	assert(capture_io.handle != NULL);
+	capture_io.dlt = dlt;
 	if (dlt == DLT_PPP_ETHER) {
 		f.ip = 8;
 		f.bytes[0] = 0x11;
@@ -179,8 +180,8 @@ emit(struct fixture *f, enum packet_outcome expected, int accounting_failure)
 		assert(live_interval_count == intervals);
 		assert(ntp_requests == request_count);
 	}
-	pcap_close(pcap_handle);
-	pcap_handle = NULL;
+	pcap_close(capture_io.handle);
+	capture_io.handle = NULL;
 	assert_reconciled();
 }
 
@@ -262,7 +263,7 @@ test_bounds(void)
 			/* Every capture boundary, including link/IP/UDP/NTP headers. */
 			f = make_fixture(dlts[d], af, 4, 3, 1, 48, 0);
 			size_t length = f.h.len, ntp = f.ntp;
-			pcap_close(pcap_handle); pcap_handle = NULL;
+			pcap_close(capture_io.handle); capture_io.handle = NULL;
 			for (size_t cap = 0; cap <= length; cap++) {
 				f = make_fixture(dlts[d], af, 4, 3, 1, 48, 0);
 				f.h.caplen = (bpf_u_int32)cap;
