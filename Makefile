@@ -1,5 +1,5 @@
 PROG=		ntpgeo
-SRCS=		ntpgeo.c capture_io.c shutdown_report.c ui_output.c diagnostics.c db_writer.c history_query.c ui_context.c ui_frame.c ui_help.c
+SRCS=		ntpgeo.c capture_io.c shutdown_report.c ui_output.c diagnostics.c db_writer.c db_sql_context.c history_query.c ui_context.c ui_frame.c ui_help.c
 
 CFLAGS+=	-Wall -Wextra -O2
 CFLAGS+=	-Wshadow -Wconversion -Wpointer-arith -Wstrict-prototypes
@@ -10,8 +10,8 @@ LDADD+=		-L/usr/local/lib -lpcap -lmaxminddb -lsqlite3 -lcurl -lz -pthread
 
 MAN=		ntpgeo.1
 
-APPLICATION_HEADERS= capture_schedule.h capture_io.h db_writer.h db_value_types.h history_query.h observability_stats.h polling_stats.h association_model.h historical_stats.h source_store.h source_persist.h source_capacity.h analysis_snapshot.h shutdown_result.h shutdown_report.h ui_output.h diagnostics.h ui_context.h ui_frame.h ui_help.h ui_format.h ui_presentation.h ui_catalog.h ui_page1.h ui_page2.h ui_page3.h ui_page4.h ui_page5.h
-APPLICATION_OBJECTS= capture_io.o shutdown_report.o ui_output.o diagnostics.o db_writer.o history_query.o ui_context.o ui_frame.o ui_help.o
+APPLICATION_HEADERS= capture_schedule.h capture_io.h db_writer.h db_value_types.h db_sql_context.h history_query.h observability_stats.h polling_stats.h association_model.h historical_stats.h source_store.h source_persist.h source_capacity.h analysis_snapshot.h shutdown_result.h shutdown_report.h ui_output.h diagnostics.h ui_context.h ui_frame.h ui_help.h ui_format.h ui_presentation.h ui_catalog.h ui_page1.h ui_page2.h ui_page3.h ui_page4.h ui_page5.h
+APPLICATION_OBJECTS= capture_io.o shutdown_report.o ui_output.o diagnostics.o db_writer.o db_sql_context.o history_query.o ui_context.o ui_frame.o ui_help.o
 APPLICATION_TESTS= tests/test_ui_layout tests/bench_ui tests/test_health_layout tests/test_parser tests/test_stats tests/test_polling tests/test_versions tests/test_history tests/test_source_history tests/test_source_growth tests/bench_replay tests/test_sandbox tests/test_shutdown
 STANDALONE_HEADERS= capture_schedule.h observability_stats.h polling_stats.h association_model.h historical_stats.h source_capacity.h shutdown_result.h shutdown_report.h history_query.h ui_format.h ui_presentation.h ui_catalog.h
 
@@ -22,6 +22,7 @@ ui_output.o: ui_output.h
 diagnostics.o: diagnostics.h
 capture_io.o: capture_io.h
 db_writer.o: db_writer.h historical_stats.h
+db_sql_context.o: db_sql_context.h
 history_query.o: history_query.h
 ui_context.o: ui_context.h
 ui_frame.o: ui_frame.h
@@ -38,6 +39,7 @@ CLEANFILES+=	tests/test_ui_output
 CLEANFILES+=	tests/test_diagnostics
 CLEANFILES+=	tests/test_capture_io
 CLEANFILES+=	tests/test_history_query
+CLEANFILES+=	tests/test_db_sql_context
 CLEANFILES+=	tests/test_source_capacity
 CLEANFILES+=	tests/test_source_history
 CLEANFILES+=	tests/test_source_growth
@@ -157,6 +159,12 @@ tests/test_history_query: tests/test_history_query.c history_query.o
 test-history-query: tests/test_history_query
 	@./tests/test_history_query
 
+tests/test_db_sql_context: tests/test_db_sql_context.c db_sql_context.o
+	${CC} ${CFLAGS} ${CPPFLAGS} -o ${.TARGET} tests/test_db_sql_context.c db_sql_context.o ${LDADD}
+
+test-db-sql-context: tests/test_db_sql_context
+	@./tests/test_db_sql_context
+
 tests/test_db_writer_context: tests/test_db_writer_context.c db_writer.o db_writer.h
 	${CC} ${CFLAGS} ${CPPFLAGS} -o ${.TARGET} tests/test_db_writer_context.c db_writer.o -pthread
 
@@ -212,8 +220,8 @@ test-sandbox: tests/test_sandbox
 test-cli: ${PROG} README.md
 	@sh tests/test_cli.sh ./${PROG}
 
-test: ${PROG} test-cli test-headers test-dependencies test-stress-validation test-source-capacity test-ui-output test-diagnostics test-capture-io test-db-writer-context test-history-query test-ui-format test-ui-layout test-ui-bench test-schedule test-health test-parser test-stats test-polling test-versions test-model test-history test-shutdown test-shutdown-report test-source-history test-source-growth test-replay test-sandbox
+test: ${PROG} test-cli test-headers test-dependencies test-stress-validation test-source-capacity test-ui-output test-diagnostics test-capture-io test-db-writer-context test-history-query test-db-sql-context test-ui-format test-ui-layout test-ui-bench test-schedule test-health test-parser test-stats test-polling test-versions test-model test-history test-shutdown test-shutdown-report test-source-history test-source-growth test-replay test-sandbox
 
-.PHONY: test-cli test-headers test-dependencies test-stress-validation test-stress test-shutdown test-shutdown-report test-ui-output test-diagnostics test-capture-io test-db-writer-context test-history-query test-source-capacity
+.PHONY: test-cli test-headers test-dependencies test-stress-validation test-stress test-shutdown test-shutdown-report test-ui-output test-diagnostics test-capture-io test-db-writer-context test-history-query test-db-sql-context test-source-capacity
 
 .include <bsd.prog.mk>
