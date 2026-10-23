@@ -29,6 +29,25 @@ db_writer_context_result(const struct db_writer_context *context)
 	return context == NULL ? (struct db_writer_result){0} : context->result;
 }
 
+int
+db_writer_start(struct db_writer_queue *queue, void *(*worker)(void *), void *argument)
+{
+	if (queue->worker_started) return -1;
+	if (pthread_create(&queue->worker, NULL, worker, argument) != 0) return -1;
+	queue->worker_started = 1;
+	return 0;
+}
+
+int
+db_writer_join(struct db_writer_queue *queue)
+{
+	if (!queue->worker_started) return 0;
+	if (pthread_join(queue->worker, NULL) != 0) return -1;
+	queue->worker_started = 0;
+	queue->result.worker_stopped = 1;
+	return 0;
+}
+
 void
 db_writer_job_destroy(struct flush_job *job)
 {
