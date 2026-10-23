@@ -1,5 +1,5 @@
 PROG=		ntpgeo
-SRCS=		ntpgeo.c shutdown_report.c ui_output.c
+SRCS=		ntpgeo.c shutdown_report.c ui_output.c diagnostics.c
 
 CFLAGS+=	-Wall -Wextra -O2
 CFLAGS+=	-Wshadow -Wconversion -Wpointer-arith -Wstrict-prototypes
@@ -10,8 +10,8 @@ LDADD+=		-L/usr/local/lib -lpcap -lmaxminddb -lsqlite3 -lcurl -lz -pthread
 
 MAN=		ntpgeo.1
 
-APPLICATION_HEADERS= capture_schedule.h observability_stats.h polling_stats.h association_model.h historical_stats.h source_store.h source_persist.h source_capacity.h analysis_snapshot.h shutdown_result.h shutdown_report.h ui_output.h ui_format.h ui_presentation.h ui_catalog.h ui_page1.h ui_page2.h ui_page3.h ui_page4.h ui_page5.h
-APPLICATION_OBJECTS= shutdown_report.o ui_output.o
+APPLICATION_HEADERS= capture_schedule.h observability_stats.h polling_stats.h association_model.h historical_stats.h source_store.h source_persist.h source_capacity.h analysis_snapshot.h shutdown_result.h shutdown_report.h ui_output.h diagnostics.h ui_format.h ui_presentation.h ui_catalog.h ui_page1.h ui_page2.h ui_page3.h ui_page4.h ui_page5.h
+APPLICATION_OBJECTS= shutdown_report.o ui_output.o diagnostics.o
 APPLICATION_TESTS= tests/test_ui_layout tests/bench_ui tests/test_health_layout tests/test_parser tests/test_stats tests/test_polling tests/test_versions tests/test_history tests/test_source_history tests/test_source_growth tests/bench_replay tests/test_sandbox tests/test_shutdown
 STANDALONE_HEADERS= capture_schedule.h observability_stats.h polling_stats.h association_model.h historical_stats.h source_capacity.h shutdown_result.h shutdown_report.h ui_format.h ui_presentation.h ui_catalog.h
 
@@ -19,6 +19,7 @@ ntpgeo.o ${APPLICATION_TESTS}: ${APPLICATION_HEADERS}
 ${APPLICATION_TESTS}: ntpgeo.c ${APPLICATION_OBJECTS}
 shutdown_report.o: shutdown_report.h shutdown_result.h
 ui_output.o: ui_output.h
+diagnostics.o: diagnostics.h
 
 CLEANFILES+=	tests/test_capture_schedule tests/test_health_layout tests/test_parser tests/test_observability tests/test_stats
 CLEANFILES+=	tests/test_polling
@@ -28,6 +29,7 @@ CLEANFILES+=	tests/test_history
 CLEANFILES+=	tests/test_shutdown
 CLEANFILES+=	tests/test_shutdown_report
 CLEANFILES+=	tests/test_ui_output
+CLEANFILES+=	tests/test_diagnostics
 CLEANFILES+=	tests/test_source_capacity
 CLEANFILES+=	tests/test_source_history
 CLEANFILES+=	tests/test_source_growth
@@ -129,6 +131,12 @@ tests/test_ui_output: tests/test_ui_output.c ui_output.h ui_output.o
 test-ui-output: tests/test_ui_output
 	@./tests/test_ui_output
 
+tests/test_diagnostics: tests/test_diagnostics.c diagnostics.o
+	${CC} ${CFLAGS} ${CPPFLAGS} -o ${.TARGET} tests/test_diagnostics.c diagnostics.o -pthread
+
+test-diagnostics: tests/test_diagnostics
+	@./tests/test_diagnostics
+
 tests/test_source_capacity: tests/test_source_capacity.c source_capacity.h
 	${CC} ${CFLAGS} -o ${.TARGET} tests/test_source_capacity.c
 
@@ -175,9 +183,9 @@ tests/test_sandbox: tests/test_sandbox.c
 test-sandbox: tests/test_sandbox
 	@./tests/test_sandbox
 
-test: ${PROG} test-headers test-dependencies test-stress-validation test-source-capacity test-ui-output test-ui-format test-ui-layout test-ui-bench test-schedule test-health test-parser test-stats test-polling test-versions test-model test-history test-shutdown test-shutdown-report test-source-history test-source-growth test-replay test-sandbox
+test: ${PROG} test-headers test-dependencies test-stress-validation test-source-capacity test-ui-output test-diagnostics test-ui-format test-ui-layout test-ui-bench test-schedule test-health test-parser test-stats test-polling test-versions test-model test-history test-shutdown test-shutdown-report test-source-history test-source-growth test-replay test-sandbox
 	@sh tests/test_cli.sh ./${PROG}
 
-.PHONY: test-headers test-dependencies test-stress-validation test-stress test-shutdown test-shutdown-report test-ui-output test-source-capacity
+.PHONY: test-headers test-dependencies test-stress-validation test-stress test-shutdown test-shutdown-report test-ui-output test-diagnostics test-source-capacity
 
 .include <bsd.prog.mk>

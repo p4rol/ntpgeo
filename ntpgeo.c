@@ -176,6 +176,7 @@ struct live_source {
 #include "shutdown_report.h"
 #include "source_capacity.h"
 #include "ui_output.h"
+#include "diagnostics.h"
 
 struct live_asn {
 	uint32_t asn;
@@ -429,6 +430,7 @@ static uint64_t live_output_drops;
 static uint64_t rollover_events, accounting_rejection_events;
 static struct ui_output_state live_output;
 static enum shutdown_report_style capture_report_style;
+static struct diagnostic_sink diagnostic_events;
 static uint64_t live_key_fragment_ns;
 
 #include "ui_presentation.h"
@@ -1395,7 +1397,7 @@ db_worker(void *arg)
 			flush_failures++;
 			db_write_failures++; db_jobs_dropped++; db_packets_lost+=job.packets; db_history_tainted=1;
 			pthread_mutex_unlock(&db_queue_lock);
-			fprintf(stderr, "ntpgeo: asynchronous flush failed minute=%llu\n",
+			diagnostic_emit(&diagnostic_events, "ntpgeo: asynchronous flush failed minute=%llu",
 			    (unsigned long long)job.minute);
 		} else {
 			pthread_mutex_lock(&db_queue_lock);
@@ -3700,8 +3702,10 @@ run_capture(int live)
 			return 1;
 		}
 		ui_output_init(&live_output);
+		diagnostic_init(&diagnostic_events);
 		if (live && live_terminal_setup() == -1) {
 			ui_output_destroy(&live_output);
+			diagnostic_destroy(&diagnostic_events);
 			fprintf(stderr, "ntpgeo: cannot configure live terminal: %s\n", strerror(errno));
 			capture_close();
 			geoip_close();
@@ -3882,6 +3886,8 @@ run_capture(int live)
 		int report_failed = shutdown_report_database(stderr, &final_shutdown,
 		    output_mode == OUTPUT_PLAIN || live_monochrome ? SHUTDOWN_STYLE_PLAIN : capture_report_style) == -1;
 		ui_output_destroy(&live_output);
+		diagnostic_flush(&diagnostic_events, stderr);
+		diagnostic_destroy(&diagnostic_events);
 		capture_close();
         geoip_close();
         db_close();
