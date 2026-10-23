@@ -546,6 +546,11 @@ db_writer_process_adapter(void *context, struct flush_job *job)
 	sqlite3_busy_timeout(db, 100);
 	sqlite3_progress_handler(db, 1000, db_cancel_progress, NULL);
 	int result = db_write_job(job);
+	if (context != NULL) {
+		struct db_sql_context *sql = context;
+		sql->last_result = result == 0 ? SQLITE_DONE : SQLITE_ERROR;
+		sql->last_error = result == 0 || db == NULL ? SQLITE_OK : sqlite3_errcode(db);
+	}
 	sqlite3_progress_handler(db, 0, NULL, NULL);
 	clock_gettime(CLOCK_MONOTONIC, &end);
 	pthread_mutex_lock(&db_queue_lock);
