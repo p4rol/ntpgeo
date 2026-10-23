@@ -3,6 +3,10 @@
 set -eu
 unset NTPGEO_SOURCE_LIMIT
 prog=$1
+if [ ! -f README.md ]; then
+	echo "CLI tests require tracked README.md" >&2
+	exit 2
+fi
 db=$(mktemp "${TMPDIR:-/tmp}/ntpgeo-test.XXXXXX")
 asn=$(mktemp "${TMPDIR:-/tmp}/ntpgeo-asn.XXXXXX")
 trap 'rm -f "$db" "$db-wal" "$db-shm" "$asn"' EXIT HUP INT TERM
