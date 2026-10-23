@@ -31,6 +31,7 @@ CLEANFILES+=	tests/test_shutdown
 CLEANFILES+=	tests/test_shutdown_report
 CLEANFILES+=	tests/test_ui_output
 CLEANFILES+=	tests/test_diagnostics
+CLEANFILES+=	tests/test_capture_io
 CLEANFILES+=	tests/test_source_capacity
 CLEANFILES+=	tests/test_source_history
 CLEANFILES+=	tests/test_source_growth
@@ -138,6 +139,12 @@ tests/test_diagnostics: tests/test_diagnostics.c diagnostics.o
 test-diagnostics: tests/test_diagnostics
 	@./tests/test_diagnostics
 
+tests/test_capture_io: tests/test_capture_io.c capture_io.o capture_io.h
+	${CC} ${CFLAGS} ${CPPFLAGS} -o ${.TARGET} tests/test_capture_io.c capture_io.o -lpcap
+
+test-capture-io: tests/test_capture_io
+	@./tests/test_capture_io
+
 tests/test_source_capacity: tests/test_source_capacity.c source_capacity.h
 	${CC} ${CFLAGS} -o ${.TARGET} tests/test_source_capacity.c
 
@@ -184,9 +191,9 @@ tests/test_sandbox: tests/test_sandbox.c
 test-sandbox: tests/test_sandbox
 	@./tests/test_sandbox
 
-test: ${PROG} test-headers test-dependencies test-stress-validation test-source-capacity test-ui-output test-diagnostics test-ui-format test-ui-layout test-ui-bench test-schedule test-health test-parser test-stats test-polling test-versions test-model test-history test-shutdown test-shutdown-report test-source-history test-source-growth test-replay test-sandbox
+test: ${PROG} test-headers test-dependencies test-stress-validation test-source-capacity test-ui-output test-diagnostics test-capture-io test-ui-format test-ui-layout test-ui-bench test-schedule test-health test-parser test-stats test-polling test-versions test-model test-history test-shutdown test-shutdown-report test-source-history test-source-growth test-replay test-sandbox
 	@sh tests/test_cli.sh ./${PROG}
 
-.PHONY: test-headers test-dependencies test-stress-validation test-stress test-shutdown test-shutdown-report test-ui-output test-diagnostics test-source-capacity
+.PHONY: test-headers test-dependencies test-stress-validation test-stress test-shutdown test-shutdown-report test-ui-output test-diagnostics test-capture-io test-source-capacity
 
 .include <bsd.prog.mk>
