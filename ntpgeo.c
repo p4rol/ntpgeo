@@ -108,13 +108,6 @@
 
 enum output_mode { OUTPUT_AUTO, OUTPUT_COMPACT, OUTPUT_FULL, OUTPUT_PLAIN };
 
-struct mem_country {
-	char code[CODELEN];
-	uint64_t v4;
-	uint64_t v6;
-	uint64_t total;
-};
-
 #define VALIDATION_OUTCOMES 5
 enum attribution_kind { ATTR_COUNTRY, ATTR_ASN, ATTR_KINDS };
 struct version_stats {
