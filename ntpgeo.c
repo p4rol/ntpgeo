@@ -1361,12 +1361,10 @@ db_worker(void *arg)
 			else { pthread_mutex_lock(&db_queue_lock); db_retention_runs++; pthread_mutex_unlock(&db_queue_lock); }
 			next_purge=monotonic_ns()+3600000000000ULL; continue;
 		}
-		job = db_queue[db_queue_head];
-		db_queue_head = (db_queue_head + 1) % DB_QUEUE_CAPACITY;
-		db_queue_count--;
-		if (db_queue_bytes >= job.payload_bytes) db_queue_bytes -= job.payload_bytes;
-		db_active_bytes += job.payload_bytes;
-		db_worker_busy = 1;
+		if (db_writer_queue_take(&db_writer_queue, &job) == -1) {
+			pthread_mutex_unlock(&db_queue_lock);
+			continue;
+		}
 		pthread_cond_broadcast(&db_queue_cond);
 		pthread_mutex_unlock(&db_queue_lock);
 		clock_gettime(CLOCK_MONOTONIC, &start);
@@ -1383,12 +1381,13 @@ db_worker(void *arg)
 			pthread_mutex_unlock(&db_queue_lock);
 		}
 		clock_gettime(CLOCK_MONOTONIC, &end);
+		size_t job_bytes = job.payload_bytes;
 		db_writer_job_destroy(&job);
 		pthread_mutex_lock(&db_queue_lock);
 		db_last_flush_ms = (uint64_t)((end.tv_sec - start.tv_sec) * 1000 +
 		    (end.tv_nsec - start.tv_nsec) / 1000000);
 		db_worker_busy = 0;
-		if (db_active_bytes >= job.payload_bytes) db_active_bytes -= job.payload_bytes;
+		if (db_active_bytes >= job_bytes) db_active_bytes -= job_bytes;
 		if(db_last_flush_ms>db_flush_highwater_ms) db_flush_highwater_ms=db_last_flush_ms;
 		pthread_cond_broadcast(&db_queue_cond);
 		pthread_mutex_unlock(&db_queue_lock);
@@ -1526,12 +1525,15 @@ enqueue_flush(int persist_sources)
 		fprintf(stderr,"ntpgeo: enqueue rejected minute=%llu packets=%llu; counters retained\n",(unsigned long long)mem_minute,(unsigned long long)packets);
 		return -1;
 	}
-	db_queue[db_queue_tail] = job;
-	db_queue_tail = (db_queue_tail + 1) % DB_QUEUE_CAPACITY;
-	db_queue_count++;
+	if (db_writer_queue_enqueue(&db_writer_queue, &job) == -1) {
+		db_queue_rejections++;
+		pthread_mutex_unlock(&db_queue_lock);
+		db_writer_job_destroy(&job);
+		return -1;
+	}
+	if (db_writer_queue.payload_highwater > db_payload_highwater)
+		db_payload_highwater = db_writer_queue.payload_highwater;
 	db_queue_bytes += job.payload_bytes;
-	if (db_queue_bytes + db_active_bytes > db_payload_highwater)
-		db_payload_highwater = db_queue_bytes + db_active_bytes;
 	if (db_queue_count > db_backlog_highwater)
 		db_backlog_highwater = db_queue_count;
 	pthread_cond_signal(&db_queue_cond);

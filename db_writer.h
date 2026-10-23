@@ -11,6 +11,7 @@
 #define DB_QUEUE_CAPACITY 32
 struct live_source;
 struct source_persist_row;
+struct db_writer_queue;
 
 /* A database job owns every pointer below until completion/destruction. */
 struct flush_job {
@@ -28,6 +29,8 @@ struct flush_job {
 };
 
 void db_writer_job_destroy(struct flush_job *);
+int db_writer_queue_enqueue(struct db_writer_queue *, const struct flush_job *);
+int db_writer_queue_take(struct db_writer_queue *, struct flush_job *);
 
 struct db_writer_queue {
 	pthread_mutex_t lock;
