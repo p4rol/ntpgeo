@@ -57,6 +57,39 @@ db_writer_join(struct db_writer_queue *queue)
 	return 0;
 }
 
+void *
+db_writer_worker(void *argument)
+{
+	struct db_writer_context *context = argument;
+	struct flush_job job;
+	for (;;) {
+		pthread_mutex_lock(&context->queue.lock);
+		while (context->queue.count == 0 && !atomic_load(&context->queue.stop_requested))
+			pthread_cond_wait(&context->queue.condition, &context->queue.lock);
+		if (context->queue.count == 0 && atomic_load(&context->queue.stop_requested)) {
+			context->queue.worker_exited = 1;
+			context->result.worker_stopped = 1;
+			pthread_mutex_unlock(&context->queue.lock);
+			return NULL;
+		}
+		if (db_writer_queue_take(&context->queue, &job) == -1) {
+			pthread_mutex_unlock(&context->queue.lock);
+			continue;
+		}
+		pthread_mutex_unlock(&context->queue.lock);
+		int result = context->process == NULL ? -1 : context->process(context->process_context, &job);
+		pthread_mutex_lock(&context->queue.lock);
+		if (result == 0) context->result.committed++;
+		else { context->result.failed++; context->result.discarded++; context->result.lost_packets += job.packets; }
+		if (context->queue.active_bytes >= job.payload_bytes)
+			context->queue.active_bytes -= job.payload_bytes;
+		context->queue.worker_busy = 0;
+		pthread_cond_broadcast(&context->queue.condition);
+		pthread_mutex_unlock(&context->queue.lock);
+		db_writer_job_destroy(&job);
+	}
+}
+
 void
 db_writer_job_destroy(struct flush_job *job)
 {

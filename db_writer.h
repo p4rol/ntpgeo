@@ -68,6 +68,7 @@ void db_writer_context_destroy(struct db_writer_context *);
 struct db_writer_result db_writer_context_result(const struct db_writer_context *);
 int db_writer_start(struct db_writer_queue *, void *(*)(void *), void *);
 int db_writer_join(struct db_writer_queue *);
+void *db_writer_worker(void *);
 
 
 #endif
