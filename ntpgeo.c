@@ -177,6 +177,7 @@ struct live_source {
 #include "source_capacity.h"
 #include "ui_output.h"
 #include "diagnostics.h"
+#include "capture_io.h"
 
 struct live_asn {
 	uint32_t asn;
@@ -230,11 +231,14 @@ struct asn_range {
 
 static volatile sig_atomic_t stop_requested;
 static volatile sig_atomic_t resize_requested;
-static pcap_t *pcap_handle;
-static int capture_selectable_fd = -1;
+static struct capture_io capture_io;
+#define pcap_handle capture_io.handle
+#define capture_selectable_fd capture_io.selectable_fd
+#define capture_dlt capture_io.dlt
+#define capture_filter_installed capture_io.filter_installed
+#define capture_effective_buffer capture_io.effective_buffer
+#define capture_wait_timeout_ms capture_io.wait_timeout_ms
 static struct capture_schedule capture_schedule;
-static unsigned int capture_effective_buffer;
-static int capture_wait_timeout_ms = -1;
 static uint64_t capture_dispatches, capture_full_batches;
 static uint64_t capture_last_dispatch_ns, capture_max_gap_ns;
 static uint64_t capture_max_duration_ns;
@@ -261,7 +265,6 @@ static struct obs_observation live_observation;
 static struct obs_country live_country_stats[NCOUNTRY];
 static struct phase4_stats live_phase4;
 static uint64_t packet_mono_tick;
-static int capture_dlt = -1, capture_filter_installed;
 static struct live_asn *live_asns;
 static size_t live_asn_count;
 static size_t live_asn_capacity;
@@ -3345,117 +3348,12 @@ geoip_close(void)
 static int
 capture_open(void)
 {
-	char errbuf[PCAP_ERRBUF_SIZE];
-	struct bpf_program fp;
-	int dlt, nonblock;
-	if (if_nametoindex(iface_name) == 0) {
-		fprintf(stderr, "ntpgeo: interface %s not found\n", iface_name);
-		return -1;
-	}
-
-	pcap_handle = pcap_create(iface_name, errbuf);
-	if (pcap_handle == NULL) {
-		fprintf(stderr, "ntpgeo: pcap_create: %s\n", errbuf);
-		return -1;
-	}
-
-	if (pcap_set_snaplen(pcap_handle, 512) != 0 ||
-	    pcap_set_promisc(pcap_handle, 0) != 0 ||
-	    pcap_set_timeout(pcap_handle, CAPTURE_READ_TIMEOUT_MS) != 0) {
-		fprintf(stderr, "ntpgeo: pcap configuration failed\n");
-		pcap_close(pcap_handle);
-		pcap_handle = NULL;
-		return -1;
-	}
-	if (pcap_set_buffer_size(pcap_handle, (int)bpf_buffer_size) != 0) {
-		if (bpf_option_seen) {
-			fprintf(stderr, "ntpgeo: pcap_set_buffer_size: %s\n",
-			    pcap_geterr(pcap_handle));
-			pcap_close(pcap_handle);
-			pcap_handle = NULL;
-			return -1;
-		}
-		fprintf(stderr,
-		    "ntpgeo: warning: pcap_set_buffer_size failed for default "
-		    "16M buffer: %s; using system default\n",
-		    pcap_geterr(pcap_handle));
-	}
-
-	if (pcap_activate(pcap_handle) != 0) {
-		fprintf(stderr, "ntpgeo: pcap_activate: %s\n",
-		    pcap_geterr(pcap_handle));
-		pcap_close(pcap_handle);
-		pcap_handle = NULL;
-		return -1;
-	}
-	if (pcap_setnonblock(pcap_handle, 1, errbuf) == -1) {
-		fprintf(stderr, "ntpgeo: cannot enable nonblocking capture: %s\n", errbuf);
-		pcap_close(pcap_handle);
-		pcap_handle = NULL;
-		return -1;
-	}
-	nonblock = pcap_getnonblock(pcap_handle, errbuf);
-	if (nonblock != 1) {
-		fprintf(stderr, "ntpgeo: cannot verify nonblocking capture: %s\n",
-		    nonblock == -1 ? errbuf : "libpcap still reports blocking mode");
-		pcap_close(pcap_handle);
-		pcap_handle = NULL;
-		return -1;
-	}
-#ifdef __OpenBSD__
-	{
-		struct timeval wait_timeout = {0, 100000};
-		int fd = pcap_fileno(pcap_handle);
-		/* BPF's partial-buffer delivery timeout is separate from read timeout. */
-		if (ioctl(fd, BIOCSWTIMEOUT, &wait_timeout) == -1)
-			fprintf(stderr, "ntpgeo: warning: BIOCSWTIMEOUT: %s\n", strerror(errno));
-		if (ioctl(fd, BIOCGWTIMEOUT, &wait_timeout) == 0)
-			capture_wait_timeout_ms = (int)(wait_timeout.tv_sec * 1000 +
-			    wait_timeout.tv_usec / 1000);
-		else
-			fprintf(stderr, "ntpgeo: warning: BIOCGWTIMEOUT: %s\n", strerror(errno));
-		if (ioctl(fd, BIOCGBLEN, &capture_effective_buffer) == -1)
-			fprintf(stderr, "ntpgeo: warning: BIOCGBLEN: %s\n", strerror(errno));
-	}
-#endif
-	capture_selectable_fd = pcap_get_selectable_fd(pcap_handle);
-	if (capture_selectable_fd == -1)
-		fprintf(stderr,
-		    "ntpgeo: pcap has no selectable fd; using 50ms service timer\n");
-	fprintf(stderr, "ntpgeo: capture mode=nonblocking/%s service_ms=50 "
-	    "buffer_requested=%u buffer_effective=%u waittimeout_ms=%d "
-	    "(0 buffer/-1 timeout means unknown)\n",
-	    capture_selectable_fd == -1 ? "timer" : "poll+timer",
-	    bpf_buffer_size, capture_effective_buffer, capture_wait_timeout_ms);
-
-	dlt = pcap_datalink(pcap_handle);
-	if (dlt < 0) {
-		fprintf(stderr, "ntpgeo: pcap_datalink: %s\n",
-		    pcap_geterr(pcap_handle));
-		pcap_close(pcap_handle);
-		pcap_handle = NULL;
-		return -1;
-	}
-
-	fprintf(stderr, "ntpgeo: capturing NTP on %s, DLT=%d (%s)\n",
-	    iface_name, dlt, pcap_datalink_val_to_name(dlt));
-	capture_dlt = dlt;
-
-	if (pcap_compile(pcap_handle, &fp,
-	    "udp dst port 123", 1, PCAP_NETMASK_UNKNOWN) == -1) {
-		fprintf(stderr, "ntpgeo: pcap_compile: %s\n",
-		    pcap_geterr(pcap_handle));
-		return -1;
-	}
-	if (pcap_setfilter(pcap_handle, &fp) == -1) {
-		fprintf(stderr, "ntpgeo: pcap_setfilter: %s\n",
-		    pcap_geterr(pcap_handle));
-		pcap_freecode(&fp);
-		return -1;
-	}
-	pcap_freecode(&fp);
-	capture_filter_installed = 1;
-	return 0;
+	struct capture_io_config config = {
+		.interface_name = iface_name,
+		.buffer_size = bpf_buffer_size,
+		.buffer_option_seen = bpf_option_seen
+	};
+	return capture_io_open(&capture_io, &config);
 }
 
 static void
@@ -3547,12 +3445,10 @@ poll_capture_check(uint64_t now)
 static void
 capture_close(void)
 {
-	if (pcap_handle != NULL) {
+	if (capture_io_is_open(&capture_io)) {
 		capture_stats("shutdown");
-		pcap_close(pcap_handle);
+		capture_io_close(&capture_io);
 	}
-	pcap_handle = NULL;
-	capture_selectable_fd = -1;
 	live_source_dispose();
 	memset(&live_observation, 0, sizeof(live_observation));
 	memset(live_country_stats, 0, sizeof(live_country_stats));
