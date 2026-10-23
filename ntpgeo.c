@@ -422,92 +422,26 @@ static struct diagnostic_sink diagnostic_events;
 static uint64_t live_key_fragment_ns;
 
 #include "ui_presentation.h"
+#include "ui_frame.h"
 static struct ui_key_decoder live_key_decoder;
 
-struct live_frame {
-	char *data;
-	size_t length;
-	size_t capacity;
-	int failed;
-	int chrome;
-	size_t sort_row, sort_start, sort_length;
-	size_t focus_row;
-	int focus_row_set;
-};
-
 static struct live_frame *active_live_frame;
-
-static int
-live_frame_reserve(struct live_frame *frame, size_t extra)
-{
-	size_t needed, capacity;
-	char *data;
-
-	if (frame->length == SIZE_MAX ||
-	    extra > SIZE_MAX - frame->length - 1)
-		return -1;
-	needed = frame->length + extra + 1;
-	if (needed <= frame->capacity)
-		return 0;
-	capacity = frame->capacity != 0 ? frame->capacity : 4096;
-	while (capacity < needed) {
-		if (capacity > SIZE_MAX / 2) {
-			capacity = needed;
-			break;
-		}
-		capacity *= 2;
-	}
-	data = realloc(frame->data, capacity);
-	if (data == NULL)
-		return -1;
-	frame->data = data;
-	frame->capacity = capacity;
-	return 0;
-}
-
-static int
-live_frame_vprintf(const char *fmt, va_list ap)
-{
-	va_list copy;
-	int needed;
-	size_t start, suffix = 0, format_length = strlen(fmt);
-
-	if (active_live_frame == NULL || active_live_frame->failed)
-		return -1;
-	va_copy(copy, ap);
-	needed = vsnprintf(NULL, 0, fmt, copy);
-	va_end(copy);
-	if (needed < 0 || live_frame_reserve(active_live_frame, (size_t)needed) == -1) {
-		active_live_frame->failed = 1;
-		return -1;
-	}
-	va_copy(copy, ap);
-	start = active_live_frame->length;
-	(void)vsnprintf(active_live_frame->data + active_live_frame->length,
-	    active_live_frame->capacity - active_live_frame->length, fmt, copy);
-	va_end(copy);
-	active_live_frame->length += (size_t)needed;
-	/* Only literal trailing newlines delimit rows. Newlines/ESC from a field
-	 * are data, including raw ASN organization bytes, never terminal syntax. */
-	while (suffix < format_length && fmt[format_length - suffix - 1] == '\n')
-		suffix++;
-	for (size_t i = start; i < active_live_frame->length - suffix; i++) {
-		unsigned char c = (unsigned char)active_live_frame->data[i];
-		if (c < 0x20 || c > 0x7e)
-			active_live_frame->data[i] = '?';
-	}
-	return 0;
-}
 
 static int
 live_frame_printf(const char *fmt, ...)
 {
 	va_list ap;
-	int rc;
-
+	size_t start, suffix = 0, format_length = strlen(fmt);
+	if (active_live_frame == NULL || active_live_frame->failed) return -1;
+	start = active_live_frame->length;
 	va_start(ap, fmt);
-	rc = live_frame_vprintf(fmt, ap);
+	int rc = ui_frame_vprintf(active_live_frame, fmt, ap);
 	va_end(ap);
+	while (suffix < format_length && fmt[format_length - suffix - 1] == '\n') suffix++;
+	if (rc == 0) for (size_t i = start; i < active_live_frame->length - suffix; i++) {
+		unsigned char c = (unsigned char)active_live_frame->data[i];
+		if (c < 0x20 || c > 0x7e) active_live_frame->data[i] = '?';
+	}
 	return rc;
 }
 
@@ -4475,7 +4409,7 @@ live_help_page(void)
 static void
 live_frame_append(struct live_frame *frame, const char *text, size_t length)
 {
-	if (frame->failed || live_frame_reserve(frame, length) == -1) {
+	if (frame->failed || ui_frame_reserve(frame, length) == -1) {
 		frame->failed = 1;
 		return;
 	}
