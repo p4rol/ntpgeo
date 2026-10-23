@@ -474,6 +474,15 @@ static struct db_writer_queue db_writer_queue = {
 };
 static pthread_t analysis_thread;
 static int analysis_thread_started;
+static struct db_writer_context db_writer_context;
+static int db_write_job(struct flush_job *);
+
+static int
+db_writer_process_adapter(void *context, struct flush_job *job)
+{
+	(void)context;
+	return db_write_job(job);
+}
 static atomic_int workers_stop;
 #define db_queue_lock db_writer_queue.lock
 #define db_queue_cond db_writer_queue.condition
@@ -3530,9 +3539,12 @@ run_capture(int live)
 		ui_output_init(&live_output);
 		ui_context_init(&ui_context);
 		diagnostic_init(&diagnostic_events);
+		db_writer_context_init(&db_writer_context);
+		db_writer_context_set_processor(&db_writer_context, db_writer_process_adapter, NULL);
 		if (live && live_terminal_setup() == -1) {
 			ui_output_destroy(&live_output);
 			diagnostic_destroy(&diagnostic_events);
+			db_writer_context_destroy(&db_writer_context);
 			fprintf(stderr, "ntpgeo: cannot configure live terminal: %s\n", strerror(errno));
 			capture_close();
 			geoip_close();
@@ -3715,6 +3727,7 @@ run_capture(int live)
 		ui_output_destroy(&live_output);
 		diagnostic_flush(&diagnostic_events, stderr);
 		diagnostic_destroy(&diagnostic_events);
+		db_writer_context_destroy(&db_writer_context);
 		capture_close();
         geoip_close();
         db_close();
