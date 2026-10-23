@@ -3524,19 +3524,20 @@ finish_capture_state(int capture_failed, unsigned int timeout_ms)
 	}
 	/* The writer has joined; no worker can change this result after collection. */
 	result.final_flush_submitted = final_flush == 0;
-	result.database_worker_stopped = !db_thread_started;
-	result.database_drain_complete = drain_result == 0 && db_queue_count == 0 && !db_worker_busy;
-	result.database_cancelled = db_cancel_requested;
-	result.flush_successes = flush_successes;
+	struct db_writer_result writer_result = db_writer_queue.result;
+	result.database_worker_stopped = writer_result.worker_stopped && !db_thread_started;
+	result.database_drain_complete = drain_result == 0 && writer_result.drain_complete && db_queue_count == 0 && !db_worker_busy;
+	result.database_cancelled = writer_result.cancelled || db_cancel_requested;
+	result.flush_successes = writer_result.committed;
 	result.flush_attempts = flush_attempts;
 	result.flush_failures = flush_failures;
-	result.write_failures = db_write_failures;
-	result.lost_jobs = db_jobs_dropped;
-	result.lost_packets = db_packets_lost;
-	result.queue_rejections = db_queue_rejections;
-	result.payload_rejections = db_payload_rejections;
-	result.queue_highwater = (size_t)db_backlog_highwater;
-	result.payload_highwater = db_payload_highwater;
+	result.write_failures = writer_result.failed;
+	result.lost_jobs = writer_result.discarded;
+	result.lost_packets = writer_result.lost_packets;
+	result.queue_rejections = writer_result.queue_rejections;
+	result.payload_rejections = writer_result.payload_rejections;
+	result.queue_highwater = writer_result.queue_highwater;
+	result.payload_highwater = writer_result.payload_highwater;
 	result.flush_highwater_ms = db_flush_highwater_ms;
 	result.output_drops = live_output_drops;
 	result.source_record_limit = source_capacity.record_limit;
