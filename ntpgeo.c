@@ -468,13 +468,14 @@ live_frame_write(const struct live_frame *frame)
 /* Capture owns live state; workers only receive copies and publish snapshots. */
 static pthread_mutex_t state_lock = PTHREAD_MUTEX_INITIALIZER;
 static pthread_mutex_t analysis_lock = PTHREAD_MUTEX_INITIALIZER;
-static struct db_writer_queue db_writer_queue = {
-	.lock = PTHREAD_MUTEX_INITIALIZER,
-	.condition = PTHREAD_COND_INITIALIZER
+static struct db_writer_context db_writer_context = {
+	.queue.lock = PTHREAD_MUTEX_INITIALIZER,
+	.queue.condition = PTHREAD_COND_INITIALIZER,
+	.initialized = 1
 };
+#define db_writer_queue db_writer_context.queue
 static pthread_t analysis_thread;
 static int analysis_thread_started;
-static struct db_writer_context db_writer_context;
 static int db_write_job(struct flush_job *);
 
 static int
@@ -1275,7 +1276,7 @@ db_cancel_progress(void *arg)
 	(void)arg; return db_cancel_requested != 0;
 }
 
-static void *
+static void * __attribute__((unused))
 db_worker(void *arg)
 {
 	struct flush_job job;
@@ -3539,7 +3540,6 @@ run_capture(int live)
 		ui_output_init(&live_output);
 		ui_context_init(&ui_context);
 		diagnostic_init(&diagnostic_events);
-		db_writer_context_init(&db_writer_context);
 		db_writer_context_set_processor(&db_writer_context, db_writer_process_adapter, NULL);
 		if (live && live_terminal_setup() == -1) {
 			ui_output_destroy(&live_output);
@@ -3551,7 +3551,7 @@ run_capture(int live)
 			db_close();
 			return 1;
 		}
-	if (db_writer_start(&db_writer_queue, db_worker, NULL) != 0) {
+	if (db_writer_start(&db_writer_queue, db_writer_worker, &db_writer_context) != 0) {
 			fprintf(stderr, "ntpgeo: unable to start database worker\n");
 			live_terminal_restore(); capture_close(); geoip_close(); db_close();
 			return 1;
