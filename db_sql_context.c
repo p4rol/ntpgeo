@@ -10,6 +10,7 @@ db_sql_context_init(struct db_sql_context *context, sqlite3 *database,
 	context->database = database;
 	context->path = path;
 	context->readonly = readonly;
+	context->last_result = SQLITE_OK;
 }
 
 void
@@ -17,6 +18,7 @@ db_sql_context_reset_error(struct db_sql_context *context)
 {
 	if (context == NULL) return;
 	context->last_error = SQLITE_OK;
+	context->last_result = SQLITE_OK;
 }
 
 const char *

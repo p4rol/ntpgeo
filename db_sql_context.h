@@ -9,6 +9,7 @@ struct db_sql_context {
 	int transaction_active;
 	int readonly;
 	int last_error;
+	int last_result;
 };
 
 void db_sql_context_init(struct db_sql_context *, sqlite3 *, const char *path, int readonly);

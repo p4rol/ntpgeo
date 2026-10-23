@@ -9,9 +9,9 @@ main(void)
 {
 	struct db_sql_context context;
 	db_sql_context_init(&context, NULL, ":memory:", 1);
-	assert(context.database == NULL && context.readonly && context.transaction_active == 0);
+	assert(context.database == NULL && context.readonly && context.transaction_active == 0 && context.last_result == SQLITE_OK);
 	db_sql_context_reset_error(&context);
-	assert(context.last_error == SQLITE_OK);
+	assert(context.last_error == SQLITE_OK && context.last_result == SQLITE_OK);
 	assert(strcmp(db_sql_context_error(&context), "database is closed") == 0);
 	db_sql_context_init(&context, NULL, NULL, 0);
 	assert(strcmp(db_sql_context_error(&context), "database is closed") == 0);
