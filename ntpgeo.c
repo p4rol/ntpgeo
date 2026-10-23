@@ -170,6 +170,7 @@ struct live_source {
 #include "ui_output.h"
 #include "diagnostics.h"
 #include "capture_io.h"
+#include "ui_context.h"
 #include "db_writer.h"
 
 struct live_asn {
@@ -402,13 +403,16 @@ static int cached_asn_count;
 static time_t top_cache_time;
 static uint32_t stats_last_bpf_drop;
 static time_t stats_last_bpf_time;
-static int live_page = 1;
+static struct ui_context ui_context = {.page = 1};
+#define live_page ui_context.page
 static int live_tty_enabled;
 static int live_tty_saved;
 static struct termios live_tty_original;
 static int live_tty_flags_original;
 static int live_stdout_flags_original;
-static int live_help_visible, live_monochrome, live_escape_help;
+#define live_help_visible ui_context.help_visible
+#define live_monochrome ui_context.monochrome
+#define live_escape_help ui_context.escape_help
 static int live_redraw_requested;
 static uint64_t live_output_drops;
 static uint64_t rollover_events, accounting_rejection_events;
@@ -3589,6 +3593,7 @@ run_capture(int live)
 			return 1;
 		}
 		ui_output_init(&live_output);
+		ui_context_init(&ui_context);
 		diagnostic_init(&diagnostic_events);
 		if (live && live_terminal_setup() == -1) {
 			ui_output_destroy(&live_output);
