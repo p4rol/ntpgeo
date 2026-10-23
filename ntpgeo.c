@@ -1431,6 +1431,17 @@ db_shutdown(unsigned int timeout_ms)
 	}
 	pthread_mutex_unlock(&db_queue_lock);
 	pthread_join(db_thread, NULL); db_thread_started = 0;
+	db_writer_queue.result.worker_stopped = 1;
+	db_writer_queue.result.drain_complete = !cancelled && db_queue_count == 0;
+	db_writer_queue.result.cancelled = cancelled;
+	db_writer_queue.result.committed = flush_successes;
+	db_writer_queue.result.failed = db_write_failures;
+	db_writer_queue.result.discarded = db_jobs_dropped;
+	db_writer_queue.result.lost_packets = db_packets_lost;
+	db_writer_queue.result.queue_rejections = db_queue_rejections;
+	db_writer_queue.result.payload_rejections = db_payload_rejections;
+	db_writer_queue.result.queue_highwater = (size_t)db_backlog_highwater;
+	db_writer_queue.result.payload_highwater = db_payload_highwater;
 	return cancelled ? -1 : 0;
 }
 

@@ -32,6 +32,14 @@ void db_writer_job_destroy(struct flush_job *);
 int db_writer_queue_enqueue(struct db_writer_queue *, const struct flush_job *);
 int db_writer_queue_take(struct db_writer_queue *, struct flush_job *);
 
+
+struct db_writer_result {
+	int worker_stopped, drain_complete, cancelled;
+	uint64_t submitted, committed, failed, discarded;
+	uint64_t lost_packets, queue_rejections, payload_rejections;
+	size_t queue_highwater, payload_highwater;
+};
+
 struct db_writer_queue {
 	pthread_mutex_t lock;
 	pthread_cond_t condition;
@@ -41,13 +49,7 @@ struct db_writer_queue {
 	int worker_started, worker_exited, worker_busy;
 	atomic_int stop_requested, cancel_requested;
 	size_t queued_bytes, active_bytes, payload_highwater;
-};
-
-struct db_writer_result {
-	int worker_stopped, drain_complete, cancelled;
-	uint64_t submitted, committed, failed, discarded;
-	uint64_t lost_packets, queue_rejections, payload_rejections;
-	size_t queue_highwater, payload_highwater;
+	struct db_writer_result result;
 };
 
 struct db_writer_context {
