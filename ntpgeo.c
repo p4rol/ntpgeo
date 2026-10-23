@@ -1369,7 +1369,7 @@ db_shutdown(unsigned int timeout_ms)
 		}
 	}
 	pthread_mutex_unlock(&db_queue_lock);
-	pthread_join(db_thread, NULL); db_thread_started = 0;
+	db_writer_join(&db_writer_queue); db_thread_started = 0;
 	db_writer_queue.result.worker_stopped = 1;
 	db_writer_queue.result.drain_complete = !cancelled && db_queue_count == 0;
 	db_writer_queue.result.cancelled = cancelled;
@@ -3539,7 +3539,7 @@ run_capture(int live)
 			db_close();
 			return 1;
 		}
-		if (pthread_create(&db_thread, NULL, db_worker, NULL) != 0) {
+	if (db_writer_start(&db_writer_queue, db_worker, NULL) != 0) {
 			fprintf(stderr, "ntpgeo: unable to start database worker\n");
 			live_terminal_restore(); capture_close(); geoip_close(); db_close();
 			return 1;
