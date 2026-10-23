@@ -13,9 +13,16 @@ value(const char *sql)
 static void
 fresh(void)
 {
+	assert(db_writer_stop_and_reset(&db_writer_queue, 1000) == 0);
+	db_writer_context_destroy(&db_writer_context);
+	db_writer_context_init(&db_writer_context);
 	db_close(); strlcpy(db_path,":memory:",sizeof(db_path)); assert(db_open()==0);
 	db_history_tainted=db_cancel_requested=db_stop_requested=workers_stop=0;
 	db_worker_exited=db_worker_busy=db_thread_started=0;
+	db_writer_queue.worker_started = 0;
+	db_writer_queue.worker_exited = 0;
+	atomic_store(&db_writer_queue.stop_requested, 0);
+	atomic_store(&db_writer_queue.cancel_requested, 0);
 	db_queue_head=db_queue_tail=db_queue_count=0;
 	db_jobs_dropped=db_packets_lost=db_write_failures=flush_successes=0;
 }
@@ -215,18 +222,25 @@ test_source_transactions_retention_drain(void)
 	assert(purge_old()==0 && value("SELECT COUNT(*) FROM capture_source")==1);
 	assert(value("SELECT COUNT(*) FROM capture_session WHERE session_id='expired'")==0);
 	fresh();
-	for(uint64_t i=0;i<3;i++) { db_queue[i]=source_job("drain",now_minute()+i); db_queue_count++; }
-	db_queue[2].history.session_closed=1; db_queue[2].history.duration_us=40000000ULL;
-	db_queue[2].history.end_us=db_queue[2].history.start_us+40000000ULL;
-	db_queue_tail=3; db_writer_context_set_processor(&db_writer_context, db_writer_process_adapter, NULL); db_thread_started=1; assert(db_writer_start(&db_writer_queue, db_writer_worker, &db_writer_context)==0);
+	for(uint64_t i=0;i<3;i++) { struct flush_job drain = source_job("drain",now_minute()+i); if (i == 2) { drain.history.session_closed=1; drain.history.duration_us=40000000ULL; drain.history.end_us=drain.history.start_us+40000000ULL; } assert(db_writer_queue_enqueue(&db_writer_queue, &drain) == 0); }
+	db_writer_context_set_processor(&db_writer_context, db_writer_process_adapter, NULL); assert(db_writer_start(&db_writer_queue, db_writer_worker, &db_writer_context)==0);
 	assert(db_shutdown(1000)==0 && flush_successes==3 && db_queue_count==0);
 	assert(value("SELECT COUNT(*) FROM capture_source")==3 && value("SELECT SUM(client_requests) FROM capture_source")==15);
 	assert(value("SELECT closed FROM capture_session WHERE session_id='drain'")==1);
 	assert(value("SELECT complete FROM capture_minute WHERE minute=(SELECT MAX(minute) FROM capture_minute)")==0);
 	assert(value("SELECT source_coverage FROM capture_minute WHERE minute=(SELECT MAX(minute) FROM capture_minute)")==1);
-	fresh(); db_queue[0]=source_job("cancelled",now_minute()); db_queue_count=db_queue_tail=1; db_cancel_requested=1;
-	db_writer_context_set_processor(&db_writer_context, db_writer_process_adapter, NULL); db_thread_started=1; assert(db_writer_start(&db_writer_queue, db_writer_worker, &db_writer_context)==0);
-	assert(db_shutdown(1000)==0 && db_jobs_dropped==1 && db_packets_lost==5 && db_queue_count==0);
+	fresh(); struct flush_job cancelled = source_job("cancelled",now_minute());
+	db_writer_context_set_processor(&db_writer_context, db_writer_process_adapter, NULL); assert(db_writer_start(&db_writer_queue, db_writer_worker, &db_writer_context)==0);
+	pthread_mutex_lock(&db_queue_lock);
+	db_cancel_requested=1; assert(db_writer_queue_enqueue(&db_writer_queue, &cancelled) == 0);
+	pthread_mutex_unlock(&db_queue_lock);
+	struct db_writer_result cancellation_result;
+	int drain_rc = db_shutdown_with_result(1000, &cancellation_result);
+	if (drain_rc != 0 || cancellation_result.discarded != 1 || cancellation_result.lost_packets != 5 || db_queue_count != 0)
+		fprintf(stderr, "cancelled drain mismatch rc=%d jobs=%llu packets=%llu queue=%zu result_discarded=%llu result_lost=%llu\n", drain_rc,
+		    (unsigned long long)db_jobs_dropped, (unsigned long long)db_packets_lost, db_queue_count,
+		    (unsigned long long)cancellation_result.discarded, (unsigned long long)cancellation_result.lost_packets);
+	assert(drain_rc==0 && cancellation_result.discarded==1 && cancellation_result.lost_packets==5 && db_queue_count==0);
 	assert(value("SELECT COUNT(*) FROM capture_source")==0);
 }
 

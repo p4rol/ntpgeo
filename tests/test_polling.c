@@ -60,8 +60,7 @@ static void
 reset_case(void)
 {
 	live_source_dispose();
-	for (size_t i = 0; i < db_queue_count; i++) free(db_queue[(db_queue_head + i) % DB_QUEUE_CAPACITY].sources);
-	db_queue_count = db_queue_head = db_queue_tail = 0;
+	while (db_queue_count != 0) { struct flush_job job; assert(db_writer_queue_take(&db_writer_queue, &job) == 0); db_writer_job_destroy(&job); }
 	memset(mem, 0, sizeof(mem)); memset(live_mem, 0, sizeof(live_mem));
 	memset(mem_country_index, 0, sizeof(mem_country_index));
 	memset(live_country_index, 0, sizeof(live_country_index));

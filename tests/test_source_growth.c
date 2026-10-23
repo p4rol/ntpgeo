@@ -251,11 +251,7 @@ check_heap(void)
 static void
 clear_jobs(void)
 {
-	for (size_t i = 0; i < db_queue_count; i++) {
-		struct flush_job *job = &db_queue[(db_queue_head + i) % DB_QUEUE_CAPACITY];
-		free(job->sources); free(job->persist_rows); free(job->groups); memset(job, 0, sizeof(*job));
-	}
-	db_queue_count = db_queue_head = db_queue_tail = 0;
+	while (db_queue_count != 0) { struct flush_job job; assert(db_writer_queue_take(&db_writer_queue, &job) == 0); db_writer_job_destroy(&job); }
 	db_queue_bytes = db_active_bytes = 0;
 }
 

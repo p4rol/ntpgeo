@@ -477,13 +477,8 @@ static struct db_writer_context db_writer_context = {
 static pthread_t analysis_thread;
 static int analysis_thread_started;
 static int db_write_job(struct flush_job *);
+static int db_cancel_progress(void *);
 
-static int
-db_writer_process_adapter(void *context, struct flush_job *job)
-{
-	(void)context;
-	return db_write_job(job);
-}
 static atomic_int workers_stop;
 #define db_queue_lock db_writer_queue.lock
 #define db_queue_cond db_writer_queue.condition
@@ -539,6 +534,35 @@ static struct history_protocol history_delta;
 static struct history_totals history_baseline;
 static struct history_period history_current;
 static uint64_t history_start_mono, history_start_real, history_errors;
+
+static int
+db_writer_process_adapter(void *context, struct flush_job *job)
+{
+	struct timespec start, end;
+	(void)context;
+	clock_gettime(CLOCK_MONOTONIC, &start);
+	sqlite3_busy_timeout(db, 100);
+	sqlite3_progress_handler(db, 1000, db_cancel_progress, NULL);
+	int result = db_write_job(job);
+	sqlite3_progress_handler(db, 0, NULL, NULL);
+	clock_gettime(CLOCK_MONOTONIC, &end);
+	pthread_mutex_lock(&db_queue_lock);
+	db_last_flush_ms = (uint64_t)((end.tv_sec - start.tv_sec) * 1000 +
+	    (end.tv_nsec - start.tv_nsec) / 1000000);
+	if (db_last_flush_ms > db_flush_highwater_ms) db_flush_highwater_ms = db_last_flush_ms;
+	if (result == -1) {
+		flush_failures++;
+		db_write_failures++; db_jobs_dropped++; db_packets_lost += job->packets;
+		db_history_tainted = 1;
+	} else {
+		flush_successes++;
+	}
+	pthread_mutex_unlock(&db_queue_lock);
+	if (result == -1)
+		diagnostic_emit(&diagnostic_events, "ntpgeo: asynchronous flush failed minute=%llu",
+		(unsigned long long)job->minute);
+	return result;
+}
 static int history_active, history_closing, history_shutdown, db_readonly;
 
 static uint64_t
@@ -1276,87 +1300,14 @@ db_cancel_progress(void *arg)
 	(void)arg; return db_cancel_requested != 0;
 }
 
-static void * __attribute__((unused))
-db_worker(void *arg)
-{
-	struct flush_job job;
-	(void)arg;
-	uint64_t next_purge = monotonic_ns() + 3600000000000ULL;
-	sqlite3_busy_timeout(db, 100);
-	sqlite3_progress_handler(db, 1000, db_cancel_progress, NULL);
-	for (;;) {
-		struct timespec start, end;
-		pthread_mutex_lock(&db_queue_lock);
-		while (db_queue_count == 0 && !db_stop_requested && !db_cancel_requested) {
-			/* Relative sleep avoids a wall-clock rollback delaying idle retention. */
-			pthread_mutex_unlock(&db_queue_lock); sqlite3_sleep(100); pthread_mutex_lock(&db_queue_lock);
-			if(monotonic_ns()>=next_purge) break;
-		}
-		if (db_cancel_requested) {
-			while(db_queue_count) {
-				struct flush_job *lost=&db_queue[db_queue_head];
-				db_jobs_dropped++; db_packets_lost+=lost->packets;
-				if (db_queue_bytes >= lost->payload_bytes) db_queue_bytes -= lost->payload_bytes;
-				db_writer_job_destroy(lost);
-				db_queue_head=(db_queue_head+1)%DB_QUEUE_CAPACITY; db_queue_count--;
-			}
-			pthread_mutex_unlock(&db_queue_lock);
-			break;
-		}
-		if(db_queue_count==0 && db_stop_requested) { pthread_mutex_unlock(&db_queue_lock); break; }
-		if(db_queue_count==0) {
-			pthread_mutex_unlock(&db_queue_lock);
-			if(purge_old()==-1) fprintf(stderr,"ntpgeo: scheduled retention failed\n");
-			else { pthread_mutex_lock(&db_queue_lock); db_retention_runs++; pthread_mutex_unlock(&db_queue_lock); }
-			next_purge=monotonic_ns()+3600000000000ULL; continue;
-		}
-		if (db_writer_queue_take(&db_writer_queue, &job) == -1) {
-			pthread_mutex_unlock(&db_queue_lock);
-			continue;
-		}
-		pthread_cond_broadcast(&db_queue_cond);
-		pthread_mutex_unlock(&db_queue_lock);
-		clock_gettime(CLOCK_MONOTONIC, &start);
-		if (db_write_job(&job) == -1) {
-			pthread_mutex_lock(&db_queue_lock);
-			flush_failures++;
-			db_write_failures++; db_jobs_dropped++; db_packets_lost+=job.packets; db_history_tainted=1;
-			pthread_mutex_unlock(&db_queue_lock);
-			diagnostic_emit(&diagnostic_events, "ntpgeo: asynchronous flush failed minute=%llu",
-			    (unsigned long long)job.minute);
-		} else {
-			pthread_mutex_lock(&db_queue_lock);
-			flush_successes++;
-			pthread_mutex_unlock(&db_queue_lock);
-		}
-		clock_gettime(CLOCK_MONOTONIC, &end);
-		size_t job_bytes = job.payload_bytes;
-		db_writer_job_destroy(&job);
-		pthread_mutex_lock(&db_queue_lock);
-		db_last_flush_ms = (uint64_t)((end.tv_sec - start.tv_sec) * 1000 +
-		    (end.tv_nsec - start.tv_nsec) / 1000000);
-		db_worker_busy = 0;
-		if (db_active_bytes >= job_bytes) db_active_bytes -= job_bytes;
-		if(db_last_flush_ms>db_flush_highwater_ms) db_flush_highwater_ms=db_last_flush_ms;
-		pthread_cond_broadcast(&db_queue_cond);
-		pthread_mutex_unlock(&db_queue_lock);
-		if(monotonic_ns()>=next_purge && !db_stop_requested && !db_cancel_requested) {
-			if(purge_old()==-1) fprintf(stderr,"ntpgeo: scheduled retention failed\n");
-			else { pthread_mutex_lock(&db_queue_lock); db_retention_runs++; pthread_mutex_unlock(&db_queue_lock); }
-			next_purge=monotonic_ns()+3600000000000ULL;
-		}
-	}
-	sqlite3_progress_handler(db,0,NULL,NULL);
-	pthread_mutex_lock(&db_queue_lock); db_worker_exited=1; db_worker_busy=0;
-	pthread_cond_broadcast(&db_queue_cond); pthread_mutex_unlock(&db_queue_lock);
-	return NULL;
-}
-
 static int
-db_shutdown(unsigned int timeout_ms)
+db_shutdown_with_result(unsigned int timeout_ms, struct db_writer_result *result)
 {
 	workers_request_stop();
-	if (!db_thread_started) return 0;
+	if (!db_thread_started && !db_writer_queue.worker_started) {
+		if (result != NULL) *result = db_writer_queue.result;
+		return 0;
+	}
 	uint64_t deadline=monotonic_ns()+(uint64_t)timeout_ms*1000000ULL;
 	pthread_mutex_lock(&db_queue_lock);
 	while (!db_worker_exited && monotonic_ns()<deadline) {
@@ -1380,6 +1331,8 @@ db_shutdown(unsigned int timeout_ms)
 	}
 	pthread_mutex_unlock(&db_queue_lock);
 	db_writer_join(&db_writer_queue); db_thread_started = 0;
+	db_jobs_dropped = db_writer_queue.result.discarded;
+	db_packets_lost = db_writer_queue.result.lost_packets;
 	db_writer_queue.result.worker_stopped = 1;
 	db_writer_queue.result.drain_complete = !cancelled && db_queue_count == 0;
 	db_writer_queue.result.cancelled = cancelled;
@@ -1391,7 +1344,14 @@ db_shutdown(unsigned int timeout_ms)
 	db_writer_queue.result.payload_rejections = db_payload_rejections;
 	db_writer_queue.result.queue_highwater = (size_t)db_backlog_highwater;
 	db_writer_queue.result.payload_highwater = db_payload_highwater;
+	if (result != NULL) *result = db_writer_queue.result;
 	return cancelled ? -1 : 0;
+}
+
+static int
+db_shutdown(unsigned int timeout_ms)
+{
+	return db_shutdown_with_result(timeout_ms, NULL);
 }
 
 static int

@@ -20,9 +20,16 @@ scalar(const char *sql)
 static void
 reset_db(void)
 {
+	assert(db_writer_stop_and_reset(&db_writer_queue, 1000) == 0);
+	db_writer_context_destroy(&db_writer_context);
+	db_writer_context_init(&db_writer_context);
 	db_close(); strlcpy(db_path,":memory:",sizeof(db_path)); assert(db_open()==0);
 	workers_stop=db_cancel_requested=db_stop_requested=db_history_tainted=0;
 	db_worker_exited=db_worker_busy=db_thread_started=0;
+	db_writer_queue.worker_started = 0;
+	db_writer_queue.worker_exited = 0;
+	atomic_store(&db_writer_queue.stop_requested, 0);
+	atomic_store(&db_writer_queue.cancel_requested, 0);
 	db_queue_head=db_queue_tail=db_queue_count=0;
 	db_queue_bytes=db_active_bytes=db_payload_highwater=0;
 	db_jobs_dropped=db_packets_lost=db_write_failures=db_queue_rejections=0;
@@ -122,8 +129,7 @@ test_live_deltas(void)
 		packets_seen++; packets_accounted++; ntp_requests++; ntp_data++;
 		assert(history_record("US",100,AF_INET,PACKET_DATA,4,3)==0);
 		assert(enqueue_flush(0)==0 && mem[0].total==0 && history_group_count==0);
-		struct flush_job job=db_queue[db_queue_head];
-		db_queue_head=(db_queue_head+1)%DB_QUEUE_CAPACITY; db_queue_count--;
+		struct flush_job job; assert(db_writer_queue_take(&db_writer_queue, &job) == 0);
 		assert(job.history.protocol.requests==1 && job.history.totals.accounted==1 && job.group_count==1);
 		assert(db_write_job(&job)==0); release_job(&job);
 	}
@@ -135,7 +141,7 @@ test_live_deltas(void)
 	assert(enqueue_flush(0)==-1 && mem[0].total==3 && history_delta.requests==1 && history_group_count==1);
 	db_queue_count=0; history_shutdown=1;
 	assert(enqueue_flush(1)==0);
-	struct flush_job final=db_queue[db_queue_head]; db_queue_count=0;
+	struct flush_job final; assert(db_writer_queue_take(&db_writer_queue, &final) == 0);
 	assert(final.history.errors!=0 && final.history.closed && final.history.session_closed);
 	assert(db_write_job(&final)==0); release_job(&final);
 	assert(scalar("SELECT closed FROM capture_session")==1 && scalar("SELECT complete FROM capture_minute")==0);
@@ -234,8 +240,15 @@ test_population_filters(void)
 static void
 start_worker(void)
 {
+	static unsigned int attempt;
 	db_writer_context_set_processor(&db_writer_context, db_writer_process_adapter, NULL);
-	db_thread_started=1; assert(db_writer_start(&db_writer_queue, db_writer_worker, &db_writer_context)==0);
+	attempt++;
+	if (db_writer_start(&db_writer_queue, db_writer_worker, &db_writer_context) != 0) {
+		fprintf(stderr, "writer start failed: attempt=%u errno=%d started=%d exited=%d count=%zu busy=%d stop=%d cancel=%d lifecycle=%d\n", attempt, errno,
+		    db_writer_queue.worker_started, db_writer_queue.worker_exited, db_writer_queue.count,
+		    db_writer_queue.worker_busy, atomic_load(&db_writer_queue.stop_requested), atomic_load(&db_writer_queue.cancel_requested), db_writer_queue.lifecycle);
+		assert(0);
+	}
 }
 
 static void
@@ -243,8 +256,7 @@ push_job(struct flush_job job)
 {
 	if (job.payload_bytes == 0) job.payload_bytes = sizeof(job);
 	pthread_mutex_lock(&db_queue_lock);
-	db_queue[db_queue_tail]=job; db_queue_tail=(db_queue_tail+1)%DB_QUEUE_CAPACITY; db_queue_count++;
-	db_queue_bytes += job.payload_bytes;
+	assert(db_writer_queue_enqueue(&db_writer_queue, &job) == 0);
 	pthread_cond_broadcast(&db_queue_cond); pthread_mutex_unlock(&db_queue_lock);
 }
 
@@ -258,9 +270,7 @@ test_source_tracking_taint(void)
 		else source_capacity.limit_rejections = 1;
 		for (int periodic = 0; periodic < 2; periodic++) {
 			assert(enqueue_flush(periodic) == 0);
-			struct flush_job job = db_queue[db_queue_head];
-			db_queue_head = (db_queue_head + 1) % DB_QUEUE_CAPACITY;
-			db_queue_count--; db_queue_bytes -= job.payload_bytes;
+			struct flush_job job; assert(db_writer_queue_take(&db_writer_queue, &job) == 0);
 			assert(job.history.errors & HISTORY_ERROR_SOURCE_TRACKING);
 			assert(db_write_job(&job) == 0);
 			release_job(&job);

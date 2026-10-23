@@ -572,8 +572,8 @@ commit_snapshot(const struct reference *ref, unsigned int cache_kib)
 	history_shutdown = 1; db_stop_requested = 0;
 	uint64_t began = wall_ns();
 	assert(enqueue_flush(1) == 0 && db_queue_count == 1);
-	struct flush_job job = db_queue[db_queue_head];
-	db_queue_count = 0; db_queue_head = db_queue_tail = 0;
+	struct flush_job job;
+	assert(db_writer_queue_take(&db_writer_queue, &job) == 0);
 	uint64_t copied = wall_ns();
 	assert(job.source_count == ref->population && job.packets == ref->data);
 	static const int status[] = {SQLITE_DBSTATUS_CACHE_SPILL, SQLITE_DBSTATUS_CACHE_MISS, SQLITE_DBSTATUS_CACHE_WRITE};

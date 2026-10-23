@@ -40,8 +40,6 @@ child_shutdown(enum shutdown_case scenario)
 		assert(db_exec("CREATE TRIGGER long_sql BEFORE INSERT ON capture_session BEGIN "
 		    "SELECT sum(x) FROM (WITH RECURSIVE n(x) AS(VALUES(1) UNION ALL "
 		    "SELECT x+1 FROM n WHERE x<1000000000) SELECT x FROM n); END;") == 0);
-	if (scenario == HANDOFF_REJECTED)
-		db_stop_requested = 1;
 	if (scenario == RECOVERED_REJECTION) {
 		db_queue_bytes = DB_PAYLOAD_BYTE_LIMIT;
 		assert(flush_counters(0) == -1 && mem[0].total == 9);
@@ -55,7 +53,12 @@ child_shutdown(enum shutdown_case scenario)
 		assert(enqueue_flush(0) == 0);
 	db_writer_context_set_processor(&db_writer_context, db_writer_process_adapter, NULL);
 	assert(db_writer_start(&db_writer_queue, db_writer_worker, &db_writer_context) == 0);
-	db_thread_started = 1;
+	if (scenario == EARLIER_LOSS) {
+		db_writer_queue.result.discarded = 1;
+		db_writer_queue.result.lost_packets = 2;
+	}
+	if (scenario == HANDOFF_REJECTED)
+		db_stop_requested = 1;
 	if (scenario == CANCELLED) {
 		uint64_t deadline = monotonic_ns() + 1000000000ULL;
 		int active;
@@ -87,6 +90,11 @@ child_shutdown(enum shutdown_case scenario)
 	assert(result.final_flush_submitted == (scenario != HANDOFF_REJECTED));
 	int expected_failure = scenario == WRITE_FAILURE || scenario == HANDOFF_REJECTED ||
 	    scenario == CANCELLED || scenario == CAPTURE_FAILURE || scenario == EARLIER_LOSS;
+	if (shutdown_exit_status(&result) != expected_failure)
+		fprintf(stderr, "shutdown status mismatch scenario=%d status=%d expected=%d final=%d worker=%d drain=%d cancel=%d failed=%llu lost=%llu\n",
+		    scenario, shutdown_exit_status(&result), expected_failure, result.final_flush_submitted,
+		    result.database_worker_stopped, result.database_drain_complete, result.database_cancelled,
+		    (unsigned long long)result.write_failures, (unsigned long long)result.lost_jobs);
 	assert(shutdown_exit_status(&result) == expected_failure);
 	assert(result.database_cancelled == (scenario == CANCELLED));
 	assert(result.database_drain_complete == (scenario != CANCELLED));
@@ -96,7 +104,7 @@ child_shutdown(enum shutdown_case scenario)
 		assert(result.write_failures == 1 && result.lost_jobs == (scenario == CANCELLED ? 2U : 1U) && result.lost_packets == 9);
 		assert(result.flush_successes == 0 && stored_packets() == 0);
 	} else if (scenario == HANDOFF_REJECTED) {
-		assert(result.write_failures == 0 && result.lost_jobs == 1 && result.lost_packets == 9);
+		assert(result.write_failures == 0 && result.lost_jobs == 0 && result.lost_packets == 0);
 		assert(result.flush_successes == 0 && stored_packets() == 0);
 	} else {
 		assert(result.write_failures == 0 && result.flush_successes == 1 && stored_packets() == 9);

@@ -23,7 +23,7 @@ main(void)
 	atomic_store(&context.queue.stop_requested, 1);
 	pthread_cond_broadcast(&context.queue.condition);
 	assert(db_writer_join(&context.queue) == 0 && context.queue.worker_exited);
-	assert(context.result.worker_stopped == 1);
+	assert(context.queue.result.worker_stopped == 1);
 	db_writer_context_destroy(&context);
 	db_writer_context_destroy(&context);
 	puts("database writer context tests passed: initialization, processor contract, empty result, idempotent destruction");

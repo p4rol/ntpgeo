@@ -40,6 +40,11 @@ struct db_writer_result {
 	size_t queue_highwater, payload_highwater;
 };
 
+enum db_writer_lifecycle {
+	DB_WRITER_NEW, DB_WRITER_RUNNING, DB_WRITER_STOP_REQUESTED,
+	DB_WRITER_CANCEL_REQUESTED, DB_WRITER_EXITED, DB_WRITER_JOINED, DB_WRITER_RESET
+};
+
 typedef int (*db_writer_process_fn)(void *, struct flush_job *);
 
 struct db_writer_queue {
@@ -52,6 +57,7 @@ struct db_writer_queue {
 	atomic_int stop_requested, cancel_requested;
 	size_t queued_bytes, active_bytes, payload_highwater;
 	struct db_writer_result result;
+	enum db_writer_lifecycle lifecycle;
 };
 
 struct db_writer_context {
@@ -60,6 +66,8 @@ struct db_writer_context {
 	db_writer_process_fn process;
 	void *process_context;
 	int initialized;
+	enum db_writer_lifecycle lifecycle;
+	int last_error;
 };
 
 void db_writer_context_init(struct db_writer_context *);
@@ -69,6 +77,8 @@ struct db_writer_result db_writer_context_result(const struct db_writer_context 
 int db_writer_start(struct db_writer_queue *, void *(*)(void *), void *);
 int db_writer_join(struct db_writer_queue *);
 void *db_writer_worker(void *);
+int db_writer_reset(struct db_writer_queue *);
+int db_writer_stop_and_reset(struct db_writer_queue *, unsigned int timeout_ms);
 
 
 #endif
