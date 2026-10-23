@@ -90,6 +90,7 @@ child_shutdown(enum shutdown_case scenario)
 	assert(result.database_cancelled == (scenario == CANCELLED));
 	assert(result.database_drain_complete == (scenario != CANCELLED));
 	assert(result.capture_failed == (scenario == CAPTURE_FAILURE));
+	diagnostic_flush(&diagnostic_events, stderr);
 	if (scenario == WRITE_FAILURE || scenario == CANCELLED) {
 		assert(result.write_failures == 1 && result.lost_jobs == (scenario == CANCELLED ? 2U : 1U) && result.lost_packets == 9);
 		assert(result.flush_successes == 0 && stored_packets() == 0);
