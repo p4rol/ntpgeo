@@ -178,6 +178,7 @@ struct live_source {
 #include "ui_output.h"
 #include "diagnostics.h"
 #include "capture_io.h"
+#include "db_writer.h"
 
 struct live_asn {
 	uint32_t asn;
@@ -202,20 +203,6 @@ struct asn_index_entry {
 	uint32_t asn;
 	size_t index;
 	unsigned char used;
-};
-
-struct flush_job {
-	uint64_t minute;
-	struct mem_country countries[NCOUNTRY];
-	uint64_t packets;
-	struct live_source *sources;
-	struct source_persist_row *persist_rows;
-	size_t source_count;
-	int persist_sources;
-	struct history_period history;
-	struct history_group *groups;
-	size_t group_count;
-	size_t payload_bytes;
 };
 
 #include "analysis_snapshot.h"
