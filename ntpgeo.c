@@ -102,7 +102,6 @@
 #define DEFAULT_BPF_BUFFER (16U * 1024U * 1024U)
 #define TOP_CACHE_REFRESH 10
 #define HIST_BINS POLL_BINS
-#define DB_QUEUE_CAPACITY 32
 #define DB_PAYLOAD_BYTE_LIMIT (256U * 1024U * 1024U)
 #define ANALYSIS_INTERVAL 1
 #define CAPTURE_READ_TIMEOUT_MS 100
@@ -537,16 +536,27 @@ live_frame_write(const struct live_frame *frame)
 /* Capture owns live state; workers only receive copies and publish snapshots. */
 static pthread_mutex_t state_lock = PTHREAD_MUTEX_INITIALIZER;
 static pthread_mutex_t analysis_lock = PTHREAD_MUTEX_INITIALIZER;
-static pthread_mutex_t db_queue_lock = PTHREAD_MUTEX_INITIALIZER;
-static pthread_cond_t db_queue_cond = PTHREAD_COND_INITIALIZER;
-static struct flush_job db_queue[DB_QUEUE_CAPACITY];
-static size_t db_queue_head, db_queue_tail, db_queue_count;
-static pthread_t db_thread, analysis_thread;
-static int db_thread_started, analysis_thread_started;
+static struct db_writer_queue db_writer_queue = {
+	.lock = PTHREAD_MUTEX_INITIALIZER,
+	.condition = PTHREAD_COND_INITIALIZER
+};
+static pthread_t analysis_thread;
+static int analysis_thread_started;
 static atomic_int workers_stop;
-static atomic_int db_cancel_requested;
-static atomic_int db_stop_requested;
-static int db_worker_exited;
+#define db_queue_lock db_writer_queue.lock
+#define db_queue_cond db_writer_queue.condition
+#define db_queue db_writer_queue.jobs
+#define db_queue_head db_writer_queue.head
+#define db_queue_tail db_writer_queue.tail
+#define db_queue_count db_writer_queue.count
+#define db_thread db_writer_queue.worker
+#define db_thread_started db_writer_queue.worker_started
+#define db_worker_exited db_writer_queue.worker_exited
+#define db_worker_busy db_writer_queue.worker_busy
+#define db_cancel_requested db_writer_queue.cancel_requested
+#define db_stop_requested db_writer_queue.stop_requested
+#define db_queue_bytes db_writer_queue.queued_bytes
+#define db_active_bytes db_writer_queue.active_bytes
 static struct analysis_result *published_analysis;
 
 static struct analysis_result *
@@ -571,9 +581,8 @@ analysis_result_release(struct analysis_result *result)
 	free(result->sources); free(result->asns); free(result);
 }
 static uint64_t db_backlog_highwater, db_jobs_dropped, db_last_flush_ms;
-static int db_worker_busy;
 static uint64_t db_flush_highwater_ms, db_queue_rejections, db_packets_lost;
-static size_t db_queue_bytes, db_active_bytes, db_payload_highwater;
+static size_t db_payload_highwater;
 static uint64_t db_payload_rejections;
 static uint64_t db_write_failures, db_retention_runs;
 static atomic_int db_history_tainted;

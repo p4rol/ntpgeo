@@ -3,6 +3,10 @@
 
 #include <stddef.h>
 #include <stdint.h>
+#include <pthread.h>
+#include <stdatomic.h>
+
+#define DB_QUEUE_CAPACITY 32
 
 /* A database job owns every pointer below until completion/destruction. */
 struct flush_job {
@@ -18,5 +22,19 @@ struct flush_job {
 	size_t group_count;
 	size_t payload_bytes;
 };
+
+void db_writer_job_destroy(struct flush_job *);
+
+struct db_writer_queue {
+	pthread_mutex_t lock;
+	pthread_cond_t condition;
+	struct flush_job jobs[DB_QUEUE_CAPACITY];
+	size_t head, tail, count;
+	pthread_t worker;
+	int worker_started, worker_exited, worker_busy;
+	atomic_int stop_requested, cancel_requested;
+	size_t queued_bytes, active_bytes, payload_highwater;
+};
+
 
 #endif
