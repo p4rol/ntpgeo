@@ -53,7 +53,8 @@ child_shutdown(enum shutdown_case scenario)
 	}
 	if (scenario == CANCELLED)
 		assert(enqueue_flush(0) == 0);
-	assert(pthread_create(&db_thread, NULL, db_worker, NULL) == 0);
+	db_writer_context_set_processor(&db_writer_context, db_writer_process_adapter, NULL);
+	assert(db_writer_start(&db_writer_queue, db_writer_worker, &db_writer_context) == 0);
 	db_thread_started = 1;
 	if (scenario == CANCELLED) {
 		uint64_t deadline = monotonic_ns() + 1000000000ULL;

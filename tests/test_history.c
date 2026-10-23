@@ -234,7 +234,8 @@ test_population_filters(void)
 static void
 start_worker(void)
 {
-	db_thread_started=1; assert(pthread_create(&db_thread,NULL,db_worker,NULL)==0);
+	db_writer_context_set_processor(&db_writer_context, db_writer_process_adapter, NULL);
+	db_thread_started=1; assert(db_writer_start(&db_writer_queue, db_writer_worker, &db_writer_context)==0);
 }
 
 static void

@@ -218,14 +218,14 @@ test_source_transactions_retention_drain(void)
 	for(uint64_t i=0;i<3;i++) { db_queue[i]=source_job("drain",now_minute()+i); db_queue_count++; }
 	db_queue[2].history.session_closed=1; db_queue[2].history.duration_us=40000000ULL;
 	db_queue[2].history.end_us=db_queue[2].history.start_us+40000000ULL;
-	db_queue_tail=3; db_thread_started=1; assert(pthread_create(&db_thread,NULL,db_worker,NULL)==0);
+	db_queue_tail=3; db_writer_context_set_processor(&db_writer_context, db_writer_process_adapter, NULL); db_thread_started=1; assert(db_writer_start(&db_writer_queue, db_writer_worker, &db_writer_context)==0);
 	assert(db_shutdown(1000)==0 && flush_successes==3 && db_queue_count==0);
 	assert(value("SELECT COUNT(*) FROM capture_source")==3 && value("SELECT SUM(client_requests) FROM capture_source")==15);
 	assert(value("SELECT closed FROM capture_session WHERE session_id='drain'")==1);
 	assert(value("SELECT complete FROM capture_minute WHERE minute=(SELECT MAX(minute) FROM capture_minute)")==0);
 	assert(value("SELECT source_coverage FROM capture_minute WHERE minute=(SELECT MAX(minute) FROM capture_minute)")==1);
 	fresh(); db_queue[0]=source_job("cancelled",now_minute()); db_queue_count=db_queue_tail=1; db_cancel_requested=1;
-	db_thread_started=1; assert(pthread_create(&db_thread,NULL,db_worker,NULL)==0);
+	db_writer_context_set_processor(&db_writer_context, db_writer_process_adapter, NULL); db_thread_started=1; assert(db_writer_start(&db_writer_queue, db_writer_worker, &db_writer_context)==0);
 	assert(db_shutdown(1000)==0 && db_jobs_dropped==1 && db_packets_lost==5 && db_queue_count==0);
 	assert(value("SELECT COUNT(*) FROM capture_source")==0);
 }
