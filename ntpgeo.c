@@ -220,6 +220,14 @@ struct flush_job {
 
 #include "analysis_snapshot.h"
 
+/* Legacy white-box fixtures own their un-published heap snapshots directly. */
+static void __attribute__((unused))
+analysis_result_free(struct analysis_result *result)
+{
+	if (result == NULL) return;
+	free(result->sources); free(result->asns); free(result);
+}
+
 struct asn_range {
 	int family;
 	unsigned char start[16];
@@ -557,13 +565,23 @@ static struct analysis_result *published_analysis;
 static struct analysis_result *
 analysis_result_acquire(void)
 {
-	struct analysis_result *r;
+	struct analysis_result *result;
 	pthread_mutex_lock(&analysis_lock);
-	r = published_analysis;
-	if (r != NULL && r->heap_owned)
-		atomic_fetch_add(&r->references, 1);
+	result = published_analysis;
+	if (result != NULL && result->heap_owned)
+		atomic_fetch_add(&result->references, 1);
 	pthread_mutex_unlock(&analysis_lock);
-	return r;
+	return result;
+}
+
+static void
+analysis_result_release(struct analysis_result *result)
+{
+	unsigned references;
+	if (result == NULL || !result->heap_owned) return;
+	references = atomic_load(&result->references);
+	if (references == 0 || atomic_fetch_sub(&result->references, 1) != 1) return;
+	free(result->sources); free(result->asns); free(result);
 }
 static uint64_t db_backlog_highwater, db_jobs_dropped, db_last_flush_ms;
 static int db_worker_busy;
@@ -601,31 +619,6 @@ capture_uptime(void)
 {
 	return capture_start_ns ? (double)(monotonic_ns() - capture_start_ns) /
 	    1000000000.0 : 0.0;
-}
-
-static void
-analysis_result_release(struct analysis_result *r)
-{
-	unsigned refs;
-	if (r == NULL)
-		return;
-	if (!r->heap_owned)
-		return;
-	refs = atomic_load(&r->references);
-	if (refs == 0)
-		return;
-	if (atomic_fetch_sub(&r->references, 1) != 1)
-		return;
-	free(r->sources);
-	free(r->asns);
-	free(r);
-}
-
-static void __attribute__((unused))
-analysis_result_free(struct analysis_result *r)
-{
-	if (r == NULL) return;
-	free(r->sources); free(r->asns); free(r);
 }
 
 static void

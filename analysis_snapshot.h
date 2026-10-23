@@ -2,6 +2,7 @@
 #define NTPGEO_ANALYSIS_SNAPSHOT_H
 
 #include "source_capacity.h"
+#include <pthread.h>
 
 struct analysis_result {
 	atomic_uint references;
@@ -42,5 +43,13 @@ analysis_sources_complete(const struct analysis_result *snapshot)
 	return source_tracking_complete(snapshot->source_tracking_alloc_failures,
 	    snapshot->source_limit_rejections);
 }
+
+struct analysis_publication {
+	pthread_mutex_t *lock;
+	struct analysis_result **published;
+};
+
+struct analysis_result *analysis_snapshot_acquire(struct analysis_publication *);
+void analysis_snapshot_release(struct analysis_result *);
 
 #endif
