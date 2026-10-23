@@ -5,8 +5,16 @@
 #include <stdint.h>
 #include <pthread.h>
 #include <stdatomic.h>
+#include "historical_stats.h"
 
 #define DB_QUEUE_CAPACITY 32
+#ifndef NCOUNTRY
+#define NCOUNTRY 256
+#endif
+
+struct mem_country { char code[8]; uint64_t v4, v6, total; };
+struct live_source;
+struct source_persist_row;
 
 /* A database job owns every pointer below until completion/destruction. */
 struct flush_job {
