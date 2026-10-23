@@ -1,0 +1,53 @@
+#!/bin/sh
+set -eu
+
+root=$(pwd)
+targets=$(make -V APPLICATION_TESTS)
+headers=$(make -V APPLICATION_HEADERS)
+objects=$(make -V APPLICATION_OBJECTS)
+[ -n "$targets" ] && [ -n "$headers" ]
+tmpdir=$(mktemp -d "${TMPDIR:-/tmp}/ntpgeo-dependencies.XXXXXXXX")
+trap 'rm -rf "$tmpdir"' 0
+trap 'exit 129' HUP
+trap 'exit 130' INT
+trap 'exit 143' TERM
+mkdir "$tmpdir/tests"
+
+# Use empty, timestamped placeholders: the real Makefile is evaluated, but no
+# source is compiled and the repository's files or binaries are never touched.
+cd "$tmpdir"
+touch -t 200001010000 ntpgeo.c $headers
+for object in $objects; do
+	touch -t 200001010000 "${object%.o}.c"
+	touch -t 200101010000 "$object"
+done
+for target in $targets; do
+	touch -t 200001010000 "$target.c"
+	touch -t 200101010000 "$target"
+done
+touch -t 200101010000 ntpgeo.o
+env MAKEFLAGS= make -f "$root/Makefile" -n ntpgeo.o $targets >baseline.log
+if grep -q -e ' -o tests/' -e ' -c ntpgeo.c' baseline.log; then
+	cat baseline.log >&2
+	printf 'Unchanged application unexpectedly needs rebuilding\n' >&2
+	exit 1
+fi
+
+for header in source_persist.h source_capacity.h analysis_snapshot.h shutdown_report.h shutdown_result.h; do
+	touch -t 200201010000 "$header"
+	env MAKEFLAGS= make -f "$root/Makefile" -n ntpgeo.o $targets >changed.log
+	if ! grep -q ' -c ntpgeo.c' changed.log; then
+		cat changed.log >&2
+		printf 'Header %s did not invalidate ntpgeo.o\n' "$header" >&2
+		exit 1
+	fi
+	for target in $targets; do
+		if ! grep -F -q -- " -o $target $target.c" changed.log; then
+			cat changed.log >&2
+			printf 'Header %s did not invalidate %s\n' "$header" "$target" >&2
+			exit 1
+		fi
+	done
+	touch -t 200001010000 "$header"
+done
+printf 'build dependency tests passed: five contracts invalidate application and integration tests\n'

@@ -11,6 +11,8 @@ struct ui_health_view {
 	uint64_t invalid, truncated, requests, accounted, accounting_failed, rejected_parse, capture_truncated, ignored, ipv6_data;
 	uint64_t backlog, flush_ms, dropped, queue_peak, duration_peak, lost_packets, rejected, commits_ok, commits_failed;
 	uint64_t source_failures, asn_unknown, asn_failures, asn_malformed, asn_unrouted;
+	size_t source_limit;
+	uint64_t source_rejections;
 	uint64_t gaps[8], phase4_gaps[5], bpf_recv, bpf_drop, bpf_delta;
 	uint64_t blocks, index_bytes, retired_bytes, growth_backlog, growth_units, callback_units;
 	uint64_t growth_last_ns, growth_max_ns, release_last_ns, release_max_ns, index_failures, release_failures;
@@ -85,6 +87,11 @@ page4_start(const struct ui_health_view *view)
 	char age[64], duration[64];
 	live_frame_printf("Health: %s\n", view->health);
 	page4_ipv6(view);
+	int sources_complete = source_tracking_complete(view->source_failures, view->source_rejections);
+	if (view->source_limit != 0)
+		page4_count_pair("Source record limit", view->source_limit, "Rejected tracking attempts", view->source_rejections);
+	if (!sources_complete)
+		live_text("N/A: source tracking incomplete; aggregate packet accounting continues.");
 	if (health_detail_visible) {
 		live_text(""); live_text("PACKET OUTCOMES / ACCOUNTING");
 		page4_count_pair("Packets seen", view->seen, NULL, 0);
@@ -105,7 +112,8 @@ page4_start(const struct ui_health_view *view)
 	}
 	static const char *const first[] = {"seen", "UDP123", "data"}, *const second[] = {"country", "family", "source"}, *const third[] = {"mode/version", "data-strata"};
 	page4_gap_rows(view->gaps, 3, "Reconciliation gaps", first);
-	page4_gap_rows(view->gaps + 3, 3, "Accounting gaps", second);
+	page4_gap_rows(view->gaps + 3, sources_complete ? 3 : 2, "Accounting gaps", second);
+	if (!sources_complete) page4_count_pair("Retained-source gap", view->gaps[5], NULL, 0);
 	page4_gap_rows(view->gaps + 6, 2, "Table gaps", third);
 	if (health_detail_visible) live_text("All reconciliation gaps are absolute counts.");
 	/* Current analysis formatting remains before the existing highwater write. */

@@ -3,6 +3,7 @@
 
 #include <stdint.h>
 #include <string.h>
+#include "polling_stats.h"
 
 #define HISTORY_SCHEMA_VERSION 2
 #define HISTORY_SOURCE_FORMAT 1
@@ -12,6 +13,7 @@
 #define HISTORY_GROUP_LIMIT 3072
 #define DB_DRAIN_TIMEOUT_MS 5000
 #define DB_CANCEL_TIMEOUT_MS 1000
+#define HISTORY_ERROR_SOURCE_TRACKING 128ULL
 
 struct history_protocol {
 	uint64_t outcomes[5], requests, versions[5], modes[8];

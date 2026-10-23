@@ -175,6 +175,7 @@ struct live_source {
 #include "source_persist.h"
 #include "shutdown_report.h"
 #include "source_capacity.h"
+#include "ui_output.h"
 
 struct live_asn {
 	uint32_t asn;
@@ -425,6 +426,8 @@ static int live_stdout_flags_original;
 static int live_help_visible, live_monochrome, live_escape_help;
 static int live_redraw_requested;
 static uint64_t live_output_drops;
+static struct ui_output_state live_output;
+static enum shutdown_report_style capture_report_style;
 static uint64_t live_key_fragment_ns;
 
 #include "ui_presentation.h"
@@ -517,28 +520,23 @@ live_frame_printf(const char *fmt, ...)
 	return rc;
 }
 
+static long
+live_output_write(void *context, const char *data, size_t length)
+{
+	(void)context;
+	return (long)write(STDOUT_FILENO, data, length);
+}
+
 static int
 live_frame_write(const struct live_frame *frame)
 {
-	size_t offset = 0;
-	ssize_t written;
-
 	if (frame->failed)
 		return -1;
-	while (offset < frame->length) {
-		written = write(STDOUT_FILENO, frame->data + offset,
-		    frame->length - offset);
-		if (written > 0) {
-			offset += (size_t)written;
-			continue;
-		}
-		if (written == -1 && errno == EINTR)
-			continue;
-		if (written == -1 && (errno == EAGAIN || errno == EWOULDBLOCK))
-			live_output_drops++;
+	if (ui_output_submit(&live_output, frame->data, frame->length) == -1)
 		return -1;
-	}
-	return 0;
+	int result = ui_output_drain(&live_output, live_output_write, NULL);
+	live_output_drops = live_output.replaced_frames + live_output.write_failures;
+	return result == -1 ? -1 : 0;
 }
 
 /* Capture owns live state; workers only receive copies and publish snapshots. */
@@ -1323,12 +1321,13 @@ db_write_job(struct flush_job *job)
 	if (db_write_history(job) == -1) goto rollback;
 	if(job->persist_sources && job->history.session[0]) {
 		sqlite3_stmt *coverage=NULL;
-		const char *sql="UPDATE capture_minute SET source_format=1,source_coverage=CASE WHEN "
-		    "accounted=(SELECT COALESCE(SUM(packets),0) FROM capture_source WHERE session_id=? AND minute=?) AND "
-		    "requests=(SELECT COALESCE(SUM(client_requests),0) FROM capture_source WHERE session_id=? AND minute=?) THEN 1 ELSE 0 END "
-		    "WHERE session_id=? AND minute=?";
+		const char *sql="UPDATE capture_minute SET source_format=1,source_coverage=CASE WHEN (errors & ?7)=0 AND "
+		    "accounted=(SELECT COALESCE(SUM(packets),0) FROM capture_source WHERE session_id=?1 AND minute=?2) AND "
+		    "requests=(SELECT COALESCE(SUM(client_requests),0) FROM capture_source WHERE session_id=?3 AND minute=?4) THEN 1 ELSE 0 END "
+		    "WHERE session_id=?5 AND minute=?6";
 		if(sqlite3_prepare_v2(db,sql,-1,&coverage,NULL)!=SQLITE_OK) goto rollback;
 		for(int k=1;k<=5;k+=2) { sqlite3_bind_text(coverage,k,job->history.session,-1,SQLITE_STATIC); sqlite3_bind_int64(coverage,k+1,(sqlite3_int64)job->minute); }
+		sqlite3_bind_int64(coverage, 7, HISTORY_ERROR_SOURCE_TRACKING);
 		int rc=sqlite3_step(coverage); sqlite3_finalize(coverage); if(rc!=SQLITE_DONE) goto rollback;
 	}
 	if (db_cancel_requested || db_exec("COMMIT;") == -1)
@@ -1489,6 +1488,8 @@ enqueue_flush(int persist_sources)
 		job.history.totals.interval_sum = totals.interval_sum-history_baseline.interval_sum;
 #undef HISTORY_DELTA
 		if (totals.account_errors || totals.source_errors || totals.gap_epoch) history_errors |= 8;
+		if (!source_tracking_complete(source_tracking_alloc_failures, source_capacity.limit_rejections))
+			history_errors |= HISTORY_ERROR_SOURCE_TRACKING;
 		job.history.errors = history_errors; job.history.closed = history_closing || history_shutdown;
 		job.history.session_closed = history_shutdown;
 		job.history.protocol = history_delta;
@@ -2809,6 +2810,7 @@ track_source(const struct sockaddr *sa, const char *country, time_t seen, int re
 		if (live_source_ensure_capacity() == -1 ||
 		    (src = source_store_insert(&live_source_store, hash)) == NULL) {
 			source_tracking_alloc_failures++;
+			source_capacity.tracking_incomplete = 1;
 			if (source_tracking_alloc_failures == 1)
 				fprintf(stderr, "ntpgeo: unable to retain live source record: %s\n",
 				    strerror(errno));
@@ -3466,6 +3468,14 @@ capture_open(void)
 }
 
 static void
+capture_report_section(const char *label, const struct shutdown_report_row *rows, size_t count)
+{
+	fprintf(stderr, "  %s\n", label);
+	(void)shutdown_report_table(stderr, rows, count,
+	    output_mode == OUTPUT_PLAIN || live_monochrome ? SHUTDOWN_STYLE_PLAIN : capture_report_style);
+}
+
+static void
 capture_stats(const char *reason)
 {
 	struct pcap_stat ps;
@@ -3473,50 +3483,58 @@ capture_stats(const char *reason)
 
 	if (pcap_handle == NULL)
 		return;
-	fprintf(stderr, "\nntpgeo: shutdown report (reason: %s)\n", reason);
-	fprintf(stderr, "  Capture admission\n");
-	shutdown_report_header();
-	shutdown_report_u64("Seen", (unsigned long long)packets_seen, "Packets received by the parser");
-	shutdown_report_u64("UDP123", (unsigned long long)packets_ntp, "Packets addressed to NTP port 123");
-	shutdown_report_u64("Ignored", (unsigned long long)packets_ignored, "Valid packets not used for NTP accounting");
-	shutdown_report_u64("Rejected", (unsigned long long)packets_parse_rejected, "Packets rejected during parsing");
-	shutdown_report_u64("Truncated", (unsigned long long)ntp_truncated, "Packets cut short by capture or protocol limits");
-	fprintf(stderr, "  Accounting\n");
-	shutdown_report_header();
-	shutdown_report_u64("Data", (unsigned long long)ntp_data, "NTP data packets");
-	shutdown_report_u64("Control", (unsigned long long)ntp_control, "NTP control packets");
-	shutdown_report_u64("Private", (unsigned long long)ntp_private, "NTP private packets");
-	shutdown_report_u64("Invalid", (unsigned long long)ntp_invalid, "Structurally invalid packets");
-	shutdown_report_u64("Accounted", (unsigned long long)packets_accounted, "Packets included in totals");
-	shutdown_report_u64("Failures", (unsigned long long)packets_accounting_failed, "Packets that could not be accounted");
-	fprintf(stderr, "  Capture timing\n");
-	shutdown_report_header();
-	shutdown_report_u64("Dispatches", (unsigned long long)capture_dispatches, "Capture-loop dispatch count");
-	shutdown_report_u64("Full batches", (unsigned long long)capture_full_batches, "Dispatches that filled a batch");
-	shutdown_report_double("Max gap", (double)capture_max_gap_ns / 1000000.0, "Longest capture polling gap");
-	shutdown_report_double("Max dispatch", (double)capture_max_duration_ns / 1000000.0, "Longest packet-processing dispatch");
-	shutdown_report_double("Max lag", capture_max_lag_ms, "Worst capture processing lag");
-	fprintf(stderr, "  Capture buffer\n");
-	shutdown_report_header();
-	shutdown_report_u32("Requested", bpf_buffer_size, "Requested kernel capture buffer");
-	shutdown_report_u32("Effective", capture_effective_buffer, "Buffer actually provided by kernel");
-	fprintf(stderr, "    %-20s %-20d ms  Poll wait timeout\n", "Wait timeout", capture_wait_timeout_ms);
+	fprintf(stderr, "\nntpgeo: %s report\n", reason);
+	struct shutdown_report_row admission[] = {
+		shutdown_count("Seen", packets_seen, "Packets received by the parser"),
+		shutdown_count("UDP123", packets_ntp, "Packets addressed to NTP port 123"),
+		shutdown_count("Ignored", packets_ignored, "Valid packets not used for NTP accounting"),
+		shutdown_count("Rejected", packets_parse_rejected, "Packets rejected during parsing"),
+		shutdown_count("Truncated", ntp_truncated, "Packets cut short by capture or protocol limits")
+	};
+	capture_report_section("Capture admission", admission, sizeof(admission) / sizeof(admission[0]));
+	struct shutdown_report_row accounting[] = {
+		shutdown_count("Data", ntp_data, "NTP data packets"),
+		shutdown_count("Control", ntp_control, "NTP control packets"),
+		shutdown_count("Private", ntp_private, "NTP private packets"),
+		shutdown_count("Invalid", ntp_invalid, "Structurally invalid packets"),
+		shutdown_count("Accounted", packets_accounted, "Packets included in totals"),
+		shutdown_count("Failures", packets_accounting_failed, "Packets that could not be accounted")
+	};
+	capture_report_section("Accounting", accounting, sizeof(accounting) / sizeof(accounting[0]));
+	struct shutdown_report_row timing[] = {
+		shutdown_count("Dispatches", capture_dispatches, "Capture-loop dispatch count"),
+		shutdown_count("Full batches", capture_full_batches, "Dispatches that filled a batch"),
+		shutdown_milliseconds("Max gap", (double)capture_max_gap_ns / 1000000.0, "Longest capture polling gap"),
+		shutdown_milliseconds("Max dispatch", (double)capture_max_duration_ns / 1000000.0, "Longest packet-processing dispatch"),
+		shutdown_milliseconds("Max lag", capture_max_lag_ms, "Worst capture processing lag")
+	};
+	capture_report_section("Capture timing", timing, sizeof(timing) / sizeof(timing[0]));
+	char timeout[32];
+	snprintf(timeout, sizeof(timeout), "%d ms", capture_wait_timeout_ms);
+	struct shutdown_report_row buffer[] = {
+		shutdown_count("Requested", bpf_buffer_size, "Requested kernel capture buffer bytes"),
+		shutdown_count("Effective", capture_effective_buffer, "Buffer bytes actually provided by kernel"),
+		shutdown_text("Wait timeout", timeout, "Poll wait timeout")
+	};
+	capture_report_section("Capture buffer", buffer, sizeof(buffer) / sizeof(buffer[0]));
 	if (pcap_stats(pcap_handle, &ps) != 0)
 		return;
 	if (stats_last_bpf_time != 0 && ps.ps_drop >= stats_last_bpf_drop)
 		interval_drop = ps.ps_drop - stats_last_bpf_drop;
 	stats_last_bpf_drop = ps.ps_drop;
 	stats_last_bpf_time = time(NULL);
-	fprintf(stderr, "  Kernel packet capture\n");
-	shutdown_report_header();
-	shutdown_report_u32("Received", ps.ps_recv, "Packets reported by the capture driver");
-	shutdown_report_u32("Dropped", ps.ps_drop, "Packets dropped by the capture driver");
-	shutdown_report_u32("New drops", interval_drop, "Drops since the previous report");
-	fprintf(stderr, "  Packet totals\n");
-	shutdown_report_header();
-	shutdown_report_u64("UDP123", (unsigned long long)packets_ntp, "Parsed NTP packets");
-	shutdown_report_u64("Accounted", (unsigned long long)packets_accounted, "Packets included in data totals");
-	shutdown_report_u64("Current minute", (unsigned long long)mem_minute, "Current capture-minute counter");
+	struct shutdown_report_row kernel[] = {
+		shutdown_count("Received", ps.ps_recv, "Packets reported by the capture driver"),
+		shutdown_count("Dropped", ps.ps_drop, "Packets dropped by the capture driver"),
+		shutdown_count("New drops", interval_drop, "Drops since the previous report")
+	};
+	capture_report_section("Kernel packet capture", kernel, sizeof(kernel) / sizeof(kernel[0]));
+	struct shutdown_report_row totals[] = {
+		shutdown_count("UDP123", packets_ntp, "Parsed NTP packets"),
+		shutdown_count("Accounted", packets_accounted, "Packets included in data totals"),
+		shutdown_count("Current minute", mem_minute, "Current UTC minute index")
+	};
+	capture_report_section("Packet totals", totals, sizeof(totals) / sizeof(totals[0]));
 }
 
 static void
@@ -3596,10 +3614,65 @@ static int live_terminal_setup(void);
 static void live_keyboard_poll(void);
 static void *analysis_worker(void *);
 
+static struct shutdown_result
+finish_capture_state(int capture_failed, unsigned int timeout_ms)
+{
+	struct shutdown_result result = {.capture_failed = capture_failed};
+	history_shutdown = 1;
+	if (capture_failed) history_errors |= 64;
+	pthread_mutex_lock(&state_lock);
+	int final_flush = flush_counters(1);
+	pthread_mutex_unlock(&state_lock);
+	if (final_flush == -1) {
+		uint64_t deadline = monotonic_ns() + (uint64_t)timeout_ms * 1000000ULL;
+		pthread_mutex_lock(&db_queue_lock);
+		while (db_queue_count == DB_QUEUE_CAPACITY && !db_worker_exited && monotonic_ns() < deadline) {
+			pthread_mutex_unlock(&db_queue_lock);
+			sqlite3_sleep(5);
+			pthread_mutex_lock(&db_queue_lock);
+		}
+		pthread_mutex_unlock(&db_queue_lock);
+		pthread_mutex_lock(&state_lock);
+		final_flush = flush_counters(1);
+		if (final_flush == -1) {
+			history_discard_current();
+			fprintf(stderr, "ntpgeo: unsaved final minute\n");
+		}
+		pthread_mutex_unlock(&state_lock);
+	}
+	int drain_result = db_shutdown(timeout_ms);
+	if (analysis_thread_started) {
+		pthread_join(analysis_thread, NULL);
+		analysis_thread_started = 0;
+	}
+	/* The writer has joined; no worker can change this result after collection. */
+	result.final_flush_submitted = final_flush == 0;
+	result.database_worker_stopped = !db_thread_started;
+	result.database_drain_complete = drain_result == 0 && db_queue_count == 0 && !db_worker_busy;
+	result.database_cancelled = db_cancel_requested;
+	result.flush_successes = flush_successes;
+	result.flush_attempts = flush_attempts;
+	result.flush_failures = flush_failures;
+	result.write_failures = db_write_failures;
+	result.lost_jobs = db_jobs_dropped;
+	result.lost_packets = db_packets_lost;
+	result.queue_rejections = db_queue_rejections;
+	result.payload_rejections = db_payload_rejections;
+	result.queue_highwater = (size_t)db_backlog_highwater;
+	result.payload_highwater = db_payload_highwater;
+	result.flush_highwater_ms = db_flush_highwater_ms;
+	result.output_drops = live_output_drops;
+	result.source_record_limit = source_capacity.record_limit;
+	result.source_limit_rejections = source_capacity.limit_rejections;
+	result.source_tracking_incomplete = source_capacity.tracking_incomplete || source_tracking_alloc_failures != 0;
+	return result;
+}
+
 static int
 run_capture(int live)
 {
         live_mode = live;
+	capture_report_style = shutdown_report_detect_style(stderr, 0);
 		time_t last_stats = 0;
 		int fatal = 0;
 
@@ -3635,7 +3708,9 @@ run_capture(int live)
 			db_close();
 			return 1;
 		}
+		ui_output_init(&live_output);
 		if (live && live_terminal_setup() == -1) {
+			ui_output_destroy(&live_output);
 			fprintf(stderr, "ntpgeo: cannot configure live terminal: %s\n", strerror(errno));
 			capture_close();
 			geoip_close();
@@ -3809,71 +3884,17 @@ run_capture(int live)
 			}
 		}
 
-		history_shutdown = 1;
-		if(fatal) history_errors |= 64;
-		pthread_mutex_lock(&state_lock); int final_flush=flush_counters(1); pthread_mutex_unlock(&state_lock);
-		if (final_flush == -1) {
-			uint64_t deadline=monotonic_ns()+(uint64_t)DB_DRAIN_TIMEOUT_MS*1000000ULL;
-			pthread_mutex_lock(&db_queue_lock);
-			while(db_queue_count==DB_QUEUE_CAPACITY && !db_worker_exited && monotonic_ns()<deadline) {
-				pthread_mutex_unlock(&db_queue_lock); sqlite3_sleep(5); pthread_mutex_lock(&db_queue_lock);
-			}
-			pthread_mutex_unlock(&db_queue_lock);
-			pthread_mutex_lock(&state_lock);
-			if(flush_counters(1)==-1) { fatal=1; history_discard_current(); fprintf(stderr,"ntpgeo: unsaved final minute\n"); }
-			pthread_mutex_unlock(&state_lock);
-		}
 		if (live)
 				printf("\n");
 		live_terminal_restore();
-		int db_shutdown_result = db_shutdown(DB_DRAIN_TIMEOUT_MS);
-		if (db_shutdown_result == -1) fatal=1;
-		if (analysis_thread_started) {
-			pthread_join(analysis_thread, NULL);
-			analysis_thread_started = 0;
-		}
-		struct shutdown_result final_shutdown = {
-			.database_drain_complete = db_shutdown_result == 0,
-			.flush_successes = flush_successes, .flush_attempts = flush_attempts,
-			.flush_failures = flush_failures, .lost_jobs = db_jobs_dropped,
-			.lost_packets = db_packets_lost, .queue_rejections = db_queue_rejections,
-			.payload_rejections = db_payload_rejections,
-			.queue_highwater = (size_t)db_backlog_highwater,
-			.payload_highwater = db_payload_highwater,
-			.output_drops = live_output_drops,
-			.source_record_limit = source_capacity.record_limit,
-			.source_limit_rejections = source_capacity.limit_rejections,
-			.source_tracking_incomplete = source_capacity.tracking_incomplete
-		};
-		fprintf(stderr, "\nntpgeo: database drain complete=%s; final flush failures=%llu; lost jobs=%llu; lost packets=%llu\n",
-		    final_shutdown.database_drain_complete ? "yes" : "no",
-		    (unsigned long long)final_shutdown.flush_failures,
-		    (unsigned long long)final_shutdown.lost_jobs,
-		    (unsigned long long)final_shutdown.lost_packets);
-		fprintf(stderr, "ntpgeo: database shutdown report\n");
-		shutdown_report_header();
-		char flushes[64];
-		snprintf(flushes, sizeof(flushes), "%llu/%llu", (unsigned long long)final_shutdown.flush_successes,
-		    (unsigned long long)final_shutdown.flush_attempts);
-		shutdown_report_text("Successful flushes", flushes, "Minutes written / attempted");
-		shutdown_report_u64("Flush failures", (unsigned long long)final_shutdown.flush_failures, "Write attempts that failed");
-		shutdown_report_u64("Lost jobs", (unsigned long long)final_shutdown.lost_jobs, "Queued database jobs discarded");
-		shutdown_report_u64("Lost packets", (unsigned long long)final_shutdown.lost_packets, "Packets represented by lost jobs");
-		shutdown_report_u64("Queue rejections", (unsigned long long)final_shutdown.queue_rejections, "Jobs rejected before queueing");
-		shutdown_report_u64("Payload rejections", (unsigned long long)final_shutdown.payload_rejections, "Jobs rejected by byte limit");
-		shutdown_report_u64("Output drops", (unsigned long long)final_shutdown.output_drops, "Live frames skipped because output was busy");
-		fprintf(stderr, "    %-20s %-20zu  Configured source-record limit (0 means unlimited)\n", "Source limit", final_shutdown.source_record_limit);
-		shutdown_report_u64("Source rejections", (unsigned long long)final_shutdown.source_limit_rejections, "New source records rejected by limit");
-		shutdown_report_text("Source status", final_shutdown.source_tracking_incomplete ? "INCOMPLETE" : "complete", "Whether source-dependent statistics are complete");
-		fprintf(stderr, "    %-20s %-20zu  Largest queued-job count\n", "Queue high-water", final_shutdown.queue_highwater);
-		fprintf(stderr, "    %-20s %-20zu  Largest queued and active payload\n", "Payload high-water", (size_t)db_payload_highwater);
-		char flush_highwater[64];
-		snprintf(flush_highwater, sizeof(flush_highwater), "%llums", (unsigned long long)db_flush_highwater_ms);
-		shutdown_report_text("Flush high-water", flush_highwater, "Longest observed flush duration");
+		struct shutdown_result final_shutdown = finish_capture_state(fatal, DB_DRAIN_TIMEOUT_MS);
+		int report_failed = shutdown_report_database(stderr, &final_shutdown,
+		    output_mode == OUTPUT_PLAIN || live_monochrome ? SHUTDOWN_STYLE_PLAIN : capture_report_style) == -1;
+		ui_output_destroy(&live_output);
 		capture_close();
         geoip_close();
         db_close();
-		return fatal ? 1 : 0;
+		return shutdown_exit_status(&final_shutdown) || report_failed;
 }
 
 struct row {
@@ -3979,7 +4000,7 @@ analysis_observability_finish(struct analysis_result *r,
 	if (r->source_count > 1) qsort(r->sources, r->source_count, sizeof(*r->sources), cmp_source_desc);
 	memset(r->source_concentration, 0, sizeof(r->source_concentration));
 	r->source_concentration_mask = 0;
-	if (r->source_tracking_alloc_failures == 0 && r->requests != 0 &&
+	if (analysis_sources_complete(r) && r->requests != 0 &&
 	    r->source_count <= LIVE_SOURCE_CACHE_MAX && r->source_count <= r->source_total) {
 		uint64_t prefix[LIVE_SOURCE_CACHE_MAX + 1] = {0};
 		for (size_t i = 0; i < r->source_count; i++) prefix[i + 1] = prefix[i] + r->sources[i].packets;
@@ -4066,6 +4087,7 @@ analysis_worker(void *arg)
 		r->live_v6 = packets_ipv6;
 		r->live_unknown = live_unknown;
 		r->source_tracking_alloc_failures = source_tracking_alloc_failures;
+		r->source_limit_rejections = source_capacity.limit_rejections;
 		r->asn_unknown = asn_unknown;
 		r->asn_tracking_alloc_failures = asn_tracking_alloc_failures;
 		r->asn_malformed_rows = asn_malformed_rows;
@@ -4084,8 +4106,8 @@ analysis_worker(void *arg)
 		if (r->sources != NULL)
 			for (size_t i = 0; i < r->source_count; i++)
 				r->sources[i] = *live_top_heap[i];
+		r->asn_total = live_asn_count;
 		if (r->asns != NULL) {
-			r->asn_total = live_asn_count;
 			for (size_t i = 0; i < live_asn_count; i++) {
 					r->asns[i] = live_asns[i];
 					r->asns[i].active5 = obs_bin_sum(live_asns[i].activity, OBS_ASN_SLOTS,
@@ -4697,6 +4719,8 @@ render_country_alternate(const struct analysis_result *snapshot)
 	live_page_begin(country_view == 1 ? "Country data versions" : "Country validation outcomes");
 	if (snapshot == NULL) { live_text("N/A: waiting for immutable snapshot; v=next"); return; }
 	active_live_frame = &body;
+	if (!analysis_sources_complete(snapshot))
+		live_text("N/A: source tracking incomplete; source columns describe retained addresses.");
 	struct row groups[NCOUNTRY];
 	int count = 0;
 	for (int i = 0; i < NCOUNTRY; i++) {
@@ -4719,7 +4743,7 @@ render_country_alternate(const struct analysis_result *snapshot)
 		const struct obs_country *country = &snapshot->country_stats[groups[shown].sources];
 		char label[128];
 		snprintf(label, sizeof(label), "%s [%s]", ui_country_name(groups[shown].country), groups[shown].country);
-		if (country_view == 1) page1_versions(label, &country->versions);
+		if (country_view == 1) page1_versions(label, &country->versions, analysis_sources_complete(snapshot));
 		else page1_validation(label, &country->validation);
 	}
 	page1_window(parent, &body);
@@ -4741,7 +4765,7 @@ render_live_asn_page(const struct analysis_result *snapshot)
 #include "ui_page3.h"
 
 static void
-render_live_ntp_page(const struct phase4_stats *stats, uint64_t asof_ns, uint64_t start_ns)
+render_live_ntp_page(const struct phase4_stats *stats, uint64_t asof_ns, uint64_t start_ns, int sources_complete)
 {
 	uint64_t data[NTP_VERSION_MAX] = {0};
 	uint64_t mode_total = 0, strata_total = 0;
@@ -4751,7 +4775,7 @@ render_live_ntp_page(const struct phase4_stats *stats, uint64_t asof_ns, uint64_
 		for (int m = 1; m < NTP_MODE_MAX; m++) mode_total += stats->header_modes[m];
 		for (int s = 0; s < 17; s++) strata_total += stats->data_strata[s];
 	}
-	render_page3(stats, asof_ns, start_ns, data, mode_total, strata_total);
+	render_page3(stats, asof_ns, start_ns, data, mode_total, strata_total, sources_complete);
 }
 
 static uint64_t
@@ -4817,6 +4841,8 @@ render_live_health_page(void)
 	uint64_t flush_ms, dropped, gaps[8], queue_peak, duration_peak, lost_packets, rejected;
 	uint64_t commits_ok, commits_failed, uptime = (uint64_t)capture_uptime();
 	uint64_t retained_sources;
+	size_t source_limit;
+	uint64_t source_rejections, source_failures;
 	uint64_t valid = ntp_data + ntp_control + ntp_private;
 	time_t now = time(NULL);
 	time_t analysis_age = analysis_last_completed && now >= analysis_last_completed ?
@@ -4840,11 +4866,15 @@ render_live_health_page(void)
 	growth_last = source_growth_last_ns; growth_max = source_growth_max_ns;
 	release_last = source_release_last_ns; release_max = source_release_max_ns;
 	retained_sources = live_source_count;
+	source_limit = source_capacity.record_limit;
+	source_rejections = source_capacity.limit_rejections;
+	source_failures = source_tracking_alloc_failures;
 	pthread_mutex_unlock(&state_lock);
 	accounting_discrepancies(gaps);
 	int bpf_available = pcap_handle != NULL && pcap_stats(pcap_handle, &ps) == 0;
 	int degraded = packets_accounting_failed != 0 || dropped != 0 ||
-	    commits_failed != 0 || source_tracking_alloc_failures != 0;
+	    commits_failed != 0 || !source_tracking_complete(source_failures, source_rejections) ||
+	    asn_tracking_alloc_failures != 0;
 	for (size_t i = 0; i < sizeof(gaps) / sizeof(gaps[0]); i++)
 		if (gaps[i] != 0) degraded = 1;
 	if (bpf_available && ps.ps_drop != 0) degraded = 1;
@@ -4866,7 +4896,8 @@ render_live_health_page(void)
 		.backlog = backlog, .flush_ms = flush_ms, .dropped = dropped, .queue_peak = queue_peak,
 		.duration_peak = duration_peak, .lost_packets = lost_packets, .rejected = rejected,
 		.commits_ok = commits_ok, .commits_failed = commits_failed,
-		.source_failures = source_tracking_alloc_failures, .asn_unknown = asn_unknown,
+		.source_failures = source_failures, .source_limit = source_limit,
+		.source_rejections = source_rejections, .asn_unknown = asn_unknown,
 		.asn_failures = asn_tracking_alloc_failures, .asn_malformed = asn_malformed_rows, .asn_unrouted = asn_unrouted_rows,
 		.bpf_recv = bpf_available ? ps.ps_recv : 0, .bpf_drop = bpf_available ? ps.ps_drop : 0,
 		.bpf_delta = bpf_available && ps.ps_drop >= stats_last_bpf_drop ? ps.ps_drop - stats_last_bpf_drop : 0,
@@ -4993,11 +5024,12 @@ render_live_model_page(const struct analysis_result *snapshot)
 	}
 	uint64_t now = monotonic_ns();
 	struct association_result model = association_evaluate(&snapshot->polling,
-	    snapshot->start_ns, snapshot->asof_ns, now, snapshot->source_tracking_alloc_failures);
+	    snapshot->start_ns, snapshot->asof_ns, now, !analysis_sources_complete(snapshot));
 	if (model.status != ASSOCIATION_READY) {
 		live_frame_printf("N/A: %s\n", association_reasons[model.status]);
 	}
 	active_live_frame = &body;
+	page5_warnings(snapshot);
 	page5_model(snapshot, &model);
 	page5_window(parent, &body);
 }
@@ -5129,32 +5161,24 @@ render_live_rates_page(const struct analysis_result *snapshot)
 	live_text("");
 	ui_format_count(number, sizeof(number), snapshot->source_total);
 	page1_pair("Session retained sources", number, NULL, NULL);
-	{
-		static const char *const headers[] = {"Window", "Active", "New", "Returning"};
-		static const int widths[] = {8, 12, 12, 12};
-		const char *header_values[] = {headers[0], headers[1], headers[2], headers[3]};
-		char line[256];
-		page1_table_row(line, sizeof(line), header_values, widths, 4, 0); live_text(line);
-	}
+	if (!analysis_sources_complete(snapshot))
+		live_text("N/A: source tracking incomplete; activity describes only retained sources.");
+	static const char *const headers[] = {"Window", "Active", "New", "Returning"};
+	char activity[OBS_WINDOWS][8][64] = {{{0}}};
 	for (int i = 0; i < OBS_WINDOWS; i++) {
 		ui_format_count(number, sizeof(number), obs_windows[i] / 60);
 		snprintf(label, sizeof(label), "%sm", number);
+		strlcpy(activity[i][0], label, sizeof(activity[i][0]));
 		if (elapsed < obs_windows[i]) {
-			const char *values[] = {label, "N/A", "N/A", "N/A"};
-			char line[256];
-			static const int widths[] = {8, 12, 12, 12};
-			page1_table_row(line, sizeof(line), values, widths, 4, 0); live_text(line);
+			for (int c = 1; c < 4; c++) strlcpy(activity[i][c], "N/A", sizeof(activity[i][c]));
 			continue;
 		}
 		uint64_t active = snapshot->active_windows[i], fresh = snapshot->new_windows[i];
-		char active_text[32], fresh_text[32], returning[32], line[256];
-		ui_format_count(active_text, sizeof(active_text), active);
-		ui_format_count(fresh_text, sizeof(fresh_text), fresh);
-		ui_format_count(returning, sizeof(returning), active >= fresh ? active - fresh : 0);
-		const char *values[] = {label, active_text, fresh_text, returning};
-		static const int widths[] = {8, 12, 12, 12};
-		page1_table_row(line, sizeof(line), values, widths, 4, 14); live_text(line);
+		ui_format_count(activity[i][1], sizeof(activity[i][1]), active);
+		ui_format_count(activity[i][2], sizeof(activity[i][2]), fresh);
+		ui_format_count(activity[i][3], sizeof(activity[i][3]), active >= fresh ? active - fresh : 0);
 	}
+	page5_table(headers, activity, OBS_WINDOWS, 4, 14);
 	if (elapsed >= 60) {
 		ui_format_count(number, sizeof(number), snapshot->new_windows[0]);
 		page1_pair("New sources/minute (trailing 1m)", number, NULL, NULL);
@@ -5181,6 +5205,7 @@ print_live_countries(void)
 	uint64_t live_unknown_count;
 	uint64_t live_source_total;
 	uint64_t live_source_failures;
+	uint64_t live_source_rejections;
 	uint64_t live_asn_unknown;
 	uint64_t live_asn_failures;
 	uint64_t live_asn_malformed;
@@ -5198,6 +5223,7 @@ print_live_countries(void)
 	live_unknown_count = live_unknown;
 	live_source_total = live_source_count;
 	live_source_failures = source_tracking_alloc_failures;
+	live_source_rejections = source_capacity.limit_rejections;
 	live_asn_unknown = asn_unknown;
 	live_asn_failures = asn_tracking_alloc_failures;
 	live_asn_malformed = asn_malformed_rows;
@@ -5215,6 +5241,7 @@ print_live_countries(void)
 		live_unknown_count = snapshot->live_unknown;
 		live_source_total = snapshot->source_total;
 		live_source_failures = snapshot->source_tracking_alloc_failures;
+		live_source_rejections = snapshot->source_limit_rejections;
 		live_asn_unknown = snapshot->asn_unknown;
 		live_asn_failures = snapshot->asn_tracking_alloc_failures;
 		live_asn_malformed = snapshot->asn_malformed_rows;
@@ -5231,7 +5258,8 @@ print_live_countries(void)
 	if (live_page == 3) {
 		render_live_ntp_page(snapshot != NULL ? &snapshot->phase4 : &current_phase4,
 		    snapshot != NULL ? snapshot->asof_ns : current_asof_ns,
-		    snapshot != NULL ? snapshot->start_ns : capture_start_ns);
+		    snapshot != NULL ? snapshot->start_ns : capture_start_ns,
+		    source_tracking_complete(live_source_failures, live_source_rejections));
 		goto frame_done;
 	}
 	if (live_page == 4) { render_live_health_page(); goto frame_done; }
@@ -5273,7 +5301,7 @@ print_live_countries(void)
 	nsources = snapshot != NULL ? (int)snapshot->source_count : 0;
 	const uint64_t diagnostics[] = {live_v4, live_v6, live_unknown_count,
 	    live_source_total, live_source_failures, live_asn_unknown, live_asn_failures,
-	    live_asn_malformed, live_asn_unrouted};
+	    live_asn_malformed, live_asn_unrouted, live_source_rejections};
 	render_page1_primary(snapshot, rows, nrows, sources, nsources, total,
 	    snapshot != NULL ? snapshot->mode3_requests : ntp_requests, elapsed,
 	    capture_schedule.instant_qps, wide, diagnostics);
@@ -6729,7 +6757,6 @@ main(int argc, char **argv)
 	const char *cmd;
 	const char *stats_window = NULL;
 	const char *source_limit_env;
-	char *source_limit_end;
 	int ch, hours = 24, limit = 15;
 
 	if (argc < 2) {
@@ -6741,12 +6768,9 @@ main(int argc, char **argv)
 		return 0;
 	}
 	source_limit_env = getenv("NTPGEO_SOURCE_LIMIT");
-	if (source_limit_env != NULL && *source_limit_env != '\0') {
-		unsigned long long configured = strtoull(source_limit_env, &source_limit_end, 10);
-		if (*source_limit_end != '\0' || configured > SIZE_MAX)
+	if (source_limit_env != NULL) {
+		if (source_capacity_parse(source_limit_env, &source_capacity.record_limit) == -1)
 			fprintf(stderr, "ntpgeo: ignoring invalid NTPGEO_SOURCE_LIMIT=%s\n", source_limit_env);
-		else
-			source_capacity.record_limit = (size_t)configured;
 	}
 
 	cmd = argv[1];

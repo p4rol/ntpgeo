@@ -189,7 +189,7 @@ page3_matrix(const struct phase4_stats *stats)
 
 static void
 render_page3(const struct phase4_stats *stats, uint64_t asof_ns, uint64_t start_ns,
-    const uint64_t data[NTP_VERSION_MAX], uint64_t mode_total, uint64_t strata_total)
+    const uint64_t data[NTP_VERSION_MAX], uint64_t mode_total, uint64_t strata_total, int sources_complete)
 {
 	struct live_frame *parent = active_live_frame, body = {0}, panels[3] = {{0}};
 	struct page3_table tables[3] = {{0}};
@@ -200,6 +200,8 @@ render_page3(const struct phase4_stats *stats, uint64_t asof_ns, uint64_t start_
 	if (ntp_view != 0 && !ntp_detail_visible) { page3_matrix(stats); return; }
 	live_page_begin(ntp_detail_visible ? "NTP PROTOCOL DIAGNOSTICS" : "NTP PROTOCOL OVERVIEW");
 	active_live_frame = &body;
+	if (!sources_complete)
+		live_text("N/A: source tracking incomplete; version source counts describe retained addresses.");
 	ui_format_count(value, sizeof(value), stats->seen); ui_format_count(second, sizeof(second), stats->recognized);
 	page1_pair("CAPTURE callbacks", value, "UDP123 recognized", second);
 	uint64_t valid = stats->data + stats->control + stats->private;

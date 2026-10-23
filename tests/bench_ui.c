@@ -32,7 +32,7 @@ static void bench_qsort(void *, size_t, size_t, int (*)(const void *, const void
 _Static_assert(sizeof(struct live_source) == 744, "source footprint changed");
 _Static_assert(sizeof(struct live_asn) == 296, "ASN footprint changed");
 _Static_assert(sizeof(struct phase4_stats) == 2704, "protocol footprint changed");
-_Static_assert(sizeof(struct analysis_result) == 47624, "snapshot footprint changed");
+_Static_assert(sizeof(struct analysis_result) == 47632, "snapshot footprint changed");
 
 #define BENCH_SOURCES 1024
 #define BENCH_ASNS 1000

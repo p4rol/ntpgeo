@@ -270,6 +270,7 @@ reset_live(void)
 	strlcpy(asn_mode, "off", sizeof(asn_mode));
 	mem_minute = 1700000040ULL / 60;
 	active_minute_reset();
+	memset(&source_capacity, 0, sizeof(source_capacity));
 }
 
 static void
@@ -381,13 +382,16 @@ test_production_failure(void)
 	fail_map = 1; emit_source(769, 0, 4, 0);
 	assert(live_source_count == 769 && live_lookup(769) != NULL);
 	assert(live_source_store.allocation_failures == 1 && source_tracking_alloc_failures == 0);
+	assert(!source_capacity.tracking_incomplete);
 	for (uint32_t id = 770; id <= 832; id++) emit_source(id, 0, 4, 0);
 	assert(live_source_count == 832 && live_lookup(1) == saved && live_source_store.old != NULL);
 	fail_block = 1; emit_source(833, 0, 4, 0);
 	assert(live_source_count == 832 && live_lookup(833) == NULL && source_tracking_alloc_failures == 1);
+	assert(source_capacity.tracking_incomplete);
 	assert(saved->packets == 1 && live_lookup(1) == saved);
 	emit_source(833, 0, 4, 0); emit_source(1, 0, 4, 1);
 	assert(live_source_count == 833 && saved->packets == 2);
+	assert(source_capacity.tracking_incomplete);
 	check_heap();
 	stop_requested = 1; live_source_dispose();
 	assert(live_source_count == 0 && live_source_capacity == 0 && live_top_heap_count == 0);
@@ -409,7 +413,7 @@ test_source_capacity_limit(void)
 	assert(source_capacity.limit_rejections == 8 && source_capacity.tracking_incomplete);
 	source_capacity.record_limit = 0;
 	reset_live();
-	printf("source capacity policy passed: limit, aggregate continuation, incomplete flag, unlimited default\n");
+	printf("source capacity policy passed: retained-record limit, rejection attempts, sticky incomplete flag\n");
 }
 
 int

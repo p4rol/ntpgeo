@@ -1,6 +1,7 @@
 #!/bin/sh
 
 set -eu
+unset NTPGEO_SOURCE_LIMIT
 prog=$1
 db=$(mktemp "${TMPDIR:-/tmp}/ntpgeo-test.XXXXXX")
 asn=$(mktemp "${TMPDIR:-/tmp}/ntpgeo-asn.XXXXXX")
@@ -60,6 +61,17 @@ fi
 status=$($prog status -d "$db")
 printf '%s\n' "$status" | grep -F "database: $db" >/dev/null
 printf '%s\n' "$status" | grep -E '^size: +([0-9]+ bytes|[0-9]+\.[0-9] (KiB|MiB|GiB|TiB) \([0-9]+ bytes\))$' >/dev/null
+for value in '' -1 +1 ' 1' 1x 18446744073709551616; do
+	status=$(NTPGEO_SOURCE_LIMIT="$value" "$prog" status -d "$db" 2>&1)
+	printf '%s\n' "$status" | grep -F 'ignoring invalid NTPGEO_SOURCE_LIMIT=' >/dev/null
+done
+for value in 0 0002; do
+	status=$(NTPGEO_SOURCE_LIMIT="$value" "$prog" status -d "$db" 2>&1)
+	if printf '%s\n' "$status" | grep -q 'ignoring invalid NTPGEO_SOURCE_LIMIT'; then
+		echo 'valid source limit rejected' >&2
+		exit 1
+	fi
+done
 # oldest/newest only appear when rows > 0; not checking for empty database
 "$prog" rate -s 1 -d "$db" >/dev/null
 "$prog" top -s 1 -d "$db" >/dev/null

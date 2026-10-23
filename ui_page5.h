@@ -26,6 +26,10 @@ page5_warnings(const struct analysis_result *snapshot)
 	}
 	if (snapshot->source_tracking_alloc_failures != 0)
 		page5_count_pair("Tracking loss", snapshot->source_tracking_alloc_failures, NULL, 0);
+	if (snapshot->source_limit_rejections != 0)
+		page5_count_pair("Source limit rejections (attempts)", snapshot->source_limit_rejections, NULL, 0);
+	if (!analysis_sources_complete(snapshot))
+		live_text("N/A: source tracking incomplete; activity describes only retained sources.");
 	if (summary->gap_epoch != 0) page5_count_pair("Known capture-loss epochs", summary->gap_epoch, NULL, 0);
 }
 
@@ -195,7 +199,7 @@ static void
 page5_primary(const struct analysis_result *snapshot, char activity[OBS_WINDOWS][8][64], char shares[6][64])
 {
 	static const char *const headers[] = {"Window", "Active", "New", "Returning", "Departed", "Churn"};
-	page5_count_pair("SESSION unique IPs", snapshot->source_total, NULL, 0);
+	page5_count_pair(analysis_sources_complete(snapshot) ? "SESSION unique IPs" : "SESSION retained subset", snapshot->source_total, NULL, 0);
 	page5_count_pair("MODE3 requests", snapshot->mode3_requests, "DATA accounted", snapshot->requests);
 	live_text("MEASURED SOURCE ACTIVITY (N/A young windows; not clients)");
 	page5_table(headers, activity, OBS_WINDOWS, 6, 62);

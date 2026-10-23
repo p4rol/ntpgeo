@@ -27,6 +27,8 @@ reset_db(void)
 	db_queue_bytes=db_active_bytes=db_payload_highwater=0;
 	db_jobs_dropped=db_packets_lost=db_write_failures=db_queue_rejections=0;
 	db_payload_rejections=0;
+	memset(&source_capacity, 0, sizeof(source_capacity));
+	source_tracking_alloc_failures = asn_tracking_alloc_failures = 0;
 	flush_successes=flush_failures=0; history_active=history_closing=history_shutdown=0;
 	memset(mem,0,sizeof(mem)); memset(mem_country_index,0,sizeof(mem_country_index));
 	checks++;
@@ -72,7 +74,7 @@ job_at(const char *session, uint64_t minute, int complete)
 static void
 release_job(struct flush_job *job)
 {
-	free(job->sources); free(job->groups); memset(job,0,sizeof(*job));
+	free(job->sources); free(job->persist_rows); free(job->groups); memset(job,0,sizeof(*job));
 }
 
 static void
@@ -246,6 +248,40 @@ push_job(struct flush_job job)
 }
 
 static void
+test_source_tracking_taint(void)
+{
+	for (int allocation_loss = 0; allocation_loss < 2; allocation_loss++) {
+		reset_db();
+		history_begin(realtime_us(), monotonic_ns());
+		if (allocation_loss) source_tracking_alloc_failures = 1;
+		else source_capacity.limit_rejections = 1;
+		for (int periodic = 0; periodic < 2; periodic++) {
+			assert(enqueue_flush(periodic) == 0);
+			struct flush_job job = db_queue[db_queue_head];
+			db_queue_head = (db_queue_head + 1) % DB_QUEUE_CAPACITY;
+			db_queue_count--; db_queue_bytes -= job.payload_bytes;
+			assert(job.history.errors & HISTORY_ERROR_SOURCE_TRACKING);
+			assert(db_write_job(&job) == 0);
+			release_job(&job);
+			/* The accepted delta baseline must not erase cumulative source loss. */
+			history_errors = 0;
+		}
+		struct flush_job clean = job_at("tracking-coverage", 1500, 1);
+		struct flush_job tainted = job_at("tracking-coverage", 1501, 1);
+		tainted.history.errors = HISTORY_ERROR_SOURCE_TRACKING;
+		for (size_t i = 0; i < 2; i++) {
+			clean.sources[i].minute_client_requests = (uint64_t)i + 2;
+			tainted.sources[i].minute_client_requests = (uint64_t)i + 2;
+		}
+		assert(db_write_job(&clean) == 0 && db_write_job(&tainted) == 0);
+		assert(scalar("SELECT source_coverage FROM capture_minute WHERE minute=1500") == 1);
+		assert(scalar("SELECT source_coverage FROM capture_minute WHERE minute=1501") == 0);
+		assert(scalar("SELECT complete FROM capture_minute WHERE minute=1501") == 0);
+		release_job(&clean); release_job(&tainted);
+	}
+}
+
+static void
 test_queue_and_shutdown(void)
 {
 	reset_db();
@@ -279,7 +315,7 @@ test_queue_and_shutdown(void)
 int
 main(void)
 {
-	test_migrations(); test_live_deltas(); test_windows_filters_and_restart(); test_transactions_retention_readonly(); test_population_filters(); test_queue_and_shutdown();
+	test_migrations(); test_live_deltas(); test_windows_filters_and_restart(); test_transactions_retention_readonly(); test_population_filters(); test_source_tracking_taint(); test_queue_and_shutdown();
 	printf("ntpgeo history tests passed: %u database scenarios; history-group=%llu period=%llu totals=%llu job=%llu result=%llu fixed-groups=%llu bytes\n",
 	    checks,(unsigned long long)sizeof(struct history_group),(unsigned long long)sizeof(struct history_period),
 	    (unsigned long long)sizeof(struct history_totals),(unsigned long long)sizeof(struct flush_job),

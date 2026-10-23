@@ -105,6 +105,8 @@ page2_detail(const struct analysis_result *snapshot, uint64_t total, uint64_t un
 	asn_row_offset %= (size_t)cached_asn_count;
 	const struct live_asn *asn = &cached_asns[asn_row_offset];
 	active_live_frame = &body;
+	if (snapshot != NULL && !analysis_sources_complete(snapshot))
+		live_text("N/A: source tracking incomplete; source-derived ASN totals are a retained subset.");
 	page2_cells(asn, asn_row_offset, total, cells);
 	page1_pair("ASN", cells[1], "Rank", cells[0]);
 	ui_format_count(count, sizeof(count), (uint64_t)cached_asn_count);
@@ -130,6 +132,8 @@ page2_alternate(const struct analysis_result *snapshot)
 	ui_format_layout(label, sizeof(label), order, (size_t)(terminal_width > 0 ? terminal_width : 80), 0, 0);
 	live_text(label);
 	if (snapshot == NULL) { live_text("N/A: waiting for immutable snapshot"); return; }
+	if (!analysis_sources_complete(snapshot))
+		live_text("N/A: source-derived ASN totals are a retained subset; validation outcomes are separate.");
 	if (asn_view == 2) {
 		live_text("Invalid% denominator: recognized UDP123, not only accounted data.");
 		page1_validation("UNATTR", &snapshot->phase4.unattributable[ATTR_ASN]);
@@ -143,7 +147,7 @@ page2_alternate(const struct analysis_result *snapshot)
 		ui_format_integer(id, sizeof(id), cached_asns[i].asn, 0);
 		snprintf(label, sizeof(label), "ASN %s", id);
 		active_live_frame = &group;
-		if (asn_view == 1) page1_versions(label, &cached_asns[i].versions);
+		if (asn_view == 1) page1_versions(label, &cached_asns[i].versions, 1);
 		else page1_validation(label, &cached_asns[i].validation);
 		active_live_frame = parent;
 		if (group.failed) { parent->failed = 1; free(group.data); break; }
@@ -175,7 +179,8 @@ page2_primary(const struct analysis_result *snapshot, uint64_t total, uint64_t u
 	const char *header_values[9];
 	live_page_begin("NETWORK TRAFFIC");
 	ui_format_count(count, sizeof(count), snapshot != NULL ? snapshot->asn_total : 0);
-	int complete = snapshot != NULL && snapshot->asn_count == snapshot->asn_total && total != 0;
+	int complete = snapshot != NULL && analysis_sources_complete(snapshot) &&
+	    snapshot->asn_tracking_alloc_failures == 0 && snapshot->asn_count == snapshot->asn_total && total != 0;
 	for (int i = 0; i < 3; i++) ui_format_percent(concentration[i], sizeof(concentration[i]), complete ?
 	    100.0 * (double)snapshot->asn_concentration[i] / (double)total : 0.0, complete);
 	page1_pair("ASNs (retained aggregates)", snapshot != NULL ? count : "N/A", "Known top3 data share", concentration[0]);
@@ -193,6 +198,8 @@ page2_primary(const struct analysis_result *snapshot, uint64_t total, uint64_t u
 		page1_pair("Partial ASN snapshot", cells[0], "retained", count);
 	}
 	if (failures != 0) live_text("ASN allocation failures recorded; d detail for exact counts.");
+	if (snapshot != NULL && !analysis_sources_complete(snapshot))
+		live_text("N/A: source tracking incomplete; source-derived ASN totals are a retained subset.");
 	for (int c = 0; c < 9; c++) {
 		snprintf(headers[c], sizeof(headers[c]), "%s%s", labels[c], c == sort ? "*" : "");
 		header_values[c] = headers[c];

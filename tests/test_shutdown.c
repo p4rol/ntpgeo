@@ -1,0 +1,169 @@
+#define main ntpgeo_application_main
+#include "../ntpgeo.c"
+#undef main
+
+#include <assert.h>
+#include <sys/wait.h>
+
+enum shutdown_case {
+	NORMAL, WRITE_FAILURE, HANDOFF_REJECTED, CANCELLED, CAPTURE_FAILURE,
+	RECOVERED_REJECTION, EARLIER_LOSS, INTERRUPTED, TERMINATED
+};
+
+static sqlite3_int64
+stored_packets(void)
+{
+	sqlite3_stmt *statement = NULL;
+	assert(sqlite3_prepare_v2(db, "SELECT COALESCE(SUM(packets),0) FROM traffic", -1,
+	    &statement, NULL) == SQLITE_OK);
+	assert(sqlite3_step(statement) == SQLITE_ROW);
+	sqlite3_int64 value = sqlite3_column_int64(statement, 0);
+	assert(sqlite3_finalize(statement) == SQLITE_OK);
+	return value;
+}
+
+static int
+child_shutdown(enum shutdown_case scenario)
+{
+	alarm(15);
+	strlcpy(db_path, ":memory:", sizeof(db_path));
+	assert(db_open() == 0);
+	mem_minute = now_minute();
+	capture_start_ns = monotonic_ns();
+	history_begin(realtime_us(), capture_start_ns);
+	strlcpy(mem[0].code, "US", CODELEN);
+	mem[0].total = mem[0].v4 = packets_accounted = 9;
+	if (scenario == WRITE_FAILURE)
+		assert(db_exec("CREATE TRIGGER fail_job BEFORE INSERT ON capture_minute "
+		    "BEGIN SELECT RAISE(ABORT,'shutdown fixture'); END;") == 0);
+	if (scenario == CANCELLED)
+		assert(db_exec("CREATE TRIGGER long_sql BEFORE INSERT ON capture_session BEGIN "
+		    "SELECT sum(x) FROM (WITH RECURSIVE n(x) AS(VALUES(1) UNION ALL "
+		    "SELECT x+1 FROM n WHERE x<1000000000) SELECT x FROM n); END;") == 0);
+	if (scenario == HANDOFF_REJECTED)
+		db_stop_requested = 1;
+	if (scenario == RECOVERED_REJECTION) {
+		db_queue_bytes = DB_PAYLOAD_BYTE_LIMIT;
+		assert(flush_counters(0) == -1 && mem[0].total == 9);
+		db_queue_bytes = 0;
+	}
+	if (scenario == EARLIER_LOSS) {
+		db_jobs_dropped = 1;
+		db_packets_lost = 2;
+	}
+	if (scenario == CANCELLED)
+		assert(enqueue_flush(0) == 0);
+	assert(pthread_create(&db_thread, NULL, db_worker, NULL) == 0);
+	db_thread_started = 1;
+	if (scenario == CANCELLED) {
+		uint64_t deadline = monotonic_ns() + 1000000000ULL;
+		int active;
+		do {
+			pthread_mutex_lock(&db_queue_lock);
+			active = db_worker_busy;
+			pthread_mutex_unlock(&db_queue_lock);
+			if (!active) sqlite3_sleep(1);
+		} while (!active && monotonic_ns() < deadline);
+		assert(active);
+	}
+	if (scenario == NORMAL) {
+		assert(pthread_create(&analysis_thread, NULL, analysis_worker, NULL) == 0);
+		analysis_thread_started = 1;
+	}
+	if (scenario == INTERRUPTED || scenario == TERMINATED) {
+		int sig = scenario == INTERRUPTED ? SIGINT : SIGTERM;
+		struct sigaction action = {0};
+		action.sa_handler = on_signal;
+		sigemptyset(&action.sa_mask);
+		assert(sigaction(sig, &action, NULL) == 0 && raise(sig) == 0);
+		assert(stop_requested);
+	}
+	uint64_t started = monotonic_ns();
+	struct shutdown_result result = finish_capture_state(scenario == CAPTURE_FAILURE,
+	    scenario == CANCELLED ? 20 : 1000);
+	assert(result.database_worker_stopped && !db_thread_started && !analysis_thread_started);
+	assert(db_queue_count == 0 && !db_worker_busy);
+	assert(result.final_flush_submitted == (scenario != HANDOFF_REJECTED));
+	int expected_failure = scenario == WRITE_FAILURE || scenario == HANDOFF_REJECTED ||
+	    scenario == CANCELLED || scenario == CAPTURE_FAILURE || scenario == EARLIER_LOSS;
+	assert(shutdown_exit_status(&result) == expected_failure);
+	assert(result.database_cancelled == (scenario == CANCELLED));
+	assert(result.database_drain_complete == (scenario != CANCELLED));
+	assert(result.capture_failed == (scenario == CAPTURE_FAILURE));
+	if (scenario == WRITE_FAILURE || scenario == CANCELLED) {
+		assert(result.write_failures == 1 && result.lost_jobs == (scenario == CANCELLED ? 2U : 1U) && result.lost_packets == 9);
+		assert(result.flush_successes == 0 && stored_packets() == 0);
+	} else if (scenario == HANDOFF_REJECTED) {
+		assert(result.write_failures == 0 && result.lost_jobs == 1 && result.lost_packets == 9);
+		assert(result.flush_successes == 0 && stored_packets() == 0);
+	} else {
+		assert(result.write_failures == 0 && result.flush_successes == 1 && stored_packets() == 9);
+		if (scenario == RECOVERED_REJECTION)
+			assert(result.flush_failures == 1 && result.queue_rejections == 1 && result.lost_jobs == 0);
+	}
+	if (scenario == CANCELLED)
+		assert(monotonic_ns() - started < 2000000000ULL);
+	/* Rendering must use only the frozen result, even if later globals differ. */
+	db_write_failures = 777;
+	db_payload_highwater = 777;
+	db_flush_highwater_ms = 777;
+	assert(shutdown_report_database(stderr, &result, SHUTDOWN_STYLE_PLAIN) == 0);
+	int status = shutdown_exit_status(&result);
+	capture_close();
+	db_close();
+	alarm(0);
+	return status;
+}
+
+static void
+check_shutdown(enum shutdown_case scenario)
+{
+	int channel[2];
+	assert(pipe(channel) == 0);
+	pid_t child = fork();
+	assert(child >= 0);
+	if (child == 0) {
+		assert(close(channel[0]) == 0);
+		assert(dup2(channel[1], STDERR_FILENO) == STDERR_FILENO);
+		assert(close(channel[1]) == 0);
+		_exit(child_shutdown(scenario));
+	}
+	assert(close(channel[1]) == 0);
+	char output[16384];
+	size_t length = 0;
+	for (;;) {
+		ssize_t n = read(channel[0], output + length, sizeof(output) - 1 - length);
+		if (n < 0 && errno == EINTR) continue;
+		assert(n >= 0);
+		if (n == 0) break;
+		length += (size_t)n;
+		assert(length < sizeof(output) - 1);
+	}
+	output[length] = '\0';
+	assert(close(channel[0]) == 0);
+	int status;
+	assert(waitpid(child, &status, 0) == child);
+	if (!WIFEXITED(status)) fprintf(stderr, "%s", output);
+	assert(WIFEXITED(status));
+	int persistence_failed = scenario == WRITE_FAILURE || scenario == HANDOFF_REJECTED ||
+	    scenario == CANCELLED || scenario == EARLIER_LOSS;
+	assert(WEXITSTATUS(status) == (persistence_failed || scenario == CAPTURE_FAILURE));
+	const char *report = strstr(output, "ntpgeo: database shutdown report\n");
+	assert(report != NULL && strstr(report + 1, "ntpgeo: database shutdown report\n") == NULL);
+	assert(strstr(output, persistence_failed ? "persistence complete=no" : "persistence complete=yes") != NULL);
+	assert(strstr(output, scenario == CANCELLED ? "database drain complete=no" : "database drain complete=yes") != NULL);
+	assert(strstr(output, "777") == NULL);
+	assert(strstr(output, "cannot rollback - no transaction is active") == NULL);
+	const char *failure = strstr(output, "asynchronous flush failed");
+	if (scenario == WRITE_FAILURE || scenario == CANCELLED)
+		assert(failure != NULL && failure < report);
+}
+
+int
+main(void)
+{
+	for (int scenario = NORMAL; scenario <= TERMINATED; scenario++)
+		check_shutdown((enum shutdown_case)scenario);
+	puts("ntpgeo shutdown tests passed: commits, failed writes, rejected handoff, cancellation, capture errors, recovered rejection, earlier loss, SIGINT/SIGTERM, frozen report");
+	return 0;
+}

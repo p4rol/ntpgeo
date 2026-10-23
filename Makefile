@@ -1,5 +1,5 @@
 PROG=		ntpgeo
-SRCS=		ntpgeo.c
+SRCS=		ntpgeo.c shutdown_report.c ui_output.c
 
 CFLAGS+=	-Wall -Wextra -O2
 CFLAGS+=	-Wshadow -Wconversion -Wpointer-arith -Wstrict-prototypes
@@ -10,16 +10,25 @@ LDADD+=		-L/usr/local/lib -lpcap -lmaxminddb -lsqlite3 -lcurl -lz -pthread
 
 MAN=		ntpgeo.1
 
-ntpgeo.o: capture_schedule.h observability_stats.h polling_stats.h association_model.h historical_stats.h source_store.h source_persist.h source_capacity.h analysis_snapshot.h shutdown_report.h ui_format.h ui_presentation.h ui_catalog.h ui_page1.h ui_page2.h ui_page3.h ui_page4.h ui_page5.h
+APPLICATION_HEADERS= capture_schedule.h observability_stats.h polling_stats.h association_model.h historical_stats.h source_store.h source_persist.h source_capacity.h analysis_snapshot.h shutdown_result.h shutdown_report.h ui_output.h ui_format.h ui_presentation.h ui_catalog.h ui_page1.h ui_page2.h ui_page3.h ui_page4.h ui_page5.h
+APPLICATION_OBJECTS= shutdown_report.o ui_output.o
+APPLICATION_TESTS= tests/test_ui_layout tests/bench_ui tests/test_health_layout tests/test_parser tests/test_stats tests/test_polling tests/test_versions tests/test_history tests/test_source_history tests/test_source_growth tests/bench_replay tests/test_sandbox tests/test_shutdown
+STANDALONE_HEADERS= capture_schedule.h observability_stats.h polling_stats.h association_model.h historical_stats.h source_capacity.h shutdown_result.h shutdown_report.h ui_format.h ui_presentation.h ui_catalog.h
 
-tests/test_health_layout tests/test_parser tests/test_stats tests/test_polling tests/test_versions tests/test_history tests/test_source_history: source_store.h
-tests/test_health_layout tests/test_parser tests/test_stats tests/test_polling tests/test_versions tests/test_history tests/test_source_history tests/test_source_growth tests/bench_replay tests/test_sandbox: ui_format.h ui_presentation.h ui_catalog.h ui_page1.h ui_page2.h ui_page3.h ui_page4.h ui_page5.h
+ntpgeo.o ${APPLICATION_TESTS}: ${APPLICATION_HEADERS}
+${APPLICATION_TESTS}: ntpgeo.c ${APPLICATION_OBJECTS}
+shutdown_report.o: shutdown_report.h shutdown_result.h
+ui_output.o: ui_output.h
 
 CLEANFILES+=	tests/test_capture_schedule tests/test_health_layout tests/test_parser tests/test_observability tests/test_stats
 CLEANFILES+=	tests/test_polling
 CLEANFILES+=	tests/test_versions
 CLEANFILES+=	tests/test_model
 CLEANFILES+=	tests/test_history
+CLEANFILES+=	tests/test_shutdown
+CLEANFILES+=	tests/test_shutdown_report
+CLEANFILES+=	tests/test_ui_output
+CLEANFILES+=	tests/test_source_capacity
 CLEANFILES+=	tests/test_source_history
 CLEANFILES+=	tests/test_source_growth
 CLEANFILES+=	tests/bench_replay
@@ -28,8 +37,8 @@ CLEANFILES+=	tests/test_ui_format
 CLEANFILES+=	tests/test_ui_layout
 CLEANFILES+=	tests/bench_ui
 
-tests/test_ui_layout: tests/test_ui_layout.c ntpgeo.c capture_schedule.h observability_stats.h polling_stats.h association_model.h historical_stats.h source_store.h ui_format.h ui_presentation.h ui_catalog.h ui_page1.h ui_page2.h ui_page3.h ui_page4.h ui_page5.h
-	${CC} ${CFLAGS} ${CPPFLAGS} -o ${.TARGET} tests/test_ui_layout.c ${LDADD}
+tests/test_ui_layout: tests/test_ui_layout.c
+	${CC} ${CFLAGS} ${CPPFLAGS} -o ${.TARGET} tests/test_ui_layout.c ${APPLICATION_OBJECTS} ${LDADD}
 
 test-ui-layout: tests/test_ui_layout
 	@./tests/test_ui_layout
@@ -40,8 +49,8 @@ tests/test_ui_format: tests/test_ui_format.c ui_format.h
 test-ui-format: tests/test_ui_format
 	@./tests/test_ui_format
 
-tests/bench_ui: tests/bench_ui.c ntpgeo.c capture_schedule.h observability_stats.h polling_stats.h association_model.h historical_stats.h source_store.h ui_format.h ui_presentation.h ui_catalog.h ui_page1.h ui_page2.h ui_page3.h ui_page4.h ui_page5.h
-	${CC} ${CFLAGS} ${CPPFLAGS} -o ${.TARGET} tests/bench_ui.c ${LDADD}
+tests/bench_ui: tests/bench_ui.c
+	${CC} ${CFLAGS} ${CPPFLAGS} -o ${.TARGET} tests/bench_ui.c ${APPLICATION_OBJECTS} ${LDADD}
 
 test-ui-bench: tests/bench_ui
 	@./tests/bench_ui --self-test
@@ -55,14 +64,14 @@ tests/test_capture_schedule: tests/test_capture_schedule.c capture_schedule.h
 test-schedule: tests/test_capture_schedule
 	@./tests/test_capture_schedule
 
-tests/test_health_layout: tests/test_health_layout.c ntpgeo.c capture_schedule.h observability_stats.h polling_stats.h association_model.h historical_stats.h
-	${CC} ${CFLAGS} ${CPPFLAGS} -o ${.TARGET} tests/test_health_layout.c ${LDADD}
+tests/test_health_layout: tests/test_health_layout.c
+	${CC} ${CFLAGS} ${CPPFLAGS} -o ${.TARGET} tests/test_health_layout.c ${APPLICATION_OBJECTS} ${LDADD}
 
 test-health: tests/test_health_layout
 	@./tests/test_health_layout
 
-tests/test_parser: tests/test_parser.c ntpgeo.c capture_schedule.h observability_stats.h polling_stats.h association_model.h historical_stats.h
-	${CC} ${CFLAGS} ${CPPFLAGS} -o ${.TARGET} tests/test_parser.c ${LDADD}
+tests/test_parser: tests/test_parser.c
+	${CC} ${CFLAGS} ${CPPFLAGS} -o ${.TARGET} tests/test_parser.c ${APPLICATION_OBJECTS} ${LDADD}
 
 test-parser: tests/test_parser
 	@./tests/test_parser
@@ -70,21 +79,21 @@ test-parser: tests/test_parser
 tests/test_observability: tests/test_observability.c observability_stats.h
 	${CC} ${CFLAGS} ${CPPFLAGS} -o ${.TARGET} tests/test_observability.c
 
-tests/test_stats: tests/test_stats.c ntpgeo.c capture_schedule.h observability_stats.h polling_stats.h association_model.h historical_stats.h
-	${CC} ${CFLAGS} ${CPPFLAGS} -o ${.TARGET} tests/test_stats.c ${LDADD}
+tests/test_stats: tests/test_stats.c
+	${CC} ${CFLAGS} ${CPPFLAGS} -o ${.TARGET} tests/test_stats.c ${APPLICATION_OBJECTS} ${LDADD}
 
 test-stats: tests/test_observability tests/test_stats
 	@./tests/test_observability
 	@./tests/test_stats
 
-tests/test_polling: tests/test_polling.c ntpgeo.c capture_schedule.h observability_stats.h polling_stats.h association_model.h historical_stats.h
-	${CC} ${CFLAGS} ${CPPFLAGS} -o ${.TARGET} tests/test_polling.c ${LDADD}
+tests/test_polling: tests/test_polling.c
+	${CC} ${CFLAGS} ${CPPFLAGS} -o ${.TARGET} tests/test_polling.c ${APPLICATION_OBJECTS} ${LDADD}
 
 test-polling: tests/test_polling
 	@./tests/test_polling
 
-tests/test_versions: tests/test_versions.c ntpgeo.c capture_schedule.h observability_stats.h polling_stats.h association_model.h historical_stats.h
-	${CC} ${CFLAGS} ${CPPFLAGS} -o ${.TARGET} tests/test_versions.c ${LDADD}
+tests/test_versions: tests/test_versions.c
+	${CC} ${CFLAGS} ${CPPFLAGS} -o ${.TARGET} tests/test_versions.c ${APPLICATION_OBJECTS} ${LDADD}
 
 test-versions: tests/test_versions
 	@./tests/test_versions
@@ -96,26 +105,50 @@ test-model: tests/test_model tests/test_polling
 	@./tests/test_model
 	@./tests/test_polling --model
 
-tests/test_history: tests/test_history.c ntpgeo.c capture_schedule.h observability_stats.h polling_stats.h association_model.h historical_stats.h
-	${CC} ${CFLAGS} ${CPPFLAGS} -o ${.TARGET} tests/test_history.c ${LDADD}
+tests/test_history: tests/test_history.c
+	${CC} ${CFLAGS} ${CPPFLAGS} -o ${.TARGET} tests/test_history.c ${APPLICATION_OBJECTS} ${LDADD}
 
 test-history: tests/test_history
 	@./tests/test_history
 
-tests/test_source_history: tests/test_source_history.c ntpgeo.c capture_schedule.h observability_stats.h polling_stats.h association_model.h historical_stats.h
-	${CC} ${CFLAGS} ${CPPFLAGS} -o ${.TARGET} tests/test_source_history.c ${LDADD}
+tests/test_shutdown: tests/test_shutdown.c
+	${CC} ${CFLAGS} -o ${.TARGET} tests/test_shutdown.c ${APPLICATION_OBJECTS} ${LDADD}
+
+test-shutdown: tests/test_shutdown
+	@./tests/test_shutdown
+
+tests/test_shutdown_report: tests/test_shutdown_report.c shutdown_report.h shutdown_result.h shutdown_report.o
+	${CC} ${CFLAGS} ${CPPFLAGS} -o ${.TARGET} tests/test_shutdown_report.c shutdown_report.o -lutil
+
+test-shutdown-report: tests/test_shutdown_report
+	@./tests/test_shutdown_report
+
+tests/test_ui_output: tests/test_ui_output.c ui_output.h ui_output.o
+	${CC} ${CFLAGS} ${CPPFLAGS} -o ${.TARGET} tests/test_ui_output.c ui_output.o
+
+test-ui-output: tests/test_ui_output
+	@./tests/test_ui_output
+
+tests/test_source_capacity: tests/test_source_capacity.c source_capacity.h
+	${CC} ${CFLAGS} -o ${.TARGET} tests/test_source_capacity.c
+
+test-source-capacity: tests/test_source_capacity
+	@./tests/test_source_capacity
+
+tests/test_source_history: tests/test_source_history.c
+	${CC} ${CFLAGS} ${CPPFLAGS} -o ${.TARGET} tests/test_source_history.c ${APPLICATION_OBJECTS} ${LDADD}
 
 test-source-history: tests/test_source_history
 	@./tests/test_source_history
 
-tests/test_source_growth: tests/test_source_growth.c ntpgeo.c capture_schedule.h observability_stats.h polling_stats.h association_model.h historical_stats.h source_store.h
-	${CC} ${CFLAGS} ${CPPFLAGS} -o ${.TARGET} tests/test_source_growth.c ${LDADD}
+tests/test_source_growth: tests/test_source_growth.c
+	${CC} ${CFLAGS} ${CPPFLAGS} -o ${.TARGET} tests/test_source_growth.c ${APPLICATION_OBJECTS} ${LDADD}
 
 test-source-growth: tests/test_source_growth
 	@./tests/test_source_growth
 
-tests/bench_replay: tests/bench_replay.c ntpgeo.c capture_schedule.h observability_stats.h polling_stats.h association_model.h historical_stats.h source_store.h
-	${CC} ${CFLAGS} ${CPPFLAGS} -o ${.TARGET} tests/bench_replay.c ${LDADD}
+tests/bench_replay: tests/bench_replay.c
+	${CC} ${CFLAGS} ${CPPFLAGS} -o ${.TARGET} tests/bench_replay.c ${APPLICATION_OBJECTS} ${LDADD}
 
 test-replay: tests/bench_replay
 	@./tests/bench_replay --self-test
@@ -123,16 +156,28 @@ test-replay: tests/bench_replay
 bench-replay: tests/bench_replay
 	@./tests/bench_replay
 
-test-stress: tests/bench_replay tests/test_source_growth
+test-stress-validation:
+	@sh tests/test_stress_validation.sh
+	@sh tests/test_stress_runner.sh
+
+test-headers:
+	@CC="${CC}" CPPFLAGS="${CPPFLAGS}" CFLAGS="${CFLAGS}" sh tests/test_headers.sh ${STANDALONE_HEADERS}
+
+test-dependencies:
+	@sh tests/test_build_dependencies.sh
+
+test-stress: test-stress-validation tests/bench_replay tests/test_source_growth
 	@sh tests/test_stress.sh
 
-tests/test_sandbox: tests/test_sandbox.c ntpgeo.c capture_schedule.h observability_stats.h polling_stats.h association_model.h historical_stats.h source_store.h
-	${CC} ${CFLAGS} ${CPPFLAGS} -o ${.TARGET} tests/test_sandbox.c ${LDADD}
+tests/test_sandbox: tests/test_sandbox.c
+	${CC} ${CFLAGS} ${CPPFLAGS} -o ${.TARGET} tests/test_sandbox.c ${APPLICATION_OBJECTS} ${LDADD}
 
 test-sandbox: tests/test_sandbox
 	@./tests/test_sandbox
 
-test: ${PROG} test-ui-format test-ui-layout test-ui-bench test-schedule test-health test-parser test-stats test-polling test-versions test-model test-history test-source-history test-source-growth test-replay test-sandbox
+test: ${PROG} test-headers test-dependencies test-stress-validation test-source-capacity test-ui-output test-ui-format test-ui-layout test-ui-bench test-schedule test-health test-parser test-stats test-polling test-versions test-model test-history test-shutdown test-shutdown-report test-source-history test-source-growth test-replay test-sandbox
 	@sh tests/test_cli.sh ./${PROG}
+
+.PHONY: test-headers test-dependencies test-stress-validation test-stress test-shutdown test-shutdown-report test-ui-output test-source-capacity
 
 .include <bsd.prog.mk>

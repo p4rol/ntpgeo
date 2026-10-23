@@ -514,7 +514,7 @@ Snapshots carry one monotonic as-of stamp; calculation and sorting are outside
 packet callbacks.
 .Pp
 Source concentration uses the exact top-1024 heap at one immutable as-of stamp,
-with no source tracking allocation loss.
+with no source tracking allocation loss or capacity rejection.
 Top-10/100/1000 shares remain exact for large populations.
 A rank covering every source has 100 percent share.
 Top one percent is available when ceil(N/100) fits in the heap;
@@ -797,8 +797,10 @@ Capture_source keys session, UTC minute, family and source, using WITHOUT ROWID.
 Replacement snapshots store own-minute data packets, accounted mode-3 requests,
 data/client timestamps, country/ASN, version mask, interval format/count/sum/
 histogram, confidence flags, and the first interval predecessor/value.
-Source and summary writes are atomic; source_format/source_coverage are set
-after packet/request totals reconcile.
+Source and summary writes are atomic.
+Source_format identifies the stored source-row format.
+Source_coverage requires reconciled packet/request totals and no known source
+tracking loss in the session.
 Version-1 summaries default to unavailable source coverage.
 New reports never infer client cohorts from mixed-run legacy rows.
 A complete minute requires exactly full UTC observation, a closed source job
@@ -964,8 +966,35 @@ The additional statistics still cost CPU:
 equal-instrumentation basic replay against b69c4c0 showed approximately
 32 percent lower steady-state throughput.
 Smaller growth pauses and memory usage do not erase that regression.
-Source-minute persistence still requires a census and owned copy.
+Source-minute persistence copies sources touched during the minute.
+If active-minute indexing allocation fails, it falls back to a retained-source
+census to preserve persistence semantics.
 Short replay tests do not establish sustained live capture or storage guarantees.
+.Sh ENVIRONMENT
+.Bl -tag -width NTPGEO_SOURCE_LIMIT
+.It Ev NTPGEO_SOURCE_LIMIT
+Maximum number of retained source records in a capture session.
+The default, including a value of zero, is unlimited.
+Values must contain only decimal digits and fit in
+.Vt size_t .
+An empty, signed, malformed, or overflowing value produces a warning and is
+ignored; it is not silently clamped.
+.Pp
+At the limit, existing source records continue to be updated and aggregate
+packet accounting continues.
+No records are evicted.
+Each rejected tracking attempt is counted; this is not a count of distinct
+excluded addresses.
+Source-dependent statistics are marked incomplete for the rest of the session,
+even if a later attempt succeeds.
+Population estimates and source concentration become unavailable, and historical
+source coverage is not marked complete.
+Displayed activity and ASN source-derived totals describe the retained subset.
+.Pp
+This setting limits source records, not total process memory.
+Indexes, ASN state, snapshots, queued database jobs, reference data, and SQLite
+also consume memory.
+.El
 .Sh OPENBSD
 .Ox , after initialization capture and reporting modes restrict their
 filesystem view with
@@ -999,6 +1028,13 @@ data-stratum or source tables.
 exits 0 after a successful command.  It exits 1 for invalid arguments,
 unavailable input files or interfaces, database or GeoIP errors, packet
 capture failures, or report query failures.
+Capture and live modes also exit 1 if the final flush cannot be submitted,
+database shutdown is cancelled, or database jobs are known to have failed or
+been discarded.
+A completed database drain reports worker termination, not proof that all
+writes succeeded.
+Temporary queue rejection followed by a successful retry does not by itself
+indicate lost data or cause a failure exit status.
 .Sh EXAMPLES
 .Bl -tag -width Ds
 .It Li doas ./ntpgeo capture -i pppoe0

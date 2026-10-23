@@ -57,13 +57,13 @@ page1_columns_width(const int widths[], int count)
 }
 
 static void
-page1_country_cells(const struct row *row, uint64_t total, char cells[5][128])
+page1_country_cells(const struct row *row, uint64_t total, int sources_complete, char cells[5][128])
 {
 	ui_format_sanitize(cells[0], 128, row->country);
 	ui_format_count(cells[1], 128, row->count);
 	ui_format_count(cells[2], 128, row->sources);
 	ui_format_ratio(cells[3], 128, row->sources ?
-	    (double)row->requests_mode3 / (double)row->sources : 0.0, row->sources != 0);
+	    (double)row->requests_mode3 / (double)row->sources : 0.0, sources_complete && row->sources != 0);
 	ui_format_percent(cells[4], 128, row->pct, total != 0);
 }
 
@@ -159,7 +159,7 @@ page1_validation(const char *label, const struct validation_stats *stats)
 }
 
 static void
-page1_versions(const char *label, const struct version_stats *stats)
+page1_versions(const char *label, const struct version_stats *stats, int ratio_available)
 {
 	static const char *const headers[] = {"V", "DataPkts", "DistSrc", "Pkt/src"};
 	char cells[4][4][128], line[512];
@@ -169,7 +169,7 @@ page1_versions(const char *label, const struct version_stats *stats)
 		ui_format_count(cells[v - 1][1], 128, stats->packets[v]);
 		ui_format_count(cells[v - 1][2], 128, stats->sources[v]);
 		ui_format_ratio(cells[v - 1][3], 128, stats->sources[v] ?
-		    (double)stats->packets[v] / (double)stats->sources[v] : 0.0, stats->sources[v] != 0);
+		    (double)stats->packets[v] / (double)stats->sources[v] : 0.0, ratio_available && stats->sources[v] != 0);
 		for (int c = 1; c < 4; c++) if ((int)strlen(cells[v - 1][c]) > widths[c]) widths[c] = (int)strlen(cells[v - 1][c]);
 	}
 	live_frame_printf("%s\n", label);
@@ -210,18 +210,20 @@ page1_original(const char *label, const char *original)
 
 static void
 render_page1_detail(const struct analysis_result *snapshot, const struct row *rows, int nrows, const struct live_source *sources,
-    int nsources, uint64_t total, const uint64_t diagnostics[9])
+    int nsources, uint64_t total, const uint64_t diagnostics[10])
 {
 	struct live_frame *parent = active_live_frame, body = {0};
 	static const char *const labels[] = {"IPv4 data packets", "IPv6 data packets",
 	    "GeoIP unknown LOOKUP diagnostic", "Retained sources", "Source allocation failures",
-	    "ASN unknown sources", "ASN allocation failures", "ASN malformed database rows", "ASN unrouted database rows"};
+	    "ASN unknown sources", "ASN allocation failures", "ASN malformed database rows", "ASN unrouted database rows", "Source limit rejections (attempts)"};
 	char number[128], cells[6][128], index[32], count[32];
 	live_page_begin(traffic_detail_view == 1 ? "Traffic diagnostics" :
 	    traffic_detail_view == 2 ? "Source address detail" : "Country detail");
 	active_live_frame = &body;
+	int sources_complete = source_tracking_complete(diagnostics[4], diagnostics[9]);
+	if (!sources_complete) live_text("N/A: source tracking incomplete; source counts are a retained subset.");
 	if (traffic_detail_view == 1) {
-		for (int i = 0; i < 9; i++) {
+		for (int i = 0; i < 10; i++) {
 			ui_format_count(number, sizeof(number), diagnostics[i]); page1_pair(labels[i], number, NULL, NULL);
 		}
 		if (snapshot != NULL && snapshot->start_ns != 0) {
@@ -256,7 +258,7 @@ render_page1_detail(const struct analysis_result *snapshot, const struct row *ro
 		ui_format_count(index, sizeof(index), traffic_detail_offset + 1);
 		ui_format_count(count, sizeof(count), (uint64_t)nrows);
 		live_frame_printf("Country row %s of %s; [/] select; d overview\n", index, count);
-		page1_country_cells(country, total, cells);
+		page1_country_cells(country, total, sources_complete, cells);
 		page1_pair("Country", ui_country_name(country->country), "Code", cells[0]);
 		static const char *const fields[] = {"DataPkts", "Sources", "M3/src", "Share"};
 		for (int i = 1; i < 5; i++) page1_pair(fields[i - 1], cells[i], NULL, NULL);
@@ -272,7 +274,7 @@ static void
 render_page1_primary(const struct analysis_result *snapshot, const struct row *rows,
     int nrows, const struct live_source *sources, int nsources, uint64_t total,
     uint64_t requests, double elapsed, double data_sample, int wide,
-    const uint64_t diagnostics[9])
+    const uint64_t diagnostics[10])
 {
 	static const char *const country_headers[] = {"Rank", "Country", "DataPkts", "Sources", "M3/src", "Share"};
 	static const char *const source_headers[] = {"Source address", "Org", "ASN", "DataPkts", "Share", "CC"};
@@ -285,6 +287,7 @@ render_page1_primary(const struct analysis_result *snapshot, const struct row *r
 	int source_columns_omitted = 0, country_columns_omitted = 0, numeric, space;
 	int country_shown, source_shown, rows_left, org_width;
 	uint64_t coverage = page1_rate_coverage(snapshot);
+	int sources_complete = source_tracking_complete(diagnostics[4], diagnostics[9]);
 	const struct obs_rate_view *rate = snapshot != NULL ? &snapshot->rates[0] : NULL;
 	if (traffic_detail_view != 0) { render_page1_detail(snapshot, rows, nrows, sources, nsources, total, diagnostics); return; }
 	traffic_row_count = nrows > nsources ? (size_t)nrows : (size_t)nsources;
@@ -311,15 +314,16 @@ render_page1_primary(const struct analysis_result *snapshot, const struct row *r
 		page1_pair(nsources == LIVE_SOURCE_CACHE_MAX ? "Partial source cache" : "Partial source snapshot", count, "retained", retained);
 	}
 	if (diagnostics[4] != 0) live_text("Source allocation loss recorded; d diagnostics for exact failure counts.");
+	if (!sources_complete) live_text("N/A: source tracking incomplete; M3/src unavailable; data totals remain accounted.");
 	for (int i = 0; i < nrows; i++) {
-		page1_country_cells(&rows[i], total, cells + 1);
+		page1_country_cells(&rows[i], total, sources_complete, cells + 1);
 		for (int c = 1; c < 6; c++) if ((int)strlen(cells[c]) > cw[c]) cw[c] = (int)strlen(cells[c]);
 	}
 	for (int i = 0; i < nsources; i++) {
 		page1_source_cells(&sources[i], total, cells);
 		for (int c = 0; c < 6; c++) if (c != 1 && (int)strlen(cells[c]) > sw[c]) sw[c] = (int)strlen(cells[c]);
 	}
-	static const int country_drop[] = {4, 5, 3}, source_drop[] = {5, 4, 1, 2};
+	static const int country_drop[] = {4, 5, 3, 2}, source_drop[] = {5, 4, 1, 2};
 	for (size_t i = 0; i < sizeof(country_drop) / sizeof(country_drop[0]) && page1_columns_width(cw, 6) > left; i++) {
 		cw[country_drop[i]] = 0; country_columns_omitted = 1;
 	}
@@ -368,7 +372,7 @@ render_page1_primary(const struct analysis_result *snapshot, const struct row *r
 			left_line[0] = right_line[0] = '\0';
 			if (i < country_shown) {
 				ui_format_count(rank, sizeof(rank), (uint64_t)traffic_row_offset + (uint64_t)i + 1);
-				page1_country_cells(&rows[traffic_row_offset + (size_t)i], total, cells + 1);
+				page1_country_cells(&rows[traffic_row_offset + (size_t)i], total, sources_complete, cells + 1);
 				const char *name = ui_country_name(cells[1]);
 				const char *values[] = {rank, strlen(name) <= (size_t)cw[1] ? name : cells[1], cells[2], cells[3], cells[4], cells[5]};
 				page1_table_row(left_line, sizeof(left_line), values, cw, 6, 60);

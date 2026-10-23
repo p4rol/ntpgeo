@@ -334,6 +334,7 @@ model_snapshot(struct analysis_result *r)
 	r->polling = live_polling; r->polling.observed_asof_ns = r->asof_ns;
 	r->requests = packets_accounted; r->mode3_requests = ntp_requests;
 	r->source_tracking_alloc_failures = source_tracking_alloc_failures;
+	r->source_limit_rejections = source_capacity.limit_rejections;
 	pthread_mutex_unlock(&state_lock);
 }
 
@@ -342,7 +343,7 @@ current_model(void)
 {
 	struct analysis_result r;
 	model_snapshot(&r);
-	return association_evaluate(&r.polling, r.start_ns, r.asof_ns, mono_ns, r.source_tracking_alloc_failures);
+	return association_evaluate(&r.polling, r.start_ns, r.asof_ns, mono_ns, !analysis_sources_complete(&r));
 }
 
 static void

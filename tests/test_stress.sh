@@ -1,18 +1,59 @@
 #!/bin/sh
 set -eu
 
-tmp=$(mktemp /tmp/ntpgeo-stress.XXXXXX)
-trap 'rm -f "$tmp"' EXIT
+validator=$(dirname "$0")/stress_validate.awk
+min_callbacks=${NTPGEO_STRESS_MIN_CALLBACKS_S-100000}
+max_rss=${NTPGEO_STRESS_MAX_RSS_KIB-524288}
 
-./tests/test_source_growth >/dev/null
-./tests/bench_replay >"$tmp" 2>&1
-grep -q '^db_loss jobs=0 packets=0 ' "$tmp"
-grep -q '^source_store_final .*migration_incomplete=0$' "$tmp"
-grep -q '^complete peak_rss_kib=' "$tmp"
+validate()
+{
+	awk -v minimum="$min_callbacks" -v maximum="$max_rss" \
+	    -f "$validator"
+}
 
-min_callbacks=${NTPGEO_STRESS_MIN_CALLBACKS_S:-100000}
-max_rss=${NTPGEO_STRESS_MAX_RSS_KIB:-524288}
-throughput=$(awk '/^replay=/{for (i = 1; i <= NF; i++) if ($i ~ /^throughput_callbacks_s=/) { split($i, a, "="); print a[2]; exit }}' "$tmp")
-peak_rss=$(awk '/^complete peak_rss_kib=/{for (i = 1; i <= NF; i++) if ($i ~ /^peak_rss_kib=/) { split($i, a, "="); print a[2]; exit }}' "$tmp")
-awk -v actual="$throughput" -v minimum="$min_callbacks" 'BEGIN { exit !(actual >= minimum) }'
-awk -v actual="$peak_rss" -v maximum="$max_rss" 'BEGIN { exit !(actual <= maximum) }'
+case $# in
+0) ;;
+2)
+	if [ "$1" = --check ]; then
+		validate <"$2"
+		exit 0
+	fi
+	printf 'usage: %s [--check replay-log]\n' "$0" >&2
+	exit 2
+	;;
+*)
+	printf 'usage: %s [--check replay-log]\n' "$0" >&2
+	exit 2
+	;;
+esac
+
+# Reject invalid thresholds before starting either benchmark.
+awk -v minimum="$min_callbacks" -v maximum="$max_rss" \
+    -v config_only=1 -f "$validator" /dev/null
+tmpdir=$(mktemp -d "${TMPDIR:-/tmp}/ntpgeo-stress.XXXXXXXX")
+finish()
+{
+	status=$?
+	trap - 0
+	if [ "$status" -eq 0 ]; then
+		rm -f "$tmpdir/growth.log" "$tmpdir/replay.log"
+		rmdir "$tmpdir"
+	else
+		printf 'Stress validation failed; logs retained in %s\n' "$tmpdir" >&2
+		for log in "$tmpdir/growth.log" "$tmpdir/replay.log"; do
+			if [ -f "$log" ]; then
+				printf '\n--- %s ---\n' "$log" >&2
+				cat "$log" >&2
+			fi
+		done
+	fi
+	exit "$status"
+}
+trap finish 0
+trap 'exit 129' HUP
+trap 'exit 130' INT
+trap 'exit 143' TERM
+
+./tests/test_source_growth >"$tmpdir/growth.log" 2>&1
+./tests/bench_replay >"$tmpdir/replay.log" 2>&1
+validate <"$tmpdir/replay.log"

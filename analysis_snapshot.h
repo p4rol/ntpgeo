@@ -1,6 +1,8 @@
 #ifndef NTPGEO_ANALYSIS_SNAPSHOT_H
 #define NTPGEO_ANALYSIS_SNAPSHOT_H
 
+#include "source_capacity.h"
+
 struct analysis_result {
 	atomic_uint references;
 	unsigned char heap_owned;
@@ -27,10 +29,18 @@ struct analysis_result {
 	struct poll_summary polling;
 	uint64_t live_v4, live_v6, live_unknown;
 	uint64_t source_tracking_alloc_failures;
+	uint64_t source_limit_rejections;
 	uint64_t asn_unknown, asn_tracking_alloc_failures;
 	uint64_t asn_malformed_rows, asn_unrouted_rows;
 	time_t completed_at;
 	double duration_ms;
 };
+
+static inline int
+analysis_sources_complete(const struct analysis_result *snapshot)
+{
+	return source_tracking_complete(snapshot->source_tracking_alloc_failures,
+	    snapshot->source_limit_rejections);
+}
 
 #endif

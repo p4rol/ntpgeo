@@ -28,4 +28,5 @@ jobs:
             make test
             make test-stress
             file ntpgeo
-            sha256 -h ntpgeo
+            sha256 ntpgeo > ntpgeo.sha256
+            sha256 -c ntpgeo.sha256

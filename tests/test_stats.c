@@ -12,6 +12,8 @@
 #undef clock_gettime
 #undef main
 
+#include <sys/wait.h>
+
 static uint64_t test_mono_ns = 100500000000ULL;
 static const char *test_country;
 static unsigned int callbacks;
@@ -89,6 +91,8 @@ snapshot(uint64_t tick)
 	r->source_total = live_source_count; r->source_count = live_top_heap_count;
 	r->asn_count = r->asn_total = live_asn_count;
 	r->source_tracking_alloc_failures = source_tracking_alloc_failures;
+	r->source_limit_rejections = source_capacity.limit_rejections;
+	phase4_copy_locked(&r->phase4);
 	memcpy(copy, &live_observation, sizeof(*copy));
 	memcpy(r->countries, live_mem, sizeof(r->countries));
 	memcpy(r->country_stats, live_country_stats, sizeof(r->country_stats));
@@ -114,7 +118,8 @@ snapshot(uint64_t tick)
 	for (int i = 0; i < OBS_REQUEST_BUCKETS; i++) {
 		requests += r->bucket_requests[i]; packets += r->bucket_packets[i];
 	}
-	assert(lifetimes == r->source_total && requests == ntp_requests && packets <= packets_accounted);
+	assert(lifetimes == r->source_total && requests <= ntp_requests && packets <= packets_accounted);
+	if (analysis_sources_complete(r)) assert(requests == ntp_requests);
 	return r;
 }
 
@@ -132,7 +137,10 @@ check_ui(struct analysis_result *r, int bucket_view)
 	if (bucket_view) {
 		assert(strstr(frame.data, "Mode3 bucket") != NULL || strstr(frame.data, "Zero-mode3 retained sources") != NULL);
 	} else {
-		assert(strstr(frame.data, "Page 5/5") != NULL);
+		char sources[32], expected[64];
+		ui_format_count(sources, sizeof(sources), r->source_total);
+		snprintf(expected, sizeof(expected), "SESSION unique IPs %s", sources);
+		assert(strstr(frame.data, expected) != NULL);
 		assert(strstr(frame.data, "MODE3 requests") != NULL && strstr(frame.data, "DATA accounted") != NULL);
 		assert(strstr(frame.data, "Data share: top10") != NULL);
 	}
@@ -187,9 +195,111 @@ test_complete_concentration(void)
 	r.source_tracking_alloc_failures = 1;
 	analysis_observability_finish(&r, &observation);
 	assert(r.source_concentration_mask == 0 && !r.source_concentration_ready);
-	r.source_tracking_alloc_failures = 0; r.requests = 0;
+	r.source_tracking_alloc_failures = 0; r.source_limit_rejections = 1;
 	analysis_observability_finish(&r, &observation);
 	assert(r.source_concentration_mask == 0 && !r.source_concentration_ready);
+	r.source_limit_rejections = 0; r.requests = 0;
+	analysis_observability_finish(&r, &observation);
+	assert(r.source_concentration_mask == 0 && !r.source_concentration_ready);
+}
+
+static void
+check_version_row(const char *output, const char *group, const char *packets,
+    const char *sources, const char *ratio)
+{
+	const char *heading = strstr(output, group);
+	assert(heading != NULL);
+	const char *row = strstr(heading, "\nv4");
+	assert(row != NULL);
+	char version[8], packet_cell[32], source_cell[32], ratio_cell[32];
+	assert(sscanf(row + 1, "%7s %31s %31s %31s", version, packet_cell, source_cell, ratio_cell) == 4);
+	assert(strcmp(version, "v4") == 0 && strcmp(packet_cell, packets) == 0);
+	assert(strcmp(source_cell, sources) == 0 && strcmp(ratio_cell, ratio) == 0);
+}
+
+static void
+test_capacity_quality(int limited)
+{
+	pid_t child = fork();
+	assert(child >= 0);
+	if (child == 0) {
+		source_capacity.record_limit = limited ? 2 : 0;
+		emit(1, 3); emit(2, 3);
+		struct analysis_result *before = snapshot(101);
+		emit(3, 3); emit(3, 3); emit(1, 3);
+		assert(before->source_limit_rejections == 0 && before->requests == 2 && analysis_sources_complete(before));
+		analysis_result_free(before);
+		assert(packets_accounted == 5 && ntp_requests == 5 && packets_accounting_failed == 0);
+		assert(live_source_count == (limited ? 2U : 3U));
+		assert(source(1)->packets == 2 && source(2)->packets == 1);
+		assert((source(3) == NULL) == limited);
+		assert(source_capacity.limit_rejections == (limited ? 2U : 0U));
+		uint64_t country_packets = 0;
+		for (size_t i = 0; i < NCOUNTRY; i++) country_packets += live_mem[i].total;
+		assert(country_packets == 5);
+		struct analysis_result *r = snapshot(102);
+		assert(analysis_sources_complete(r) == !limited);
+		assert((r->source_concentration_mask == 0) == limited);
+		terminal_width = 120; terminal_height = 60; output_mode = OUTPUT_PLAIN;
+		struct row country = {.sources = r->source_total, .requests_mode3 = 5};
+		char cells[6][128];
+		page1_country_cells(&country, 5, analysis_sources_complete(r), cells);
+		assert((strcmp(cells[3], "N/A") == 0) == limited);
+		for (int page = 1; page <= 5; page++) {
+			struct live_frame frame = {0};
+			live_page = page; active_live_frame = &frame;
+			if (page == 1) render_live_rates_page(r);
+			else if (page == 2) render_live_asn_page(r);
+			else if (page == 3) render_live_ntp_page(&r->phase4, r->asof_ns, r->start_ns, analysis_sources_complete(r));
+			else if (page == 4) render_live_health_page();
+			else render_live_population_page(r);
+			active_live_frame = NULL;
+			assert(!frame.failed && frame.data != NULL);
+			assert((strstr(frame.data, "source tracking incomplete") != NULL) == limited);
+			if (limited && page == 2) assert(strstr(frame.data, "Known top3 data share N/A") != NULL);
+			if (limited && page == 4) assert(strstr(frame.data, "Health: LOSS/FAILURE") != NULL);
+			if (limited && page == 5) assert(strstr(frame.data, "SESSION retained subset 2") != NULL);
+			free(frame.data);
+		}
+		{
+			struct live_frame frame = {0};
+			live_page = 1; country_view = 1; traffic_detail_offset = 0;
+			active_live_frame = &frame; render_country_alternate(r); active_live_frame = NULL;
+			assert(!frame.failed);
+			check_version_row(frame.data, "[GB]", "4", limited ? "1" : "2", limited ? "N/A" : "2.00");
+			free(frame.data);
+			memset(&frame, 0, sizeof(frame));
+			live_page = 2; asn_view = 1; asn_row_offset = 0;
+			active_live_frame = &frame; render_live_asn_page(r); active_live_frame = NULL;
+			assert(!frame.failed);
+			check_version_row(frame.data, "ASN 100", limited ? "3" : "5", limited ? "2" : "3", limited ? "1.50" : "1.67");
+			free(frame.data);
+			country_view = asn_view = 0;
+		}
+		/* Qualified model inputs still cannot bypass an incomplete source census. */
+		r->start_ns = 1000000000000ULL; r->asof_ns = test_mono_ns = 2800000000000ULL;
+		r->polling = (struct poll_summary){0};
+		r->polling.votes[ASSOCIATION_COHORT][4] = ASSOCIATION_MIN_SOURCES;
+		r->polling.requests[ASSOCIATION_COHORT] = 300;
+		r->polling.intervals[ASSOCIATION_COHORT] = 270;
+		r->polling.observed_asof_ns = r->asof_ns;
+		struct association_result model = association_evaluate(&r->polling, r->start_ns,
+		    r->asof_ns, test_mono_ns, !analysis_sources_complete(r));
+		assert(model.status == (limited ? ASSOCIATION_TRACKING_LOSS : ASSOCIATION_READY));
+		if (limited) {
+			struct live_frame frame = {0};
+			active_live_frame = &frame; render_live_model_page(r); active_live_frame = NULL;
+			assert(strstr(frame.data, "source tracking incomplete") != NULL);
+			free(frame.data);
+			/* Retrying after removing the cap cannot repair a session's missing history. */
+			source_capacity.record_limit = 0; emit(3, 3);
+			assert(source(3) != NULL && packets_accounted == 6 && source_capacity.limit_rejections == 2);
+		}
+		analysis_result_free(r);
+		_exit(0);
+	}
+	int status;
+	assert(waitpid(child, &status, 0) == child && WIFEXITED(status) && WEXITSTATUS(status) == 0);
 }
 
 int
@@ -209,6 +319,8 @@ main(void)
 		strlcpy(asn_ranges[i].country, "US", CODELEN);
 	}
 	pcap_handle = pcap_open_dead(DLT_EN10MB, 512); assert(pcap_handle != NULL);
+	test_capacity_quality(1);
+	test_capacity_quality(0);
 	uint64_t n = 20000;
 	test_mono_ns = 101000000000ULL;
 	for (uint32_t id = 1; id <= n; id++) emit(id, 3);
