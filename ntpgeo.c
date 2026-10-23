@@ -426,6 +426,7 @@ static int live_stdout_flags_original;
 static int live_help_visible, live_monochrome, live_escape_help;
 static int live_redraw_requested;
 static uint64_t live_output_drops;
+static uint64_t rollover_events, accounting_rejection_events;
 static struct ui_output_state live_output;
 static enum shutdown_report_style capture_report_style;
 static uint64_t live_key_fragment_ns;
@@ -2947,34 +2948,25 @@ attribute_udp123(sa, PACKET_DATA, known_country, country, version, mode);
 if (!history_active && mem_minute != 0 && mem_minute != now_minute()) {
 	if (flush_counters(1) == -1) {
         packets_accounting_failed++;
-        fprintf(stderr,
-            "ntpgeo: rollover dropped packet minute=%llu\n",
-            (unsigned long long)now_minute());
+        rollover_events++;
         return -1;
 }
 rollover_count++;
-fprintf(stderr,
-    "ntpgeo: rollover #%llu old_minute=%llu new_minute=%llu\n",
-    (unsigned long long)rollover_count,
-    (unsigned long long)mem_minute,
-    (unsigned long long)now_minute());
+rollover_events++;
 mem_minute = now_minute();
 }
 
 slot = country_slot(country);
-if (slot < 0) {
+	if (slot < 0) {
         packets_accounting_failed++;
-        fprintf(stderr,
-            "ntpgeo: accounting rejected country=%s minute=%llu\n",
-            country, (unsigned long long)mem_minute);
+        accounting_rejection_events++;
         return -1;
 }
 
 int live_slot = country_slot_live(country);
-if (live_slot < 0) {
+	if (live_slot < 0) {
         packets_accounting_failed++;
-        fprintf(stderr, "ntpgeo: live accounting rejected country=%s\n",
-            country);
+        accounting_rejection_events++;
         return -1;
 }
 
@@ -3665,6 +3657,8 @@ finish_capture_state(int capture_failed, unsigned int timeout_ms)
 	result.source_record_limit = source_capacity.record_limit;
 	result.source_limit_rejections = source_capacity.limit_rejections;
 	result.source_tracking_incomplete = source_capacity.tracking_incomplete || source_tracking_alloc_failures != 0;
+	result.rollover_events = rollover_events;
+	result.accounting_rejection_events = accounting_rejection_events;
 	return result;
 }
 

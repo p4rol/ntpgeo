@@ -17,6 +17,8 @@ struct shutdown_result {
 	size_t source_record_limit;
 	uint64_t source_limit_rejections;
 	int source_tracking_incomplete;
+	uint64_t rollover_events;
+	uint64_t accounting_rejection_events;
 };
 
 static inline int

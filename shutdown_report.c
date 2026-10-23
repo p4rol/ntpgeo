@@ -70,6 +70,8 @@ shutdown_report_database(FILE *stream, const struct shutdown_result *result, enu
 		shutdown_count("Queue rejections", result->queue_rejections, "Rejected submissions; may have been retried"),
 		shutdown_count("Payload rejections", result->payload_rejections, "Submissions rejected by byte limit"),
 		shutdown_count("Output drops", result->output_drops, "Live writes interrupted by output pressure"),
+		shutdown_count("Rollover events", result->rollover_events, "Minute rollover events during capture"),
+		shutdown_count("Accounting rejects", result->accounting_rejection_events, "Packet accounting events rejected by a dimension"),
 		shutdown_count("Source limit", result->source_record_limit, "Source-record limit (0 means unlimited)"),
 		shutdown_count("Source rejections", result->source_limit_rejections, "Tracking attempts rejected by source limit"),
 		shutdown_text("Source status", result->source_tracking_incomplete ? "INCOMPLETE" : "complete", "Whether source tracking has known omissions"),
