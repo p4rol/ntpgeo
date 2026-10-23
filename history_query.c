@@ -33,3 +33,21 @@ history_query_database(struct history_query *query)
 {
 	return query == NULL ? NULL : query->database;
 }
+
+int
+history_query_status(struct history_query *query, struct history_status_result *result)
+{
+	sqlite3_stmt *statement = NULL;
+	if (query == NULL || query->database == NULL || result == NULL) return -1;
+	memset(result, 0, sizeof(*result));
+	if (sqlite3_prepare_v2(query->database, "SELECT COUNT(*),COALESCE(SUM(packets),0) FROM capture_session", -1, &statement, NULL) != SQLITE_OK) return -1;
+	if (sqlite3_step(statement) == SQLITE_ROW) { result->session_count = (uint64_t)sqlite3_column_int64(statement, 0); result->packet_count = (uint64_t)sqlite3_column_int64(statement, 1); }
+	if (sqlite3_finalize(statement) != SQLITE_OK) return -1;
+	if (sqlite3_prepare_v2(query->database, "SELECT COUNT(*) FROM capture_source", -1, &statement, NULL) != SQLITE_OK) return -1;
+	if (sqlite3_step(statement) == SQLITE_ROW) result->source_count = (uint64_t)sqlite3_column_int64(statement, 0);
+	if (sqlite3_finalize(statement) != SQLITE_OK) return -1;
+	if (sqlite3_prepare_v2(query->database, "PRAGMA user_version", -1, &statement, NULL) != SQLITE_OK) return -1;
+	if (sqlite3_step(statement) == SQLITE_ROW) result->schema_version = sqlite3_column_int(statement, 0);
+	if (sqlite3_finalize(statement) != SQLITE_OK) return -1;
+	return 0;
+}
