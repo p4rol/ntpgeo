@@ -2812,9 +2812,6 @@ track_source(const struct sockaddr *sa, const char *country, time_t seen, int re
 		    (src = source_store_insert(&live_source_store, hash)) == NULL) {
 			source_tracking_alloc_failures++;
 			source_capacity.tracking_incomplete = 1;
-			if (source_tracking_alloc_failures == 1)
-				fprintf(stderr, "ntpgeo: unable to retain live source record: %s\n",
-				    strerror(errno));
 			return;
 		}
 		{
