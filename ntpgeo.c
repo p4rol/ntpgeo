@@ -423,6 +423,7 @@ static uint64_t live_key_fragment_ns;
 
 #include "ui_presentation.h"
 #include "ui_frame.h"
+#include "ui_help.h"
 static struct ui_key_decoder live_key_decoder;
 
 static struct live_frame *active_live_frame;
@@ -4360,6 +4361,9 @@ static void
 live_help_page(void)
 {
 	live_page_begin("Help");
+	ui_help_render(active_live_frame, live_page);
+	return;
+	/* Help text moved to ui_help.c; keep the old body removed from this coordinator. */
 	live_frame_printf("Use 1-5 to open a page.  Tab or Right Arrow moves forward; Shift-Tab or Left Arrow moves back.\n");
 	live_frame_printf("Press ? to show or hide help.  Press Esc to close help, C to change colour mode, or q/Ctrl-C to quit.\n\n");
 	if (live_page == 1) {
