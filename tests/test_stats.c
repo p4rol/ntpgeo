@@ -11,6 +11,7 @@
 #undef MMDB_lookup_sockaddr
 #undef clock_gettime
 #undef main
+#include "coordinator_fixture.h"
 #include "ui_application_fixture.h"
 
 #include <sys/wait.h>

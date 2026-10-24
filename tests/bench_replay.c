@@ -30,6 +30,7 @@ static double cpu_seconds(const struct timeval *);
 #undef time
 #undef clock_gettime
 #undef main
+#include "coordinator_fixture.h"
 #undef SOURCE_STORE_MUNMAP
 
 #define GROUPS 32
@@ -469,7 +470,7 @@ take_snapshot(const struct reference *ref, const char *label, int drained)
 {
 	uint64_t began = wall_ns();
 	clock_anchor = began; atomic_store(&clock_runs, 1); workers_stop = 0;
-	assert(pthread_create(&analysis_thread, NULL, analysis_worker, NULL) == 0);
+	assert(pthread_create(&analysis_thread, NULL, analysis_once, NULL) == 0);
 	for (;;) {
 		pthread_mutex_lock(&analysis_lock);
 		const struct analysis_result *r = published_analysis;

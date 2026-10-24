@@ -1,8 +1,9 @@
 #!/bin/sh
 set -eu
 
-# Source-level ownership guards for the coordinator. Each migrated concern
-# has exactly one owning module; ntpgeo.c may only format typed results.
+# Ownership guards for the coordinator. Each migrated concern has exactly one
+# owning module; ntpgeo.c may only orchestrate and format typed results.
+# Source checks catch intent; the object check catches anything spelled around them.
 fail=0
 guard()
 {
@@ -15,10 +16,27 @@ guard()
 	fi
 }
 
+guard 'SQL text belongs to database.c, db_writer_sql.c, or history_query.c' \
+    '"[[:space:]]*(SELECT|INSERT|UPDATE|DELETE|CREATE|DROP|ALTER|WITH|PRAGMA|BEGIN|COMMIT|ROLLBACK|VACUUM)[[:space:]]' ntpgeo.c
 guard 'legacy source_minute reads belong to history_query.c' \
-    'FROM (main\.)?source_minute|pop_source|pop_minute' ntpgeo.c
+    'source_minute|pop_source|pop_minute' ntpgeo.c
 guard 'legacy query helpers belong to history_query.c' \
     'history_query_legacy_prepare|_legacy\(' ntpgeo.c history_query.h
+guard 'unused migration remnants must be deleted, not silenced' \
+    '__attribute__\(\(unused\)\)' ntpgeo.c
+guard 'test-only helpers live in tests/coordinator_fixture.h' \
+    '^(db_write_job|purge_old|db_source_minute|db_source_history|db_exec|analysis_result_free)\(' ntpgeo.c
+
+# The compiled coordinator must not run SQL itself, however it is spelled.
+if [ -f ntpgeo.o ]; then
+	if nm -u ntpgeo.o | grep -E 'sqlite3_(prepare|step|exec|bind|column|reset|finalize|get_table)'; then
+		printf 'ownership guard failed: ntpgeo.o imports SQL execution symbols\n' >&2
+		fail=1
+	fi
+else
+	printf 'ownership guard failed: ntpgeo.o is missing; build before testing\n' >&2
+	fail=1
+fi
 
 [ "$fail" -eq 0 ] || exit 1
-printf 'Coordinator ownership guards passed\n'
+printf 'Coordinator ownership guards passed (source and object)\n'

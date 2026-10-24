@@ -2,12 +2,35 @@
 #define main ntpgeo_cli_main
 #include "../ntpgeo.c"
 #undef main
+#include "coordinator_fixture.h"
 
 static sqlite3_int64
 value(const char *sql)
 {
 	sqlite3_stmt *st=NULL; assert(sqlite3_prepare_v2(db,sql,-1,&st,NULL)==SQLITE_OK);
 	assert(sqlite3_step(st)==SQLITE_ROW); sqlite3_int64 result=sqlite3_column_int64(st,0); sqlite3_finalize(st); return result;
+}
+
+/* Assertions run against the production history module, never coordinator copies. */
+static int
+population(uint64_t start, uint64_t end, const char *country, int asn, int family,
+    const char *session, struct source_history_result *result)
+{
+	struct history_query query;
+	history_query_attach(&query, db);
+	int rc = history_query_source_population(&query, start, end, country, asn, family, session, result);
+	history_query_close(&query);
+	return rc;
+}
+
+static int
+covered(uint64_t start, uint64_t end, const char *session)
+{
+	struct history_query query;
+	history_query_attach(&query, db);
+	int rc = history_query_source_coverage(&query, start, end, session);
+	history_query_close(&query);
+	return rc;
 }
 
 static void
@@ -127,12 +150,12 @@ test_window_weights_filters(void)
 		assert(db_source_history(session,&source)==0);
 	}
 	struct source_history_result result;
-	assert(source_history_prepare(start,end,"",-1,0,session,&result)==0);
+	assert(population(start,end,"",-1,0,session,&result)==0);
 	assert(result.sources==101 && result.associations==101 && result.packets==1101 && result.requests==1101);
 	assert(result.intervals==1000 && poll_quantile(result.hist,result.intervals,50)==2);
 	uint64_t sources=0; for(int i=0;i<HIST_BINS;i++) sources+=result.cohorts.votes[0][i];
 	assert(sources==101 && poll_quantile(result.cohorts.votes[0],sources,50)==8);
-	assert(source_window_covered(start,end,session)==1);
+	assert(covered(start,end,session)==1);
 	drop_temp(); strlcpy(population_session,session,sizeof(population_session));
 	char text[8192]; population_text(6,0,text,sizeof(text));
 	assert(strstr(text,"EXPERIMENTAL same-window qualified QPS=") && !strstr(text,"Historical model: N/A"));
@@ -142,24 +165,24 @@ test_window_weights_filters(void)
 	population_text(6,0,text,sizeof(text)); assert(strstr(text,"low-confidence interval evidence"));
 	assert(db_exec("UPDATE capture_source SET poll_flags=0")==0);
 	population_session[0]='\0';
-	drop_temp(); assert(source_history_prepare(start,end,"GB",200,AF_INET,session,&result)==0);
+	drop_temp(); assert(population(start,end,"GB",200,AF_INET,session,&result)==0);
 	assert(result.sources==50 && result.packets==250 && result.requests==250 && result.intervals==200);
 	assert(poll_quantile(result.hist,result.intervals,50)==8);
-	drop_temp(); assert(source_history_prepare(start,end,"US",200,AF_INET,session,&result)==0 && result.sources==0);
+	drop_temp(); assert(population(start,end,"US",200,AF_INET,session,&result)==0 && result.sources==0);
 	drop_temp();
 	struct live_source previous=row(start-1,2,2,begin-100,begin-36,64); assert(db_source_history(session,&previous)==0);
-	assert(source_history_prepare(start,end,"GB",200,AF_INET,session,&result)==0 && result.preexisting==1 && result.new_sources==49);
+	assert(population(start,end,"GB",200,AF_INET,session,&result)==0 && result.preexisting==1 && result.new_sources==49);
 	drop_temp(); assert(db_exec("UPDATE capture_minute SET source_coverage=0 WHERE minute=30001")==0);
-	assert(source_window_covered(start,end,session)==0);
+	assert(covered(start,end,session)==0);
 	assert(db_exec("UPDATE capture_minute SET source_coverage=1")==0);
 	assert(db_exec("UPDATE capture_session SET interval_format=99")==0);
-	assert(source_window_covered(start,end,session)==0 && source_window_covered(start,end,"")==0);
+	assert(covered(start,end,session)==0 && covered(start,end,"")==0);
 	assert(db_exec("UPDATE capture_session SET interval_format=1")==0);
 	const char *other="bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
 	period_row(other,start,0,1); struct live_source repeat=row(start,2,5,begin+1,begin+257,64);
 	assert(db_source_history(other,&repeat)==0);
-	assert(source_history_prepare(start,end,"GB",200,AF_INET,"",&result)==0 && result.sources==50 && result.associations==51 && result.runs==2);
-	assert(source_window_covered(start,end,"")==0); drop_temp();
+	assert(population(start,end,"GB",200,AF_INET,"",&result)==0 && result.sources==50 && result.associations==51 && result.runs==2);
+	assert(covered(start,end,"")==0); drop_temp();
 	population_text(6,0,text,sizeof(text));
 	assert(strstr(text,"Historical model: N/A") && !strstr(text,"EXPERIMENTAL same-window qualified QPS=")); drop_temp();
 	assert(strstr(text,"30-60m=N/A (incomplete or short observation)"));
@@ -174,18 +197,19 @@ test_boundaries_formats(void)
 	source.minute_first_interval_prev=begin-32; source.minute_first_interval=64;
 	assert(db_source_history("a",&source)==0);
 	struct source_history_result result;
-	assert(source_history_prepare(start,end,"",-1,0,"",&result)==0 && result.boundary_excluded==1 && result.intervals==3);
+	assert(population(start,end,"",-1,0,"",&result)==0 && result.boundary_excluded==1 && result.intervals==3);
 	assert(result.cohorts.votes[0][4]==0); drop_temp();
 	assert(db_exec("UPDATE capture_source SET interval_format=0,interval_hist='1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16'")==0);
-	assert(source_history_prepare(start,end,"",-1,0,"",&result)==0 && result.incompatible_rows==1 && result.intervals==0); drop_temp();
+	assert(population(start,end,"",-1,0,"",&result)==0 && result.incompatible_rows==1 && result.intervals==0); drop_temp();
 	assert(db_exec("UPDATE capture_source SET interval_format=1,interval_hist='0,0,0,0,4,0,0,0,0,0,0',client_first=59999")==0);
-	assert(source_history_prepare(start,end,"",-1,0,"",&result)==0 && result.ambiguous_rows==1 && result.intervals==0); drop_temp();
+	assert(population(start,end,"",-1,0,"",&result)==0 && result.ambiguous_rows==1 && result.intervals==0); drop_temp();
 	assert(db_exec("UPDATE capture_source SET client_first=60032,first_interval=-1")==0);
-	assert(source_history_prepare(start,end,"",-1,0,"",&result)==0 && result.ambiguous_rows==1 && result.intervals==0); drop_temp();
+	assert(population(start,end,"",-1,0,"",&result)==0 && result.ambiguous_rows==1 && result.intervals==0); drop_temp();
 	assert(db_exec("UPDATE capture_source SET client_first=59999,interval_count=0,interval_sum=0,interval_hist='0,0,0,0,0,0,0,0,0,0,0'")==0);
-	assert(source_history_prepare(start,end,"",-1,0,"",&result)==0 && result.ambiguous_rows==1 && result.intervals==0); drop_temp();
-	uint64_t hist[HIST_BINS];
-	assert(source_hist_decode("18446744073709551615,0,0,0,0,0,0,0,0,0,0",hist)==-1);
+	assert(population(start,end,"",-1,0,"",&result)==0 && result.ambiguous_rows==1 && result.intervals==0); drop_temp();
+	/* Stored counts are SQLite integers; a bin above INT64_MAX is corrupt, not data. */
+	assert(db_exec("UPDATE capture_source SET interval_hist='18446744073709551615,0,0,0,0,0,0,0,0,0,0',client_first=60032,first_interval=0,interval_count=4,interval_sum=256")==0);
+	assert(population(start,end,"",-1,0,"",&result)==0 && result.incompatible_rows==1 && result.intervals==0); drop_temp();
 }
 
 static struct flush_job

@@ -5,6 +5,7 @@
 #define main ntpgeo_cli_main
 #include "../ntpgeo.c"
 #undef main
+#include "coordinator_fixture.h"
 
 static unsigned int checks;
 

@@ -1,6 +1,7 @@
 #define main ntpgeo_application_main
 #include "../ntpgeo.c"
 #undef main
+#include "coordinator_fixture.h"
 
 #include <assert.h>
 #include <sys/wait.h>

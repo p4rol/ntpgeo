@@ -73,5 +73,6 @@ int history_query_source_coverage(struct history_query *, uint64_t, uint64_t,
 void history_query_rank_free(struct history_rank_result *);
 int history_query_legacy_population(struct history_query *, int, const char *,
     int, int, const char *, struct history_legacy_population_result *);
+int history_query_has_source_history(struct history_query *, int *);
 
 #endif

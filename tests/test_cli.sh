@@ -11,7 +11,7 @@ db=$(mktemp "${TMPDIR:-/tmp}/ntpgeo-test.XXXXXX")
 asn=$(mktemp "${TMPDIR:-/tmp}/ntpgeo-asn.XXXXXX")
 trap 'rm -f "$db" "$db-wal" "$db-shm" "$asn"' EXIT HUP INT TERM
 
-test "$("$prog" -V 2>/dev/null)" = "ntpgeo 0.26.0"
+test "$("$prog" -V 2>/dev/null)" = "ntpgeo 0.27.0"
 if "$prog" rate -s nope >/dev/null 2>&1; then
 	echo "invalid hours accepted" >&2
 	exit 1
@@ -95,8 +95,9 @@ if "$prog" population -s 1 -f 5 -d "$db" >/dev/null 2>&1; then
 	exit 1
 fi
 grep -F "Page %d/5" ui_render.c >/dev/null
-grep -F "Tab or Right Arrow moves forward" ui_help.c >/dev/null
-grep -F "Press s for sources, P for packets, S for share" ui_help.c >/dev/null
+grep -F "Tab or the Right arrow goes to the next" ui_help.c >/dev/null
+grep -F "s, P, S, a, r: sort by sources, packets, share" ui_help.c >/dev/null
+grep -F "Finding something: the / key" ui_help.c >/dev/null
 grep -F '"Rank", "ASN", "CC", "Network", "Sources"' ui_page_networks.c >/dev/null
 grep -F "DB backlog" ui_page_health.c >/dev/null
 grep -F "NTP validation reasons (% of UDP123; categories overlap)" ui_page_health.c >/dev/null

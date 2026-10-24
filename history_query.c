@@ -918,3 +918,23 @@ history_query_rank_free(struct history_rank_result *result)
 	result->rows = NULL;
 	result->count = 0;
 }
+
+/* Population report path selection: does any schema-v2 source history exist? */
+int
+history_query_has_source_history(struct history_query *query, int *found)
+{
+	sqlite3_stmt *statement = NULL;
+	int rc;
+	if (query == NULL || query->database == NULL || found == NULL) return -1;
+	*found = 0;
+	if (sqlite3_prepare_v2(query->database, "SELECT EXISTS(SELECT 1 FROM capture_source) OR "
+	    "EXISTS(SELECT 1 FROM capture_minute WHERE source_format=1)", -1, &statement, NULL) != SQLITE_OK) {
+		history_query_set_error(query, sqlite3_errmsg(query->database));
+		return -1;
+	}
+	rc = sqlite3_step(statement);
+	if (rc == SQLITE_ROW) *found = sqlite3_column_int(statement, 0) != 0;
+	else history_query_set_error(query, sqlite3_errmsg(query->database));
+	sqlite3_finalize(statement);
+	return rc == SQLITE_ROW ? 0 : -1;
+}

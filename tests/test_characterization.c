@@ -8,6 +8,7 @@
 #define main ntpgeo_cli_main
 #include "../ntpgeo.c"
 #undef main
+#include "coordinator_fixture.h"
 
 #define FIXTURE_MINUTE 28000020ULL
 static const char fixture_session[] = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";

@@ -282,7 +282,7 @@ CLEANFILES+= tests/test_db_faults tests/test_db_slow_writer tests/bench_backend
 test: test-faults test-soak-validation
 .PHONY: test-faults test-soak test-soak-validation
 
-test-ownership: tests/test_ownership.sh
+test-ownership: ${PROG} tests/test_ownership.sh
 	@sh tests/test_ownership.sh
 
 test: test-ownership

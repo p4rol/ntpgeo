@@ -13,6 +13,7 @@
 #undef MMDB_lookup_sockaddr
 #undef clock_gettime
 #undef main
+#include "coordinator_fixture.h"
 #include "ui_application_fixture.h"
 
 static uint64_t mono_ns = 1000000000000ULL;
