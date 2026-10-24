@@ -213,7 +213,15 @@ smoke()
 	run "$label-status" "$fixture" --exec "$work/disposable-install/ntpgeo" status -d fixture.db
 	[ -s "$work/logs/$label-version.stdout" ] && [ -s "$work/logs/$label-status.stdout" ] || fail "$label empty smoke output"
 	[ "$(sha256 -q fixture.db)" = "$database_hash" ] || fail "$label mutated disposable database"
-	[ -z "$(find . ! -name . ! -name fixture.db -print)" ] || fail "$label left unexpected database sidecars"
+	# A read-only reader of a WAL database may leave SQLite's shared-memory
+	# index and an EMPTY write-ahead log; a non-empty WAL means it wrote.
+	# Anything else is unexpected. Remove both so every run starts identically.
+	[ -z "$(find . ! -name . ! -name fixture.db ! -name fixture.db-shm ! -name fixture.db-wal -print)" ] ||
+	    fail "$label left unexpected database sidecars"
+	[ ! -s fixture.db-wal ] || fail "$label wrote to the disposable database WAL"
+	[ ! -L fixture.db-wal ] && [ ! -L fixture.db-shm ] || fail "$label left linked database sidecars"
+	ls -l >"$work/logs/$label-database-files.txt"
+	rm -f fixture.db-wal fixture.db-shm
 	printf '%s\n' "$wanted" >"$work/logs/$label-installed.sha256"
 }
 smoke previous "$previous_hash"
