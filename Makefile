@@ -313,6 +313,13 @@ CLEANFILES+= tests/fuzz_packet tests/fuzz_parsers tests/fuzz_history_rows
 test: test-fuzz
 .PHONY: test-fuzz test-packet-parse
 
+# Release workflow fixtures: synthetic sources and binaries only, never a real release.
+test-release: tests/test_release.sh tests/test_release_fixture.c release.sh
+	@sh tests/test_release.sh
+
+test: test-release
+.PHONY: test-release
+
 test-ownership: ${PROG} tests/test_ownership.sh
 	@sh tests/test_ownership.sh
 

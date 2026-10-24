@@ -91,6 +91,19 @@ if [ -n "$archive" ]; then
 	expected=$(printf '%s' "$expected" | tr A-F a-f)
 	printf 'sha256=%s\n' "$actual" >>"$work/provenance.txt"
 	[ "$actual" = "$expected" ] || fail 'source archive SHA256 mismatch (not extracted)'
+	# Archive mode records the Git revision when given; a git-archive tarball
+	# embeds its commit ID, which must then agree.
+	revision=${NTPGEO_RELEASE_REVISION-}
+	if [ -n "$revision" ]; then
+		[ "${#revision}" -eq 40 ] || fail 'NTPGEO_RELEASE_REVISION must be a full 40-digit commit ID'
+		case $revision in *[!0-9a-f]*) fail 'invalid NTPGEO_RELEASE_REVISION' ;; esac
+		embedded=
+		if command -v git >/dev/null 2>&1; then
+			embedded=$(git get-tar-commit-id <"$work/source.tar" 2>/dev/null || :)
+		fi
+		[ -z "$embedded" ] || [ "$embedded" = "$revision" ] || fail 'source archive commit ID does not match NTPGEO_RELEASE_REVISION'
+		printf 'revision=%s\nembedded_revision=%s\n' "$revision" "${embedded:-unavailable}" >>"$work/provenance.txt"
+	fi
 else
 	[ -z "$expected" ] || fail 'source SHA256 requires NTPGEO_RELEASE_SOURCE_ARCHIVE'
 	command -v git >/dev/null 2>&1 || fail 'Git is required in default source mode'

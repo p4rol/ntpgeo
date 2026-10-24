@@ -22,7 +22,7 @@ trap finish 0
 trap 'exit 129' HUP
 trap 'exit 130' INT
 trap 'exit 143' TERM
-unset NTPGEO_RELEASE_SOURCE_ARCHIVE NTPGEO_RELEASE_SOURCE_SHA256 NTPGEO_RELEASE_STAGE NTPGEO_PREVIOUS_BINARY
+unset NTPGEO_RELEASE_SOURCE_ARCHIVE NTPGEO_RELEASE_SOURCE_SHA256 NTPGEO_RELEASE_STAGE NTPGEO_PREVIOUS_BINARY NTPGEO_RELEASE_REVISION
 unset WORKFLOW_FAILURE NTPGEO_CHARACTERIZATION_GOLDEN
 mkdir "$work/source" "$work/source/tests"
 printf 'synthetic fixture directory\n' >"$work/source/tests/.keep"
@@ -104,6 +104,22 @@ unset NTPGEO_RELEASE_SOURCE_SHA256
 invoke
 failed
 grep 'requires NTPGEO_RELEASE_SOURCE_SHA256' "$case_dir/stderr" >/dev/null
+
+new_case invalid-revision
+NTPGEO_RELEASE_REVISION=not-a-commit; export NTPGEO_RELEASE_REVISION
+invoke
+failed
+grep 'full 40-digit commit ID' "$case_dir/stderr" >/dev/null
+[ ! -d "$evidence/source" ]
+
+new_case recorded-revision
+NTPGEO_RELEASE_REVISION=0123456789abcdef0123456789abcdef01234567; export NTPGEO_RELEASE_REVISION
+invoke
+[ "$actual" -eq 0 ]
+# The fixture archive is not from git archive, so no commit ID is embedded.
+grep '^revision=0123456789abcdef0123456789abcdef01234567$' "$case_dir/stage/9.8.7/provenance.txt" >/dev/null
+grep '^embedded_revision=unavailable$' "$case_dir/stage/9.8.7/provenance.txt" >/dev/null
+unset NTPGEO_RELEASE_REVISION
 
 for spec in 'link:2' 'hardlink:1' '../escape:0' '/tmp/ntpgeo-release-escape:0' 'a/../../escape:0' 'a//b:0' 'with space:0' 'a\b:0'; do
 	new_case unsafe-archive
