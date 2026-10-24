@@ -109,7 +109,7 @@ population_text(int hours, int reopen, char *text, size_t size)
 {
 	FILE *output=tmpfile(); assert(output!=NULL); fflush(stdout);
 	int saved=dup(STDOUT_FILENO); assert(saved>=0 && dup2(fileno(output),STDOUT_FILENO)>=0);
-	assert((reopen?report_population(hours,15):report_source_population(hours))==0);
+	assert((reopen?sandboxed_report(hours,15,report_population):report_source_population(hours))==0);
 	fflush(stdout); assert(dup2(saved,STDOUT_FILENO)>=0); close(saved);
 	rewind(output); size_t length=fread(text,1,size-1,output); text[length]='\0'; fclose(output);
 }

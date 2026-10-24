@@ -1,0 +1,110 @@
+# Privilege Separation Design
+
+Status: designed, not deployed. ntpgeo remains a single process until the
+IPC and shutdown tests described here exist and pass (plan Phase 7, step 8).
+
+## Current state (0.29.0)
+
+- One process opens BPF, GeoIP, the ASN file and the database, then calls
+  `unveil(2)` and `pledge(2)` before handling any packet.
+- Capture promises `stdio rpath wpath cpath fattr bpf flock` (plus `tty` for
+  an interactive live view). Reports promise `stdio rpath flock`. No mode
+  promises `unix` or `inet`: ASN downloads and GeoIP setup finish first.
+- Every report, including `population`, sandboxes itself before reading rows,
+  because database contents are untrusted input.
+- The process never changes user ID. If it is started as root for BPF access,
+  the packet parser, GeoIP lookups and SQLite writer all run as root, limited
+  only by pledge and unveil.
+- The packet parser (`packet_parse.c`) is a pure function with no globals and
+  links standalone, so it can move into its own process unchanged.
+
+## Threat model
+
+Untrusted inputs are captured packets (anyone on the network), the ASN and
+GeoIP files (downloaded or administrator-supplied), and stored database rows
+(reports may be run against copied or damaged databases). The goal is that a
+memory-safety bug triggered by any of these cannot write the database,
+read other files, or keep root privileges.
+
+## Recommended first step: drop privileges without splitting
+
+Before any process split, drop to a dedicated unprivileged user (for example
+`_ntpgeo`) in the single process after opening BPF and before the sandbox:
+
+1. Open BPF, GeoIP, the ASN file and the database as root.
+2. `setgroups(1, &gid)`, `setresgid(gid, gid, gid)`, `setresuid(uid, uid, uid)`.
+3. Then `unveil` and `pledge` exactly as today.
+
+This removes root from the parser for little code. It requires the database
+directory and its WAL sidecars to be owned by that user, so it is an
+installation change that needs operator agreement before release.
+
+## Process boundaries
+
+| Process | Holds | Pledge | Unveil |
+|---|---|---|---|
+| Parent (monitor) | Child PIDs, signal handling, exit status | `stdio proc` | none |
+| Capture/parse | BPF descriptor only; runs `packet_parse` | `stdio bpf` | none |
+| Accounting/analysis | GeoIP and ASN tables, counters, snapshots, live UI | `stdio` (`tty` for live) | none; files opened before fork |
+| Writer | Database handle | `stdio rpath wpath cpath fattr flock` | database directory `rwc` |
+
+- The capture child gets no files and no network. A parser compromise can read
+  packets and nothing else.
+- The accounting child holds GeoIP and ASN data opened before `fork(2)` and has
+  no filesystem access afterwards.
+- Only the writer can touch the database, and it accepts only fixed-size
+  writer jobs, never pointers or text.
+- Reports stay single-process and read-only, as today.
+
+## IPC framing
+
+- Unix-domain `socketpair(2)` per edge, `SOCK_SEQPACKET`, so record boundaries
+  survive without a length parser.
+- Every record starts with `uint16_t type`, `uint16_t version`,
+  `uint32_t length`, and the receiver checks all three against a fixed table
+  before reading the payload.
+- Capture to accounting: one record per packet carrying `struct packet_parse`
+  plus the capture timestamp. Records are plain data with no pointers.
+- Accounting to writer: the existing `flush_job` serialized field by field,
+  with source rows sent as `source_persist_row` arrays capped by the existing
+  byte-admission limit.
+- A record whose type, version or length does not match is a protocol error.
+  The receiver logs it once, closes that socket and exits non-zero. It never
+  resynchronizes.
+
+## Failure semantics
+
+| Event | Behaviour |
+|---|---|
+| EOF from capture | Accounting performs the normal final flush and exits. |
+| EOF from accounting | Writer commits the job in progress, does not start another, closes the database and exits. |
+| Partial record | Cannot occur with `SOCK_SEQPACKET`; a short read is treated as a protocol error. |
+| Child exits | Parent records the status, sends SIGTERM to the remaining children, waits with the existing drain deadline, then exits with the existing shutdown status rules. |
+| Parent exits | Children see EOF on their sockets and follow the rows above; none outlives the parent. |
+| SIGINT/SIGTERM | Parent only; it closes the capture socket, so shutdown flows downstream as EOF. |
+| Restart | Not automatic. A crashed child ends the run, so loss is visible in the shutdown report instead of being hidden by a respawn. |
+
+## Verification checklist (Phase 7, step 6)
+
+- BPF: only the capture child holds the descriptor (`fstat(1)` after start).
+- SQLite WAL sidecars: `-wal` and `-shm` are created under the writer's
+  unveil and owned by the service user; `make test-sandbox` already checks
+  post-pledge attribute changes.
+- GeoIP and ASN files: opened read-only before fork; no process can reopen
+  them afterwards.
+- Temporary files: SQLite uses `temp_store=MEMORY` on every handle, so no
+  temporary files appear in the database directory or `/tmp`.
+- Database directory: writable only by the writer; reports need read access.
+- Accounting holds no privilege: no `rpath`, `wpath`, `inet` or `bpf`, and
+  runs as the unprivileged user.
+
+## Deployment gate (Phase 7, step 8)
+
+Process separation ships only when these tests exist and pass:
+
+- Framing tests for every record type: wrong type, version and length, and
+  oversized records.
+- Shutdown tests for each failure row above, with deadlines.
+- Characterization goldens unchanged apart from the version header.
+- Fault-injection and soak baselines no worse than the single-process
+  baselines retained under `~/ntpgeo/0.24.0/soak`.

@@ -1,6 +1,8 @@
 #ifndef NTPGEO_COORDINATOR_FIXTURE_H
 #define NTPGEO_COORDINATOR_FIXTURE_H
 
+#include <sys/wait.h>
+
 /* Test-only helpers for white-box tests that include ntpgeo.c. Each helper
  * calls the production module directly (db_writer_sql, database, analysis);
  * none of this code exists in the application binary. */
@@ -59,6 +61,26 @@ analysis_result_free(struct analysis_result *result)
 {
 	if (result == NULL) return;
 	free(result->sources); free(result->asns); free(result);
+}
+
+/* Sandboxed reports pledge the calling process, so run them in a child: the
+ * pledge stays there, and a forbidden system call fails the test by killing
+ * only the child. Output goes wherever stdout already points. */
+static int __attribute__((unused))
+sandboxed_report(int hours, int limit, int (*report)(int, int))
+{
+	int status;
+	pid_t pid;
+	fflush(stdout);
+	if ((pid = fork()) == -1) return -1;
+	if (pid == 0) {
+		int rc = report(hours, limit);
+		fflush(stdout);
+		_exit(rc);
+	}
+	while (waitpid(pid, &status, 0) == -1)
+		if (errno != EINTR) return -1;
+	return WIFEXITED(status) ? WEXITSTATUS(status) : 128 + WTERMSIG(status);
 }
 
 /* One production analysis iteration on a fixture-owned thread. */

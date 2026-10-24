@@ -78,7 +78,7 @@
 #define DLT_EN10MB 1
 #endif
 
-#define VERSION "0.28.0"
+#define VERSION "0.29.0"
 #define CODELEN 3
 #define NCOUNTRY 256
 #define DEFAULT_DB "/var/db/ntpgeo/ntpgeo.db"
@@ -587,11 +587,11 @@ apply_sandbox(int capture, int terminal_needed)
 		return -1;
 	}
 	if (capture && terminal_needed)
-		promises = "stdio rpath wpath cpath fattr bpf unix flock tty";
+		promises = "stdio rpath wpath cpath fattr bpf flock tty";
 	else if (capture)
-		promises = "stdio rpath wpath cpath fattr bpf unix flock";
+		promises = "stdio rpath wpath cpath fattr bpf flock";
 	else
-		promises = "stdio rpath unix flock";
+		promises = "stdio rpath flock";
 	if (pledge(promises, NULL) == -1) {
 		warn("pledge");
 		return -1;
@@ -3819,6 +3819,8 @@ report_population(int hours, int limit)
 	struct history_legacy_population_result legacy;
 	if (!valid_hours(hours)) return 1;
 	if (db_open_readonly() == -1) return 1;
+	/* Database contents are untrusted input: parse them only inside the sandbox. */
+	if (apply_sandbox(0, 0) == -1) { db_close(); return 1; }
 	int schema;
 	if(db_schema_version(&schema)==-1) { db_close(); return 1; }
 	if(schema>=2) {

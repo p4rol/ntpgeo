@@ -919,6 +919,12 @@ fallback without terminal ioctls. Fully redirected live, non-live capture,
 and report modes omit the `tty` promise.
 Writable capture also promises `fattr`: SQLite may call `fchown`/`fchmod` for
 WAL/shared-memory sidecars after startup. Read-only reports do not request it.
+Every report command, including `population`, opens the database and then
+sandboxes itself before reading any rows, because stored rows are untrusted
+input. Reports promise only `stdio rpath flock`; no mode promises `unix` or
+`inet`, because ASN downloads and GeoIP setup finish before the sandbox.
+Process separation is designed but deliberately not deployed; see
+`docs/privilege-separation.md`.
 `make test-sandbox` exercises real post-pledge file attributes and SQLite writes
 on isolated databases without opening a BPF device.
 The database directory must be writable by the capture account; historical

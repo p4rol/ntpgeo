@@ -230,7 +230,7 @@ test_population_filters(void)
 	strlcpy(population_country,"US",CODELEN); population_asn=100; population_family=AF_INET;
 	FILE *output=tmpfile(); assert(output!=NULL); fflush(stdout);
 	int saved=dup(STDOUT_FILENO); assert(saved>=0 && dup2(fileno(output),STDOUT_FILENO)>=0);
-	assert(report_population(1,15)==0); fflush(stdout); assert(dup2(saved,STDOUT_FILENO)>=0); close(saved);
+	assert(sandboxed_report(1,15,report_population)==0); fflush(stdout); assert(dup2(saved,STDOUT_FILENO)>=0); close(saved);
 	rewind(output); char text[8192]; size_t length=fread(text,1,sizeof(text)-1,output); text[length]='\0'; fclose(output);
 	assert(strstr(text,"packets 4, sources 1")!=NULL);
 	assert(strstr(text,"top10=4 (100.00%)")!=NULL);
