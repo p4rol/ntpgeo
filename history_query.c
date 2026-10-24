@@ -1,6 +1,7 @@
 #include "history_query.h"
 
 #include <string.h>
+#include <stdlib.h>
 
 int
 history_query_open(struct history_query *query, const char *path)
@@ -86,4 +87,13 @@ history_query_stats(struct history_query *query, uint64_t start_minute,
 	result->packets_per_second = (double)result->packets / ((double)(end_minute - start_minute) * 60.0);
 	result->requests_per_second = (double)result->requests / ((double)(end_minute - start_minute) * 60.0);
 	return 0;
+}
+
+void
+history_query_rank_free(struct history_rank_result *result)
+{
+	if (result == NULL) return;
+	free(result->rows);
+	result->rows = NULL;
+	result->count = 0;
 }
