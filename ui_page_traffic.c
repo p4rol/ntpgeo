@@ -155,6 +155,16 @@ render_page1_primary(struct ui_render_context *ctx, const struct analysis_result
 	if (ctx->ui->traffic_row_count != 0) ctx->ui->traffic_row_offset %= ctx->ui->traffic_row_count;
 	else ctx->ui->traffic_row_offset = 0;
 	live_page_begin(ctx, "Traffic/source summary");
+	if (ctx->ui->search_editing == 1 || ui_context_search(ctx->ui, 1) != NULL) {
+		char shown_rows[32], all_rows[32], shown_sources[32], all_sources[32], summary[160];
+		ui_format_count(shown_rows, sizeof(shown_rows), (uint64_t)nrows);
+		ui_format_count(all_rows, sizeof(all_rows), (uint64_t)ctx->view->traffic.nrows);
+		ui_format_count(shown_sources, sizeof(shown_sources), (uint64_t)nsources);
+		ui_format_count(all_sources, sizeof(all_sources), (uint64_t)ctx->view->traffic.nsources);
+		snprintf(summary, sizeof(summary), "%s of %s countries, %s of %s sources match",
+		    shown_rows, all_rows, shown_sources, all_sources);
+		ui_search_status(ctx, summary);
+	}
 	ui_format_count(request, sizeof(request), requests);
 	ui_format_count(retained, sizeof(retained), diagnostics[3]);
 	ui_format_rate(current, sizeof(current), rate != NULL ? (double)rate->current_count : 0.0, coverage >= 1);
@@ -366,11 +376,22 @@ int
 ui_page_traffic_render(struct ui_render_context *ctx)
 {
 	const struct ui_traffic_view *v = &ctx->view->traffic;
+	struct row filtered[NCOUNTRY];
+	const struct row *rows = v->rows;
+	const struct live_source *sources = v->sources;
+	int nrows = v->nrows, nsources = v->nsources;
+	/* / search narrows both tables; totals and shares stay whole-capture. */
+	if (ui_context_search(ctx->ui, 1) != NULL && nrows <= NCOUNTRY) {
+		int kept = ui_context_filter_sources(ctx->ui, v->sources, v->nsources, &sources);
+		nrows = ui_context_filter_rows(ctx->ui, v->rows, v->nrows, filtered);
+		rows = filtered;
+		nsources = kept < 0 ? v->nsources : kept;
+	}
 	if (ctx->ui->traffic_detail_view == 0 && ctx->ui->traffic_rates_view)
 		render_live_rates_page(ctx, ctx->view->analysis);
 	else if (ctx->ui->traffic_detail_view == 0 && ctx->ui->country_view != 0)
 		render_country_alternate(ctx, ctx->view->analysis);
-	else render_page1_primary(ctx, ctx->view->analysis, v->rows, v->nrows, v->sources,
-	    v->nsources, v->total, v->requests, v->elapsed, v->data_sample, v->wide, v->diagnostics);
+	else render_page1_primary(ctx, ctx->view->analysis, rows, nrows, sources,
+	    nsources, v->total, v->requests, v->elapsed, v->data_sample, v->wide, v->diagnostics);
 	return ctx->frame->failed ? -1 : 0;
 }

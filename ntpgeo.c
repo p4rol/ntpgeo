@@ -77,7 +77,7 @@
 #define DLT_EN10MB 1
 #endif
 
-#define VERSION "0.24.0"
+#define VERSION "0.26.0"
 #define CODELEN 3
 #define NCOUNTRY 256
 #define DEFAULT_DB "/var/db/ntpgeo/ntpgeo.db"
@@ -3486,12 +3486,26 @@ live_keyboard_poll(void)
 			break;
 		remaining -= (size_t)n;
 		for (ssize_t i = 0; i < n; i++) {
-			if (buf[i] == 0x1b)
+			if (buf[i] == 0x1b) {
 				ui_context.escape_help = ui_context.help_visible;
+				ui_context_escape_begin(&ui_context);
+			}
 			if (live_key_decoder.state != 0 || buf[i] == 0x1b)
 				live_key_fragment_ns = now;
 			int key = ui_presentation_key(&live_key_decoder, buf[i]);
-			if (key == UI_KEY_UP) { live_page1_scroll(-1); live_page2_scroll(-1); }
+			if (key >= UI_KEY_NEXT && key != UI_KEY_ESCAPE &&
+			    (ui_context_escape_sequence(&ui_context) || ui_context.search_editing)) {
+				/* An arrow sequence, not a lone Esc: keep typing the search. */
+				ui_context.escape_help = 0;
+				live_redraw_requested = 1;
+			} else if (key >= UI_KEY_UP && (ui_context.help_visible || ui_context.escape_help)) {
+				/* The arrow sequence began with Esc, which closed help; reopen it. */
+				ui_context.help_visible = 1;
+				ui_context.escape_help = 0;
+				ui_context_scroll_help(&ui_context, key == UI_KEY_UP ? -1 : key == UI_KEY_DOWN ? 1 :
+				    key == UI_KEY_PAGE_UP ? -2 : 2, (size_t)(terminal_height > 6 ? terminal_height - 6 : 1));
+				live_redraw_requested = 1;
+			} else if (key == UI_KEY_UP) { live_page1_scroll(-1); live_page2_scroll(-1); }
 			else if (key == UI_KEY_DOWN) { live_page1_scroll(1); live_page2_scroll(1); }
 			else if (key == UI_KEY_PAGE_UP) { live_page1_scroll(-2); live_page2_scroll(-2); }
 			else if (key == UI_KEY_PAGE_DOWN) { live_page1_scroll(2); live_page2_scroll(2); }
@@ -3501,6 +3515,7 @@ live_keyboard_poll(void)
 				ui_context.escape_help = 0;
 				ui_context.page = key == UI_KEY_NEXT ? ui_context.page % 5 + 1 :
 				    ui_context.page > 1 ? ui_context.page - 1 : 5;
+				ui_context.help_scroll = 0;
 				live_redraw_requested = 1;
 			} else if (key == UI_KEY_ESCAPE)
 				live_key(0x1b);

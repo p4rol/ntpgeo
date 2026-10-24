@@ -716,7 +716,12 @@ adaptive to terminal width and height.
 
 The shared header shows a local clock, monotonic session uptime, and selected
 Traffic/Networks/Protocol/Health/Population tabs. The footer lists only controls
-that fit; `?` opens page-specific help, Esc closes it, and `C` toggles monochrome.
+that fit; `?` opens page-specific help written for newcomers (Up/Down and Page
+Up/Down scroll it), Esc closes it, and `C` toggles monochrome. On pages 1 and 2,
+`/` starts a search: type a word such as `china`, an address, an organization, or
+an ASN, press Enter to keep the filter, and Esc to remove it. Matching ignores
+case and accepts full country names as well as codes; shares and totals still
+describe all accounted traffic.
 Existing navigation, view, sort, and quit keys are unchanged. Foreground-only
 color is disabled for `-o plain`, redirected stdout, `TERM=dumb`, or any present
 `NO_COLOR` value (including empty). Keyboard teardown restores original stdin

@@ -107,11 +107,138 @@ test_precedence_and_failure(void)
 	assert(ui_page_dispatch(&ctx) == -1 && ui_page_dispatch(NULL) == -1);
 }
 
+static void
+type(struct ui_context *ui, const char *text)
+{
+	for (const char *c = text; *c != '\0'; c++)
+		assert(ui_context_key(ui, (unsigned char)*c) & UI_ACTION_REDRAW);
+}
+
+static void
+test_search(void)
+{
+	struct ui_context ui;
+	struct ui_view_input view = {0};
+	struct analysis_result snapshot = {0};
+	static struct live_source sources[3];
+	struct live_asn asns[3] = {{.asn = 4134, .packets = 9, .sources = 3, .country = "CN"},
+	    {.asn = 15169, .packets = 7, .sources = 2, .country = "US"},
+	    {.asn = 9808, .packets = 5, .sources = 1, .country = "CN"}};
+	struct row rows[2] = {{"CN", 30, 3, 9, 75.0}, {"US", 10, 2, 4, 25.0}}, kept[2];
+	const struct live_source *filtered;
+	struct live_frame frame = {0};
+	uint64_t total;
+	strlcpy(asns[0].org, "CHINANET-BACKBONE", sizeof(asns[0].org));
+	strlcpy(asns[1].org, "GOOGLE", sizeof(asns[1].org));
+	strlcpy(asns[2].org, "China Mobile", sizeof(asns[2].org));
+	strlcpy(sources[0].text, "192.0.2.1", sizeof(sources[0].text)); strlcpy(sources[0].country, "CN", 3);
+	strlcpy(sources[1].text, "198.51.100.7", sizeof(sources[1].text)); strlcpy(sources[1].country, "US", 3);
+	strlcpy(sources[1].asn_org, "Example Cloud", sizeof(sources[1].asn_org)); sources[1].asn = 64500;
+	strlcpy(sources[2].text, "2001:db8::9", sizeof(sources[2].text)); strlcpy(sources[2].country, "CN", 3);
+	for (int i = 0; i < 3; i++) sources[i].packets = (uint64_t)(10 - i);
+
+	assert(ui_search_match("china", "CHINANET") && ui_search_match("", "x") && !ui_search_match("x", NULL));
+	assert(!ui_search_match("chinax", "china"));
+	ui_context_init(&ui);
+	assert(ui_context_key(&ui, '/') == UI_ACTION_REDRAW && ui.search_editing == 1);
+	/* q and digits are text while typing, never quit or page changes. */
+	type(&ui, "iraq1");
+	assert(ui.page == 1 && strcmp(ui.search[1], "iraq1") == 0);
+	type(&ui, "\x7f\x7f\x7f\x7f\x7f");
+	assert(ui.search[1][0] == '\0');
+	type(&ui, "China\r");
+	assert(!ui.search_editing && strcmp(ui_context_search(&ui, 1), "China") == 0);
+	assert(ui_context_filter_rows(&ui, rows, 2, kept) == 1 && strcmp(kept[0].country, "CN") == 0);
+	assert(ui_context_filter_sources(&ui, sources, 3, &filtered) == 2 && filtered == ui.source_filter);
+	assert(strcmp(filtered[0].text, "192.0.2.1") == 0 && strcmp(filtered[1].text, "2001:db8::9") == 0);
+
+	/* Page 1 renders the filtered tables and the filter status. */
+	view.environment = (struct ui_environment){.width = 120, .height = 40, .version = "test", .monotonic_now = 1};
+	view.analysis = &snapshot; view.phase4 = &snapshot.phase4; view.sources_complete = 1;
+	view.traffic = (struct ui_traffic_view){.rows = rows, .nrows = 2, .sources = sources, .nsources = 3, .total = 40, .wide = 1};
+	struct ui_render_context ctx = {&frame, &ui, &view};
+	assert(ui_page_dispatch(&ctx) == 0);
+	live_frame_finish(&ctx, &frame);
+	assert(strstr(frame.data, "Filter \"China\": 1 of 2 countries, 2 of 3 sources match") != NULL);
+	assert(strstr(frame.data, "198.51.100.7") == NULL && strstr(frame.data, "2001:db8::9") != NULL);
+	assert(strstr(frame.data, "/ Search") != NULL);
+	free(frame.data); frame = (struct live_frame){0};
+
+	/* An Esc that begins an arrow sequence restores the text being typed. */
+	ui.search_editing = 1;
+	ui_context_escape_begin(&ui);
+	assert(ui_context_key(&ui, 0x1b) & UI_ACTION_REDRAW);
+	assert(!ui.search_editing && ui.search[1][0] == '\0');
+	assert(ui_context_escape_sequence(&ui) && ui.search_editing == 1 && strcmp(ui.search[1], "China") == 0);
+	assert(!ui_context_escape_sequence(&ui));
+	type(&ui, "\r");
+	/* Arrow keys while a filter is applied keep the filter and scroll position. */
+	ui.traffic_row_offset = 1;
+	ui_context_escape_begin(&ui);
+	assert(ui_context_key(&ui, 0x1b) & UI_ACTION_INVALIDATE);
+	assert(ui_context_search(&ui, 1) == NULL && ui.traffic_row_offset == 0);
+	assert(!ui_context_escape_sequence(&ui) && !ui.search_editing);
+	assert(strcmp(ui_context_search(&ui, 1), "China") == 0 && ui.traffic_row_offset == 1);
+	assert(ui_context_key(&ui, 0x1b) & UI_ACTION_INVALIDATE); /* Esc clears an applied filter */
+	assert(ui_context_search(&ui, 1) == NULL);
+
+	/* Networks match by name, ASN number, code or country name. */
+	ui.page = 2;
+	snapshot.asns = asns; snapshot.asn_count = snapshot.asn_total = 3; snapshot.requests = 21;
+	type(&ui, "/china\r");
+	ui_context_prepare_networks(&ui, &snapshot, &total);
+	assert(ui.sort_cache_count == 2 && total == 21);
+	strlcpy(ui.search[2], "15169", sizeof(ui.search[2]));
+	ui_context_prepare_networks(&ui, &snapshot, &total);
+	assert(ui.sort_cache_count == 1 && ui.sort_cache[0].asn == 15169);
+	strlcpy(ui.search[2], "united states", sizeof(ui.search[2]));
+	ui_context_prepare_networks(&ui, &snapshot, &total);
+	assert(ui.sort_cache_count == 1);
+	view.networks = (struct ui_networks_view){ui.sort_cache, (int)ui.sort_cache_count, total, 0, 0};
+	assert(ui_page_dispatch(&ctx) == 0);
+	live_frame_finish(&ctx, &frame);
+	assert(strstr(frame.data, "Filter \"united states\": 1 of 3 networks match") != NULL);
+	assert(strstr(frame.data, "unavailable") == NULL);
+	free(frame.data); frame = (struct live_frame){0};
+	/* / is only a search key on pages 1 and 2. */
+	ui.page = 3;
+	assert(ui_context_key(&ui, '/') == 0 && !ui.search_editing);
+	ui_context_destroy(&ui);
+}
+
+static void
+test_help_scroll(void)
+{
+	struct ui_context ui;
+	struct ui_view_input view = {0};
+	struct live_frame frame = {0};
+	ui_context_init(&ui);
+	view.environment = (struct ui_environment){.width = 60, .height = 20, .version = "test"};
+	ui.help_visible = 1; ui.page = 5;
+	ui_context_scroll_help(&ui, 2, 14);
+	ui_context_scroll_help(&ui, -1, 14);
+	assert(ui.help_scroll == 12);
+	ui.help_scroll = SIZE_MAX / 2; /* clamped to the last screenful when drawn */
+	struct ui_render_context ctx = {&frame, &ui, &view};
+	assert(ui_page_dispatch(&ctx) == 0);
+	live_frame_finish(&ctx, &frame);
+	assert(ui.help_scroll < 200 && strstr(frame.data, "q or Ctrl-C: quit ntpgeo.") != NULL);
+	for (char *line = frame.data; (line = strchr(line, '\n')) != NULL; line++) {
+		char *next = strchr(line + 1, '\n');
+		assert(next == NULL || next - line - 1 <= 60);
+	}
+	free(frame.data);
+	assert(ui_context_key(&ui, '?') && !ui.help_visible && ui.help_scroll == 0);
+	ui_context_destroy(&ui);
+}
+
 int
 main(void)
 {
 	test_isolation();
 	test_precedence_and_failure();
+	test_search();
+	test_help_scroll();
 	puts("ntpgeo real page dispatch/context tests passed");
 	return 0;
 }

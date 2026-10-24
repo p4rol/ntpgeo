@@ -1,49 +1,295 @@
 #include "ui_help.h"
 
-void
-ui_help_render(struct live_frame *frame, int page)
+#include <string.h>
+
+/* Help is written for a reader new to NTP and network measurement. Entries:
+ * "# Title" is a heading, "- text" a list item, "" a blank line, anything
+ * else a paragraph. Text is wrapped to the terminal width when drawn. */
+static const char *const traffic_help[] = {
+	"# What this page shows",
+	"This page answers a simple question: who is asking this machine for the time, and how often?",
+	"",
+	"# A little background",
+	"Computers keep their clocks correct using NTP, the Network Time Protocol. A computer that wants the time sends a small request to a time server on network port 123, and the server sends the time back. ntpgeo quietly watches the network and counts these packets. It never answers, changes or blocks anything.",
+	"",
+	"# The numbers at the top",
+	"- REQUESTS: how many time requests clients have sent since ntpgeo started. In NTP terms these are \"mode 3\" packets, the kind a client sends when it asks for the time.",
+	"- SOURCES: how many different sending addresses (IP addresses) ntpgeo is keeping a record of.",
+	"- RATE (last 1s): requests that arrived during the most recent full second. RATE (session avg) is the average per second since ntpgeo started.",
+	"- DATA packets: every well-formed NTP packet that was counted, not only requests. It also includes replies and other kinds of NTP message. DATA rate is the same, per second.",
+	"",
+	"# The country table",
+	"Each row is a country. ntpgeo works out the country by looking up each sender's address in a location (GeoIP) database.",
+	"- Rank: position, from most packets to fewest.",
+	"- DataPkts: how many counted packets came from that country.",
+	"- Sources: how many different addresses in that country sent them.",
+	"- M3/src: the average number of time requests per address. A high number means each address asks very often.",
+	"- Share: that country's percentage of all counted packets.",
+	"",
+	"# The source table",
+	"Each row is one sending address, busiest first.",
+	"- Org: the organisation that runs the network the address belongs to, such as an internet provider or a cloud company.",
+	"- ASN: that network's identifying number. Page 2 explains these.",
+	"- DataPkts and Share: packets from this address, and its percentage of everything counted.",
+	"- CC: the two-letter country code, for example CN for China or US for the United States.",
+	"",
+	"# Finding something: the / key",
+	"Press / and type a word to show only the rows that contain it. For example, type china, US, part of an address such as 192.0.2, or a company name. Upper and lower case do not matter, and full country names work as well as two-letter codes.",
+	"Press Enter to keep the filter while you look around, / again to change it, and Esc to remove it. Percentages still describe all traffic, not just the rows that match.",
+	"",
+	"# Good to know",
+	"- An address is not the same as a device. A whole household or office can share one address, and one phone can use many addresses in a day.",
+	"- Country and organisation details come from databases and are a best guess. They are often wrong for mobile, VPN and cloud addresses.",
+	"- N/A means there is not enough information yet. This is common for the first seconds or minutes after starting.",
+	"",
+	"# Keys on this page",
+	"- r: show request rates over 1, 5 and 15 minutes, and how many addresses are new or returning.",
+	"- v: cycle through extra country tables showing the NTP versions used and how many packets were valid.",
+	"- d: step through detail views. These are diagnostics, then one address at a time, then one country at a time.",
+	"- Up/Down and Page Up/Page Down: scroll the tables.",
+	"- [ and ]: choose the previous or next record in a detail view. { and } scroll long detail text.",
+	NULL
+};
+
+static const char *const networks_help[] = {
+	"# What this page shows",
+	"The same time requests as page 1, grouped by the network they came from.",
+	"",
+	"# A little background",
+	"The internet is made of tens of thousands of separately run networks: internet providers, mobile carriers, universities, businesses and cloud companies. Each one has a number called an Autonomous System Number, or ASN. ntpgeo looks up which network each address belongs to and adds up the traffic for each one.",
+	"",
+	"# The summary lines",
+	"- ASNs: how many different networks have sent traffic.",
+	"- Top3, top5 and top10 data share: how much of all traffic comes from the busiest few networks. A high number means a handful of providers send most of the traffic.",
+	"",
+	"# The columns",
+	"- Rank: position in the current sort order. The column marked with * is the one being sorted on.",
+	"- ASN: the network's number, for example 4134.",
+	"- CC or Country: where the network is registered. This is not necessarily where its users or devices are.",
+	"- Network: the name of the organisation that runs the network.",
+	"- Sources: how many different addresses from this network sent packets.",
+	"- 5m packets: packets in the last five minutes, which shows who is active right now.",
+	"- Data: all counted packets from this network since ntpgeo started.",
+	"- Pkt/src: the average number of packets per address. It is high when a few addresses send a lot.",
+	"- Share: this network's percentage of all counted packets.",
+	"",
+	"# Finding something: the / key",
+	"Press / and type a word to show only matching networks. For example, china matches networks with China in their name and networks registered in China (CN). A number such as 4134 matches that ASN. Press Enter to keep the filter, / to change it and Esc to remove it.",
+	"",
+	"# Good to know",
+	"- A network is an organisation, not a person or a device. One cloud provider's network can carry traffic from thousands of unrelated customers.",
+	"- Names are shown as plain text. Unusual or unsafe characters are replaced by ?, and n shows the exact stored name instead.",
+	"",
+	"# Keys on this page",
+	"- s, P, S, a, r: sort by sources, packets, share, last five minutes, or packets per source.",
+	"- v: cycle through extra tables showing the NTP versions used and how many packets were valid for each network.",
+	"- n: switch tidied display names on or off.",
+	"- d: show every detail for the selected network, including its full original name.",
+	"- Up/Down, Page Up/Page Down, [ and ]: move through the rows. { and } scroll detail text.",
+	NULL
+};
+
+static const char *const protocol_help[] = {
+	"# What this page shows",
+	"What kind of NTP packets are arriving. It covers which version of the protocol they use, what role the sender is playing, and how close to an accurate clock the sender says it is.",
+	"",
+	"# Versions",
+	"NTP has been revised several times over the years. Versions 3 and 4 are normal today, while versions 1 and 2 are very old. Every packet carries its version number.",
+	"- Headers: packets carrying that version number.",
+	"- Data pkts: of those, the packets that were valid enough to be counted.",
+	"- Sources: addresses that used that version. One address can use several versions, so these can add up to more than the total.",
+	"- Pkts/src and Data%: packets per address, and the version's share of all counted packets.",
+	"",
+	"# Modes: what the sender is doing",
+	"- Mode 3, client: asking for the time. On a public time server most packets are this kind.",
+	"- Mode 4, server: a reply that carries the time.",
+	"- Modes 1 and 2, symmetric: two time servers keeping each other in step.",
+	"- Mode 5, broadcast: a server announcing the time to a whole network.",
+	"- Mode 6, control: management queries, such as those sent by the ntpq tool.",
+	"- Mode 7, private: an old management interface that has been misused in network attacks. Seeing a lot of it can be a warning sign.",
+	"",
+	"# Stratum: distance from a reference clock",
+	"- Stratum 1: a primary server directly connected to an accurate source such as GPS or an atomic clock.",
+	"- Stratum 2 to 15: secondary servers. The number is how many steps away from a primary server they are.",
+	"- Stratum 0: unspecified. This is normal for clients, because they make no claim about accuracy. From a server it can be a \"kiss-o'-death\" message asking a client to slow down.",
+	"- Stratum 16: the sender's clock is not synchronised.",
+	"",
+	"# Good to know",
+	"ntpgeo only checks that packets are well formed. It does not check that the values inside them are true, so a sender can claim any version, mode or stratum. Rows with a zero are kept on purpose, so you can see that nothing of that kind arrived.",
+	"",
+	"# Keys on this page",
+	"- v: cycle through combination tables: version by mode, stratum by mode, and stratum by version.",
+	"- d: show diagnostic detail.",
+	"- [ and ] scroll columns; { and } scroll rows in the combination tables.",
+	NULL
+};
+
+static const char *const health_help[] = {
+	"# What this page shows",
+	"Whether ntpgeo itself is working properly. It shows whether ntpgeo is seeing every packet, keeping up, and saving results. Use it when the other pages look surprising.",
+	"",
+	"# Capture",
+	"ntpgeo receives copies of packets from the operating system's packet filter, called BPF. If ntpgeo falls behind, the system throws packets away before ntpgeo sees them. These appear as BPF drops. Drops mean the counts on other pages are lower than reality. They do not mean NTP itself failed.",
+	"",
+	"# Packet outcomes",
+	"Every packet seen is put in exactly one group:",
+	"- Valid data: a well-formed NTP packet that was counted.",
+	"- Control and Private: NTP management messages (modes 6 and 7).",
+	"- Invalid: an NTP packet with an impossible or broken header.",
+	"- Truncated: a packet that was cut short, so it could not be read completely.",
+	"- Ignored: traffic that was not for port 123.",
+	"- Pre-NTP reject: a packet that could not be decoded before reaching the NTP part.",
+	"The reasons listed under a group can overlap, because one packet may have several problems. Each packet is still counted in only one group.",
+	"",
+	"# Saving to the database",
+	"Once a minute ntpgeo saves its totals to a database file.",
+	"- DB backlog: results waiting to be written.",
+	"- Commits OK and DB write failures: saves that worked and saves that failed.",
+	"- Dropped jobs and Lost accounted packets: minutes that could not be saved at all, and how many packets they held.",
+	"",
+	"# Analysis and performance",
+	"A background task turns raw counts into the tables on the other pages. Analysis duration is how long one pass takes, and completion age is how old the numbers on screen are. If the age keeps growing, the other pages are out of date. Dispatch and processing times show how quickly packets are handled. Peak is the worst value seen so far.",
+	"",
+	"# Reconciliation gaps",
+	"ntpgeo checks that its own totals agree with each other. A gap above zero means an internal mismatch worth reporting. Zero is good, but it cannot show packets that the system dropped before ntpgeo saw them.",
+	"",
+	"# Keys on this page",
+	"- d: show technical detail such as memory, buffers and per-reason counters.",
+	"- [ and ]: scroll the rows.",
+	NULL
+};
+
+static const char *const population_help[] = {
+	"# What this page shows",
+	"How the set of addresses sending requests changes over time. It shows how many are active, which are new, which come back, and how regularly they ask for the time.",
+	"",
+	"# Activity windows",
+	"- Active: addresses seen during the window, for example the last 5 minutes.",
+	"- New: addresses seen for the first time during the window.",
+	"- Returning: active addresses that had been seen before.",
+	"- Departed: addresses seen before the window but not during it.",
+	"- Churn: how much the population is turning over, from 0% (the same addresses all along) towards 100% (constantly changing).",
+	"A window shows N/A until ntpgeo has been running at least that long.",
+	"",
+	"# Concentration",
+	"The share of all traffic sent by the busiest few countries or addresses. A high share means a small number of senders produce most of the load.",
+	"",
+	"# Polling: how often clients ask",
+	"A typical NTP client asks for the time again every 64 to 1024 seconds. The gap between two requests from the same address is called the poll interval. The observed view lists the intervals actually measured. The inferred view groups addresses by their typical interval. Very short intervals usually mean misconfigured or aggressive clients.",
+	"",
+	"# Model scenarios",
+	"The model view estimates what the traffic would look like under a few simple assumptions about client behaviour. These are what-if scenarios, not measurements, and not counts of devices.",
+	"",
+	"# Good to know",
+	"- One address can hide many devices behind a router (NAT), and devices can change address. Fake (spoofed) addresses are also possible. Treat address counts as a rough guide to the number of clients.",
+	"- Interval figures are packet-weighted, which means busy addresses influence them more.",
+	"",
+	"# Keys on this page",
+	"- b: show request and lifetime buckets, which group addresses by how much they sent and how long they stayed.",
+	"- p: cycle through the polling views (observed intervals, then inferred groups).",
+	"- m: show model scenarios.",
+	"- d: explain the methods and limits behind the numbers.",
+	"- [ and ]: scroll the rows.",
+	NULL
+};
+
+static const char *const moving_help[] = {
+	"# Moving around",
+	"- 1 to 5: jump straight to a page. Tab or the Right arrow goes to the next page, and Shift-Tab or the Left arrow goes back. With help open, these show the help for that page.",
+	"- ?: show or hide this help. Esc also closes it.",
+	"- C: switch colour on or off.",
+	"- q or Ctrl-C: quit ntpgeo.",
+	NULL
+};
+
+struct help_writer {
+	struct live_frame *frame;
+	size_t line, first, rows;
+	int width;
+};
+
+static void
+help_line(struct help_writer *w, const char *text, size_t length)
 {
-	ui_frame_printf(frame, "Use 1-5 to open a page.  Tab or Right Arrow moves forward; Shift-Tab or Left Arrow moves back.\n");
-	ui_frame_printf(frame, "Press ? to show or hide help.  Press Esc to close help, C to change colour mode, or q/Ctrl-C to quit.\n\n");
-	if (page == 1) {
-		ui_frame_printf(frame, "Traffic shows the NTP requests seen by the capture interface and how they are accounted.\n");
-		ui_frame_printf(frame, "A request is counted after it is recognized as UDP port 123 traffic.  A source is a retained source record.\n");
-		ui_frame_printf(frame, "The country table groups accounted packets by country.  The source table lists the busiest source addresses.\n");
-		ui_frame_printf(frame, "Data rates are packets per second.  Mode 3 per source is the average number of retained mode 3 packets per source.\n");
-		ui_frame_printf(frame, "Press r for rate windows, v for alternate country views, and d for diagnostic and detail views.\n");
-		ui_frame_printf(frame, "Use Up/Down for one-row scrolling, Page Up/Page Down for page scrolling, and [/] to select a row.\n");
-		ui_frame_printf(frame, "Use {/} to scroll long detail text.\n");
-	} else if (page == 2) {
-		ui_frame_printf(frame, "Networks groups traffic by autonomous system number (ASN).  Each row describes one network operator or range.\n");
-		ui_frame_printf(frame, "Sources counts retained source records.  Five-minute packets counts packets seen during the latest five minutes.\n");
-		ui_frame_printf(frame, "Data is accounted packet data.  Packets per source is a ratio; Share is the fraction of all accounted data.\n");
-		ui_frame_printf(frame, "The country column is ASN registry metadata.  It is not a claim about a device's physical location.\n");
-		ui_frame_printf(frame, "Press s for sources, P for packets, S for share, a for five-minute packets, or r for packets per source.\n");
-		ui_frame_printf(frame, "Use v for alternate views, n for display names, d for the original network detail, and {/} for detail scrolling.\n");
-		ui_frame_printf(frame, "Use Up/Down for one-row scrolling, Page Up/Page Down for page scrolling, and [/] to select a row.\n");
-	} else if (page == 3) {
-		ui_frame_printf(frame, "Protocol describes the NTP versions, modes, and strata found in captured packets.\n");
-		ui_frame_printf(frame, "The version table shows headers, data packets, tracked packets, source count, packets per source, and data share.\n");
-		ui_frame_printf(frame, "The mode table counts headers by NTP mode.  The stratum table counts data packets by advertised stratum.\n");
-		ui_frame_printf(frame, "Mode 3 is client traffic and mode 4 is server traffic.  Modes 6 and 7 are control and private traffic.\n");
-		ui_frame_printf(frame, "Stratum 0 means an unspecified client or possible server KoD; stratum 16 means unsynchronized.\n");
-		ui_frame_printf(frame, "Press v for another table view, d for diagnostics, [/] to scroll columns, and {/} to scroll matrix rows.\n");
-		ui_frame_printf(frame, "Zero-valued categories remain available.  Overlapping source masks do not identify hardware or devices.\n");
-	} else if (page == 4) {
-		ui_frame_printf(frame, "Health reports whether capture, accounting, storage, and analysis are operating normally.\n");
-		ui_frame_printf(frame, "Health outcomes are exclusive, but individual reason counters can overlap.\n");
-		ui_frame_printf(frame, "The performance table shows current and peak dispatch, processing, database, and analysis times.\n");
-		ui_frame_printf(frame, "BPF drops are kernel capture drops; they are not an NTP loss percentage.  Allocated blocks are not resident memory.\n");
-		ui_frame_printf(frame, "Reconciliation gaps compare internal totals; zero gaps do not prove database durability or absence of packet loss.\n");
-		ui_frame_printf(frame, "Press d for technical detail and [/] to scroll the health rows.\n");
-	} else {
-		ui_frame_printf(frame, "Population describes retained source addresses and their observed activity over time.\n");
-		ui_frame_printf(frame, "Active, new, returning, and departed are source-record counts.  Churn is (new + departed) / (active + departed).\n");
-		ui_frame_printf(frame, "A young window is shown as N/A until enough capture time has elapsed.  An address is not necessarily a device.\n");
-		ui_frame_printf(frame, "Data concentration is the share contributed by the largest source groups, using all accounted data.\n");
-		ui_frame_printf(frame, "NAT, changing addresses, and spoofing affect interpretation.  Observed intervals are packet-weighted.\n");
-		ui_frame_printf(frame, "Inferred cohorts are source-weighted model scenarios, not confidence intervals or device counts.\n");
-		ui_frame_printf(frame, "Press b for buckets, p for polling views, m for model scenarios, d for methods/detail, and [/] to scroll.\n");
+	if (w->line >= w->first && w->line < w->first + w->rows)
+		ui_frame_printf(w->frame, "%.*s\n", (int)length, text);
+	w->line++;
+}
+
+/* Greedy word wrap with a hanging indent for list items. */
+static void
+help_wrap(struct help_writer *w, const char *text, const char *first_prefix, const char *next_prefix)
+{
+	char line[512];
+	size_t limit = w->width > 1 ? (size_t)w->width - 1 : 1, used, base;
+	const char *p = text;
+	if (limit < 12) limit = 12; /* tiny terminals clip instead of looping */
+	if (limit >= sizeof(line)) limit = sizeof(line) - 1;
+	used = base = strlcpy(line, first_prefix, sizeof(line));
+	while (*p != '\0') {
+		while (*p == ' ') p++;
+		if (*p == '\0') break;
+		size_t n = strcspn(p, " ");
+		if (used > base && used + 1 + n > limit) {
+			help_line(w, line, used);
+			used = base = strlcpy(line, next_prefix, sizeof(line));
+		}
+		if (used > base) line[used++] = ' ';
+		while (n > 0) { /* split only words longer than a whole line */
+			if (used >= limit) {
+				help_line(w, line, used);
+				used = base = strlcpy(line, next_prefix, sizeof(line));
+			}
+			size_t take = n < limit - used ? n : limit - used;
+			memcpy(line + used, p, take);
+			used += take; p += take; n -= take;
+		}
 	}
-	ui_frame_printf(frame, "\nDisplay aliases are ASCII; unsafe/non-ASCII bytes become '?'\n");
+	if (used > base) help_line(w, line, used);
+}
+
+static void
+help_section(struct help_writer *w, const char *const *entries)
+{
+	for (size_t i = 0; entries[i] != NULL; i++) {
+		const char *entry = entries[i];
+		if (entry[0] == '\0') help_line(w, "", 0);
+		else if (entry[0] == '#' && entry[1] == ' ') {
+			char heading[128];
+			size_t n = strlcpy(heading, entry + 2, sizeof(heading));
+			for (size_t c = 0; c < n && c < sizeof(heading); c++)
+				if (heading[c] >= 'a' && heading[c] <= 'z') heading[c] = (char)(heading[c] - 'a' + 'A');
+			help_wrap(w, heading, "", "");
+		} else if (entry[0] == '-' && entry[1] == ' ') help_wrap(w, entry + 2, "  - ", "    ");
+		else help_wrap(w, entry, "", "");
+	}
+}
+
+static void
+help_content(struct help_writer *w, int page)
+{
+	const char *const *pages[] = {traffic_help, networks_help, protocol_help, health_help, population_help};
+	help_section(w, pages[page >= 1 && page <= 5 ? page - 1 : 0]);
+	help_line(w, "", 0);
+	help_section(w, moving_help);
+}
+
+void
+ui_help_render(struct live_frame *frame, int page, int width, int rows, size_t *scroll)
+{
+	struct help_writer count = {NULL, 0, 0, 0, width > 0 ? width : 80};
+	size_t body = rows > 1 ? (size_t)rows - 1 : 1, total, first;
+	help_content(&count, page); /* measuring pass: nothing is written */
+	total = count.line;
+	first = scroll != NULL ? *scroll : 0;
+	if (total <= body) first = 0;
+	else if (first > total - body) first = total - body;
+	if (scroll != NULL) *scroll = first;
+	struct help_writer out = {frame, 0, first, body, count.width};
+	help_content(&out, page);
+	if (total > body)
+		ui_frame_printf(frame, "-- lines %zu-%zu of %zu: Up/Down or Page Up/Down to scroll, Esc to close --\n",
+		    first + 1, first + body < total ? first + body : total, total);
+	else
+		ui_frame_printf(frame, "-- end of help: press ? or Esc to close --\n");
 }

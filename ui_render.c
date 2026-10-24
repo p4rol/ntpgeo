@@ -53,8 +53,11 @@ void
 live_help_page(struct ui_render_context *ctx)
 {
 	(void)ctx;
+	int height = ctx->view->environment.height > 0 ? ctx->view->environment.height : 24;
 	live_page_begin(ctx, "Help");
-	ui_help_render(ctx->frame, ctx->ui->page);
+	/* The frame keeps height - 2 rows; the page header uses three of them. */
+	ui_help_render(ctx->frame, ctx->ui->page, ctx->view->environment.width,
+	    height > 6 ? height - 5 : 1, &ctx->ui->help_scroll);
 }
 
 void
@@ -155,6 +158,8 @@ live_frame_finish(struct ui_render_context *ctx, struct live_frame *frame)
 	    ctx->ui->page >= 1 && ctx->ui->page <= 5 ? context[ctx->ui->page - 1] : "";
 	if (strlen(footer) + strlen(keys) <= (size_t)width)
 		strlcat(footer, keys, sizeof(footer));
+	if ((ctx->ui->page == 1 || ctx->ui->page == 2) && !ctx->ui->help_visible && strlen(footer) + 10 <= (size_t)width)
+		strlcat(footer, "  / Search", sizeof(footer));
 	if (ctx->ui->help_visible && strlen(footer) + 11 <= (size_t)width)
 		strlcat(footer, "  Esc Close", sizeof(footer));
 	if (strlen(footer) + 8 <= (size_t)width)
@@ -360,4 +365,16 @@ page5_table(struct ui_render_context *ctx, const char *const headers[], char cel
 				    c + 1 < columns ? cells[r][c + 1] : NULL);
 		}
 	}
+}
+
+/* One status line for the / search on the Traffic and Networks pages. */
+void
+ui_search_status(struct ui_render_context *ctx, const char *summary)
+{
+	int page = ctx->ui->page;
+	const char *text = page == 1 || page == 2 ? ctx->ui->search[page] : "";
+	if (ctx->ui->search_editing == page)
+		live_frame_printf(ctx, "Search: %s_   (type a word; Enter keeps it, Esc clears)\n", text);
+	else if (text[0] != '\0')
+		live_frame_printf(ctx, "Filter \"%s\": %s   (/ change, Esc clear)\n", text, summary);
 }

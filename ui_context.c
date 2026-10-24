@@ -1,6 +1,10 @@
 #include "ui_context.h"
 #include "analysis_snapshot.h"
+#include "ui_catalog.h"
+#include "ui_row.h"
 
+#include <ctype.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -49,6 +53,8 @@ ui_asn_sort(struct ui_context *c, struct live_asn *rows, size_t count)
 	if (count > 1) qsort(rows, count, sizeof(*rows), compare);
 }
 
+static int asn_match(const char *, const struct live_asn *);
+
 void
 ui_context_prepare_networks(struct ui_context *c, const struct analysis_result *snapshot, uint64_t *total)
 {
@@ -69,15 +75,155 @@ ui_context_prepare_networks(struct ui_context *c, const struct analysis_result *
 		c->sort_cache_capacity = capacity;
 	}
 	if (count != 0) memcpy(c->sort_cache, snapshot->asns, count * sizeof(*c->sort_cache));
+	if (ui_context_search(c, 2) != NULL) {
+		size_t kept = 0;
+		for (size_t i = 0; i < count; i++)
+			if (asn_match(c->search[2], &c->sort_cache[i])) c->sort_cache[kept++] = c->sort_cache[i];
+		count = kept;
+	}
 	c->sort_cache_count = count;
 	ui_asn_sort(c, c->sort_cache, count);
 	c->cache_generation++;
 }
 
+/* Case-insensitive substring match; an empty needle matches everything. */
+int
+ui_search_match(const char *needle, const char *text)
+{
+	size_t n;
+	if (needle == NULL || needle[0] == '\0') return 1;
+	if (text == NULL) return 0;
+	n = strlen(needle);
+	for (const char *start = text; *start != '\0'; start++) {
+		size_t i = 0;
+		while (i < n && start[i] != '\0' &&
+		    tolower((unsigned char)start[i]) == tolower((unsigned char)needle[i])) i++;
+		if (i == n) return 1;
+	}
+	return 0;
+}
+
+const char *
+ui_context_search(const struct ui_context *c, int page)
+{
+	if (c == NULL || page < 1 || page > 2 || c->search[page][0] == '\0') return NULL;
+	return c->search[page];
+}
+
+/* A country matches on its code or its full name ("cn" or "china"). */
+static int
+country_match(const char *needle, const char *code)
+{
+	return ui_search_match(needle, code) || ui_search_match(needle, ui_country_name(code));
+}
+
+static int
+source_match(const char *needle, const struct live_source *s)
+{
+	char asn[16];
+	(void)snprintf(asn, sizeof(asn), "%u", (unsigned int)s->asn);
+	return ui_search_match(needle, s->text) || ui_search_match(needle, s->asn_org) ||
+	    (s->asn != 0 && ui_search_match(needle, asn)) ||
+	    country_match(needle, s->country[0] ? s->country : "??");
+}
+
+static int
+asn_match(const char *needle, const struct live_asn *a)
+{
+	char asn[16];
+	(void)snprintf(asn, sizeof(asn), "%u", (unsigned int)a->asn);
+	return ui_search_match(needle, asn) || ui_search_match(needle, a->org) ||
+	    country_match(needle, a->country);
+}
+
+int
+ui_context_filter_rows(const struct ui_context *c, const struct row *rows, int count, struct row *out)
+{
+	const char *needle = ui_context_search(c, 1);
+	int kept = 0;
+	for (int i = 0; i < count; i++)
+		if (needle == NULL || country_match(needle, rows[i].country)) out[kept++] = rows[i];
+	return kept;
+}
+
+/* Matching sources are copied into UI-owned storage; the snapshot is never
+ * modified. On allocation failure the unfiltered rows are returned (-1). */
+int
+ui_context_filter_sources(struct ui_context *c, const struct live_source *sources, int count,
+    const struct live_source **out)
+{
+	const char *needle = ui_context_search(c, 1);
+	int kept = 0;
+	*out = sources;
+	if (needle == NULL || sources == NULL || count <= 0) return count;
+	if ((size_t)count > c->source_filter_capacity) {
+		struct live_source *rows = realloc(c->source_filter, (size_t)count * sizeof(*rows));
+		if (rows == NULL) return -1;
+		c->source_filter = rows;
+		c->source_filter_capacity = (size_t)count;
+	}
+	for (int i = 0; i < count; i++)
+		if (source_match(needle, &sources[i])) c->source_filter[kept++] = sources[i];
+	*out = c->source_filter;
+	return kept;
+}
+
+/* Esc starts both a cancel and every arrow-key sequence. Remember the search
+ * (typed or applied) and its scroll position so an arrow sequence restores it. */
+void
+ui_context_escape_begin(struct ui_context *c)
+{
+	int page = c->search_editing;
+	if (page == 0 && !c->help_visible && ui_context_search(c, c->page) != NULL) page = c->page;
+	c->escape_search = page;
+	c->escape_was_editing = c->search_editing != 0;
+	if (page == 0) return;
+	memcpy(c->escape_text, c->search[page], sizeof(c->escape_text));
+	c->escape_offset = page == 1 ? c->traffic_row_offset : c->asn_row_offset;
+}
+
+/* Returns 1 when the restored search was being typed: the arrow is then ignored. */
+int
+ui_context_escape_sequence(struct ui_context *c)
+{
+	int page = c->escape_search;
+	c->escape_search = 0;
+	if (page == 0) return 0;
+	memcpy(c->search[page], c->escape_text, sizeof(c->search[page]));
+	if (page == 1) c->traffic_row_offset = c->escape_offset;
+	else c->asn_row_offset = c->escape_offset;
+	c->search_editing = c->escape_was_editing ? page : 0;
+	return c->escape_was_editing;
+}
+
+void
+ui_context_scroll_help(struct ui_context *c, int direction, size_t page_rows)
+{
+	size_t step = direction == 2 || direction == -2 ? (page_rows > 1 ? page_rows - 1 : 1) : 1;
+	if (direction < 0) c->help_scroll = c->help_scroll > step ? c->help_scroll - step : 0;
+	else if (c->help_scroll <= SIZE_MAX - step) c->help_scroll += step; /* clamped when drawn */
+}
+
+static int
+search_key(struct ui_context *c, unsigned char ch)
+{
+	char *text = c->search[c->search_editing];
+	size_t length = strlen(text);
+	if (ch == '\r' || ch == '\n') c->search_editing = 0;
+	else if (ch == 0x1b) { text[0] = '\0'; c->search_editing = 0; }
+	else if (ch == 0x7f || ch == 0x08) { if (length) text[length - 1] = '\0'; }
+	else if (ch == 0x15) text[0] = '\0'; /* Ctrl-U clears the line */
+	else if (ch >= 0x20 && ch <= 0x7e && length + 1 < UI_SEARCH_MAX) { text[length] = (char)ch; text[length + 1] = '\0'; }
+	else return UI_ACTION_REDRAW;
+	if (c->search_editing == 2 || c->page == 2) { c->asn_row_offset = c->asn_detail_scroll = 0; c->cache_generation++; }
+	else { c->traffic_row_offset = c->traffic_detail_offset = c->traffic_detail_scroll = 0; }
+	return UI_ACTION_REDRAW | UI_ACTION_INVALIDATE;
+}
 void
 ui_context_destroy(struct ui_context *c)
 {
 	free(c->sort_cache);
+	free(c->source_filter);
 	ui_context_init(c);
 }
 
@@ -85,6 +231,9 @@ int
 ui_context_key(struct ui_context *cxt, unsigned char c)
 {
 	int result = 0;
+	/* While typing a search every printable key, including q and digits, is text. */
+	if (cxt->search_editing && cxt->search_editing != cxt->page) cxt->search_editing = 0;
+	if (cxt->search_editing && c != 3) return search_key(cxt, c);
 	if (c == 'q' || c == 3) {
 		result |= UI_ACTION_STOP;
 	
@@ -92,20 +241,34 @@ ui_context_key(struct ui_context *cxt, unsigned char c)
 	}
 	if (c == '?') {
 		cxt->help_visible = !cxt->help_visible;
+		cxt->help_scroll = 0;
 		result |= UI_ACTION_REDRAW;
 	} else if (c == 0x1b) {
 		if (cxt->help_visible) {
 			cxt->help_visible = 0;
 			result |= UI_ACTION_REDRAW;
+		} else if (ui_context_search(cxt, cxt->page) != NULL) {
+			cxt->search[cxt->page][0] = '\0';
+			cxt->traffic_row_offset = cxt->asn_row_offset = 0;
+			cxt->cache_generation++;
+			result |= UI_ACTION_REDRAW | UI_ACTION_INVALIDATE;
 		}
+	} else if (c == '/' && !cxt->help_visible && (cxt->page == 1 || cxt->page == 2)) {
+		/* Search filters the main tables, so leave alternate and detail views. */
+		if (cxt->page == 1) cxt->traffic_rates_view = cxt->country_view = cxt->traffic_detail_view = 0;
+		else cxt->asn_view = cxt->asn_detail_visible = 0;
+		cxt->search_editing = cxt->page;
+		result |= UI_ACTION_REDRAW;
 	} else if (c == 'C') {
 		cxt->monochrome = !cxt->monochrome;
 		result |= UI_ACTION_REDRAW;
 	} else if (c == '\t') {
 		cxt->page = cxt->page % 5 + 1;
+		cxt->help_scroll = 0;
 		result |= UI_ACTION_REDRAW;
 	} else if (c >= '1' && c <= '5') {
 		cxt->page = c - '0';
+		cxt->help_scroll = 0;
 		result |= UI_ACTION_REDRAW;
 	}
 	else if (c == 'v' && cxt->page >= 1 && cxt->page <= 3) {

@@ -29,6 +29,7 @@ void live_frame_append(struct ui_render_context *ctx, struct live_frame *frame, 
 void live_styled_row(struct ui_render_context *ctx, struct live_frame *frame, const char *row, enum ui_style style, int colors);
 void live_frame_finish(struct ui_render_context *ctx, struct live_frame *frame);
 void live_text(struct ui_render_context *ctx, const char *text);
+void ui_search_status(struct ui_render_context *ctx, const char *summary);
 uint64_t validation_total(struct ui_render_context *ctx, const struct validation_stats *stats);
 int page1_rows(struct ui_render_context *ctx, const struct live_frame *frame);
 void page1_pair(struct ui_render_context *ctx, const char *a, const char *value_a, const char *b, const char *value_b);

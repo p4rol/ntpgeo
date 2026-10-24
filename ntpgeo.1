@@ -133,7 +133,13 @@ nonblocking and terminal settings are restored on exit; rows and fields are
 clipped to terminal dimensions and available height.
 .Pp
 The shared header shows a local clock, capture runtime, and selected page tabs.
-Press ? for page-specific help, Esc to close help, and C to toggle monochrome.
+Press ? for page-specific help written for newcomers; Up/Down and Page Up/Page
+Down scroll it, and Esc closes it.  C toggles monochrome.
+.Pp
+On pages 1 and 2, press / and type a word to filter the tables to matching
+rows.  Matching ignores case and covers country codes and names, addresses,
+organization names, and ASN numbers.  Enter keeps the filter, / edits it, and
+Esc removes it.  Shares and totals still describe all accounted traffic.
 The footer includes context controls only when they fit.
 Foreground color is disabled for plain output, redirected stdout,
 TERM=dumb, or any present NO_COLOR value, including an empty value.

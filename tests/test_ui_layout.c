@@ -114,15 +114,16 @@ test_capabilities_help(void)
 			assert(!frame.failed);
 			assert(decode_frame(plain, sizeof(plain), frame.data, 80) == 23);
 			assert(strstr(plain, "Page ") != NULL && strstr(plain, "/5 | Help\n") != NULL);
-			assert(strstr(plain, "Use 1-5 to open a page.") != NULL);
+			assert(strstr(plain, "WHAT THIS PAGE SHOWS\n") != NULL);
+			assert(strstr(plain, "-- lines 1-18 of ") != NULL);
 			assert(strstr(plain, "1-5 Pages  Tab Next  ? Help  q Quit") != NULL);
 			assert(strstr(frame.data, "\033[1;36m") != NULL ? mode == 0 : mode != 0);
 			if (mode >= 1 && mode <= 3) assert(strchr(frame.data, '\033') == NULL);
-			if (page == 1) assert(strstr(plain, "Traffic shows the NTP requests") != NULL);
-			if (page == 2) assert(strstr(plain, "Networks groups traffic by autonomous system number") != NULL);
-			if (page == 3) assert(strstr(plain, "Protocol describes the NTP versions") != NULL);
-			if (page == 4) assert(strstr(plain, "Health reports whether capture") != NULL);
-			if (page == 5) assert(strstr(plain, "Population describes retained source addresses") != NULL);
+			if (page == 1) assert(strstr(plain, "who is asking this machine for the time") != NULL);
+			if (page == 2) assert(strstr(plain, "grouped by the network they came from") != NULL);
+			if (page == 3) assert(strstr(plain, "What kind of NTP packets are arriving") != NULL);
+			if (page == 4) assert(strstr(plain, "Whether ntpgeo itself is working properly") != NULL);
+			if (page == 5) assert(strstr(plain, "How the set of addresses sending requests") != NULL);
 			free(frame.data);
 		}
 	}
