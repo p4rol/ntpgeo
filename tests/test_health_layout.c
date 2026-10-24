@@ -105,7 +105,7 @@ check_layout(int height, int width)
 	capture_io.handle = NULL;
 	capture_io.stats_override = NULL;
 	assert(!frame.failed && frame.data != NULL);
-	assert(strstr(frame.data, "ntpgeo 0.15.0 | local ") == frame.data);
+	assert(strstr(frame.data, "ntpgeo " VERSION " | local ") == frame.data);
 	assert(strstr(frame.data, "Page 4/5 | Capture health") != NULL);
 	assert(strstr(frame.data, "1-5 Pages  Tab Next  ? Help  q Quit") != NULL);
 	assert(strstr(frame.data, "Health: WAITING/UNKNOWN") != NULL);
@@ -388,7 +388,7 @@ check_summary_viewport(void)
 		assert(terminal_width == 80 && terminal_height == 24 && !resize_requested);
 		assert(strstr(rendered_frame, "\033[2J\033[H") == rendered_frame);
 		decode_rendered_frame();
-		assert(strstr(rendered_frame, "ntpgeo 0.15.0 | local ") == rendered_frame);
+		assert(strstr(rendered_frame, "ntpgeo " VERSION " | local ") == rendered_frame);
 		assert(strstr(rendered_frame, "Page 1/5 | Traffic/source summary") != NULL);
 		assert(strstr(rendered_frame, "Country ranking\n") != NULL);
 		assert(strstr(rendered_frame, "Top source addresses\n") != NULL);

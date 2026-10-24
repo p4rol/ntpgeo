@@ -77,7 +77,7 @@
 #define DLT_EN10MB 1
 #endif
 
-#define VERSION "0.15.0"
+#define VERSION "0.16.0"
 #define CODELEN 3
 #define NCOUNTRY 256
 #define DEFAULT_DB "/var/db/ntpgeo/ntpgeo.db"
@@ -359,6 +359,7 @@ static int live_redraw_requested;
 static uint64_t live_output_drops;
 static uint64_t rollover_events, accounting_rejection_events;
 static struct ui_output_state live_output;
+static int live_output_disabled;
 static enum shutdown_report_style capture_report_style;
 static struct diagnostic_sink diagnostic_events;
 static uint64_t live_key_fragment_ns;
@@ -397,14 +398,43 @@ live_output_write(void *context, const char *data, size_t length)
 }
 
 static int
+live_output_pollfd(struct pollfd *descriptor)
+{
+	if (live_output_disabled || !ui_output_pending(&live_output)) return 0;
+	descriptor->fd = STDOUT_FILENO;
+	descriptor->events = POLLOUT;
+	descriptor->revents = 0;
+	return 1;
+}
+
+static int
+live_output_dispatch(short events)
+{
+	int result = 0;
+	if (live_output_disabled) return -1;
+	if (events & (POLLERR | POLLHUP | POLLNVAL)) {
+		live_output.write_failures++;
+		result = -1;
+	} else if (events & POLLOUT)
+		result = ui_output_drain(&live_output, live_output_write, NULL);
+	live_output_drops = live_output.replaced_frames + live_output.write_failures;
+	if (result == -1) {
+		live_output_disabled = 1;
+		ui_output_destroy(&live_output);
+		diagnostic_emit(&diagnostic_events,
+		    "ntpgeo: live output disconnected or failed; disabling display");
+	}
+	return result;
+}
+
+static int
 live_frame_write(const struct live_frame *frame)
 {
-	if (frame->failed)
+	if (live_output_disabled || frame->failed)
 		return -1;
 	if (ui_output_submit(&live_output, frame->data, frame->length) == -1)
 		return -1;
-	int result = ui_output_drain(&live_output, live_output_write, NULL);
-	live_output_drops = live_output.replaced_frames + live_output.write_failures;
+	int result = live_output_dispatch(POLLOUT);
 	return result == -1 ? -1 : 0;
 }
 
@@ -668,6 +698,20 @@ on_signal(int sig)
 	}
 	stop_requested = 1;
 	capture_io_break_active();
+}
+
+static void
+capture_signals_setup(void)
+{
+	struct sigaction action;
+	memset(&action, 0, sizeof(action));
+	action.sa_handler = on_signal;
+	sigemptyset(&action.sa_mask);
+	sigaction(SIGINT, &action, NULL);
+	sigaction(SIGTERM, &action, NULL);
+	sigaction(SIGWINCH, &action, NULL);
+	action.sa_handler = SIG_IGN;
+	sigaction(SIGPIPE, &action, NULL);
 }
 
 static uint64_t
@@ -3352,6 +3396,64 @@ static void live_terminal_restore(void);
 static int live_terminal_setup(void);
 static void live_keyboard_poll(void);
 
+/* Service output readiness independently of the redraw deadline. */
+static int
+capture_poll_ready(int live)
+{
+	struct pollfd pollfds[3];
+	nfds_t poll_count = 0;
+	int stdin_index = -1, pcap_index = -1, stdout_index = -1;
+	int timeout, result;
+	if (live && live_tty_enabled) {
+		stdin_index = (int)poll_count;
+		pollfds[poll_count++] = (struct pollfd){STDIN_FILENO, POLLIN, 0};
+	}
+	if (capture_io_fd(&capture_io) != -1) {
+		pcap_index = (int)poll_count;
+		pollfds[poll_count++] = (struct pollfd){capture_io_fd(&capture_io), POLLIN, 0};
+	}
+	/* A partial frame must resume on writability, not the next redraw. */
+	if (live && live_output_pollfd(&pollfds[poll_count])) {
+		stdout_index = (int)poll_count;
+		poll_count++;
+	}
+	timeout = capture_schedule_timeout(&capture_schedule, monotonic_ns(),
+	    live && !live_output_disabled,
+	    !live_output_disabled && (live_redraw_requested || resize_requested));
+	result = poll(pollfds, poll_count, timeout);
+	if (result == -1) {
+		if (errno != EINTR) {
+			fprintf(stderr, "ntpgeo: poll: %s\n", strerror(errno));
+			return -1;
+		}
+		/* Interrupted polls provide no valid readiness, including stdout. */
+		for (nfds_t i = 0; i < poll_count; i++) pollfds[i].revents = 0;
+	}
+	if (stdin_index != -1 && (pollfds[stdin_index].revents & POLLNVAL)) {
+		fprintf(stderr, "ntpgeo: poll: invalid stdin descriptor\n");
+		return -1;
+	}
+	if (stdin_index != -1 &&
+	    (pollfds[stdin_index].revents & (POLLIN | POLLHUP | POLLERR)))
+		live_keyboard_poll();
+	if (stdin_index != -1 && (pollfds[stdin_index].revents & (POLLHUP | POLLERR))) {
+		fprintf(stderr, "ntpgeo: live input disconnected; disabling keyboard\n");
+		live_tty_enabled = 0;
+	}
+	if (stop_requested) return 0;
+	if (stdout_index != -1)
+		(void)live_output_dispatch(pollfds[stdout_index].revents);
+	if (pcap_index != -1) {
+		if (pollfds[pcap_index].revents & (POLLERR | POLLHUP | POLLNVAL)) {
+			fprintf(stderr, "ntpgeo: capture poll descriptor error: revents=0x%x\n",
+			    (unsigned int)pollfds[pcap_index].revents);
+			return -1;
+		}
+		return (pollfds[pcap_index].revents & POLLIN) != 0;
+	}
+	return 0;
+}
+
 static struct shutdown_result
 finish_capture_state(int capture_failed, unsigned int timeout_ms)
 {
@@ -3453,6 +3555,7 @@ run_capture(int live)
 			return 1;
 		}
 		ui_output_init(&live_output);
+		live_output_disabled = 0;
 		ui_context_init(&ui_context);
 		diagnostic_init(&diagnostic_events);
 		db_sql_context_init(&db_writer_sql_context, db, db_path, 0);
@@ -3495,69 +3598,14 @@ run_capture(int live)
 		pthread_mutex_unlock(&state_lock);
 
 		while (!stop_requested) {
-			struct pollfd pollfds[2];
-		nfds_t poll_count = 0;
-		int stdin_index = -1, pcap_index = -1;
-		int poll_timeout, poll_rc, ready = 0, rc;
+		int ready, rc;
 		uint64_t mono_now, work_start, batch_start, batch_end;
 		unsigned int batches = 0;
 		time_t now;
 
-		if (live && live_tty_enabled) {
-			stdin_index = (int)poll_count;
-			pollfds[poll_count].fd = STDIN_FILENO;
-			pollfds[poll_count].events = POLLIN;
-			pollfds[poll_count].revents = 0;
-			poll_count++;
-		}
-		if (capture_io_fd(&capture_io) != -1) {
-			pcap_index = (int)poll_count;
-			pollfds[poll_count].fd = capture_io_fd(&capture_io);
-			pollfds[poll_count].events = POLLIN;
-			pollfds[poll_count].revents = 0;
-			poll_count++;
-		}
-		poll_timeout = capture_schedule_timeout(&capture_schedule, monotonic_ns(),
-		    live, live_redraw_requested || resize_requested);
-		poll_rc = poll(pollfds, poll_count, poll_timeout);
-		if (poll_rc == -1) {
-			if (errno != EINTR) {
-				fprintf(stderr, "ntpgeo: poll: %s\n", strerror(errno));
-				fatal = 1;
-				break;
-			}
-			/* No revents are valid after EINTR; still service elapsed deadlines. */
-			if (stdin_index != -1)
-				pollfds[stdin_index].revents = 0;
-			if (pcap_index != -1)
-				pollfds[pcap_index].revents = 0;
-		}
-		if (stdin_index != -1 &&
-		    (pollfds[stdin_index].revents & POLLNVAL) != 0) {
-			fprintf(stderr, "ntpgeo: poll: invalid stdin descriptor\n");
-			fatal = 1;
-			break;
-		}
-		if (stdin_index != -1 &&
-		    (pollfds[stdin_index].revents & (POLLIN | POLLHUP | POLLERR)) != 0)
-			live_keyboard_poll();
-		if (stdin_index != -1 &&
-		    (pollfds[stdin_index].revents & (POLLHUP | POLLERR)) != 0) {
-			/* A disconnected terminal must not leave an always-ready poll fd. */
-			fprintf(stderr, "ntpgeo: live input disconnected; disabling keyboard\n");
-			live_tty_enabled = 0;
-		}
-		if (stop_requested)
-			break;
-		if (pcap_index != -1) {
-			if ((pollfds[pcap_index].revents & (POLLERR | POLLHUP | POLLNVAL)) != 0) {
-				fprintf(stderr, "ntpgeo: capture poll descriptor error: revents=0x%x\n",
-				    (unsigned int)pollfds[pcap_index].revents);
-				fatal = 1;
-				break;
-			}
-			ready = (pollfds[pcap_index].revents & POLLIN) != 0;
-		}
+		ready = capture_poll_ready(live);
+		if (ready == -1) { fatal = 1; break; }
+		if (stop_requested) break;
 		mono_now = monotonic_ns();
 		if (capture_schedule_due(&capture_schedule, mono_now, ready)) {
 			work_start = mono_now;
@@ -3605,7 +3653,7 @@ run_capture(int live)
 		source_growth_service();
 		pthread_mutex_lock(&state_lock); history_advance(realtime_us(), mono_now); pthread_mutex_unlock(&state_lock);
 		now = time(NULL);
-		if (live && capture_schedule_redraw(&capture_schedule, mono_now,
+		if (live && !live_output_disabled && capture_schedule_redraw(&capture_schedule, mono_now,
 		    live_redraw_requested || resize_requested,
 		    (uint64_t)update_interval * 1000000000ULL)) {
 			print_live_countries();
@@ -3640,8 +3688,8 @@ run_capture(int live)
 			}
 		}
 
-		if (live)
-				printf("\n");
+		if (live && !live_output_disabled)
+			printf("\n");
 		live_terminal_restore();
 		struct shutdown_result final_shutdown = finish_capture_state(fatal, DB_DRAIN_TIMEOUT_MS);
 		int report_failed = shutdown_report_database(stderr, &final_shutdown,
@@ -6810,13 +6858,7 @@ main(int argc, char **argv)
 			usage(stderr);
 			return 1;
 		}
-		struct sigaction sa;
-		memset(&sa, 0, sizeof(sa));
-		sa.sa_handler = on_signal;
-		sigemptyset(&sa.sa_mask);
-		sigaction(SIGINT, &sa, NULL);
-		sigaction(SIGTERM, &sa, NULL);
-		sigaction(SIGWINCH, &sa, NULL);
+		capture_signals_setup();
 		return run_capture(strcmp(cmd, "live") == 0);
 	}
 	if (asn_option_seen || asn_update_option_seen) {

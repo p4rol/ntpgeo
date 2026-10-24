@@ -126,6 +126,37 @@ child_shutdown(enum shutdown_case scenario)
 }
 
 static void
+check_broken_live_pipe(void)
+{
+	pid_t child = fork();
+	assert(child >= 0);
+	if (child == 0) {
+		int channel[2];
+		struct live_frame frame = {.data = "live frame\n", .length = 11};
+		alarm(5);
+		capture_signals_setup();
+		assert(pipe(channel) == 0);
+		assert(close(channel[0]) == 0);
+		assert(dup2(channel[1], STDOUT_FILENO) == STDOUT_FILENO);
+		assert(close(channel[1]) == 0);
+		ui_output_init(&live_output); diagnostic_init(&diagnostic_events);
+		assert(live_frame_write(&frame) == -1 && live_output_disabled);
+		assert(live_output.write_failures == 1 && !ui_output_pending(&live_output));
+		assert(diagnostic_events.count == 1 && !stop_requested);
+		/* Capture scheduling continues after disabling the disconnected display. */
+		capture_schedule_init(&capture_schedule, 1, 0);
+		assert(capture_schedule_due(&capture_schedule, 2, 1));
+		capture_schedule_begin(&capture_schedule, 2);
+		assert(capture_schedule.service_deadline == 2 + CAPTURE_SERVICE_NS);
+		diagnostic_destroy(&diagnostic_events); ui_output_destroy(&live_output);
+		_exit(0);
+	}
+	int status;
+	assert(waitpid(child, &status, 0) == child);
+	assert(WIFEXITED(status) && WEXITSTATUS(status) == 0);
+}
+
+static void
 check_shutdown(enum shutdown_case scenario)
 {
 	int channel[2];
@@ -174,6 +205,7 @@ main(void)
 {
 	for (int scenario = NORMAL; scenario <= TERMINATED; scenario++)
 		check_shutdown((enum shutdown_case)scenario);
-	puts("ntpgeo shutdown tests passed: commits, failed writes, rejected handoff, cancellation, capture errors, recovered rejection, earlier loss, SIGINT/SIGTERM, frozen report");
+	check_broken_live_pipe();
+	puts("ntpgeo shutdown tests passed: persistence failures, cancellation, SIGINT/SIGTERM, frozen report, real broken-pipe survival");
 	return 0;
 }

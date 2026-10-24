@@ -42,6 +42,7 @@ CLEANFILES+=	tests/test_history
 CLEANFILES+=	tests/test_shutdown
 CLEANFILES+=	tests/test_shutdown_report
 CLEANFILES+=	tests/test_ui_output
+CLEANFILES+=	tests/test_ui_output_pty
 CLEANFILES+=	tests/test_diagnostics
 CLEANFILES+=	tests/test_capture_io
 CLEANFILES+=	tests/test_history_query
@@ -152,6 +153,12 @@ tests/test_ui_output: tests/test_ui_output.c ui_output.h ui_output.o
 
 test-ui-output: tests/test_ui_output
 	@./tests/test_ui_output
+
+tests/test_ui_output_pty: tests/test_ui_output_pty.c ui_output.o ui_output.h
+	${CC} ${CFLAGS} ${CPPFLAGS} -o ${.TARGET} tests/test_ui_output_pty.c ui_output.o -lutil
+
+test-ui-output-pty: tests/test_ui_output_pty
+	@./tests/test_ui_output_pty
 
 tests/test_diagnostics: tests/test_diagnostics.c diagnostics.o
 	${CC} ${CFLAGS} ${CPPFLAGS} -o ${.TARGET} tests/test_diagnostics.c diagnostics.o -pthread
@@ -271,8 +278,8 @@ test-sandbox: tests/test_sandbox
 test-cli: ${PROG} README.md
 	@sh tests/test_cli.sh ./${PROG}
 
-test: ${PROG} test-cli test-headers test-dependencies test-stress-validation test-lifecycle test-source-capacity test-ui-output test-diagnostics test-capture-io test-db-writer-context test-history-query test-history-status test-history-stats test-history-rank test-db-sql-context test-snapshot-store test-analysis-service test-ui-pages test-ui-format test-ui-layout test-ui-bench test-schedule test-health test-parser test-stats test-polling test-versions test-model test-history test-shutdown test-shutdown-report test-source-history test-source-growth test-replay test-sandbox
+test: ${PROG} test-cli test-headers test-dependencies test-stress-validation test-lifecycle test-source-capacity test-ui-output test-ui-output-pty test-diagnostics test-capture-io test-db-writer-context test-history-query test-history-status test-history-stats test-history-rank test-db-sql-context test-snapshot-store test-analysis-service test-ui-pages test-ui-format test-ui-layout test-ui-bench test-schedule test-health test-parser test-stats test-polling test-versions test-model test-history test-shutdown test-shutdown-report test-source-history test-source-growth test-replay test-sandbox
 
-.PHONY: test-cli test-headers test-dependencies test-stress-validation test-lifecycle test-stress test-shutdown test-shutdown-report test-ui-output test-diagnostics test-capture-io test-db-writer-context test-history-query test-history-status test-history-stats test-history-rank test-db-sql-context test-snapshot-store test-analysis-service test-ui-pages test-source-capacity
+.PHONY: test-cli test-headers test-dependencies test-stress-validation test-lifecycle test-stress test-shutdown test-shutdown-report test-ui-output test-ui-output-pty test-diagnostics test-capture-io test-db-writer-context test-history-query test-history-status test-history-stats test-history-rank test-db-sql-context test-snapshot-store test-analysis-service test-ui-pages test-source-capacity
 
 .include <bsd.prog.mk>

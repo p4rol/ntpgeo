@@ -10,7 +10,9 @@
 #define tcgetattr ui_test_tcgetattr
 #define tcsetattr ui_test_tcsetattr
 #define clock_gettime ui_test_clock_gettime
+#define poll ui_test_poll
 #include "../ntpgeo.c"
+#undef poll
 #undef clock_gettime
 #undef tcsetattr
 #undef tcgetattr
@@ -33,6 +35,30 @@ static unsigned int getfl_calls, setfl_calls, getterm_calls, setterm_calls;
 static char output[65536];
 static size_t output_length, write_chunk = sizeof(output);
 static int write_interrupt;
+static size_t write_allowance = SIZE_MAX;
+static int write_failure, write_zero;
+static short poll_output_events, poll_capture_events;
+static int poll_interrupt, poll_stdout_seen, poll_timeout_seen;
+
+int
+ui_test_poll(struct pollfd *descriptors, nfds_t count, int timeout)
+{
+	int ready = 0;
+	poll_stdout_seen = 0; poll_timeout_seen = timeout;
+	for (nfds_t i = 0; i < count; i++) {
+		if (descriptors[i].fd == STDOUT_FILENO) {
+			assert(descriptors[i].events == POLLOUT);
+			poll_stdout_seen++;
+			descriptors[i].revents = poll_output_events;
+		} else {
+			assert(descriptors[i].fd == capture_io.selectable_fd);
+			descriptors[i].revents = poll_capture_events;
+		}
+		if (descriptors[i].revents != 0) ready++;
+	}
+	if (poll_interrupt) { poll_interrupt = 0; errno = EINTR; return -1; }
+	return ready;
+}
 
 int
 ui_test_clock_gettime(clockid_t id, struct timespec *ts)
@@ -61,10 +87,15 @@ ui_test_write(int fd, const void *buffer, size_t size)
 {
 	assert(fd == STDOUT_FILENO);
 	if (write_interrupt) { write_interrupt = 0; errno = EINTR; return -1; }
+	if (write_failure) { errno = EPIPE; return -1; }
+	if (write_zero) return 0;
+	if (write_allowance == 0) { errno = EAGAIN; return -1; }
 	if (size > write_chunk) size = write_chunk;
+	if (size > write_allowance) size = write_allowance;
 	assert(size < sizeof(output) - output_length);
 	memcpy(output + output_length, buffer, size);
 	output_length += size;
+	write_allowance -= size;
 	output[output_length] = '\0';
 	return (ssize_t)size;
 }
@@ -186,7 +217,7 @@ test_chrome(void)
 			live_frame_finish(&frame); active_live_frame = NULL;
 			assert(!frame.failed && frame.data != NULL);
 			assert(decode_frame(plain, sizeof(plain), frame.data, terminal_width) == terminal_height - 1);
-			assert(strstr(plain, "ntpgeo 0.15.0 | local ") == plain);
+			assert(strstr(plain, "ntpgeo " VERSION " | local ") == plain);
 			assert(strstr(plain, "runtime 25:01:01\n") != NULL);
 			assert(strstr(plain, "Organization: Org?]0;bad???\n") != NULL);
 			assert(strstr(plain, "Embedded?newline??? and ?[31m style\n") != NULL);
@@ -198,7 +229,26 @@ test_chrome(void)
 			assert(strstr(frame.data, "\033[31m") == NULL);
 			output_length = 0; write_chunk = 7; write_interrupt = 1;
 			assert(live_frame_write(&frame) == 0);
+			struct pollfd descriptor;
+			while (live_output_pollfd(&descriptor)) {
+				assert(descriptor.fd == STDOUT_FILENO && descriptor.events == POLLOUT);
+				assert(live_output_dispatch(POLLOUT) >= 0);
+			}
 			assert(output_length == frame.length && memcmp(output, frame.data, frame.length) == 0);
+			if (page <= 2) for (int tick = 0; tick < 20; tick++) {
+				output_length = 0; write_chunk = sizeof(output);
+				write_allowance = frame.length / 2;
+				assert(live_frame_write(&frame) == 0);
+				assert(output_length > 0 && output_length < frame.length);
+				assert(live_output_pollfd(&descriptor));
+				assert(live_output_dispatch(0) == 0);
+				assert(output_length == frame.length / 2);
+				write_allowance = SIZE_MAX;
+				/* POLLOUT completes the current frame without another render. */
+				assert(live_output_dispatch(POLLOUT) == 0);
+				assert(!live_output_pollfd(&descriptor));
+				assert(output_length == frame.length && memcmp(output, frame.data, frame.length) == 0);
+			}
 			free(frame.data);
 		}
 	}
@@ -207,6 +257,82 @@ test_chrome(void)
 	assert(memcmp(&asn, &asn_before, sizeof(asn)) == 0);
 	assert(memcmp(&capture_schedule, &schedule_before, sizeof(capture_schedule)) == 0);
 	published_analysis = NULL;
+}
+
+static void
+test_output_disconnect(void)
+{
+	struct live_frame frame = {.data = "test", .length = 4};
+	struct pollfd descriptor;
+	static const short events[] = {POLLERR, POLLHUP, POLLNVAL};
+	diagnostic_init(&diagnostic_events);
+	for (size_t i = 0; i < 5; i++) {
+		ui_output_destroy(&live_output); ui_output_init(&live_output);
+		live_output_disabled = 0;
+		assert(ui_output_submit(&live_output, frame.data, frame.length) == 0);
+		if (i >= 3) { write_failure = i == 3; write_zero = i == 4; }
+		assert(live_output_dispatch((short)(i < 3 ? events[i] : POLLOUT)) == -1);
+		assert(live_output_disabled && !live_output_pollfd(&descriptor));
+		assert(!ui_output_pending(&live_output) && live_output.write_failures == 1);
+		assert(live_frame_write(&frame) == -1);
+		assert(live_output_dispatch(POLLOUT) == -1);
+		assert(live_output.write_failures == 1);
+		write_failure = write_zero = 0;
+	}
+	assert(diagnostic_events.count == 5);
+	diagnostic_destroy(&diagnostic_events);
+	ui_output_destroy(&live_output); ui_output_init(&live_output);
+	live_output_disabled = 0;
+}
+
+static void
+test_capture_output_poll(void)
+{
+	struct live_frame frame = {.data = "\033[2J\033[HROW\nFOOTER\n"};
+	struct capture_schedule before;
+	int original_capture_fd = capture_io.selectable_fd;
+	frame.length = strlen(frame.data);
+	diagnostic_init(&diagnostic_events);
+	ui_output_destroy(&live_output); ui_output_init(&live_output);
+	live_output_disabled = live_tty_enabled = stop_requested = 0;
+	live_redraw_requested = resize_requested = 0;
+	capture_io.selectable_fd = 99;
+	capture_schedule_init(&capture_schedule, clock_ns, 0);
+	capture_schedule.service_deadline = clock_ns + CAPTURE_SERVICE_NS;
+	capture_schedule.redraw_deadline = clock_ns + RATE_SAMPLE_NS;
+	before = capture_schedule;
+	poll_capture_events = POLLIN; poll_output_events = POLLOUT;
+	output_length = 0; write_chunk = sizeof(output); write_allowance = 4;
+	assert(live_frame_write(&frame) == 0 && output_length == 4);
+	write_allowance = SIZE_MAX;
+	/* Exercise the same readiness step used by run_capture(), before redraw. */
+	assert(capture_poll_ready(1) == 1 && poll_stdout_seen == 1);
+	assert(!ui_output_pending(&live_output) && output_length == frame.length);
+	assert(memcmp(output, frame.data, frame.length) == 0);
+	assert(memcmp(&before, &capture_schedule, sizeof(before)) == 0);
+	assert(capture_poll_ready(1) == 1 && poll_stdout_seen == 0);
+	output_length = 0; write_allowance = 4;
+	assert(live_frame_write(&frame) == 0);
+	write_allowance = SIZE_MAX; poll_interrupt = 1;
+	assert(capture_poll_ready(1) == 0 && output_length == 4);
+	assert(ui_output_pending(&live_output)); /* Discard stale stdout revents after EINTR. */
+	assert(capture_poll_ready(1) == 1 && output_length == frame.length);
+	output_length = 0; write_allowance = 4;
+	assert(live_frame_write(&frame) == 0);
+	poll_output_events = POLLHUP;
+	assert(capture_poll_ready(1) == 1 && live_output_disabled);
+	assert(!ui_output_pending(&live_output) && diagnostic_events.count == 1);
+	live_redraw_requested = resize_requested = 1;
+	capture_schedule.redraw_deadline = 0;
+	poll_capture_events = 0;
+	assert(capture_poll_ready(1) == 0 && poll_stdout_seen == 0 && poll_timeout_seen > 0);
+	assert(output_length == 4 && diagnostic_events.count == 1);
+	assert(live_frame_write(&frame) == -1);
+	assert(capture_poll_ready(1) == 0 && diagnostic_events.count == 1);
+	write_allowance = SIZE_MAX;
+	capture_io.selectable_fd = original_capture_fd;
+	live_output_disabled = live_redraw_requested = resize_requested = 0;
+	diagnostic_destroy(&diagnostic_events);
 }
 
 static void
@@ -1446,10 +1572,12 @@ main(void)
 	test_page4_scroll_coverage();
 	test_page5();
 	test_narrow_review_regressions();
+	test_output_disconnect();
+	test_capture_output_poll();
 	if (term != NULL) { assert(setenv("TERM", term, 1) == 0); free(term); }
 	else assert(unsetenv("TERM") == 0);
 	if (no_color != NULL) { assert(setenv("NO_COLOR", no_color, 1) == 0); free(no_color); }
 	else assert(unsetenv("NO_COLOR") == 0);
-	puts("ntpgeo UI layout tests passed: five sizes/pages, Page1-5 measured/inferred tables/details/matrices, closed SGR, immutable snapshots/arrays/cache/QPS/models");
+	puts("ntpgeo UI layout tests passed: five sizes/pages, immutable views, production POLLOUT retries, EINTR and disconnect");
 	return 0;
 }

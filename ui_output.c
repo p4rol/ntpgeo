@@ -1,5 +1,6 @@
 #include "ui_output.h"
 
+#include <sys/types.h>
 #include <errno.h>
 #include <stdlib.h>
 #include <string.h>
@@ -45,16 +46,23 @@ int
 ui_output_drain(struct ui_output_state *state, ui_output_write_fn write_fn, void *context)
 {
 	ssize_t written;
+	size_t budget = UI_OUTPUT_DRAIN_BYTES;
+	unsigned int calls = 0;
 	if (write_fn == NULL) { errno = EINVAL; return -1; }
 	if (state->active.data == NULL && state->pending.data != NULL) {
 		state->active = state->pending;
 		memset(&state->pending, 0, sizeof(state->pending));
 	}
 	while (state->active.data != NULL) {
+		size_t length = state->active.length - state->active.offset;
+		if (budget == 0 || calls == UI_OUTPUT_DRAIN_CALLS) return 1;
+		if (length > budget) length = budget;
+		calls++;
 		written = write_fn(context, state->active.data + state->active.offset,
-		    state->active.length - state->active.offset);
+		    length);
 		if (written > 0) {
 			state->active.offset += (size_t)written;
+			budget -= (size_t)written;
 			if (state->active.offset == state->active.length) {
 				ui_output_frame_clear(&state->active);
 				if (state->pending.data != NULL) {
@@ -66,6 +74,7 @@ ui_output_drain(struct ui_output_state *state, ui_output_write_fn write_fn, void
 		}
 		if (written < 0 && errno == EINTR) continue;
 		if (written < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) return 1;
+		if (written == 0) errno = EIO;
 		state->write_failures++;
 		return -1;
 	}
