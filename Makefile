@@ -17,11 +17,11 @@ UI_OBJECTS= ui_page_dispatch.o ui_page_traffic.o ui_page_networks.o ui_page_prot
 UI_HEADERS= ui_view_input.h ui_context.h ui_frame.h ui_help.h ui_render.h ui_row.h ui_format.h ui_presentation.h ui_catalog.h analysis_snapshot.h analysis_types.h db_value_types.h observability_stats.h polling_stats.h association_model.h
 STANDALONE_HEADERS= capture_schedule.h observability_stats.h polling_stats.h association_model.h historical_stats.h source_capacity.h analysis_types.h analysis_snapshot.h snapshot_store.h analysis_service.h analysis_worker.h db_writer_sql.h ui_view_input.h shutdown_result.h shutdown_report.h history_query.h ui_format.h ui_presentation.h ui_catalog.h
 
-SRCS+= database.c analysis.c
-APPLICATION_HEADERS+= database.h source_persist_types.h analysis.h
+SRCS+= database.c analysis.c packet_parse.c
+APPLICATION_HEADERS+= database.h source_persist_types.h analysis.h packet_parse.h
 APPLICATION_HEADERS+= tests/ui_application_fixture.h
-APPLICATION_OBJECTS+= database.o analysis.o
-STANDALONE_HEADERS+= database.h source_persist_types.h analysis.h
+APPLICATION_OBJECTS+= database.o analysis.o packet_parse.o
+STANDALONE_HEADERS+= database.h source_persist_types.h analysis.h packet_parse.h
 
 ntpgeo.o ${APPLICATION_TESTS}: ${APPLICATION_HEADERS}
 ${APPLICATION_TESTS}: ntpgeo.c ${APPLICATION_OBJECTS}
@@ -281,6 +281,37 @@ test-soak: ${PROG} tests/test_characterization tests/bench_replay tests/bench_ba
 CLEANFILES+= tests/test_db_faults tests/test_db_slow_writer tests/bench_backend
 test: test-faults test-soak-validation
 .PHONY: test-faults test-soak test-soak-validation
+
+# Deterministic mutation fuzzing. OpenBSD base clang ships no libFuzzer or
+# ASan runtime; UBSan in trap mode plus guard-page malloc is the supported mix.
+FUZZ_CFLAGS= -fsanitize=undefined -fsanitize-trap=undefined -fno-sanitize-recover=all -fstack-protector-all
+FUZZ_ITERATIONS?= 200000
+FUZZ_ROW_ITERATIONS?= 300
+packet_parse.o: packet_parse.c packet_parse.h
+
+# The packet fuzzer links only the parser module: no application, no runtime.
+tests/fuzz_packet: tests/fuzz_packet.c packet_parse.c packet_parse.h
+	${CC} ${CFLAGS} ${CPPFLAGS} ${FUZZ_CFLAGS} -o ${.TARGET} tests/fuzz_packet.c packet_parse.c
+
+tests/fuzz_parsers: tests/fuzz_parsers.c ntpgeo.c ${APPLICATION_HEADERS} ${APPLICATION_OBJECTS}
+	${CC} ${CFLAGS} ${CPPFLAGS} ${FUZZ_CFLAGS} -o ${.TARGET} tests/fuzz_parsers.c ${APPLICATION_OBJECTS} ${LDADD}
+
+tests/fuzz_history_rows: tests/fuzz_history_rows.c history_query.c history_query.h historical_stats.h
+	${CC} ${CFLAGS} ${CPPFLAGS} ${FUZZ_CFLAGS} -o ${.TARGET} tests/fuzz_history_rows.c history_query.c -L/usr/local/lib -lsqlite3 -pthread
+
+test-packet-parse: packet_parse.o
+	@if nm -u packet_parse.o | awk '{print $$NF}' | grep -vxE 'memcpy|memset|__stack_smash_handler|__guard_local|__stack_chk_fail|__stack_chk_guard'; then \
+		echo 'packet_parse.o imports a runtime dependency' >&2; exit 1; fi
+	@echo 'packet parser links standalone (memcpy/memset only)'
+
+test-fuzz: tests/fuzz_packet tests/fuzz_parsers tests/fuzz_history_rows test-packet-parse
+	@MALLOC_OPTIONS=CFGJS timeout -s KILL 600 ./tests/fuzz_packet ${FUZZ_ITERATIONS}
+	@MALLOC_OPTIONS=CFGJS timeout -s KILL 600 ./tests/fuzz_parsers ${FUZZ_ITERATIONS}
+	@MALLOC_OPTIONS=CFGJS timeout -s KILL 600 ./tests/fuzz_history_rows ${FUZZ_ROW_ITERATIONS}
+
+CLEANFILES+= tests/fuzz_packet tests/fuzz_parsers tests/fuzz_history_rows
+test: test-fuzz
+.PHONY: test-fuzz test-packet-parse
 
 test-ownership: ${PROG} tests/test_ownership.sh
 	@sh tests/test_ownership.sh

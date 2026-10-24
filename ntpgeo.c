@@ -57,6 +57,7 @@
 #include "polling_stats.h"
 #include "association_model.h"
 #include "historical_stats.h"
+#include "packet_parse.h"
 
 #ifndef ETHERTYPE_IP
 #define ETHERTYPE_IP 0x0800
@@ -77,7 +78,7 @@
 #define DLT_EN10MB 1
 #endif
 
-#define VERSION "0.27.0"
+#define VERSION "0.28.0"
 #define CODELEN 3
 #define NCOUNTRY 256
 #define DEFAULT_DB "/var/db/ntpgeo/ntpgeo.db"
@@ -226,11 +227,6 @@ static uint64_t ntp_data, ntp_control, ntp_private, ntp_requests;
 static uint64_t ntp_short_header, ntp_invalid_format;
 static uint64_t capture_start_ns;
 
-enum packet_outcome {
-	PACKET_REJECT = -1, PACKET_IGNORED, PACKET_DATA,
-	PACKET_CONTROL, PACKET_PRIVATE, PACKET_INVALID, PACKET_TRUNCATED,
-	PACKET_CAPTURE_TRUNCATED
-};
 
 static uint64_t malformed_dlt;
 static uint64_t malformed_link;
@@ -1107,79 +1103,6 @@ parse_output_mode(const char *s)
 		return -1;
 	}
 	return 0;
-}
-
-/* Structural admission only: no checksum, authentication, extension, or
- * opcode semantics are verified. Invalid visible fields take precedence over
- * capture truncation; reason counters may overlap, outcomes never do. */
-static enum packet_outcome
-parse_ntp_header(const u_char *payload, size_t caplen, size_t wirelen)
-{
-	uint8_t version, mode;
-	size_t minimum;
-	int invalid = 0;
-
-	if (wirelen == 0 || (wirelen < 8 && caplen == 0)) {
-		ntp_short_header++;
-		return PACKET_INVALID;
-	}
-	if (caplen == 0)
-		return PACKET_TRUNCATED;
-	version = (payload[0] >> 3) & 7;
-	mode = payload[0] & 7;
-	minimum = mode == 6 ? 12 : mode == 7 ? 8 : 48;
-	if (version == 0 || version >= NTP_VERSION_MAX) {
-		ntp_invalid_version++;
-		invalid = 1;
-	}
-	if (mode == 0 || mode >= NTP_MODE_MAX) {
-		ntp_invalid_mode++;
-		invalid = 1;
-	}
-	if (mode >= 1 && mode <= 5 && caplen >= 2 && payload[1] > 16) {
-		ntp_invalid_stratum++;
-		invalid = 1;
-	}
-	if (wirelen < minimum) {
-		ntp_short_header++;
-		invalid = 1;
-	}
-	if (mode == 6 && caplen >= 12) {
-		size_t count = ((size_t)payload[10] << 8) | payload[11];
-		if (count > wirelen - 12) {
-			ntp_invalid_format++;
-			invalid = 1;
-		}
-	} else if (mode == 7 && caplen >= 8) {
-		/* ntpd private format: 12-bit item count and size, not stratum.
-		 * Implementation/opcode and response/auth flags are not requests. */
-		size_t items = ((size_t)(payload[4] & 15) << 8) | payload[5];
-		size_t size = ((size_t)(payload[6] & 15) << 8) | payload[7];
-		if ((payload[6] & 0xf0) != 0 || (items != 0 && size == 0) ||
-		    items * size > wirelen - 8) {
-			ntp_invalid_format++;
-			invalid = 1;
-		}
-	}
-	if (invalid)
-		return PACKET_INVALID;
-	if (caplen < wirelen)
-		return PACKET_TRUNCATED;
-	ntp_versions[version]++;
-	ntp_modes[mode]++;
-	if (mode == 6)
-		return PACKET_CONTROL;
-	if (mode == 7)
-		return PACKET_PRIVATE;
-	ntp_strata[payload[1]]++;
-	live_phase4.cross.version_mode[version][mode]++;
-	live_phase4.cross.stratum_mode[payload[1]][mode]++;
-	live_phase4.cross.stratum_version[payload[1]][version]++;
-	if (mode == 3) {
-		ntp_requests++;
-		obs_rate_add(&live_observation.rates[0], packet_mono_tick, 1);
-	}
-	return PACKET_DATA;
 }
 
 static uint64_t
@@ -2305,301 +2228,65 @@ last_accounted_minute = mem_minute;
 return 0;
 }
 
+
+
+/* Counters and attribution for one decoded packet; the parser itself is pure. */
 static enum packet_outcome
-parse_ipv4(const u_char *p, size_t len, size_t wirelen)
+packet_apply(const struct pcap_pkthdr *h, const u_char *p)
 {
-	struct ip iphdr;
-	size_t ihl;
-	size_t iplen, udplen;
-	uint16_t sport, dport, udp_len, frag;
-	struct sockaddr_in sin;
+	struct packet_parse r;
 	enum packet_outcome outcome;
+	unsigned int reasons;
 
-	if (wirelen < sizeof(struct ip)) {
-		malformed_ipv4_header++;
-		return -1;
-	}
-	if (len < sizeof(struct ip))
-		return PACKET_CAPTURE_TRUNCATED;
-	memcpy(&iphdr, p, sizeof(iphdr));
-	if (iphdr.ip_v != 4) {
-		malformed_ipv4_header++;
-		return -1;
-	}
-	ihl = (size_t)iphdr.ip_hl * 4;
-	iplen = (size_t)ntohs(iphdr.ip_len);
-	frag = ntohs(iphdr.ip_off);
-	if (ihl < sizeof(struct ip) || iplen < ihl || iplen > wirelen) {
-		malformed_ipv4_length++;
-		return -1;
-	}
-	if (iphdr.ip_p != IPPROTO_UDP) {
-		ignored_ipv4_protocol++;
-		return PACKET_IGNORED;
-	}
-	if ((frag & (IP_OFFMASK | IP_MF)) != 0)
-		return 0;
-	if (iplen - ihl < sizeof(struct udphdr)) {
-		malformed_ipv4_udp++;
-		return -1;
-	}
-	if (len < ihl + sizeof(struct udphdr))
-		return PACKET_CAPTURE_TRUNCATED;
-
-	memcpy(&sport, p + ihl, sizeof(sport));
-	memcpy(&dport, p + ihl + 2, sizeof(dport));
-	memcpy(&udp_len, p + ihl + 4, sizeof(udp_len));
-	udplen = (size_t)ntohs(udp_len);
-	(void)sport;
-	if (ntohs(dport) != 123)
-		return PACKET_IGNORED;
-	packets_ntp++;
-	last_parsed_packet = time(NULL);
-	last_parsed_minute = now_minute();
-	memset(&sin, 0, sizeof(sin));
-	sin.sin_family = AF_INET;
-	memcpy(&sin.sin_addr, &iphdr.ip_src, sizeof(sin.sin_addr));
-	if (udplen < sizeof(struct udphdr) || udplen > iplen - ihl) {
-		malformed_ipv4_udp++;
-		attribute_nondata((struct sockaddr *)&sin, PACKET_INVALID, 0, 0);
-		return PACKET_INVALID;
-	}
-	len -= ihl + sizeof(struct udphdr);
-	udplen -= sizeof(struct udphdr);
-	outcome = parse_ntp_header(p + ihl + sizeof(struct udphdr),
-	    len < udplen ? len : udplen, udplen);
-	if (outcome != PACKET_DATA) {
-		attribute_nondata((struct sockaddr *)&sin, outcome,
-		    outcome <= PACKET_PRIVATE ? (p[ihl + sizeof(struct udphdr)] >> 3) & 7 : 0,
-		    outcome <= PACKET_PRIVATE ? p[ihl + sizeof(struct udphdr)] & 7 : 0);
-		return outcome;
-	}
-	if (account_packet((struct sockaddr *)&sin, (p[ihl + sizeof(struct udphdr)] & 7) == 3,
-	    (p[ihl + sizeof(struct udphdr)] >> 3) & 7, p[ihl + sizeof(struct udphdr)] & 7) == 0)
-		packets_ipv4++;
-	return PACKET_DATA;
-}
-
-static enum packet_outcome
-parse_ipv6(const u_char *p, size_t len, size_t wirelen)
-{
-	struct ip6_hdr ip6;
-	uint8_t next;
-	size_t off = sizeof(struct ip6_hdr);
-	size_t payload_len, udplen;
-	uint16_t dport, udp_len;
-	struct sockaddr_in6 sin6;
-	enum packet_outcome outcome;
-
-	if (wirelen < sizeof(ip6)) {
-		malformed_ipv6_header++;
-		return -1;
-	}
-	if (len < sizeof(ip6))
-		return PACKET_CAPTURE_TRUNCATED;
-	memcpy(&ip6, p, sizeof(ip6));
-	if ((ip6.ip6_vfc >> 4) != 6) {
-		malformed_ipv6_header++;
-		return -1;
-	}
-	payload_len = (size_t)ntohs(ip6.ip6_plen);
-	if (payload_len > wirelen - sizeof(ip6) || payload_len == 0) {
-		malformed_ipv6_header++;
-		return -1;
-	}
-	wirelen = sizeof(ip6) + payload_len;
-	next = ip6.ip6_nxt;
-
-	/*
-	 * Walk common IPv6 extension headers. Fragmented/non-first packets
-	 * cannot contain a UDP header and are ignored.
-	 */
-	while (next == IPPROTO_HOPOPTS || next == IPPROTO_ROUTING ||
-	    next == IPPROTO_DSTOPTS || next == IPPROTO_AH) {
-		size_t hlen;
-		if (off > wirelen || wirelen - off < 2)
-		{
-			malformed_ipv6_extension++;
-			return -1;
-		}
-		if (off > len || len - off < 2)
-			return PACKET_CAPTURE_TRUNCATED;
-		if (next == IPPROTO_AH)
-			hlen = ((size_t)p[off + 1] + 2) * 4;
-		else
-			hlen = ((size_t)p[off + 1] + 1) * 8;
-		if (hlen < 8 || hlen > wirelen - off)
-		{
-			malformed_ipv6_extension++;
-			return -1;
-		}
-		if (hlen > len - off)
-			return PACKET_CAPTURE_TRUNCATED;
-		next = p[off];
-		off += hlen;
-	}
-
-	if (next == IPPROTO_FRAGMENT) {
-		if (off > wirelen || wirelen - off < 8)
-		{
-			malformed_ipv6_fragment++;
-			return -1;
-		}
-		if (off > len || len - off < 8)
-			return PACKET_CAPTURE_TRUNCATED;
-		return 0;
-	}
-	if (next != IPPROTO_UDP)
-		return PACKET_IGNORED;
-	if (off > wirelen || wirelen - off < sizeof(struct udphdr)) {
-		malformed_ipv6_udp++;
-		return -1;
-	}
-	if (off > len || len - off < sizeof(struct udphdr))
-		return PACKET_CAPTURE_TRUNCATED;
-
-	memcpy(&dport, p + off + 2, sizeof(dport));
-	memcpy(&udp_len, p + off + 4, sizeof(udp_len));
-	udplen = (size_t)ntohs(udp_len);
-	if (ntohs(dport) != 123)
-		return PACKET_IGNORED;
-	packets_ntp++;
-	last_parsed_packet = time(NULL);
-	last_parsed_minute = now_minute();
-	memset(&sin6, 0, sizeof(sin6));
-	sin6.sin6_family = AF_INET6;
-	memcpy(&sin6.sin6_addr, &ip6.ip6_src, sizeof(sin6.sin6_addr));
-	if (udplen < sizeof(struct udphdr) ||
-	    udplen > payload_len - (off - sizeof(ip6))) {
-		malformed_ipv6_udp++;
-		attribute_nondata((struct sockaddr *)&sin6, PACKET_INVALID, 0, 0);
-		return PACKET_INVALID;
-	}
-	len -= off + sizeof(struct udphdr);
-	udplen -= sizeof(struct udphdr);
-	outcome = parse_ntp_header(p + off + sizeof(struct udphdr),
-	    len < udplen ? len : udplen, udplen);
-	if (outcome != PACKET_DATA) {
-		attribute_nondata((struct sockaddr *)&sin6, outcome,
-		    outcome <= PACKET_PRIVATE ? (p[off + sizeof(struct udphdr)] >> 3) & 7 : 0,
-		    outcome <= PACKET_PRIVATE ? p[off + sizeof(struct udphdr)] & 7 : 0);
-		return outcome;
-	}
-	if (account_packet((struct sockaddr *)&sin6, (p[off + sizeof(struct udphdr)] & 7) == 3,
-	    (p[off + sizeof(struct udphdr)] >> 3) & 7, p[off + sizeof(struct udphdr)] & 7) == 0)
-		packets_ipv6++;
-	return PACKET_DATA;
-}
-
-static enum packet_outcome
-parse_packet(const struct pcap_pkthdr *h, const u_char *p)
-{
-	int dlt;
-	size_t off = 0;
-	uint16_t proto;
-
-	if (h == NULL || p == NULL || !capture_io_is_open(&capture_io) || h->caplen > h->len) {
+	if (h == NULL || p == NULL || !capture_io_is_open(&capture_io)) {
 		malformed_link++;
-		return -1;
+		return PACKET_REJECT;
 	}
-	dlt = capture_io_datalink(&capture_io);
 	packet_timestamp = (double)h->ts.tv_sec + (double)h->ts.tv_usec / 1000000.0;
-
-	if (dlt == DLT_PPP_ETHER) {
-		/*
-		 * OpenBSD pppoe0/PPP_ETHER capture observed on OpenBSD 7.9:
-		 *   0..1  PPPoE version/type + code
-		 *   2..3  session ID
-		 *   4..5  PPPoE payload length
-		 *   6..7  PPP protocol (0x0021 IPv4 / 0x0057 IPv6)
-		 *   8..   network packet
-		 */
-		uint16_t payload_len;
-		if (h->len < 8) {
-			malformed_link++;
-			return -1;
-		}
-		if (h->caplen < 8)
-			return PACKET_CAPTURE_TRUNCATED;
-		payload_len = (uint16_t)(((uint16_t)p[4] << 8) | p[5]);
-		if (payload_len < 2 || (size_t)payload_len > h->len - 6) {
-			malformed_link++;
-			return -1;
-		}
-		proto = (uint16_t)(((uint16_t)p[6] << 8) | p[7]);
-		off = 8;
-		if (proto == 0x0021)
-			return parse_ipv4(p + off, h->caplen - off < (size_t)payload_len - 2 ?
-			    h->caplen - off : (size_t)payload_len - 2, (size_t)payload_len - 2);
-		if (proto == 0x0057)
-			return parse_ipv6(p + off, h->caplen - off < (size_t)payload_len - 2 ?
-			    h->caplen - off : (size_t)payload_len - 2, (size_t)payload_len - 2);
-		return 0;
+	outcome = packet_parse(capture_io_datalink(&capture_io), p, h->caplen, h->len, &r);
+	reasons = r.reasons;
+	malformed_link += (reasons & PACKET_REASON_LINK) != 0;
+	malformed_dlt += (reasons & PACKET_REASON_DLT) != 0;
+	malformed_ipv4_header += (reasons & PACKET_REASON_IPV4_HEADER) != 0;
+	malformed_ipv4_length += (reasons & PACKET_REASON_IPV4_LENGTH) != 0;
+	ignored_ipv4_protocol += (reasons & PACKET_REASON_IPV4_PROTOCOL) != 0;
+	malformed_ipv4_udp += (reasons & PACKET_REASON_IPV4_UDP) != 0;
+	malformed_ipv6_header += (reasons & PACKET_REASON_IPV6_HEADER) != 0;
+	malformed_ipv6_extension += (reasons & PACKET_REASON_IPV6_EXTENSION) != 0;
+	malformed_ipv6_fragment += (reasons & PACKET_REASON_IPV6_FRAGMENT) != 0;
+	malformed_ipv6_udp += (reasons & PACKET_REASON_IPV6_UDP) != 0;
+	ntp_short_header += (reasons & PACKET_REASON_NTP_SHORT) != 0;
+	ntp_invalid_version += (reasons & PACKET_REASON_NTP_VERSION) != 0;
+	ntp_invalid_mode += (reasons & PACKET_REASON_NTP_MODE) != 0;
+	ntp_invalid_stratum += (reasons & PACKET_REASON_NTP_STRATUM) != 0;
+	ntp_invalid_format += (reasons & PACKET_REASON_NTP_FORMAT) != 0;
+	if (!r.recognized)
+		return outcome;
+	packets_ntp++;
+	last_parsed_packet = time(NULL);
+	last_parsed_minute = now_minute();
+	if (outcome == PACKET_DATA || outcome == PACKET_CONTROL || outcome == PACKET_PRIVATE) {
+		ntp_versions[r.version]++;
+		ntp_modes[r.mode]++;
 	}
-
-	if (dlt == DLT_PPP) {
-		if (h->len < 2) {
-			malformed_link++;
-			return -1;
+	if (outcome == PACKET_DATA) {
+		ntp_strata[r.stratum]++;
+		live_phase4.cross.version_mode[r.version][r.mode]++;
+		live_phase4.cross.stratum_mode[r.stratum][r.mode]++;
+		live_phase4.cross.stratum_version[r.stratum][r.version]++;
+		if (r.mode == 3) {
+			ntp_requests++;
+			obs_rate_add(&live_observation.rates[0], packet_mono_tick, 1);
 		}
-		if (h->caplen < 2)
-			return PACKET_CAPTURE_TRUNCATED;
-		proto = (uint16_t)(((uint16_t)p[0] << 8) | p[1]);
-		off = 2;
-		if (proto == 0x0021)
-			return parse_ipv4(p + off, h->caplen - off, h->len - off);
-		if (proto == 0x0057)
-			return parse_ipv6(p + off, h->caplen - off, h->len - off);
-		return 0;
+		if (account_packet(&r.source.sa, r.mode == 3, r.version, r.mode) == 0) {
+			if (r.source.sa.sa_family == AF_INET) packets_ipv4++;
+			else packets_ipv6++;
+		}
+	} else {
+		int header = outcome == PACKET_CONTROL || outcome == PACKET_PRIVATE;
+		attribute_nondata(&r.source.sa, outcome, header ? r.version : 0, header ? r.mode : 0);
 	}
-
-	if (dlt == DLT_LOOP) {
-		uint32_t af;
-		if (h->len < 4) {
-			malformed_link++;
-			return -1;
-		}
-		if (h->caplen < 4)
-			return PACKET_CAPTURE_TRUNCATED;
-		memcpy(&af, p, sizeof(af));
-		off = 4;
-		af = ntohl(af);
-		if (af == AF_INET)
-			return parse_ipv4(p + off, h->caplen - off, h->len - off);
-		if (af == AF_INET6)
-			return parse_ipv6(p + off, h->caplen - off, h->len - off);
-		return 0;
-	}
-
-	if (dlt == DLT_EN10MB) {
-		if (h->len < 14) {
-			malformed_link++;
-			return -1;
-		}
-		if (h->caplen < 14)
-			return PACKET_CAPTURE_TRUNCATED;
-		proto = (uint16_t)(((uint16_t)p[12] << 8) | p[13]);
-		off = 14;
-		/* Handle one or more VLAN/QinQ headers. */
-		while (proto == 0x8100 || proto == 0x88a8 || proto == 0x9100) {
-			if (h->len < off + 4) {
-				malformed_link++;
-				return -1;
-			}
-			if (h->caplen < off + 4)
-				return PACKET_CAPTURE_TRUNCATED;
-			proto = (uint16_t)(((uint16_t)p[off + 2] << 8) | p[off + 3]);
-			off += 4;
-		}
-		if (proto == ETHERTYPE_IP)
-			return parse_ipv4(p + off, h->caplen - off, h->len - off);
-		if (proto == ETHERTYPE_IPV6)
-			return parse_ipv6(p + off, h->caplen - off, h->len - off);
-		return 0;
-	}
-
-	malformed_dlt++;
-	return -1;
+	return outcome;
 }
 
 static void
@@ -2622,7 +2309,7 @@ packet_cb(u_char *user, const struct pcap_pkthdr *h, const u_char *p)
 	packet_mono_tick = monotonic_ns() / 1000000000ULL;
 	if (h != NULL && h->caplen < h->len)
 		capture_short++;
-	switch (parse_packet(h, p)) {
+	switch (packet_apply(h, p)) {
 	case PACKET_REJECT: packets_parse_rejected++; break;
 	case PACKET_IGNORED: packets_ignored++; break;
 	case PACKET_CAPTURE_TRUNCATED: parse_capture_truncated++; break;
