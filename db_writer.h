@@ -9,6 +9,7 @@
 #include "db_value_types.h"
 
 #define DB_QUEUE_CAPACITY 32
+#define DB_WRITER_PAYLOAD_LIMIT (256U * 1024U * 1024U)
 struct live_source;
 struct source_persist_row;
 struct db_writer_queue;
@@ -38,6 +39,15 @@ struct db_writer_result {
 	uint64_t submitted, committed, failed, discarded;
 	uint64_t lost_packets, queue_rejections, payload_rejections;
 	size_t queue_highwater, payload_highwater;
+};
+
+enum db_submit_result {
+	DB_SUBMIT_OK = 0,
+	DB_SUBMIT_JOB_FULL = -1,
+	DB_SUBMIT_BYTE_FULL = -2,
+	DB_SUBMIT_OVERSIZE = -3,
+	DB_SUBMIT_STOPPED = -4,
+	DB_SUBMIT_INVALID = -5
 };
 
 enum db_writer_lifecycle {

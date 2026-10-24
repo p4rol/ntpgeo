@@ -4,10 +4,28 @@
 #include <sqlite3.h>
 #include <stddef.h>
 #include <stdint.h>
+#include <stddef.h>
+
+#include "historical_stats.h"
+
+#ifndef CODELEN
+#define CODELEN 3
+#endif
+#ifndef NCOUNTRY
+#define NCOUNTRY 256
+#endif
+
+struct row {
+	char country[CODELEN];
+	uint64_t count;
+	uint64_t sources, requests_mode3;
+	double pct;
+};
 
 struct history_query {
 	sqlite3 *database;
-	int readonly, owned;
+	int readonly, owned, transaction_active;
+	char error[256];
 };
 
 struct history_status_result {
@@ -44,6 +62,21 @@ sqlite3 *history_query_database(struct history_query *);
 int history_query_status(struct history_query *, struct history_status_result *);
 int history_query_stats(struct history_query *, uint64_t start_minute,
     uint64_t end_minute, struct history_stats_result *);
+int history_query_rows(struct history_query *, int, struct row *, size_t,
+    size_t *, uint64_t *);
+int history_query_latest_minute(struct history_query *, uint64_t *);
+int history_query_legacy_prepare(struct history_query *, int, const char *, int, int,
+    uint64_t *, uint64_t *, uint64_t *, uint64_t *);
+int history_query_rate(struct history_query *, int, struct history_rate_result *);
+int history_query_country(struct history_query *, const char *,
+    struct history_country_result *);
+int history_query_countries(struct history_query *, struct history_countries_result *);
+int history_query_historical(struct history_query *, unsigned int,
+    const char *, int, int, struct historical_result *);
+int history_query_source_population(struct history_query *, uint64_t, uint64_t,
+    const char *, int, int, const char *, struct source_history_result *);
+int history_query_source_coverage(struct history_query *, uint64_t, uint64_t,
+    const char *);
 void history_query_rank_free(struct history_rank_result *);
 
 #endif

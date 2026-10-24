@@ -19,6 +19,21 @@ main(void)
 	assert(context.process == process_job && context.process_context == (void *)0x1234);
 	struct db_writer_result empty = db_writer_context_result(&context);
 	assert(!empty.worker_stopped && empty.submitted == 0 && empty.payload_highwater == 0);
+	struct flush_job pressure = {.payload_bytes = DB_WRITER_PAYLOAD_LIMIT + 1};
+	pthread_mutex_lock(&context.queue.lock);
+	assert(db_writer_queue_enqueue(&context.queue, &pressure) == DB_SUBMIT_OVERSIZE);
+	pressure.payload_bytes = 1;
+	for (size_t i = 0; i < DB_QUEUE_CAPACITY; i++)
+		assert(db_writer_queue_enqueue(&context.queue, &pressure) == DB_SUBMIT_OK);
+	assert(db_writer_queue_enqueue(&context.queue, &pressure) == DB_SUBMIT_JOB_FULL);
+	while (context.queue.count != 0) {
+		struct flush_job taken;
+		assert(db_writer_queue_take(&context.queue, &taken) == 0);
+		db_writer_job_destroy(&taken);
+	}
+	context.queue.worker_busy = 0;
+	context.queue.active_bytes = 0;
+	pthread_mutex_unlock(&context.queue.lock);
 	assert(db_writer_start(&context.queue, db_writer_worker, &context) == 0);
 	atomic_store(&context.queue.stop_requested, 1);
 	pthread_cond_broadcast(&context.queue.condition);

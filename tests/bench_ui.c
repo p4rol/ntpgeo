@@ -550,7 +550,7 @@ main(int argc, char **argv)
 			assert(rendered++ < BENCH_FRAMES && sink_writes == 1 && sink_length != 0);
 			size_t max_columns, rows = visible_rows(&max_columns);
 			if (mode == 0) assert(strchr(sink, '\033') == NULL);
-			else assert(strncmp(sink, "\033[H\033[J", 6) == 0);
+			else assert(strncmp(sink, "\033[2J\033[H", 7) == 0);
 			int asn_render = views[v].page == 2 && views[v].view != 9;
 			assert(asn_sorts == (size_t)asn_render);
 			if (asn_render) {

@@ -2,7 +2,9 @@
 #define NTPGEO_ANALYSIS_SNAPSHOT_H
 
 #include "source_capacity.h"
+#include "analysis_types.h"
 #include <pthread.h>
+#include <stdatomic.h>
 
 struct analysis_result {
 	atomic_uint references;
@@ -47,9 +49,12 @@ analysis_sources_complete(const struct analysis_result *snapshot)
 struct analysis_publication {
 	pthread_mutex_t *lock;
 	struct analysis_result **published;
+	uint64_t generation;
 };
 
 struct analysis_result *analysis_snapshot_acquire(struct analysis_publication *);
 void analysis_snapshot_release(struct analysis_result *);
+int analysis_snapshot_publish(struct analysis_publication *, struct analysis_result *);
+uint64_t analysis_snapshot_generation(const struct analysis_publication *);
 
 #endif

@@ -121,7 +121,8 @@ decode_frame(char *plain, size_t size, const char *styled, int width)
 		if (*p == '\033') {
 			assert(p[1] == '[');
 			p += 2;
-			if (*p == 'H' || *p == 'J') {
+			if (*p == 'H' || *p == 'J' || (*p == '2' && p[1] == 'J')) {
+				if (*p == '2') p++;
 				assert(rows == 0 && cells == 0);
 				continue;
 			}
@@ -185,7 +186,7 @@ test_chrome(void)
 			live_frame_finish(&frame); active_live_frame = NULL;
 			assert(!frame.failed && frame.data != NULL);
 			assert(decode_frame(plain, sizeof(plain), frame.data, terminal_width) == terminal_height - 1);
-			assert(strstr(plain, "ntpgeo | local ") == plain);
+			assert(strstr(plain, "ntpgeo 0.15.0 | local ") == plain);
 			assert(strstr(plain, "runtime 25:01:01\n") != NULL);
 			assert(strstr(plain, "Organization: Org?]0;bad???\n") != NULL);
 			assert(strstr(plain, "Embedded?newline??? and ?[31m style\n") != NULL);

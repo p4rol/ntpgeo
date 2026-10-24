@@ -2,6 +2,8 @@
 
 #include <assert.h>
 #include <stdio.h>
+#include <sqlite3.h>
+#include <string.h>
 
 int
 main(void)
@@ -10,6 +12,26 @@ main(void)
 	assert(history_query_open(&query, "/no/such/ntpgeo-history.db") == -1);
 	assert(!query.readonly && history_query_database(&query) == NULL);
 	history_query_close(&query);
+	sqlite3 *database = NULL;
+	assert(sqlite3_open(":memory:", &database) == SQLITE_OK);
+	assert(sqlite3_exec(database,
+	    "CREATE TABLE minute_stats(minute INTEGER);"
+	    "CREATE TABLE traffic(country TEXT,minute INTEGER,packets INTEGER);"
+	    "INSERT INTO minute_stats VALUES(100),(101),(102);"
+	    "INSERT INTO traffic VALUES('US',100,10),('US',101,20),('GB',100,5);",
+	    NULL, NULL, NULL) == SQLITE_OK);
+	history_query_attach(&query, database);
+	struct row rows[4]; size_t count = 0; uint64_t total = 0;
+	assert(history_query_rows(&query, 1, rows, 4, &count, &total) == 0);
+	assert(count == 2 && total == 35);
+	struct history_rate_result rate;
+	assert(history_query_rate(&query, 1, &rate) == 0);
+	assert(rate.has_data && rate.total == 35);
+	struct history_country_result country;
+	assert(history_query_country(&query, "US", &country) == 0);
+	assert(country.has_data && country.packets[0] == 30);
+	history_query_close(&query);
+	sqlite3_close(database);
 	puts("history query tests passed: readonly open failure, error lifetime, idempotent close");
 	return 0;
 }

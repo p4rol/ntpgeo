@@ -153,6 +153,8 @@ db_writer_worker(void *argument)
 				if (db_writer_queue_take(&context->queue, &lost) == -1) break;
 				context->queue.result.discarded++;
 				context->queue.result.lost_packets += lost.packets;
+				if (context->queue.active_bytes >= lost.payload_bytes)
+					context->queue.active_bytes -= lost.payload_bytes;
 				db_writer_job_destroy(&lost);
 			}
 			context->queue.lifecycle = DB_WRITER_CANCEL_REQUESTED;
@@ -199,13 +201,21 @@ db_writer_job_destroy(struct flush_job *job)
 int
 db_writer_queue_enqueue(struct db_writer_queue *queue, const struct flush_job *job)
 {
-	if (queue->count == DB_QUEUE_CAPACITY) return -1;
+	if (queue == NULL || job == NULL) return DB_SUBMIT_INVALID;
+	if (atomic_load(&queue->stop_requested)) return DB_SUBMIT_STOPPED;
+	if (job->payload_bytes > DB_WRITER_PAYLOAD_LIMIT) return DB_SUBMIT_OVERSIZE;
+	if (queue->count == DB_QUEUE_CAPACITY) return DB_SUBMIT_JOB_FULL;
+	if (queue->active_bytes > DB_WRITER_PAYLOAD_LIMIT ||
+	    queue->queued_bytes > DB_WRITER_PAYLOAD_LIMIT - queue->active_bytes ||
+	    job->payload_bytes > DB_WRITER_PAYLOAD_LIMIT - queue->queued_bytes - queue->active_bytes)
+		return DB_SUBMIT_BYTE_FULL;
 	queue->jobs[queue->tail] = *job;
 	queue->tail = (queue->tail + 1) % DB_QUEUE_CAPACITY;
 	queue->count++;
 	queue->queued_bytes += job->payload_bytes;
 	if (queue->queued_bytes + queue->active_bytes > queue->payload_highwater)
 		queue->payload_highwater = queue->queued_bytes + queue->active_bytes;
+	queue->result.submitted++;
 	pthread_cond_broadcast(&queue->condition);
 	return 0;
 }

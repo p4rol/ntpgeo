@@ -2,8 +2,10 @@
 #define HISTORICAL_STATS_H
 
 #include <stdint.h>
+#include <stddef.h>
 #include <string.h>
 #include "polling_stats.h"
+#include "observability_stats.h"
 
 #define HISTORY_SCHEMA_VERSION 2
 #define HISTORY_SOURCE_FORMAT 1
@@ -14,6 +16,9 @@
 #define DB_DRAIN_TIMEOUT_MS 5000
 #define DB_CANCEL_TIMEOUT_MS 1000
 #define HISTORY_ERROR_SOURCE_TRACKING 128ULL
+#ifndef HIST_BINS
+#define HIST_BINS POLL_BINS
+#endif
 
 struct history_protocol {
 	uint64_t outcomes[5], requests, versions[5], modes[8];
@@ -54,6 +59,34 @@ struct source_history_result {
 	uint64_t intervals, hist[11], boundary_excluded, ambiguous_rows, incompatible_rows;
 	double interval_sum;
 	struct poll_summary cohorts;
+	uint64_t top_packets[3];
+	uint64_t request_sources[OBS_REQUEST_BUCKETS], request_packets[OBS_REQUEST_BUCKETS];
+	uint64_t zero_requests, zero_request_packets;
+	uint64_t lifetime[OBS_LIFETIME_BUCKETS];
+};
+
+struct history_rate_result {
+	uint64_t oldest, newest, start, end;
+	uint64_t total, minutes, peak_packets, peak_minute;
+	uint64_t rolling_packets[4], rolling_minutes[4];
+	int has_data;
+};
+
+struct history_country_result {
+	uint64_t end, packets[6];
+	int has_data;
+};
+
+struct history_country_row {
+	char code[3];
+	uint64_t values[6];
+};
+
+struct history_countries_result {
+	uint64_t oldest, newest, present_minutes;
+	uint64_t coverage[6], grand_totals[6];
+	struct history_country_row rows[256];
+	size_t row_count;
 };
 
 static inline unsigned int

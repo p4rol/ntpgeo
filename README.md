@@ -19,6 +19,16 @@ On OpenBSD, install the required packages/ports as appropriate for your system.
 make
 ```
 
+## Release Verification
+
+`sh release.sh` requires a clean tracked worktree, then builds that `git archive`
+in a disposable directory and runs the
+full test and stress gates, verifies the OpenBSD SHA-256 manifest, records the
+version, and stages the binary without touching a production database. Set
+`NTPGEO_PREVIOUS_BINARY` to verify a previous artifact can be copied back in a
+disposable rollback directory. Promotion and service authorization remain
+outside this script.
+
 The OpenBSD build enables strict warnings. Run `make test` for CLI validation
 smoke tests, real-parser/accounting C fixtures, capture-health layout regressions, and deterministic tests of the
 capture scheduler used by the real event loop. `make test-schedule` runs only

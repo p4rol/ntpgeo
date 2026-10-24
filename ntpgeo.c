@@ -77,7 +77,7 @@
 #define DLT_EN10MB 1
 #endif
 
-#define VERSION "0.2.0"
+#define VERSION "0.15.0"
 #define CODELEN 3
 #define NCOUNTRY 256
 #define DEFAULT_DB "/var/db/ntpgeo/ntpgeo.db"
@@ -108,58 +108,7 @@
 
 enum output_mode { OUTPUT_AUTO, OUTPUT_COMPACT, OUTPUT_FULL, OUTPUT_PLAIN };
 
-#define VALIDATION_OUTCOMES 5
-enum attribution_kind { ATTR_COUNTRY, ATTR_ASN, ATTR_KINDS };
-struct version_stats {
-	uint64_t packets[NTP_VERSION_MAX], sources[NTP_VERSION_MAX];
-};
-struct validation_stats { uint64_t outcomes[VALIDATION_OUTCOMES]; };
-struct ntp_cross_stats {
-	uint64_t version_mode[NTP_VERSION_MAX][NTP_MODE_MAX];
-	uint64_t stratum_mode[17][NTP_MODE_MAX];
-	uint64_t stratum_version[17][NTP_VERSION_MAX];
-};
-struct version_population {
-	uint64_t only[NTP_VERSION_MAX], distinct[NTP_VERSION_MAX];
-	uint64_t tracked_packets[NTP_VERSION_MAX], mixed;
-};
-struct phase4_stats {
-	struct ntp_cross_stats cross;
-	struct version_population population;
-	struct validation_stats attributed[ATTR_KINDS], unattributable[ATTR_KINDS];
-	uint64_t header_versions[NTP_VERSION_MAX], header_modes[NTP_MODE_MAX], data_strata[17];
-	uint64_t seen, recognized, accounted, data, control, private, invalid, truncated, mode3, ipv4, ipv6;
-};
-
-struct live_source {
-	int used;
-	int family;
-	struct in_addr addr4;
-	struct in6_addr addr6;
-	char text[INET6_ADDRSTRLEN];
-	char country[CODELEN];
-	unsigned char version_mask;
-	unsigned char minute_version_mask;
-	uint32_t asn;
-	char asn_org[ASN_ORG_LEN];
-	char asn_country[8];
-	uint64_t packets;
-	uint64_t requests_mode3, first_tick, last_tick;
-	time_t first_seen;
-	time_t last_seen;
-	uint64_t minute;
-	uint64_t minute_packets;
-	double minute_first_seen;
-	double minute_last_seen;
-	uint64_t minute_client_requests;
-	double minute_client_first, minute_client_last;
-	double minute_first_interval_prev, minute_first_interval;
-	struct poll_source poll;
-	uint64_t interval_count;
-	double interval_sum, interval_min, interval_max;
-	uint64_t interval_hist[HIST_BINS];
-	size_t top_heap_index;
-};
+#include "analysis_types.h"
 
 #define SOURCE_STORE_VALUE struct live_source
 #include "source_store.h"
@@ -173,26 +122,8 @@ struct live_source {
 #include "ui_context.h"
 #include "db_writer.h"
 #include "db_sql_context.h"
+#include "db_writer_sql.h"
 #include "history_query.h"
-
-struct live_asn {
-	uint32_t asn;
-	char country[8];
-	int multi_country;
-	char org[ASN_ORG_LEN];
-	uint64_t sources;
-	uint64_t packets;
-	struct obs_bin *activity;
-	uint64_t active5;
-	struct version_stats versions;
-	struct validation_stats validation;
-};
-
-struct obs_country {
-	uint64_t sources, requests_mode3;
-	struct version_stats versions;
-	struct validation_stats validation;
-};
 
 struct asn_index_entry {
 	uint32_t asn;
@@ -201,6 +132,9 @@ struct asn_index_entry {
 };
 
 #include "analysis_snapshot.h"
+#include "analysis_service.h"
+#include "analysis_worker.h"
+#include "snapshot_store.h"
 
 /* Legacy white-box fixtures own their un-published heap snapshots directly. */
 static void __attribute__((unused))
@@ -377,23 +311,6 @@ static int population_asn = -1;
 static int population_family;
 static int population_command;
 static char population_session[33];
-static int population_bucket_view;
-static int population_poll_view;
-static int population_model_view;
-static int ntp_view, asn_view, country_view;
-static int traffic_rates_view;
-static int traffic_detail_view;
-static size_t traffic_detail_offset;
-static size_t traffic_detail_scroll;
-static size_t traffic_row_offset, traffic_row_count;
-static int asn_aliases = 1, asn_detail_visible;
-static size_t asn_row_offset, asn_detail_scroll;
-static int ntp_detail_visible;
-static size_t ntp_row_offset, ntp_col_offset;
-static int health_detail_visible;
-static size_t health_row_offset;
-static int population_detail_visible;
-static size_t population_row_offset;
 static double packet_timestamp;
 
 static struct live_source *cached_sources;
@@ -405,8 +322,31 @@ static int cached_asn_count;
 static time_t top_cache_time;
 static uint32_t stats_last_bpf_drop;
 static time_t stats_last_bpf_time;
-static struct ui_context ui_context = {.page = 1};
+static struct ui_context ui_context = {.page = 1, .aliases_enabled = 1};
 #define live_page ui_context.page
+#define ntp_view ui_context.ntp_view
+#define asn_view ui_context.asn_view
+#define country_view ui_context.country_view
+#define traffic_rates_view ui_context.traffic_rates_view
+#define traffic_detail_view ui_context.traffic_detail_view
+#define traffic_detail_offset ui_context.traffic_detail_offset
+#define traffic_detail_scroll ui_context.traffic_detail_scroll
+#define traffic_row_offset ui_context.traffic_row_offset
+#define traffic_row_count ui_context.traffic_row_count
+#define asn_aliases ui_context.aliases_enabled
+#define asn_detail_visible ui_context.asn_detail_visible
+#define asn_row_offset ui_context.asn_row_offset
+#define asn_detail_scroll ui_context.asn_detail_scroll
+#define ntp_detail_visible ui_context.ntp_detail_visible
+#define ntp_row_offset ui_context.ntp_row_offset
+#define ntp_col_offset ui_context.ntp_col_offset
+#define health_detail_visible ui_context.health_detail_visible
+#define health_row_offset ui_context.health_row_offset
+#define population_detail_visible ui_context.population_detail_visible
+#define population_row_offset ui_context.population_row_offset
+#define population_bucket_view ui_context.population_bucket_view
+#define population_poll_view ui_context.population_poll_view
+#define population_model_view ui_context.population_model_view
 static int live_tty_enabled;
 static int live_tty_saved;
 static struct termios live_tty_original;
@@ -426,6 +366,7 @@ static uint64_t live_key_fragment_ns;
 #include "ui_presentation.h"
 #include "ui_frame.h"
 #include "ui_help.h"
+#include "ui_view_input.h"
 static struct ui_key_decoder live_key_decoder;
 
 static struct live_frame *active_live_frame;
@@ -475,12 +416,17 @@ static struct db_writer_context db_writer_context = {
 	.queue.condition = PTHREAD_COND_INITIALIZER,
 	.initialized = 1
 };
-static struct db_sql_context db_writer_sql;
+static struct db_sql_context db_writer_sql_context;
+static struct db_writer_sql db_writer_sql_state;
 #define db_writer_queue db_writer_context.queue
-static pthread_t analysis_thread;
-static int analysis_thread_started;
+static struct analysis_worker analysis_worker_state;
+/* Compatibility handles for white-box shutdown fixtures; production uses the service. */
+static pthread_t analysis_thread __attribute__((unused));
+static int analysis_thread_started __attribute__((unused));
 static int db_write_job(struct flush_job *);
 static int db_cancel_progress(void *);
+static int analysis_worker_iteration(void *);
+static void *analysis_worker(void *) __attribute__((unused));
 
 static atomic_int workers_stop;
 #define db_queue_lock db_writer_queue.lock
@@ -498,33 +444,26 @@ static atomic_int workers_stop;
 #define db_queue_bytes db_writer_queue.queued_bytes
 #define db_active_bytes db_writer_queue.active_bytes
 static struct analysis_result *published_analysis;
+static struct analysis_publication analysis_publication = {
+	&analysis_lock, &published_analysis, 0
+};
 
 static struct analysis_result *
 analysis_result_acquire(void)
 {
-	struct analysis_result *result;
-	pthread_mutex_lock(&analysis_lock);
-	result = published_analysis;
-	if (result != NULL && result->heap_owned)
-		atomic_fetch_add(&result->references, 1);
-	pthread_mutex_unlock(&analysis_lock);
-	return result;
+	return analysis_snapshot_acquire(&analysis_publication);
 }
 
 static void
 analysis_result_release(struct analysis_result *result)
 {
-	unsigned references;
-	if (result == NULL || !result->heap_owned) return;
-	references = atomic_load(&result->references);
-	if (references == 0 || atomic_fetch_sub(&result->references, 1) != 1) return;
-	free(result->sources); free(result->asns); free(result);
+	analysis_snapshot_release(result);
 }
 static uint64_t db_backlog_highwater, db_jobs_dropped, db_last_flush_ms;
 static uint64_t db_flush_highwater_ms, db_queue_rejections, db_packets_lost;
 static size_t db_payload_highwater;
 static uint64_t db_payload_rejections;
-static uint64_t db_write_failures, db_retention_runs;
+static uint64_t db_write_failures, db_retention_runs __attribute__((unused));
 static atomic_int db_history_tainted;
 static time_t analysis_last_completed;
 static double analysis_last_ms;
@@ -971,6 +910,7 @@ db_open_readonly(void)
 static void
 db_close(void)
 {
+	db_writer_sql_detach(&db_writer_sql_state);
 	if (stmt_upsert)
 		sqlite3_finalize(stmt_upsert);
 	stmt_upsert = NULL;
@@ -1257,7 +1197,11 @@ static int
 db_write_job(struct flush_job *job)
 {
 	size_t i;
-	if (db_exec("BEGIN IMMEDIATE;") == -1)
+	if (db_writer_sql_state.database != db) {
+		db_sql_context_init(&db_writer_sql_context, db, db_path, 0);
+		db_writer_sql_attach(&db_writer_sql_state, db, &db_writer_sql_context);
+	}
+	if (db_writer_sql_begin(&db_writer_sql_state) == -1)
 		return -1;
 	for (i = 0; i < NCOUNTRY; i++) {
 		if (job->countries[i].total == 0)
@@ -1292,15 +1236,15 @@ db_write_job(struct flush_job *job)
 		sqlite3_bind_int64(coverage, 7, HISTORY_ERROR_SOURCE_TRACKING);
 		int rc=sqlite3_step(coverage); sqlite3_finalize(coverage); if(rc!=SQLITE_DONE) goto rollback;
 	}
-	if (db_cancel_requested || db_exec("COMMIT;") == -1)
+	if (db_cancel_requested || db_writer_sql_commit(&db_writer_sql_state) == -1)
 		goto rollback;
 	return 0;
 rollback:
-	db_rollback_if_active();
+	(void)db_writer_sql_rollback(&db_writer_sql_state);
 	return -1;
 }
 
-static int purge_old(void);
+static int purge_old(void) __attribute__((unused));
 
 static int
 db_cancel_progress(void *arg)
@@ -1453,15 +1397,17 @@ enqueue_flush(int persist_sources)
 		fprintf(stderr,"ntpgeo: enqueue rejected minute=%llu packets=%llu; counters retained\n",(unsigned long long)mem_minute,(unsigned long long)packets);
 		return -1;
 	}
-	if (db_writer_queue_enqueue(&db_writer_queue, &job) == -1) {
-		db_queue_rejections++;
+	int submit_result = db_writer_queue_enqueue(&db_writer_queue, &job);
+	if (submit_result != DB_SUBMIT_OK) {
+		if (submit_result == DB_SUBMIT_BYTE_FULL || submit_result == DB_SUBMIT_OVERSIZE)
+			db_payload_rejections++;
+		else db_queue_rejections++;
 		pthread_mutex_unlock(&db_queue_lock);
 		db_writer_job_destroy(&job);
 		return -1;
 	}
 	if (db_writer_queue.payload_highwater > db_payload_highwater)
 		db_payload_highwater = db_writer_queue.payload_highwater;
-	db_queue_bytes += job.payload_bytes;
 	if (db_queue_count > db_backlog_highwater)
 		db_backlog_highwater = db_queue_count;
 	pthread_cond_signal(&db_queue_cond);
@@ -1542,7 +1488,7 @@ flush_counters(int persist_sources)
 	return 0;
 }
 
-static int
+static int __attribute__((unused))
 purge_old(void)
 {
 	char sql[MAX_SQL];
@@ -1650,9 +1596,10 @@ update_terminal_size(void)
 	if (!live_stdout_tty) {
 		terminal_width = 80;
 		terminal_height = 24;
-	} else if (ioctl(STDOUT_FILENO, TIOCGWINSZ, &ws) == 0 && ws.ws_col != 0) {
+	} else if (ioctl(STDOUT_FILENO, TIOCGWINSZ, &ws) == 0 &&
+	    ws.ws_col >= 20 && ws.ws_row >= 6) {
 		terminal_width = ws.ws_col;
-		terminal_height = ws.ws_row ? ws.ws_row : 24;
+		terminal_height = ws.ws_row;
 	}
 	terminal_size_initialized = 1;
 	resize_requested = 0;
@@ -3391,11 +3338,9 @@ capture_close(void)
 	cached_sources = NULL;
 	cached_source_capacity = 0;
 	cached_source_count = 0;
-	struct analysis_result *old_analysis = published_analysis;
-	published_analysis = NULL;
 	analysis_updating = 0;
 	pthread_mutex_unlock(&analysis_lock);
-	analysis_result_release(old_analysis);
+	(void)analysis_snapshot_publish(&analysis_publication, NULL);
 	free(asn_ranges);
 	asn_ranges = NULL;
 	asn_range_count = 0;
@@ -3406,7 +3351,6 @@ static void print_live_countries(void);
 static void live_terminal_restore(void);
 static int live_terminal_setup(void);
 static void live_keyboard_poll(void);
-static void *analysis_worker(void *);
 
 static struct shutdown_result
 finish_capture_state(int capture_failed, unsigned int timeout_ms)
@@ -3435,8 +3379,11 @@ finish_capture_state(int capture_failed, unsigned int timeout_ms)
 		pthread_mutex_unlock(&state_lock);
 	}
 	int drain_result = db_shutdown(timeout_ms);
-	if (analysis_thread_started) {
-		pthread_join(analysis_thread, NULL);
+	if (analysis_worker_state.service.initialized) {
+		(void)analysis_worker_stop(&analysis_worker_state);
+		analysis_worker_destroy(&analysis_worker_state);
+	} else if (analysis_thread_started) {
+		(void)pthread_join(analysis_thread, NULL);
 		analysis_thread_started = 0;
 	}
 	/* The writer has joined; no worker can change this result after collection. */
@@ -3508,8 +3455,9 @@ run_capture(int live)
 		ui_output_init(&live_output);
 		ui_context_init(&ui_context);
 		diagnostic_init(&diagnostic_events);
-		db_sql_context_init(&db_writer_sql, db, db_path, 0);
-		db_writer_context_set_processor(&db_writer_context, db_writer_process_adapter, &db_writer_sql);
+		db_sql_context_init(&db_writer_sql_context, db, db_path, 0);
+		db_writer_sql_attach(&db_writer_sql_state, db, &db_writer_sql_context);
+		db_writer_context_set_processor(&db_writer_context, db_writer_process_adapter, &db_writer_sql_context);
 		if (live && live_terminal_setup() == -1) {
 			ui_output_destroy(&live_output);
 			diagnostic_destroy(&diagnostic_events);
@@ -3526,13 +3474,18 @@ run_capture(int live)
 			return 1;
 		}
 		db_thread_started = 1;
-		if (pthread_create(&analysis_thread, NULL, analysis_worker, NULL) != 0) {
+		int analysis_start = analysis_worker_init_loop(&analysis_worker_state,
+		    analysis_worker_iteration, NULL, ANALYSIS_INTERVAL);
+		if (analysis_start == 0)
+			analysis_start = analysis_worker_start(&analysis_worker_state);
+		if (analysis_start != 0) {
 			fprintf(stderr, "ntpgeo: unable to start analysis worker\n");
+			if (analysis_worker_state.service.initialized)
+				analysis_worker_destroy(&analysis_worker_state);
 			(void)db_shutdown(DB_DRAIN_TIMEOUT_MS);
 			live_terminal_restore(); capture_close(); geoip_close(); db_close();
 			return 1;
 		}
-		analysis_thread_started = 1;
 		fprintf(stderr, "ntpgeo: startup complete; starting capture in 1 second\n");
 		sleep(1);
 		capture_schedule_init(&capture_schedule, monotonic_ns(), packets_accounted);
@@ -3703,13 +3656,6 @@ run_capture(int live)
 		return shutdown_exit_status(&final_shutdown) || report_failed;
 }
 
-struct row {
-	char country[CODELEN];
-	uint64_t count;
-	uint64_t sources, requests_mode3;
-	double pct;
-};
-
 static int
 cmp_row_desc(const void *a, const void *b)
 {
@@ -3840,17 +3786,19 @@ analysis_observability_finish(struct analysis_result *r,
 	}
 }
 
-static void *
-analysis_worker(void *arg)
+static int
+analysis_worker_iteration(void *arg)
 {
 	struct obs_observation *observation = malloc(sizeof(*observation));
 	struct poll_work *poll_work = calloc(POLL_WORK_BATCH, sizeof(*poll_work));
 	(void)arg;
 	if (observation == NULL || poll_work == NULL) {
 		fprintf(stderr, "ntpgeo: analysis scratch allocation failed; polling inference unavailable\n");
-		free(observation); free(poll_work); return NULL;
+		free(observation); free(poll_work); return 1;
 	}
-	while (!workers_stop) {
+	if (workers_stop) {
+		free(observation); free(poll_work); return 1;
+	}
 		struct analysis_result *r = calloc(1, sizeof(*r));
 		struct timespec start, end;
 		pthread_mutex_lock(&analysis_lock);
@@ -3860,7 +3808,7 @@ analysis_worker(void *arg)
 			pthread_mutex_lock(&analysis_lock);
 			analysis_updating = 0;
 			pthread_mutex_unlock(&analysis_lock);
-			break;
+			free(observation); free(poll_work); return 1;
 		}
 		if (r != NULL) { atomic_init(&r->references, 1); r->heap_owned = 1; }
 		clock_gettime(CLOCK_MONOTONIC, &start);
@@ -3878,7 +3826,7 @@ analysis_worker(void *arg)
 		if (live_top_heap_count > source_buffer_capacity || live_asn_count > asn_capacity) {
 			pthread_mutex_unlock(&state_lock);
 			analysis_result_release(r);
-			continue;
+			free(observation); free(poll_work); return 0;
 		}
 		r->asof_ns = monotonic_ns();
 		r->start_ns = capture_start_ns;
@@ -3925,7 +3873,7 @@ analysis_worker(void *arg)
 		pthread_mutex_unlock(&state_lock);
 		if (workers_stop) {
 			analysis_result_release(r);
-			break;
+			free(observation); free(poll_work); return 1;
 		}
 		analysis_observability_finish(r, observation);
 		clock_gettime(CLOCK_MONOTONIC, &end);
@@ -3936,21 +3884,28 @@ analysis_worker(void *arg)
 		if (workers_stop) {
 			pthread_mutex_unlock(&analysis_lock);
 			analysis_result_release(r);
-			break;
+			free(observation); free(poll_work); return 1;
 		}
 		analysis_last_completed = r->completed_at;
 		analysis_last_ms = r->duration_ms;
 		if(r->duration_ms>analysis_highwater_ms) analysis_highwater_ms=r->duration_ms;
 		analysis_updating = 0;
-		struct analysis_result *old_analysis = published_analysis;
-		published_analysis = r;
 		top_cache_time = r->completed_at;
 		pthread_mutex_unlock(&analysis_lock);
-		analysis_result_release(old_analysis);
-		sleep(ANALYSIS_INTERVAL);
-	}
+		(void)analysis_snapshot_publish(&analysis_publication, r);
 	free(observation);
 	free(poll_work);
+	return 0;
+}
+
+/* Compatibility entry point for white-box shutdown fixtures. */
+static void *
+analysis_worker(void *arg)
+{
+	while (!workers_stop) {
+		if (analysis_worker_iteration(arg) != 0) break;
+		sleep(ANALYSIS_INTERVAL);
+	}
 	return NULL;
 }
 
@@ -4322,7 +4277,7 @@ live_page_header(const char *name, time_t now, uint64_t uptime, int available)
 	if (available)
 		ui_format_uptime(elapsed, sizeof(elapsed), uptime);
 	active_live_frame->chrome = 1;
-	live_frame_printf("ntpgeo | local %s | runtime %s\n", clock, elapsed);
+	live_frame_printf("ntpgeo %s | local %s | runtime %s\n", VERSION, clock, elapsed);
 	line[0] = '\0';
 	for (int i = 0; i < 5; i++) {
 		snprintf(tab, sizeof(tab), i + 1 == live_page ? "[%d %s]" : "%d %s", i + 1, tabs[i]);
@@ -4437,7 +4392,7 @@ live_frame_finish(struct live_frame *frame)
 	row = malloc((size_t)width + 1);
 	if (row == NULL) { frame->failed = 1; return; }
 	if (ui_presentation_terminal(live_stdout_tty, output_mode == OUTPUT_PLAIN, getenv("TERM")))
-		live_frame_append(&laid_out, "\033[H\033[J", 6);
+		live_frame_append(&laid_out, "\033[2J\033[H", 7);
 	for (start = frame->data; rows < limit && start != NULL && *start != '\0'; start = end + 1) {
 		end = strchr(start, '\n');
 		if (end == NULL) end = start + strlen(start);
@@ -4994,6 +4949,69 @@ render_live_rates_page(const struct analysis_result *snapshot)
 	page1_window(parent, &body);
 }
 
+struct ui_traffic_context {
+	struct row *rows;
+	int nrows;
+	const struct live_source *sources;
+	int nsources;
+	uint64_t total, requests;
+	double elapsed, data_sample;
+	int wide;
+	const uint64_t *diagnostics;
+};
+
+static int
+ui_legacy_traffic(struct live_frame *frame, const struct ui_view_input *view,
+    const struct ui_context *context)
+{
+	const struct ui_traffic_context *traffic = view != NULL ? view->page_context : NULL;
+	(void)frame; (void)context;
+	if (traffic == NULL) return -1;
+	render_page1_primary(view->analysis, traffic->rows, traffic->nrows,
+	    traffic->sources, traffic->nsources, traffic->total, traffic->requests,
+	    traffic->elapsed, traffic->data_sample, traffic->wide, traffic->diagnostics);
+	return 0;
+}
+
+static int
+ui_legacy_networks(struct live_frame *frame, const struct ui_view_input *view,
+    const struct ui_context *context)
+{
+	(void)frame; (void)context;
+	render_live_asn_page(view != NULL ? view->analysis : NULL);
+	return 0;
+}
+
+static int
+ui_legacy_protocol(struct live_frame *frame, const struct ui_view_input *view,
+    const struct ui_context *context)
+{
+	(void)frame; (void)context;
+	render_live_ntp_page(view != NULL && view->phase4 != NULL ? view->phase4 : &live_phase4,
+	    view != NULL ? view->asof_ns : monotonic_ns(),
+	    view != NULL ? view->start_ns : capture_start_ns,
+	    view != NULL ? view->sources_complete : 0);
+	return 0;
+}
+
+static int
+ui_legacy_health(struct live_frame *frame, const struct ui_view_input *view,
+    const struct ui_context *context)
+{
+	(void)frame; (void)view; (void)context;
+	render_live_health_page();
+	return 0;
+}
+
+static int
+ui_legacy_population(struct live_frame *frame, const struct ui_view_input *view,
+    const struct ui_context *context)
+{
+	(void)frame; (void)context;
+	render_live_population_page(view != NULL ? view->analysis : NULL);
+	return 0;
+}
+
 static void
 print_live_countries(void)
 {
@@ -5005,11 +5023,20 @@ print_live_countries(void)
 	struct row rows[NCOUNTRY];
 	const struct live_source *sources;
 	const struct analysis_result *snapshot;
+	struct ui_view_input view;
+	static const struct ui_page_callbacks page_callbacks = {
+		.traffic = ui_legacy_traffic,
+		.networks = ui_legacy_networks,
+		.protocol = ui_legacy_protocol,
+		.health = ui_legacy_health,
+		.population = ui_legacy_population
+	};
 	int nrows = 0;
 	int nsources = 0;
 	uint64_t total;
 	uint64_t live_v4;
 	uint64_t live_v6;
+	uint64_t live_packets_seen, live_mode3_requests;
 	uint64_t live_unknown_count;
 	uint64_t live_source_total;
 	uint64_t live_source_failures;
@@ -5028,6 +5055,8 @@ print_live_countries(void)
 	total = packets_accounted;
 	live_v4 = packets_ipv4;
 	live_v6 = packets_ipv6;
+	live_packets_seen = packets_seen;
+	live_mode3_requests = ntp_requests;
 	live_unknown_count = live_unknown;
 	live_source_total = live_source_count;
 	live_source_failures = source_tracking_alloc_failures;
@@ -5042,6 +5071,19 @@ print_live_countries(void)
 
 	/* Hold an immutable snapshot reference; rendering does not hold analysis_lock. */
 	snapshot = analysis_result_acquire();
+	ui_view_input_init(&view);
+	view.analysis = snapshot;
+	view.phase4 = snapshot != NULL ? &snapshot->phase4 : &current_phase4;
+	view.asof_ns = snapshot != NULL ? snapshot->asof_ns : current_asof_ns;
+	view.start_ns = snapshot != NULL ? snapshot->start_ns : capture_start_ns;
+	view.sources_complete = source_tracking_complete(live_source_failures, live_source_rejections);
+	view.packets_seen = live_packets_seen;
+	view.packets_accounted = total;
+	view.mode3_requests = live_mode3_requests;
+	view.source_allocation_failures = live_source_failures;
+	view.source_limit_rejections = live_source_rejections;
+	view.source_tracking_incomplete = !view.sources_complete;
+	view.asn_tracking_incomplete = live_asn_failures != 0;
 	if (snapshot != NULL) {
 		total = snapshot->requests;
 		live_v4 = snapshot->live_v4;
@@ -5062,16 +5104,12 @@ print_live_countries(void)
 		update_terminal_size();
 
 	if (live_help_visible) { live_help_page(); goto frame_done; }
-	if (live_page == 2) { render_live_asn_page(snapshot); goto frame_done; }
-	if (live_page == 3) {
-		render_live_ntp_page(snapshot != NULL ? &snapshot->phase4 : &current_phase4,
-		    snapshot != NULL ? snapshot->asof_ns : current_asof_ns,
-		    snapshot != NULL ? snapshot->start_ns : capture_start_ns,
-		    source_tracking_complete(live_source_failures, live_source_rejections));
+	ui_context.page = live_page;
+	ui_context.help_visible = live_help_visible;
+	if (live_page >= 2 && live_page <= 5) {
+		(void)ui_page_dispatch(&frame, &view, &ui_context, live_page, &page_callbacks);
 		goto frame_done;
 	}
-	if (live_page == 4) { render_live_health_page(); goto frame_done; }
-	if (live_page == 5) { render_live_population_page(snapshot); goto frame_done; }
 	if (live_page == 1 && traffic_rates_view && traffic_detail_view == 0) { render_live_rates_page(snapshot); goto frame_done; }
 	if (live_page == 1 && country_view != 0 && traffic_detail_view == 0) { render_country_alternate(snapshot); goto frame_done; }
 
@@ -5110,9 +5148,11 @@ print_live_countries(void)
 	const uint64_t diagnostics[] = {live_v4, live_v6, live_unknown_count,
 	    live_source_total, live_source_failures, live_asn_unknown, live_asn_failures,
 	    live_asn_malformed, live_asn_unrouted, live_source_rejections};
-	render_page1_primary(snapshot, rows, nrows, sources, nsources, total,
+	struct ui_traffic_context traffic_context = {rows, nrows, sources, nsources, total,
 	    snapshot != NULL ? snapshot->mode3_requests : ntp_requests, elapsed,
-	    capture_schedule.instant_qps, wide, diagnostics);
+	    capture_schedule.instant_qps, wide, diagnostics};
+	view.page_context = &traffic_context;
+	(void)ui_page_dispatch(&frame, &view, &ui_context, 1, &page_callbacks);
 frame_done:
 	live_frame_finish(&frame);
 	active_live_frame = NULL;
@@ -5127,8 +5167,8 @@ valid_hours(int h)
 	return h == 1 || h == 6 || h == 12 || h == 24 || h == 48 || h == 72;
 }
 
-static int
-query_rows(int hours, struct row *rows, int *nrows, uint64_t *total)
+static int __attribute__((unused))
+query_rows_legacy(int hours, struct row *rows, int *nrows, uint64_t *total)
 {
 	uint64_t newest = 0;
 	uint64_t cutoff;
@@ -5218,6 +5258,21 @@ query_rows(int hours, struct row *rows, int *nrows, uint64_t *total)
 }
 
 static int
+query_rows(int hours, struct row *rows, int *nrows, uint64_t *total)
+{
+	struct history_query query;
+	size_t count = 0;
+	int status;
+	history_query_attach(&query, db);
+	status = history_query_rows(&query, hours, rows, NCOUNTRY, &count, total);
+	history_query_close(&query);
+	if (status == -1) return -1;
+	*nrows = (int)count;
+	qsort(rows, count, sizeof(rows[0]), cmp_row_desc);
+	return 0;
+}
+
+static int
 report_top(int hours, int limit)
 {
 	struct row rows[NCOUNTRY];
@@ -5254,8 +5309,8 @@ report_top(int hours, int limit)
 	return 0;
 }
 
-static int
-report_countries(void)
+static int __attribute__((unused))
+report_countries_legacy(void)
 {
         const int periods[6] = {1, 6, 12, 24, 48, 72};
         const char *period_names[6] =
@@ -5698,7 +5753,65 @@ report_countries(void)
 }
 
 static int
-report_country(const char *code)
+report_countries(void)
+{
+	struct history_query query;
+	struct history_countries_result result;
+	static const int periods[] = {1, 6, 12, 24, 48, 72};
+	static const char *const names[] = {"1h", "6h", "12h", "24h", "48h", "72h"};
+	int sort_period = -1, printed = 0;
+	uint64_t totals[6] = {0};
+	if (db_open_readonly() == -1) return 1;
+	history_query_attach(&query, db);
+	if (apply_sandbox(0, 0) == -1 || history_query_countries(&query, &result) == -1) {
+		fprintf(stderr, "ntpgeo: countries query: %s\n", history_query_error(&query));
+		history_query_close(&query); db_close(); return 1;
+	}
+	for (int j = 0; j < 6; j++)
+		if (result.coverage[j] >= (uint64_t)periods[j] * 60 && sort_period < 0) sort_period = j;
+	printf("NTP REQUESTS BY COUNTRY\n\n");
+	if (result.newest >= result.oldest && result.newest != 0) {
+		uint64_t span = result.newest - result.oldest + 1;
+		printf("History span:       %llu h %llu m\n", (unsigned long long)(span / 60), (unsigned long long)(span % 60));
+	} else printf("History span:       0 m\n");
+	printf("Recorded minutes:    %8llu\n", (unsigned long long)result.present_minutes);
+	printf("72h coverage:        %8.1f%%\n\n", 100.0 * (double)result.present_minutes / 4320.0);
+	if (sort_period < 0) {
+		printf("No complete reporting windows available yet.\n\nThe 1h window requires 60 consecutive minute buckets.\nContinue collecting data until a complete window is available.\n");
+		history_query_close(&query); db_close(); return 0;
+	}
+	for (size_t i = 0; i < result.row_count; i++) for (size_t k = i + 1; k < result.row_count; k++)
+		if (result.rows[k].values[sort_period] > result.rows[i].values[sort_period]) {
+			struct history_country_row swap = result.rows[i]; result.rows[i] = result.rows[k]; result.rows[k] = swap;
+		}
+	printf("Complete windows:");
+	for (int j = 0; j < 6; j++) if (result.coverage[j] >= (uint64_t)periods[j] * 60) printf(" %s", names[j]);
+	printf("\n\n%-8s", "Country");
+	for (int j = 0; j < 6; j++) if (result.coverage[j] >= (uint64_t)periods[j] * 60) printf(" %14s", names[j]);
+	printf("\n%-8s", "--------");
+	for (int j = 0; j < 6; j++) if (result.coverage[j] >= (uint64_t)periods[j] * 60) printf(" %14s", "--------------");
+	printf("\n");
+	for (size_t i = 0; i < result.row_count && printed < 15; i++) {
+		if (result.rows[i].values[sort_period] == 0) continue;
+		printf("%-8s", result.rows[i].code);
+		for (int j = 0; j < 6; j++) if (result.coverage[j] >= (uint64_t)periods[j] * 60) {
+			printf(" %14llu", (unsigned long long)result.rows[i].values[j]); totals[j] += result.rows[i].values[j];
+		}
+		printf("\n"); printed++;
+	}
+	int have_other = 0;
+	for (int j = 0; j < 6; j++) if (result.coverage[j] >= (uint64_t)periods[j] * 60 && result.grand_totals[j] > totals[j]) have_other = 1;
+	if (have_other) {
+		printf("%-8s", "Other");
+		for (int j = 0; j < 6; j++) if (result.coverage[j] >= (uint64_t)periods[j] * 60)
+			printf(" %14llu", (unsigned long long)(result.grand_totals[j] > totals[j] ? result.grand_totals[j] - totals[j] : 0));
+		printf("\n");
+	}
+	history_query_close(&query); db_close(); return 0;
+}
+
+static int __attribute__((unused))
+report_country_legacy(const char *code)
 {
 	sqlite3_stmt *st;
 	uint64_t end = 0;
@@ -5778,9 +5891,45 @@ report_country(const char *code)
 	return 0;
 }
 
-
 static int
-report_rate(int hours)
+report_country(const char *code)
+{
+	struct history_query query;
+	struct history_country_result result;
+	char cc[CODELEN];
+	static const int hours[] = {1, 6, 12, 24, 48, 72};
+	if (strlen(code) != 2 || !isalpha((unsigned char)code[0]) ||
+	    !isalpha((unsigned char)code[1])) {
+		fprintf(stderr, "ntpgeo: country code must be ISO-3166 alpha-2\n");
+		return 1;
+	}
+	cc[0] = (char)toupper((unsigned char)code[0]);
+	cc[1] = (char)toupper((unsigned char)code[1]);
+	cc[2] = '\0';
+	if (db_open_readonly() == -1) return 1;
+	history_query_attach(&query, db);
+	if (apply_sandbox(0, 0) == -1) {
+		history_query_close(&query); db_close(); return 1;
+	}
+	if (history_query_country(&query, cc, &result) == -1) {
+		fprintf(stderr, "ntpgeo: country query: %s\n", history_query_error(&query));
+		history_query_close(&query); db_close(); return 1;
+	}
+	if (!result.has_data) {
+		printf("%s\n\nNo traffic data available.\n", cc);
+		history_query_close(&query); db_close(); return 0;
+	}
+	printf("%s\n\n", cc);
+	for (size_t i = 0; i < 6; i++)
+		printf("%2dh  %llu\n", hours[i], (unsigned long long)result.packets[i]);
+	history_query_close(&query);
+	db_close();
+	return 0;
+}
+
+
+static int __attribute__((unused))
+report_rate_legacy(int hours)
 {
 uint64_t newest = 0;
 uint64_t oldest = 0;
@@ -6067,6 +6216,73 @@ return 0;
 }
 
 static int
+report_rate(int hours)
+{
+	struct history_query query;
+	struct history_rate_result result;
+	static const uint64_t windows[] = {1, 5, 15, 60};
+	static const char *const names[] = {"1 minute", "5 minutes", "15 minutes", "1 hour"};
+	if (!valid_hours(hours)) {
+		fprintf(stderr, "ntpgeo: hours must be one of 1,6,12,24,48,72\n");
+		return 1;
+	}
+	if (db_open_readonly() == -1) return 1;
+	history_query_attach(&query, db);
+	if (apply_sandbox(0, 0) == -1) {
+		history_query_close(&query); db_close(); return 1;
+	}
+	if (history_query_rate(&query, hours, &result) == -1) {
+		fprintf(stderr, "ntpgeo: rate query: %s\n", history_query_error(&query));
+		history_query_close(&query); db_close(); return 1;
+	}
+	if (!result.has_data) {
+		printf("NTP TRAFFIC RATE - LAST %dh\n\nNo traffic data available.\n", hours);
+		history_query_close(&query); db_close(); return 0;
+	}
+	uint64_t expected = (uint64_t)hours * 60;
+	uint64_t missing = expected > result.minutes ? expected - result.minutes : 0;
+	printf("NTP TRAFFIC RATE - LAST %dh\n\n", hours);
+	{
+		time_t start_time = (time_t)(result.start * 60);
+		time_t end_time = (time_t)(result.end * 60);
+		printf("Start:              %s", ctime(&start_time));
+		printf("End:                %s", ctime(&end_time));
+	}
+	printf("Recorded minutes: %llu / %d\n", (unsigned long long)result.minutes, hours * 60);
+	printf("Coverage:           %.1f%%\n", expected ? 100.0 * (double)result.minutes / (double)expected : 0.0);
+	printf("Missing minutes:     %llu\n", (unsigned long long)missing);
+	printf("Total packets (legacy rows untyped): %llu\n", (unsigned long long)result.total);
+	if (result.minutes == expected)
+		printf("Average req/sec:  %.2f\n", (double)result.total / ((double)hours * 3600.0));
+	else
+		printf("Average req/sec:  unavailable\n                  incomplete window\n");
+	if (result.peak_minute != 0) {
+		time_t peak_time = (time_t)(result.peak_minute * 60);
+		printf("Peak req/min:     %llu\n", (unsigned long long)result.peak_packets);
+		if (result.minutes == expected) printf("Peak req/sec:     %.2f\n", (double)result.peak_packets / 60.0);
+		else printf("Peak req/sec:     unavailable\n");
+		printf("Peak minute:      %s", ctime(&peak_time));
+	} else {
+		printf("Peak req/min:     0\nPeak req/sec:     unavailable\n");
+	}
+	printf("\nRolling rates:\n");
+	for (size_t i = 0; i < 4; i++) {
+		if (windows[i] > expected) continue;
+		if (result.rolling_minutes[i] == windows[i])
+			printf("  %-10s %10.2f req/sec\n", names[i],
+			    (double)result.rolling_packets[i] / ((double)windows[i] * 60.0));
+		else
+			printf("  %-10s unavailable (%llu/%llu minutes, %.1f%% coverage)\n",
+			    names[i], (unsigned long long)result.rolling_minutes[i],
+			    (unsigned long long)windows[i],
+			    100.0 * (double)result.rolling_minutes[i] / (double)windows[i]);
+	}
+	history_query_close(&query);
+	db_close();
+	return 0;
+}
+
+static int
 report_status(void)
 {
 	struct stat db_stat;
@@ -6138,7 +6354,7 @@ report_status(void)
 
 static int historical_query(unsigned int, const char *, int, int, struct historical_result *);
 
-static int
+static int __attribute__((unused))
 source_hist_decode(const char *text, uint64_t hist[HIST_BINS])
 {
 	if(!text) return -1;
@@ -6152,7 +6368,7 @@ source_hist_decode(const char *text, uint64_t hist[HIST_BINS])
 	return 0;
 }
 
-static int
+static int __attribute__((unused))
 source_history_prepare(uint64_t start, uint64_t end, const char *country, int asn, int family,
     const char *session, struct source_history_result *result)
 {
@@ -6249,7 +6465,7 @@ source_history_prepare(uint64_t start, uint64_t end, const char *country, int as
 	sqlite3_finalize(st); return rc==SQLITE_DONE?0:-1;
 }
 
-static int
+static int __attribute__((unused))
 source_window_covered(uint64_t start, uint64_t end, const char *session)
 {
 	sqlite3_stmt *st=NULL;
@@ -6271,25 +6487,24 @@ static int
 report_source_population(int hours)
 {
 	sqlite3_stmt *st=NULL; uint64_t newest=0;
-	if(sqlite3_prepare_v2(db,"SELECT MAX(minute) FROM capture_minute",-1,&st,NULL)!=SQLITE_OK) return 1;
-	int rc=sqlite3_step(st); if(rc==SQLITE_ROW && sqlite3_column_type(st,0)!=SQLITE_NULL) newest=(uint64_t)sqlite3_column_int64(st,0);
-	sqlite3_finalize(st); if(rc!=SQLITE_ROW) return 1;
-	if(!newest) { printf("SOURCE POPULATION: N/A (no new session summary)\n"); return 0; }
-	uint64_t end=newest+1,start=end>(uint64_t)hours*60?end-(uint64_t)hours*60:0;
+	int history_attached=0, status=1;
 	struct source_history_result result;
-	if(source_history_prepare(start,end,population_country,population_asn,population_family,population_session,&result)==-1) return 1;
-	int coverage=source_window_covered(start,end,population_session); if(coverage<0) return 1;
+	struct history_query history;
+	history_query_attach(&history, db);
+	history_attached=1;
+	if(history_query_latest_minute(&history, &newest) == -1) goto cleanup;
+	if(!newest) { printf("SOURCE POPULATION: N/A (no new session summary)\n"); status=0; goto cleanup; }
+	uint64_t end=newest+1,start=end>(uint64_t)hours*60?end-(uint64_t)hours*60:0;
+	if(history_query_source_population(&history, start, end, population_country,
+	    population_asn, population_family, population_session, &result) == -1) goto cleanup;
+	int coverage=history_query_source_coverage(&history,start,end,population_session); if(coverage<0) goto cleanup;
 	printf("SOURCE POPULATION: selected UTC half-open [%llu,%llu), run=%s\n",(unsigned long long)start,(unsigned long long)end,population_session[0]?population_session:"all");
 	printf("Observed address uniques=%llu run-specific associations=%llu runs=%llu data packets=%llu mode3 requests=%llu\n",
 	    (unsigned long long)result.sources,(unsigned long long)result.associations,(unsigned long long)result.runs,
 	    (unsigned long long)result.packets,(unsigned long long)result.requests);
 	printf("Observation: packets %llu, sources %llu (address identities; associations remain run-specific)\n",
 	    (unsigned long long)result.packets,(unsigned long long)result.sources);
-	uint64_t top10=0,top100=0,top1000=0;
-	if(sqlite3_prepare_v2(db,"SELECT SUM(packets) packets FROM source_population GROUP BY family,source ORDER BY packets DESC LIMIT 1000",-1,&st,NULL)!=SQLITE_OK) return 1;
-	size_t rank=0;
-	while((rc=sqlite3_step(st))==SQLITE_ROW) { uint64_t packets=(uint64_t)sqlite3_column_int64(st,0); if(rank<10) top10+=packets; if(rank<100) top100+=packets; top1000+=packets; rank++; }
-	sqlite3_finalize(st); if(rc!=SQLITE_DONE) return 1;
+	uint64_t top10=result.top_packets[0],top100=result.top_packets[1],top1000=result.top_packets[2];
 	printf("Exact selected-data address concentration: top10=%llu (%.2f%%) top100=%llu (%.2f%%) top1000=%llu (%.2f%%)\n",
 	    (unsigned long long)top10,result.packets?100.0*(double)top10/(double)result.packets:0.0,
 	    (unsigned long long)top100,result.packets?100.0*(double)top100/(double)result.packets:0.0,
@@ -6298,26 +6513,16 @@ report_source_population(int hours)
 	printf("First appearance in selected retained data: new=%llu preexisting=%llu (not returning cohorts)\n",
 	    (unsigned long long)result.new_sources,(unsigned long long)result.preexisting);
 	printf("Request/source buckets (run-specific):\n");
-	if(sqlite3_prepare_v2(db,"SELECT requests,COUNT(*),SUM(packets) FROM source_population GROUP BY requests",-1,&st,NULL)!=SQLITE_OK) return 1;
-	uint64_t counts[OBS_REQUEST_BUCKETS]={0},packets[OBS_REQUEST_BUCKETS]={0},zero=0,zero_packets=0;
-	while((rc=sqlite3_step(st))==SQLITE_ROW) {
-		uint64_t requests=(uint64_t)sqlite3_column_int64(st,0),sources=(uint64_t)sqlite3_column_int64(st,1);
-		if(!requests) { zero+=sources; zero_packets+=(uint64_t)sqlite3_column_int64(st,2); continue; }
-		int bucket=obs_request_bucket(requests); counts[bucket]+=sources; packets[bucket]+=(uint64_t)sqlite3_column_int64(st,2);
-	}
-	sqlite3_finalize(st); if(rc!=SQLITE_DONE) return 1;
 	for(int i=0;i<OBS_REQUEST_BUCKETS;i++) {
 		char source_share[24]="N/A",data_share[24]="N/A";
-		if(result.associations) snprintf(source_share,sizeof(source_share),"%.2f%%",100.0*(double)counts[i]/(double)result.associations);
-		if(result.packets) snprintf(data_share,sizeof(data_share),"%.2f%%",100.0*(double)packets[i]/(double)result.packets);
-		printf("  %s sources=%llu (%s) data packets=%llu (%s)\n",obs_request_labels[i],(unsigned long long)counts[i],source_share,(unsigned long long)packets[i],data_share);
+		if(result.associations) snprintf(source_share,sizeof(source_share),"%.2f%%",100.0*(double)result.request_sources[i]/(double)result.associations);
+		if(result.packets) snprintf(data_share,sizeof(data_share),"%.2f%%",100.0*(double)result.request_packets[i]/(double)result.packets);
+		printf("  %s sources=%llu (%s) data packets=%llu (%s)\n",obs_request_labels[i],(unsigned long long)result.request_sources[i],source_share,(unsigned long long)result.request_packets[i],data_share);
 	}
-	printf("  zero-mode3 associations=%llu data packets=%llu (included in denominators)\n",(unsigned long long)zero,(unsigned long long)zero_packets);
+	printf("  zero-mode3 associations=%llu data packets=%llu (included in denominators)\n",(unsigned long long)result.zero_requests,(unsigned long long)result.zero_request_packets);
 	printf("Observed lifetime buckets (run-specific data; not survival):\n");
 	uint64_t life[OBS_LIFETIME_BUCKETS]={0};
-	if(sqlite3_prepare_v2(db,"SELECT MAX(0,last_seen-first_seen) FROM source_population",-1,&st,NULL)!=SQLITE_OK) return 1;
-	while((rc=sqlite3_step(st))==SQLITE_ROW) life[obs_lifetime_bucket((uint64_t)sqlite3_column_double(st,0))]++;
-	sqlite3_finalize(st); if(rc!=SQLITE_DONE) return 1;
+	memcpy(life, result.lifetime, sizeof(life));
 	for(int i=0;i<OBS_LIFETIME_BUCKETS;i++) {
 		uint64_t lower=obs_lifetime_min[i];
 		if(life[i]==0 && (!coverage || (end-start)*60<lower))
@@ -6349,7 +6554,11 @@ report_source_population(int hours)
 		}
 	}
 	printf("Physical devices not identifiable. Survival/ASN polling/churn: N/A (not retained cohorts).\n");
-	return 0;
+	status=0;
+cleanup:
+	if(st!=NULL) sqlite3_finalize(st);
+	if(history_attached) history_query_close(&history);
+	return status;
 }
 
 static int
@@ -6357,8 +6566,9 @@ report_population(int hours, int limit)
 {
 	(void)limit;
 	sqlite3_stmt *st;
-	uint64_t newest = 0, start, end, packets = 0, sources = 0;
-	char sql[1024];
+	uint64_t start, end, packets = 0, sources = 0;
+	struct history_query history;
+	int history_attached = 0;
 	if (!valid_hours(hours)) return 1;
 	if (db_open_readonly() == -1) return 1;
 	int schema;
@@ -6373,36 +6583,13 @@ report_population(int hours, int limit)
 	}
 	if(population_session[0]) { printf("SOURCE POPULATION: N/A (selected run has no compatible source history)\n"); db_close(); return 0; }
 	printf("Legacy fallback: new source history N/A; legacy rows are not new client evidence.\n");
-	if (sqlite3_prepare_v2(db, "SELECT COALESCE(MAX(minute),0) FROM source_minute", -1, &st, NULL) != SQLITE_OK) { db_close(); return 1; }
-	if (sqlite3_step(st) == SQLITE_ROW) newest = (uint64_t)sqlite3_column_int64(st, 0);
-	sqlite3_finalize(st);
-	if (!newest) { printf("SOURCE POPULATION - LAST %dh\n\nNo source-minute data available.\n", hours); db_close(); return 0; }
-	end = newest + 1; start = end > (uint64_t)hours * 60 ? end - (uint64_t)hours * 60 : 0;
-	/* Shadow only this connection's legacy table with a filtered memory snapshot:
-	 * concentration, lifetime and hourly sections all use identical membership. */
-	snprintf(sql,sizeof(sql),"CREATE TEMP TABLE pop_minute AS SELECT * FROM main.source_minute WHERE minute>=? AND minute<?%s%s%s",
-	    population_country[0]?" AND country=?":"",population_asn>=0?" AND asn=?":"",population_family?" AND family=?":"");
-	if(sqlite3_prepare_v2(db,sql,-1,&st,NULL)!=SQLITE_OK) { db_close(); return 1; }
-	int filter_binding=1;
-	sqlite3_bind_int64(st,filter_binding++,(sqlite3_int64)start); sqlite3_bind_int64(st,filter_binding++,(sqlite3_int64)end);
-	if(population_country[0]) sqlite3_bind_text(st,filter_binding++,population_country,-1,SQLITE_STATIC);
-	if(population_asn>=0) sqlite3_bind_int(st,filter_binding++,population_asn);
-	if(population_family) sqlite3_bind_int(st,filter_binding++,population_family);
-	int filter_rc=sqlite3_step(st); sqlite3_finalize(st);
-	if(filter_rc!=SQLITE_DONE || db_exec("CREATE TEMP VIEW source_minute AS SELECT * FROM pop_minute")==-1) { db_close(); return 1; }
-	if (snprintf(sql, sizeof(sql), "CREATE TEMP TABLE pop_source AS SELECT family,source,MAX(country) country,MAX(asn) asn,SUM(packets) packets,MIN(first_seen) first_seen,MAX(last_seen) last_seen,SUM(interval_count) interval_count,SUM(interval_sum) interval_sum,MIN(interval_min) interval_min,MAX(interval_max) interval_max FROM source_minute WHERE minute>=? AND minute<?%s%s%s GROUP BY family,source", population_country[0] ? " AND country=?" : "", population_asn >= 0 ? " AND asn=?" : "", population_family ? " AND family=?" : "") >= (int)sizeof(sql)) { db_close(); return 1; }
-	if (sqlite3_prepare_v2(db, sql, -1, &st, NULL) != SQLITE_OK) { db_close(); return 1; }
-	int b = 1;
-	sqlite3_bind_int64(st, b++, (sqlite3_int64)start); sqlite3_bind_int64(st, b++, (sqlite3_int64)end);
-	if (population_country[0]) sqlite3_bind_text(st, b++, population_country, -1, SQLITE_STATIC);
-	if (population_asn >= 0) sqlite3_bind_int(st, b++, population_asn);
-	if (population_family) sqlite3_bind_int(st, b++, population_family);
-	if (sqlite3_step(st) != SQLITE_DONE) { sqlite3_finalize(st); db_close(); return 1; }
-	sqlite3_finalize(st);
-	if (sqlite3_prepare_v2(db, "SELECT COUNT(*),COALESCE(SUM(packets),0) FROM pop_source", -1, &st, NULL) == SQLITE_OK) {
-		if (sqlite3_step(st) == SQLITE_ROW) { sources = (uint64_t)sqlite3_column_int64(st, 0); packets = (uint64_t)sqlite3_column_int64(st, 1); }
-		sqlite3_finalize(st);
+	history_query_attach(&history, db);
+	history_attached = 1;
+	if (history_query_legacy_prepare(&history, hours, population_country, population_asn,
+	    population_family, &start, &end, &sources, &packets) == -1) {
+		history_query_close(&history); db_close(); return 1;
 	}
+	if (end == 0) { printf("SOURCE POPULATION - LAST %dh\n\nNo source-minute data available.\n", hours); history_query_close(&history); db_close(); return 0; }
 	printf("SOURCE POPULATION - LAST %dh\n", hours);
 	printf("Observation: minutes %llu-%llu, packets %llu, sources %llu, average packet rate %.3f\n", (unsigned long long)start, (unsigned long long)(end - 1), (unsigned long long)packets, (unsigned long long)sources, (double)packets / (double)(hours * 3600));
 	printf("Legacy database rows are untyped; not a mode-3 request count or proof of polling.\n");
@@ -6418,6 +6605,7 @@ report_population(int hours, int limit)
 	printf("Historical hourly source buckets (UTC hour: active/new/preexisting/absent-now/cumulative):\n");
 	if (sqlite3_prepare_v2(db, "WITH cur AS (SELECT DISTINCT family,source FROM source_minute WHERE minute/60=?), prev AS (SELECT DISTINCT family,source FROM source_minute WHERE minute/60=?), allseen AS (SELECT family,source,MIN(first_seen) first_seen FROM source_minute WHERE minute>=? AND minute<? GROUP BY family,source) SELECT (SELECT COUNT(*) FROM cur),(SELECT COUNT(*) FROM allseen WHERE first_seen>=? AND first_seen<?),(SELECT COUNT(*) FROM cur c JOIN allseen a ON a.family=c.family AND a.source=c.source WHERE a.first_seen<?),(SELECT COUNT(*) FROM prev p LEFT JOIN cur c ON c.family=p.family AND c.source=p.source WHERE c.source IS NULL),(SELECT COUNT(*) FROM allseen WHERE first_seen<?)", -1, &st, NULL) == SQLITE_OK) { uint64_t h0=start/60,h1=(end-1)/60; for(uint64_t h=h0;h<=h1;h++){ int k=1; sqlite3_reset(st); sqlite3_clear_bindings(st); sqlite3_bind_int64(st,k++,(sqlite3_int64)h); sqlite3_bind_int64(st,k++,(sqlite3_int64)(h?h-1:0)); sqlite3_bind_int64(st,k++,(sqlite3_int64)start); sqlite3_bind_int64(st,k++,(sqlite3_int64)end); sqlite3_bind_double(st,k++,(double)h*3600.0); sqlite3_bind_double(st,k++,(double)(h+1)*3600.0); sqlite3_bind_double(st,k++,(double)h*3600.0); sqlite3_bind_double(st,k++,(double)(h+1)*3600.0); if(sqlite3_step(st)==SQLITE_ROW) printf("  %llu: %lld/%lld/%lld/%lld/%lld\n",(unsigned long long)h,sqlite3_column_int64(st,0),sqlite3_column_int64(st,1),sqlite3_column_int64(st,2),sqlite3_column_int64(st,3),sqlite3_column_int64(st,4)); } sqlite3_finalize(st); }
 	printf(". Short-lived/NAT behavior can inflate or merge clients.\n");
+	if (history_attached) history_query_close(&history);
 	db_close();
 	return 0;
 }
@@ -6425,85 +6613,13 @@ report_population(int hours, int limit)
 static int
 historical_query(unsigned int window, const char *country, int asn, int family, struct historical_result *result)
 {
-	memset(result,0,sizeof(*result)); result->requested_minutes=result->missing_minutes=window;
-	sqlite3_stmt *st=NULL;
-	int schema;
-	if(db_schema_version(&schema)==-1) return -1;
-	if(schema==0) return 0;
-	if(sqlite3_prepare_v2(db,"SELECT MAX(minute),MAX(end_us) FROM capture_minute",-1,&st,NULL)!=SQLITE_OK) return -1;
-	int rc=sqlite3_step(st);
-	if(rc!=SQLITE_ROW) { sqlite3_finalize(st); return -1; }
-	if(sqlite3_column_type(st,0)==SQLITE_NULL) { sqlite3_finalize(st); return 0; }
-	result->end_minute=(uint64_t)sqlite3_column_int64(st,0)+1;
-	result->actual_end_us=(uint64_t)sqlite3_column_int64(st,1);
-	result->start_minute=result->end_minute>window?result->end_minute-window:0;
-	sqlite3_finalize(st);
-	const char *sql="SELECT m.minute,COUNT(*),MIN(CASE WHEN m.complete=1 AND m.errors=0 AND m.duration_us=60000000 AND "
-	    "m.start_us=m.minute*60000000 AND m.end_us=(m.minute+1)*60000000 THEN 1 ELSE 0 END),MIN(m.closed),"
-	    "SUM(CASE WHEN m.metric_format=1 AND m.interval_format=1 AND s.session_format=1 AND s.metric_format=1 AND s.interval_format=1 THEN 0 ELSE 1 END),"
-	    "SUM(m.duration_us) FROM capture_minute m JOIN capture_session s USING(session_id) "
-	    "WHERE m.minute>=? AND m.minute<? GROUP BY m.minute";
-	if(sqlite3_prepare_v2(db,sql,-1,&st,NULL)!=SQLITE_OK) return -1;
-	if(db_bind_window(st,result->start_minute,result->end_minute)==-1) { sqlite3_finalize(st); return -1; }
-	while((rc=sqlite3_step(st))==SQLITE_ROW) {
-		result->covered_minutes++;
-		uint64_t incompatible=(uint64_t)sqlite3_column_int64(st,4);
-		result->observed_us+=(uint64_t)sqlite3_column_int64(st,5);
-		if(incompatible) result->incompatible_minutes++;
-		if(sqlite3_column_int64(st,1)==1 && sqlite3_column_int(st,2)==1 && sqlite3_column_int(st,3)==1 && !incompatible)
-			result->complete_minutes++;
-		else result->partial_minutes++;
-	}
-	sqlite3_finalize(st); if(rc!=SQLITE_DONE) return -1;
-	result->missing_minutes=window>result->covered_minutes?window-result->covered_minutes:0;
-	char query[2048];
-	snprintf(query,sizeof(query),"SELECT COALESCE(SUM(d.requests),0),COALESCE(SUM(d.data),0),COALESCE(SUM(d.control),0),"
-	    "COALESCE(SUM(d.private),0),COALESCE(SUM(d.invalid),0),COALESCE(SUM(d.truncated),0),"
-	    "COALESCE(SUM(d.v1),0),COALESCE(SUM(d.v2),0),COALESCE(SUM(d.v3),0),COALESCE(SUM(d.v4),0),"
-	    "COALESCE(SUM(d.m1),0),COALESCE(SUM(d.m2),0),COALESCE(SUM(d.m3),0),COALESCE(SUM(d.m4),0),"
-	    "COALESCE(SUM(d.m5),0),COALESCE(SUM(d.m6),0),COALESCE(SUM(d.m7),0),"
-	    "COUNT(DISTINCT CASE WHEN d.country!=char(63,63) THEN d.country END),COUNT(DISTINCT CASE WHEN d.asn>0 THEN d.asn END) "
-	    "FROM capture_dimension d JOIN capture_minute m USING(session_id,minute) JOIN capture_session s USING(session_id) "
-	    "WHERE d.minute>=? AND d.minute<? AND m.metric_format=1 AND m.interval_format=1 AND s.session_format=1 AND s.metric_format=1 AND s.interval_format=1%s%s%s",
-	    country[0]?" AND d.country=?":"",asn>=0?" AND d.asn=?":"",family?" AND d.family=?":"");
-	if(sqlite3_prepare_v2(db,query,-1,&st,NULL)!=SQLITE_OK) return -1;
-	int b=1; sqlite3_bind_int64(st,b++,(sqlite3_int64)result->start_minute); sqlite3_bind_int64(st,b++,(sqlite3_int64)result->end_minute);
-	if(country[0]) sqlite3_bind_text(st,b++,country,-1,SQLITE_STATIC);
-	if(asn>=0) sqlite3_bind_int(st,b++,asn);
-	if(family) sqlite3_bind_int(st,b++,family);
-	rc=sqlite3_step(st);
-	if(rc==SQLITE_ROW) {
-		result->protocol.requests=(uint64_t)sqlite3_column_int64(st,0);
-		for(int i=0;i<5;i++) result->protocol.outcomes[i]=(uint64_t)sqlite3_column_int64(st,1+i);
-		for(int v=1;v<=4;v++) result->protocol.versions[v]=(uint64_t)sqlite3_column_int64(st,5+v);
-		for(int m=1;m<=7;m++) result->protocol.modes[m]=(uint64_t)sqlite3_column_int64(st,9+m);
-		result->countries=(uint64_t)sqlite3_column_int64(st,17); result->asns=(uint64_t)sqlite3_column_int64(st,18);
-	}
-	sqlite3_finalize(st); if(rc!=SQLITE_ROW) return -1;
-	result->qps_available=result->complete_minutes==window && result->partial_minutes==0 && result->missing_minutes==0;
-	if(result->qps_available) result->request_qps=(double)result->protocol.requests/(double)(window*60U);
-	if(schema>=2 && result->qps_available && source_window_covered(result->start_minute,result->end_minute,"")==1) {
-		snprintf(query,sizeof(query),"SELECT COUNT(*) FROM (SELECT c.family,c.source FROM capture_source c "
-		    "WHERE c.minute>=? AND c.minute<?%s%s%s GROUP BY c.family,c.source)",
-		    country[0]?" AND c.country=?":"",asn>=0?" AND c.asn=?":"",family?" AND c.family=?":"");
-		if(sqlite3_prepare_v2(db,query,-1,&st,NULL)!=SQLITE_OK) return -1;
-		b=1; sqlite3_bind_int64(st,b++,(sqlite3_int64)result->start_minute); sqlite3_bind_int64(st,b++,(sqlite3_int64)result->end_minute);
-		if(country[0]) sqlite3_bind_text(st,b++,country,-1,SQLITE_STATIC);
-		if(asn>=0) sqlite3_bind_int(st,b++,asn); if(family) sqlite3_bind_int(st,b++,family);
-		rc=sqlite3_step(st); if(rc==SQLITE_ROW) { result->sources=(uint64_t)sqlite3_column_int64(st,0); result->sources_available=1; }
-		sqlite3_finalize(st); if(rc!=SQLITE_ROW) return -1;
-		/* With complete single-run-per-minute coverage association cardinality can
-		 * still differ across runs. Preserve its session-scoped identity separately. */
-		snprintf(query,sizeof(query),"SELECT COUNT(*) FROM (SELECT c.session_id,c.family,c.source FROM capture_source c WHERE c.minute>=? AND c.minute<?%s%s%s GROUP BY c.session_id,c.family,c.source)",
-		    country[0]?" AND c.country=?":"",asn>=0?" AND c.asn=?":"",family?" AND c.family=?":"");
-		if(sqlite3_prepare_v2(db,query,-1,&st,NULL)!=SQLITE_OK) return -1;
-		b=1; sqlite3_bind_int64(st,b++,(sqlite3_int64)result->start_minute); sqlite3_bind_int64(st,b++,(sqlite3_int64)result->end_minute);
-		if(country[0]) sqlite3_bind_text(st,b++,country,-1,SQLITE_STATIC);
-		if(asn>=0) sqlite3_bind_int(st,b++,asn); if(family) sqlite3_bind_int(st,b++,family);
-		rc=sqlite3_step(st); if(rc==SQLITE_ROW) result->associations=(uint64_t)sqlite3_column_int64(st,0);
-		sqlite3_finalize(st); if(rc!=SQLITE_ROW) return -1;
-	}
-	return 0;
+	struct history_query query;
+	int status;
+	if (db == NULL) return -1;
+	history_query_attach(&query, db);
+	status = history_query_historical(&query, window, country, asn, family, result);
+	history_query_close(&query);
+	return status;
 }
 
 static int

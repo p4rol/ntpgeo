@@ -4,7 +4,7 @@
 #include <stdint.h>
 
 #ifndef CODELEN
-#define CODELEN 8
+#define CODELEN 3
 #endif
 
 #ifndef NCOUNTRY

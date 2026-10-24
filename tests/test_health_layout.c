@@ -29,7 +29,8 @@ decode_rendered_frame(void)
 		if (*src == '\033') {
 			assert(src[1] == '[');
 			src += 2;
-			while ((*src >= '0' && *src <= '9') || *src == ';') src++;
+			if (*src == '2' && src[1] == 'J') src++;
+			else while ((*src >= '0' && *src <= '9') || *src == ';') src++;
 			assert(*src == 'm' || *src == 'H' || *src == 'J');
 		} else *dst++ = *src;
 	}
@@ -104,7 +105,7 @@ check_layout(int height, int width)
 	capture_io.handle = NULL;
 	capture_io.stats_override = NULL;
 	assert(!frame.failed && frame.data != NULL);
-	assert(strstr(frame.data, "ntpgeo | local ") == frame.data);
+	assert(strstr(frame.data, "ntpgeo 0.15.0 | local ") == frame.data);
 	assert(strstr(frame.data, "Page 4/5 | Capture health") != NULL);
 	assert(strstr(frame.data, "1-5 Pages  Tab Next  ? Help  q Quit") != NULL);
 	assert(strstr(frame.data, "Health: WAITING/UNKNOWN") != NULL);
@@ -278,7 +279,11 @@ check_terminal_access(void)
 	print_live_countries();
 	assert(terminal_ioctl_calls == 1 && isatty_calls == 0);
 	assert(terminal_width == 120 && terminal_height == 40);
-	assert(strstr(rendered_frame, "\033[H\033[J") == rendered_frame);
+	assert(strstr(rendered_frame, "\033[2J\033[H") == rendered_frame);
+	test_terminal_width = 1; test_terminal_height = 1; resize_requested = 1;
+	update_terminal_size();
+	assert(terminal_width == 120 && terminal_height == 40);
+	test_terminal_width = 120; test_terminal_height = 40;
 	previous_calls = terminal_ioctl_calls;
 	resize_requested = 1;
 	rendered_length = 0;
@@ -381,9 +386,9 @@ check_summary_viewport(void)
 		rendered_length = 0;
 		print_live_countries();
 		assert(terminal_width == 80 && terminal_height == 24 && !resize_requested);
-		assert(strstr(rendered_frame, "\033[H\033[J") == rendered_frame);
+		assert(strstr(rendered_frame, "\033[2J\033[H") == rendered_frame);
 		decode_rendered_frame();
-		assert(strstr(rendered_frame, "ntpgeo | local ") == rendered_frame);
+		assert(strstr(rendered_frame, "ntpgeo 0.15.0 | local ") == rendered_frame);
 		assert(strstr(rendered_frame, "Page 1/5 | Traffic/source summary") != NULL);
 		assert(strstr(rendered_frame, "Country ranking\n") != NULL);
 		assert(strstr(rendered_frame, "Top source addresses\n") != NULL);

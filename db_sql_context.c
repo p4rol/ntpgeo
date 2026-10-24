@@ -21,6 +21,16 @@ db_sql_context_reset_error(struct db_sql_context *context)
 	context->last_result = SQLITE_OK;
 }
 
+void
+db_sql_context_set_error(struct db_sql_context *context, int result,
+    const char *message)
+{
+	(void)message;
+	if (context == NULL) return;
+	context->last_error = result;
+	context->last_result = result;
+}
+
 const char *
 db_sql_context_error(const struct db_sql_context *context)
 {
