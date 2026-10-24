@@ -78,7 +78,7 @@
 #define DLT_EN10MB 1
 #endif
 
-#define VERSION "0.31.0"
+#define VERSION "1.0.0"
 #define CODELEN 3
 #define NCOUNTRY 256
 #define DEFAULT_DB "/var/db/ntpgeo/ntpgeo.db"
