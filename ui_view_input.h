@@ -1,34 +1,77 @@
 #ifndef NTPGEO_UI_VIEW_INPUT_H
 #define NTPGEO_UI_VIEW_INPUT_H
 
+#include <stddef.h>
 #include <stdint.h>
+#include <time.h>
 
 #include "analysis_snapshot.h"
 #include "ui_context.h"
 #include "ui_frame.h"
+#include "ui_row.h"
+
+enum { UI_SOURCE_CACHE_MAX = 1024 };
+
+struct ui_environment {
+	int width, height, terminal_controls, colors;
+	time_t wall_now;
+	uint64_t monotonic_now, uptime;
+	int capture_started;
+	const char *version;
+};
+
+struct ui_traffic_view {
+	const struct row *rows;
+	int nrows;
+	const struct live_source *sources;
+	int nsources;
+	uint64_t total, requests;
+	double elapsed, data_sample;
+	int wide;
+	uint64_t diagnostics[10];
+};
+
+struct ui_networks_view {
+	const struct live_asn *rows;
+	int count;
+	uint64_t total, unknown, allocation_failures;
+};
+
+/* Acquired values only; renderer has no source-store or service dependency. */
+struct ui_health_view {
+	const char *health, *ipv6, *filter, *wait_mode;
+	int bpf_available, analysis_available, dlt, wait_ms;
+	uint64_t uptime, retained_sources, seen, recognized, valid, data, control, private_packets;
+	uint64_t invalid, truncated, requests, accounted, accounting_failed, rejected_parse, capture_truncated, ignored, ipv6_data;
+	uint64_t backlog, flush_ms, dropped, queue_peak, duration_peak, lost_packets, rejected, commits_ok, commits_failed;
+	uint64_t source_failures, asn_unknown, asn_failures, asn_malformed, asn_unrouted;
+	size_t source_limit;
+	uint64_t source_rejections;
+	uint64_t gaps[8], phase4_gaps[5], bpf_recv, bpf_drop, bpf_delta;
+	uint64_t blocks, index_bytes, retired_bytes, growth_backlog, growth_units, callback_units;
+	uint64_t block_bytes, node_bytes, record_bytes;
+	uint64_t growth_last_ns, growth_max_ns, release_last_ns, release_max_ns, index_failures, release_failures;
+	uint64_t dispatches, full_batches, gap_max_ns, batch_ms, duration_max_ns, buffer_req, buffer_eff;
+	double lag_ms, lag_peak_ms, analysis_ms, analysis_peak_ms, analysis_age_peak_s;
+	time_t analysis_age;
+	uint64_t protocol_reasons[6], parser_reasons[9];
+};
 
 struct ui_view_input {
+	struct ui_environment environment;
 	const struct analysis_result *analysis;
-	void *page_context;
 	const struct phase4_stats *phase4;
 	uint64_t asof_ns, start_ns;
 	int sources_complete;
-	uint64_t capture_uptime_seconds;
-	uint64_t packets_seen, packets_accounted, mode3_requests;
-	uint64_t database_backlog, database_failures;
-	uint64_t source_allocation_failures, source_limit_rejections;
-	int capture_failed, database_failed, source_tracking_incomplete, asn_tracking_incomplete;
+	struct ui_traffic_view traffic;
+	struct ui_networks_view networks;
+	struct ui_health_view health;
 };
 
-typedef int (*ui_page_callback)(struct live_frame *, const struct ui_view_input *,
-    const struct ui_context *);
-
-struct ui_page_callbacks {
-	ui_page_callback traffic;
-	ui_page_callback networks;
-	ui_page_callback protocol;
-	ui_page_callback health;
-	ui_page_callback population;
+struct ui_render_context {
+	struct live_frame *frame;
+	struct ui_context *ui;
+	const struct ui_view_input *view;
 };
 
 static inline void
@@ -37,12 +80,11 @@ ui_view_input_init(struct ui_view_input *view)
 	if (view != NULL) *view = (struct ui_view_input){0};
 }
 
-int ui_page_traffic_render(struct live_frame *, const struct ui_view_input *, const struct ui_context *);
-int ui_page_networks_render(struct live_frame *, const struct ui_view_input *, const struct ui_context *);
-int ui_page_protocol_render(struct live_frame *, const struct ui_view_input *, const struct ui_context *);
-int ui_page_health_render(struct live_frame *, const struct ui_view_input *, const struct ui_context *);
-int ui_page_population_render(struct live_frame *, const struct ui_view_input *, const struct ui_context *);
-int ui_page_dispatch(struct live_frame *, const struct ui_view_input *,
-    const struct ui_context *, int, const struct ui_page_callbacks *);
+int ui_page_traffic_render(struct ui_render_context *);
+int ui_page_networks_render(struct ui_render_context *);
+int ui_page_protocol_render(struct ui_render_context *);
+int ui_page_health_render(struct ui_render_context *);
+int ui_page_population_render(struct ui_render_context *);
+int ui_page_dispatch(struct ui_render_context *);
 
 #endif

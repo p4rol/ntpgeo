@@ -11,7 +11,7 @@ db=$(mktemp "${TMPDIR:-/tmp}/ntpgeo-test.XXXXXX")
 asn=$(mktemp "${TMPDIR:-/tmp}/ntpgeo-asn.XXXXXX")
 trap 'rm -f "$db" "$db-wal" "$db-shm" "$asn"' EXIT HUP INT TERM
 
-test "$("$prog" -V 2>/dev/null)" = "ntpgeo 0.16.0"
+test "$("$prog" -V 2>/dev/null)" = "ntpgeo 0.24.0"
 if "$prog" rate -s nope >/dev/null 2>&1; then
 	echo "invalid hours accepted" >&2
 	exit 1
@@ -94,16 +94,16 @@ if "$prog" population -s 1 -f 5 -d "$db" >/dev/null 2>&1; then
 	echo "invalid population family accepted" >&2
 	exit 1
 fi
-grep -F "Page %d/5" ntpgeo.c >/dev/null
-grep -F "Tab or Right Arrow moves forward" ntpgeo.c >/dev/null
-grep -F "Press s for sources, P for packets, S for share" ntpgeo.c >/dev/null
-grep -F '"Rank", "ASN", "CC", "Network", "Sources"' ui_page2.h >/dev/null
-grep -F "DB backlog" ui_page4.h >/dev/null
-grep -F "NTP validation reasons (% of UDP123; categories overlap)" ui_page4.h >/dev/null
-grep -F "Version invalid" ui_page4.h >/dev/null
-grep -F "Mode invalid" ui_page4.h >/dev/null
-grep -F "Stratum invalid" ui_page4.h >/dev/null
-grep -F "Total invalid" ui_page4.h >/dev/null
+grep -F "Page %d/5" ui_render.c >/dev/null
+grep -F "Tab or Right Arrow moves forward" ui_help.c >/dev/null
+grep -F "Press s for sources, P for packets, S for share" ui_help.c >/dev/null
+grep -F '"Rank", "ASN", "CC", "Network", "Sources"' ui_page_networks.c >/dev/null
+grep -F "DB backlog" ui_page_health.c >/dev/null
+grep -F "NTP validation reasons (% of UDP123; categories overlap)" ui_page_health.c >/dev/null
+grep -F "Version invalid" ui_page_health.c >/dev/null
+grep -F "Mode invalid" ui_page_health.c >/dev/null
+grep -F "Stratum invalid" ui_page_health.c >/dev/null
+grep -F "Total invalid" ui_page_health.c >/dev/null
 grep -F "analysis worker" README.md >/dev/null
 grep -F "pthread_cond" ntpgeo.c >/dev/null
 if grep -F "TOP_LIVE_ASNS" ntpgeo.c >/dev/null; then

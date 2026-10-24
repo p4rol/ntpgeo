@@ -1,5 +1,5 @@
 PROG=		ntpgeo
-SRCS=		ntpgeo.c capture_io.c shutdown_report.c ui_output.c diagnostics.c db_writer.c db_sql_context.c db_writer_sql.c history_query.c snapshot_store.c analysis_service.c analysis_worker.c ui_page_dispatch.c ui_page_traffic.c ui_page_networks.c ui_page_protocol.c ui_page_health.c ui_page_population.c ui_context.c ui_frame.c ui_help.c
+SRCS=		ntpgeo.c capture_io.c shutdown_report.c ui_output.c diagnostics.c db_writer.c db_sql_context.c db_writer_sql.c history_query.c snapshot_store.c analysis_service.c analysis_worker.c ui_page_dispatch.c ui_page_traffic.c ui_page_networks.c ui_page_protocol.c ui_page_health.c ui_page_population.c ui_context.c ui_frame.c ui_help.c ui_render.c
 
 CFLAGS+=	-Wall -Wextra -O2
 CFLAGS+=	-Wshadow -Wconversion -Wpointer-arith -Wstrict-prototypes
@@ -10,10 +10,18 @@ LDADD+=		-L/usr/local/lib -lpcap -lmaxminddb -lsqlite3 -lcurl -lz -pthread
 
 MAN=		ntpgeo.1
 
-APPLICATION_HEADERS= capture_schedule.h capture_io.h db_writer.h db_value_types.h db_sql_context.h db_writer_sql.h history_query.h observability_stats.h polling_stats.h association_model.h historical_stats.h source_store.h source_persist.h source_capacity.h analysis_types.h analysis_snapshot.h snapshot_store.h analysis_service.h analysis_worker.h ui_view_input.h shutdown_result.h shutdown_report.h ui_output.h diagnostics.h ui_context.h ui_frame.h ui_help.h ui_format.h ui_presentation.h ui_catalog.h ui_page1.h ui_page2.h ui_page3.h ui_page4.h ui_page5.h
-APPLICATION_OBJECTS= capture_io.o shutdown_report.o ui_output.o diagnostics.o db_writer.o db_sql_context.o db_writer_sql.o history_query.o snapshot_store.o analysis_service.o analysis_worker.o ui_page_dispatch.o ui_page_traffic.o ui_page_networks.o ui_page_protocol.o ui_page_health.o ui_page_population.o ui_context.o ui_frame.o ui_help.o
-APPLICATION_TESTS= tests/test_ui_layout tests/bench_ui tests/test_health_layout tests/test_parser tests/test_stats tests/test_polling tests/test_versions tests/test_history tests/test_source_history tests/test_source_growth tests/bench_replay tests/test_sandbox tests/test_shutdown
+APPLICATION_HEADERS= capture_schedule.h capture_io.h db_writer.h db_value_types.h db_sql_context.h db_writer_sql.h history_query.h observability_stats.h polling_stats.h association_model.h historical_stats.h source_store.h source_persist.h source_capacity.h analysis_types.h analysis_snapshot.h snapshot_store.h analysis_service.h analysis_worker.h ui_view_input.h shutdown_result.h shutdown_report.h ui_output.h diagnostics.h ui_context.h ui_frame.h ui_help.h ui_format.h ui_presentation.h ui_catalog.h ui_render.h ui_row.h
+APPLICATION_OBJECTS= capture_io.o shutdown_report.o ui_output.o diagnostics.o db_writer.o db_sql_context.o db_writer_sql.o history_query.o snapshot_store.o analysis_service.o analysis_worker.o ui_page_dispatch.o ui_page_traffic.o ui_page_networks.o ui_page_protocol.o ui_page_health.o ui_page_population.o ui_context.o ui_frame.o ui_help.o ui_render.o
+APPLICATION_TESTS= tests/test_ui_io tests/test_ui_acquisition tests/test_parser tests/test_stats tests/test_polling tests/test_versions tests/test_history tests/test_source_history tests/test_source_growth tests/bench_replay tests/test_sandbox tests/test_shutdown tests/test_characterization
+UI_OBJECTS= ui_page_dispatch.o ui_page_traffic.o ui_page_networks.o ui_page_protocol.o ui_page_health.o ui_page_population.o ui_context.o ui_frame.o ui_help.o ui_render.o
+UI_HEADERS= ui_view_input.h ui_context.h ui_frame.h ui_help.h ui_render.h ui_row.h ui_format.h ui_presentation.h ui_catalog.h analysis_snapshot.h analysis_types.h db_value_types.h observability_stats.h polling_stats.h association_model.h
 STANDALONE_HEADERS= capture_schedule.h observability_stats.h polling_stats.h association_model.h historical_stats.h source_capacity.h analysis_types.h analysis_snapshot.h snapshot_store.h analysis_service.h analysis_worker.h db_writer_sql.h ui_view_input.h shutdown_result.h shutdown_report.h history_query.h ui_format.h ui_presentation.h ui_catalog.h
+
+SRCS+= database.c analysis.c
+APPLICATION_HEADERS+= database.h source_persist_types.h analysis.h
+APPLICATION_HEADERS+= tests/ui_application_fixture.h
+APPLICATION_OBJECTS+= database.o analysis.o
+STANDALONE_HEADERS+= database.h source_persist_types.h analysis.h
 
 ntpgeo.o ${APPLICATION_TESTS}: ${APPLICATION_HEADERS}
 ${APPLICATION_TESTS}: ntpgeo.c ${APPLICATION_OBJECTS}
@@ -23,11 +31,13 @@ diagnostics.o: diagnostics.h
 capture_io.o: capture_io.h
 db_writer.o: db_writer.h historical_stats.h
 db_sql_context.o: db_sql_context.h
-db_writer_sql.o: db_writer_sql.c db_writer_sql.h db_sql_context.h
+database.o: database.c database.h db_sql_context.h historical_stats.h polling_stats.h observability_stats.h
+db_writer_sql.o: db_writer_sql.c db_writer_sql.h db_sql_context.h db_writer.h db_value_types.h source_persist_types.h historical_stats.h polling_stats.h observability_stats.h
 history_query.o: history_query.h historical_stats.h polling_stats.h db_value_types.h
 snapshot_store.o: snapshot_store.c snapshot_store.h analysis_snapshot.h analysis_types.h db_value_types.h
 analysis_service.o: analysis_service.c analysis_service.h
 analysis_worker.o: analysis_worker.c analysis_worker.h analysis_service.h
+analysis.o tests/test_analysis_runtime tests/test_analysis_runtime_alloc: analysis.h analysis_snapshot.h analysis_types.h snapshot_store.h source_capacity.h db_value_types.h observability_stats.h polling_stats.h
 ui_page_dispatch.o: ui_page_dispatch.c ui_view_input.h
 ui_page_traffic.o ui_page_networks.o ui_page_protocol.o ui_page_health.o ui_page_population.o: ui_view_input.h ui_context.h ui_frame.h analysis_snapshot.h
 ui_context.o: ui_context.h
@@ -61,9 +71,45 @@ CLEANFILES+=	tests/bench_ui
 CLEANFILES+=	tests/test_snapshot_store
 CLEANFILES+=	tests/test_analysis_service
 CLEANFILES+=	tests/test_ui_pages
+CLEANFILES+=	tests/test_characterization
+CLEANFILES+=	tests/test_db_writer_sql
+CLEANFILES+=	tests/test_analysis_runtime tests/test_analysis_runtime_alloc
+
+tests/test_analysis_runtime: tests/test_analysis_runtime.c analysis.o snapshot_store.o
+	${CC} ${CFLAGS} ${CPPFLAGS} -o ${.TARGET} tests/test_analysis_runtime.c analysis.o snapshot_store.o -pthread
+
+tests/test_analysis_runtime_alloc: tests/test_analysis_runtime.c analysis.c snapshot_store.c
+	${CC} ${CFLAGS} ${CPPFLAGS} -DANALYSIS_TEST_WRAP_ALLOCATIONS -o ${.TARGET} tests/test_analysis_runtime.c analysis.c snapshot_store.c -Wl,--wrap=calloc -Wl,--wrap=free -pthread
+
+test-analysis-runtime: tests/test_analysis_runtime tests/test_analysis_runtime_alloc
+	@./tests/test_analysis_runtime
+	@MALLOC_OPTIONS=CFGJS ./tests/test_analysis_runtime_alloc
+
+test: test-analysis-runtime
+.PHONY: test-analysis-runtime
+
+tests/test_db_writer_sql: tests/test_db_writer_sql.c database.o db_writer_sql.o db_sql_context.o source_persist_types.h source_persist.h analysis_types.h
+	${CC} ${CFLAGS} ${CPPFLAGS} -o ${.TARGET} tests/test_db_writer_sql.c database.o db_writer_sql.o db_sql_context.o -L/usr/local/lib -lsqlite3 -pthread
+
+test-db-writer-sql: tests/test_db_writer_sql
+	@./tests/test_db_writer_sql
+
+test: test-db-writer-sql
+.PHONY: test-db-writer-sql
+
+tests/test_characterization: tests/test_characterization.c
+	${CC} ${CFLAGS} ${CPPFLAGS} -o ${.TARGET} tests/test_characterization.c ${APPLICATION_OBJECTS} ${LDADD}
+
+record-characterization: ${PROG} tests/test_characterization tests/test_characterization.sh
+	@CC="${CC}" CFLAGS="${CFLAGS}" CPPFLAGS="${CPPFLAGS}" LDADD="${LDADD}" sh tests/test_characterization.sh --record "${NTPGEO_CHARACTERIZATION_GOLDEN}" ./${PROG} ./tests/test_characterization
+
+test-characterization: ${PROG} tests/test_characterization tests/test_characterization.sh
+	@CC="${CC}" CFLAGS="${CFLAGS}" CPPFLAGS="${CPPFLAGS}" LDADD="${LDADD}" sh tests/test_characterization.sh --compare "${NTPGEO_CHARACTERIZATION_GOLDEN}" ./${PROG} ./tests/test_characterization
+
+.PHONY: record-characterization test-characterization
 
 tests/test_ui_layout: tests/test_ui_layout.c
-	${CC} ${CFLAGS} ${CPPFLAGS} -o ${.TARGET} tests/test_ui_layout.c ${APPLICATION_OBJECTS} ${LDADD}
+	${CC} ${CFLAGS} ${CPPFLAGS} -o ${.TARGET} tests/test_ui_layout.c ${UI_OBJECTS}
 
 test-ui-layout: tests/test_ui_layout
 	@./tests/test_ui_layout
@@ -75,7 +121,7 @@ test-ui-format: tests/test_ui_format
 	@./tests/test_ui_format
 
 tests/bench_ui: tests/bench_ui.c
-	${CC} ${CFLAGS} ${CPPFLAGS} -o ${.TARGET} tests/bench_ui.c ${APPLICATION_OBJECTS} ${LDADD}
+	${CC} ${CFLAGS} ${CPPFLAGS} -o ${.TARGET} tests/bench_ui.c ${UI_OBJECTS} -Wl,--wrap=qsort
 
 test-ui-bench: tests/bench_ui
 	@./tests/bench_ui --self-test
@@ -90,7 +136,7 @@ test-schedule: tests/test_capture_schedule
 	@./tests/test_capture_schedule
 
 tests/test_health_layout: tests/test_health_layout.c
-	${CC} ${CFLAGS} ${CPPFLAGS} -o ${.TARGET} tests/test_health_layout.c ${APPLICATION_OBJECTS} ${LDADD}
+	${CC} ${CFLAGS} ${CPPFLAGS} -o ${.TARGET} tests/test_health_layout.c ${UI_OBJECTS}
 
 test-health: tests/test_health_layout
 	@./tests/test_health_layout
@@ -196,6 +242,52 @@ tests/test_history_rank: tests/test_history_rank.c history_query.o
 test-history-rank: tests/test_history_rank
 	@./tests/test_history_rank
 
+tests/test_history_legacy: tests/test_history_legacy.c history_query.o history_query.h historical_stats.h
+	${CC} ${CFLAGS} ${CPPFLAGS} -o ${.TARGET} tests/test_history_legacy.c history_query.o ${LDADD}
+
+test-history-legacy: tests/test_history_legacy
+	@./tests/test_history_legacy
+
+CLEANFILES+= tests/test_history_legacy
+test: test-history-legacy
+.PHONY: test-history-legacy
+
+DB_FAULT_WRAPS= -Wl,--wrap=sqlite3_prepare_v2 -Wl,--wrap=sqlite3_bind_int -Wl,--wrap=sqlite3_bind_int64 -Wl,--wrap=sqlite3_bind_double -Wl,--wrap=sqlite3_bind_text -Wl,--wrap=sqlite3_bind_blob -Wl,--wrap=sqlite3_step -Wl,--wrap=sqlite3_exec
+DB_STANDALONE_SOURCES= database.c db_writer_sql.c db_sql_context.c
+DB_STANDALONE_HEADERS= database.h db_writer_sql.h db_writer.h db_sql_context.h source_persist_types.h historical_stats.h
+
+tests/test_db_faults: tests/test_db_faults.c ${DB_STANDALONE_SOURCES} ${DB_STANDALONE_HEADERS}
+	${CC} ${CFLAGS} ${CPPFLAGS} -o ${.TARGET} tests/test_db_faults.c ${DB_STANDALONE_SOURCES} ${DB_FAULT_WRAPS} -L/usr/local/lib -lsqlite3 -pthread
+
+tests/test_db_slow_writer: tests/test_db_slow_writer.c database.o db_writer_sql.o db_sql_context.o history_query.o ${DB_STANDALONE_HEADERS} history_query.h
+	${CC} ${CFLAGS} ${CPPFLAGS} -o ${.TARGET} tests/test_db_slow_writer.c database.o db_writer_sql.o db_sql_context.o history_query.o -L/usr/local/lib -lsqlite3 -pthread
+
+BACKEND_OBJECTS= analysis.o database.o db_writer.o db_writer_sql.o db_sql_context.o history_query.o snapshot_store.o ui_output.o
+tests/bench_backend: tests/bench_backend.c ${BACKEND_OBJECTS} ${DB_STANDALONE_HEADERS} analysis.h history_query.h ui_output.h
+	${CC} ${CFLAGS} ${CPPFLAGS} -o ${.TARGET} tests/bench_backend.c ${BACKEND_OBJECTS} -L/usr/local/lib -lsqlite3 -pthread
+
+FAULT_TESTS= tests/test_db_faults tests/test_db_slow_writer tests/test_db_writer_sql tests/test_db_writer_context tests/test_ui_output tests/test_ui_output_pty tests/test_ui_io tests/test_ui_alloc tests/test_analysis_runtime tests/test_analysis_runtime_alloc tests/test_snapshot_store tests/test_analysis_service tests/test_shutdown tests/test_shutdown_report tests/test_ui_pages tests/test_source_growth
+
+test-faults: ${FAULT_TESTS} tests/test_faults.sh tests/test_lifecycle.sh
+	@sh tests/test_faults.sh
+
+test-soak-validation: tests/test_soak.sh tests/test_soak_validation.sh tests/test_soak_runner.sh tests/soak_validate.awk tests/stress_validate.awk
+	@sh tests/test_soak_validation.sh
+	@sh tests/test_soak_runner.sh
+
+test-soak: ${PROG} tests/test_characterization tests/bench_replay tests/bench_backend test-soak-validation
+	@CC="${CC}" CFLAGS="${CFLAGS}" CPPFLAGS="${CPPFLAGS}" LDADD="${LDADD}" sh tests/test_soak.sh
+
+CLEANFILES+= tests/test_db_faults tests/test_db_slow_writer tests/bench_backend
+test: test-faults test-soak-validation
+.PHONY: test-faults test-soak test-soak-validation
+
+test-ownership: tests/test_ownership.sh
+	@sh tests/test_ownership.sh
+
+test: test-ownership
+.PHONY: test-ownership
+
 tests/test_db_sql_context: tests/test_db_sql_context.c db_sql_context.o
 	${CC} ${CFLAGS} ${CPPFLAGS} -o ${.TARGET} tests/test_db_sql_context.c db_sql_context.o ${LDADD}
 
@@ -214,8 +306,56 @@ tests/test_analysis_service: tests/test_analysis_service.c analysis_service.o an
 test-analysis-service: tests/test_analysis_service
 	@./tests/test_analysis_service
 
-tests/test_ui_pages: tests/test_ui_pages.c ui_view_input.h ui_context.h ui_frame.h ui_page_dispatch.o ui_page_traffic.o ui_page_networks.o ui_page_protocol.o ui_page_health.o ui_page_population.o
-	${CC} ${CFLAGS} ${CPPFLAGS} -o ${.TARGET} tests/test_ui_pages.c ui_frame.o ui_page_dispatch.o ui_page_traffic.o ui_page_networks.o ui_page_protocol.o ui_page_health.o ui_page_population.o
+${UI_OBJECTS}: ${UI_HEADERS}
+tests/test_ui_layout tests/test_health_layout tests/bench_ui tests/test_ui_pages: ${UI_OBJECTS} ${UI_HEADERS} tests/ui_test_fixture.h
+
+tests/test_ui_pages: tests/test_ui_pages.c
+	${CC} ${CFLAGS} ${CPPFLAGS} -o ${.TARGET} tests/test_ui_pages.c ${UI_OBJECTS}
+
+tests/test_ui_io: tests/test_ui_io.c
+	${CC} ${CFLAGS} ${CPPFLAGS} -o ${.TARGET} tests/test_ui_io.c ${APPLICATION_OBJECTS} ${LDADD}
+
+tests/test_ui_acquisition: tests/test_ui_acquisition.c
+	${CC} ${CFLAGS} ${CPPFLAGS} -o ${.TARGET} tests/test_ui_acquisition.c ${APPLICATION_OBJECTS} ${LDADD}
+
+test-ui-integration: tests/test_ui_io tests/test_ui_acquisition
+	@./tests/test_ui_io
+	@./tests/test_ui_acquisition
+
+CLEANFILES+= tests/test_ui_io tests/test_ui_acquisition
+test: test-ui-integration
+.PHONY: test-ui-integration
+
+tests/test_ui_alloc: tests/test_ui_alloc.c ${UI_OBJECTS} ${UI_HEADERS}
+	${CC} ${CFLAGS} ${CPPFLAGS} -o ${.TARGET} tests/test_ui_alloc.c ${UI_OBJECTS} -Wl,--wrap=malloc -Wl,--wrap=realloc -Wl,--wrap=free
+
+tests/ui_byte_compare: tests/ui_byte_compare.c
+	${CC} ${CFLAGS} ${CPPFLAGS} -o ${.TARGET} tests/ui_byte_compare.c
+
+test-ui-contracts: tests/test_ui_alloc ${UI_OBJECTS} tests/test_ui_dependencies.sh
+	@./tests/test_ui_alloc
+	@sh tests/test_ui_dependencies.sh
+
+CLEANFILES+= tests/test_ui_alloc tests/ui_byte_compare
+test: test-ui-contracts
+.PHONY: test-ui-contracts
+
+UI_PAGE_SHARED_OBJECTS= ui_render.o ui_context.o ui_frame.o ui_help.o
+UI_PAGE_LINK_TESTS= tests/test_ui_link_traffic tests/test_ui_link_networks tests/test_ui_link_protocol tests/test_ui_link_health tests/test_ui_link_population
+${UI_PAGE_LINK_TESTS}: tests/test_ui_page_link.c ${UI_PAGE_SHARED_OBJECTS} ${UI_HEADERS}
+.for page in traffic networks protocol health population
+tests/test_ui_link_${page}: ui_page_${page}.o
+	${CC} ${CFLAGS} ${CPPFLAGS} -DUI_PAGE_RENDER=ui_page_${page}_render -o ${.TARGET} tests/test_ui_page_link.c ui_page_${page}.o ${UI_PAGE_SHARED_OBJECTS}
+.endfor
+
+test-ui-page-link: ${UI_PAGE_LINK_TESTS}
+.for t in ${UI_PAGE_LINK_TESTS}
+	@./${t}
+.endfor
+
+CLEANFILES+= ${UI_PAGE_LINK_TESTS}
+test: test-ui-page-link
+.PHONY: test-ui-page-link
 
 test-ui-pages: tests/test_ui_pages
 	@./tests/test_ui_pages
@@ -281,5 +421,13 @@ test-cli: ${PROG} README.md
 test: ${PROG} test-cli test-headers test-dependencies test-stress-validation test-lifecycle test-source-capacity test-ui-output test-ui-output-pty test-diagnostics test-capture-io test-db-writer-context test-history-query test-history-status test-history-stats test-history-rank test-db-sql-context test-snapshot-store test-analysis-service test-ui-pages test-ui-format test-ui-layout test-ui-bench test-schedule test-health test-parser test-stats test-polling test-versions test-model test-history test-shutdown test-shutdown-report test-source-history test-source-growth test-replay test-sandbox
 
 .PHONY: test-cli test-headers test-dependencies test-stress-validation test-lifecycle test-stress test-shutdown test-shutdown-report test-ui-output test-ui-output-pty test-diagnostics test-capture-io test-db-writer-context test-history-query test-history-status test-history-stats test-history-rank test-db-sql-context test-snapshot-store test-analysis-service test-ui-pages test-source-capacity
+
+.if defined(NTPGEO_CHARACTERIZATION_GOLDEN) && !empty(NTPGEO_CHARACTERIZATION_GOLDEN)
+test: test-characterization
+.endif
+
+
+ui_render.o ui_page_traffic.o ui_page_networks.o ui_page_protocol.o ui_page_health.o ui_page_population.o: ui_render.h ui_row.h ui_format.h ui_presentation.h ui_catalog.h association_model.h
+
 
 .include <bsd.prog.mk>

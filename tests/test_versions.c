@@ -11,6 +11,7 @@
 #undef MMDB_lookup_sockaddr
 #undef clock_gettime
 #undef main
+#include "ui_application_fixture.h"
 
 static unsigned int lookup_calls, callbacks;
 static uint64_t mono_ns = 1000000000000ULL;
@@ -168,14 +169,14 @@ check_layout(struct analysis_result *r)
 {
 	terminal_width = 80; terminal_height = 24; output_mode = OUTPUT_PLAIN;
 	for (int page = 1; page <= 3; page++) {
-		live_page = page;
+		ui_context.page = page;
 		int views = page == 3 ? 4 : 3;
 		for (int view = page == 1 ? 1 : 0; view < views; view++) {
-			struct live_frame frame = {0}; active_live_frame = &frame;
-			if (page == 1) { country_view = view; render_country_alternate(r); }
-			else if (page == 2) { asn_view = view; render_live_asn_page(r); }
-			else { ntp_view = view; render_live_ntp_page(&r->phase4, r->asof_ns, r->start_ns, analysis_sources_complete(r)); }
-			active_live_frame = NULL; live_frame_finish(&frame); assert(!frame.failed);
+			struct live_frame frame = {0}; test_render.frame = &frame; test_application_sync();
+			if (page == 1) { ui_context.country_view = view; render_country_alternate(&test_render, r); }
+			else if (page == 2) { ui_context.asn_view = view; test_application_networks(&test_render, r); }
+			else { ui_context.ntp_view = view; render_live_ntp_page(&test_render, &r->phase4, r->asof_ns, r->start_ns, analysis_sources_complete(r)); }
+			test_render.frame = NULL; live_frame_finish(&test_render, &frame); assert(!frame.failed);
 			if (page <= 2 && view == 2) assert(strstr(frame.data, "Invalid%") != NULL && strstr(frame.data, "UNATTR") != NULL);
 			if (page == 3 && view >= 2) assert(strstr(frame.data, "s16") != NULL);
 			if (page == 3 && view == 0) assert(strstr(frame.data, "Version") != NULL && strstr(frame.data, "Pkts/src") != NULL);
@@ -186,15 +187,15 @@ check_layout(struct analysis_result *r)
 			assert(lines == 23); free(frame.data); /* Header/footer plus safety row. */
 		}
 	}
-	country_view = asn_view = ntp_view = 0;
+	ui_context.country_view = ui_context.asn_view = ui_context.ntp_view = 0;
 	for (int page = 1; page <= 3; page++) {
-		live_page = page;
+		ui_context.page = page;
 		for (int i = 0; i < (page == 3 ? 4 : 3); i++) live_key('v');
-		assert(country_view == 0 && asn_view == 0 && ntp_view == 0);
+		assert(ui_context.country_view == 0 && ui_context.asn_view == 0 && ui_context.ntp_view == 0);
 	}
-	live_page = 2; live_key('a'); assert(asn_sort_mode == ASN_SORT_ACTIVE5);
-	live_key('r'); assert(asn_sort_mode == ASN_SORT_PACKET_SOURCE);
-	live_key('P'); assert(asn_sort_mode == ASN_SORT_PACKETS);
+	ui_context.page = 2; live_key('a'); assert(ui_context.sort_mode == ASN_SORT_ACTIVE5);
+	live_key('r'); assert(ui_context.sort_mode == ASN_SORT_PACKET_SOURCE);
+	live_key('P'); assert(ui_context.sort_mode == ASN_SORT_PACKETS);
 	/* Validation-only aggregates have no data-source or traffic denominator. */
 	struct live_asn invalid_only = {0};
 	struct analysis_result empty = {0};
@@ -206,9 +207,9 @@ check_layout(struct analysis_result *r)
 	empty.asns = &invalid_only;
 	empty.asn_count = empty.asn_total = 1;
 	terminal_width = 120;
-	active_live_frame = &frame;
-	render_live_asn_page(&empty);
-	active_live_frame = NULL;
+	test_render.frame = &frame; test_application_sync();
+	test_application_networks(&test_render, &empty);
+	test_render.frame = NULL;
 	assert(!frame.failed && strstr(frame.data, "ASN concentration N/A") != NULL);
 	unsigned int unavailable = 0;
 	for (const char *p = frame.data; (p = strstr(p, "N/A")) != NULL; p += 3)
@@ -269,7 +270,7 @@ main(void)
 		}
 		f = make_fixture(family, id, 4, 3, 1, 64); f.h.caplen = (bpf_u_int32)(f.ntp + 2); emit(&f, PACKET_TRUNCATED, 0);
 		struct live_asn *asn = live_asn_lookup((uint32_t)(group + 1) * 100);
-		assert(asn != NULL && validation_total(&asn->validation) == 348 && asn->validation.outcomes[3] == 5);
+		assert(asn != NULL && validation_total(&test_render, &asn->validation) == 348 && asn->validation.outcomes[3] == 5);
 		for (int v = 1; v <= 4; v++) assert(asn->versions.packets[v] == 85 && asn->versions.sources[v] == 1);
 	}
 	f = make_fixture(AF_INET, 0xcb007101U, 4, 0, 1, 48); emit(&f, PACKET_INVALID, 0);
@@ -317,7 +318,7 @@ main(void)
 	    (unsigned long long)sizeof(struct obs_country), (unsigned long long)sizeof(struct ntp_cross_stats),
 	    (unsigned long long)sizeof(struct phase4_stats), (unsigned long long)sizeof(struct analysis_result),
 	    (unsigned long long)sizeof(live_country_stats));
-	free(cached_asns); live_source_dispose(); free(asn_ranges); free(live_asn_index);
+	free(ui_context.sort_cache); live_source_dispose(); free(asn_ranges); free(live_asn_index);
 	for (size_t i = 0; i < live_asn_count; i++) free(live_asns[i].activity);
 	free(live_asns); pcap_close(capture_io.handle); capture_io.handle = NULL;
 	return 0;

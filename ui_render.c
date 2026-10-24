@@ -1,0 +1,363 @@
+#include "ui_render.h"
+
+int
+live_frame_printf(struct ui_render_context *ctx, const char *fmt, ...)
+{
+	(void)ctx;
+	va_list ap;
+	size_t start, suffix = 0, format_length = strlen(fmt);
+	if (ctx->frame == NULL || ctx->frame->failed) return -1;
+	start = ctx->frame->length;
+	va_start(ap, fmt);
+	int rc = ui_frame_vprintf(ctx->frame, fmt, ap);
+	va_end(ap);
+	while (suffix < format_length && fmt[format_length - suffix - 1] == '\n') suffix++;
+	if (rc == 0) for (size_t i = start; i < ctx->frame->length - suffix; i++) {
+		unsigned char c = (unsigned char)ctx->frame->data[i];
+		if (c < 0x20 || c > 0x7e) ctx->frame->data[i] = '?';
+	}
+	return rc;
+}
+
+void
+live_page_header(struct ui_render_context *ctx, const char *name, time_t now, uint64_t uptime, int available)
+{
+	(void)ctx;
+	static const char *const tabs[] = {"Traffic", "Networks", "Protocol", "Health", "Population"};
+	char clock[16] = "N/A", elapsed[40] = "N/A", line[256], tab[32];
+	struct tm local;
+	if (localtime_r(&now, &local) != NULL)
+		snprintf(clock, sizeof(clock), "%02d:%02d:%02d", local.tm_hour, local.tm_min, local.tm_sec);
+	if (available)
+		ui_format_uptime(elapsed, sizeof(elapsed), uptime);
+	ctx->frame->chrome = 1;
+	live_frame_printf(ctx, "ntpgeo %s | local %s | runtime %s\n", ctx->view->environment.version, clock, elapsed);
+	line[0] = '\0';
+	for (int i = 0; i < 5; i++) {
+		snprintf(tab, sizeof(tab), i + 1 == ctx->ui->page ? "[%d %s]" : "%d %s", i + 1, tabs[i]);
+		strlcat(line, i == 0 ? "" : "  ", sizeof(line));
+		strlcat(line, tab, sizeof(line));
+	}
+	live_frame_printf(ctx, "%s\n", line);
+	live_frame_printf(ctx, "Page %d/5 | %s\n", ctx->ui->page, name);
+}
+
+void
+live_page_begin(struct ui_render_context *ctx, const char *name)
+{
+	(void)ctx;
+	live_page_header(ctx, name, ctx->view->environment.wall_now, ctx->view->environment.uptime, ctx->view->environment.capture_started);
+}
+
+void
+live_help_page(struct ui_render_context *ctx)
+{
+	(void)ctx;
+	live_page_begin(ctx, "Help");
+	ui_help_render(ctx->frame, ctx->ui->page);
+}
+
+void
+live_frame_append(struct ui_render_context *ctx, struct live_frame *frame, const char *text, size_t length)
+{
+	(void)ctx;
+	if (frame->failed || ui_frame_reserve(frame, length) == -1) {
+		frame->failed = 1;
+		return;
+	}
+	memcpy(frame->data + frame->length, text, length);
+	frame->length += length;
+	frame->data[frame->length] = '\0';
+}
+
+void
+live_styled_row(struct ui_render_context *ctx, struct live_frame *frame, const char *row, enum ui_style style, int colors)
+{
+	(void)ctx;
+	const char *sgr = colors ? ui_presentation_style(style) : "";
+	live_frame_append(ctx, frame, sgr, strlen(sgr));
+	live_frame_append(ctx, frame, row, strlen(row));
+	if (*sgr != '\0')
+		live_frame_append(ctx, frame, "\033[0m", 4);
+	live_frame_append(ctx, frame, "\n", 1);
+}
+
+void
+live_frame_finish(struct ui_render_context *ctx, struct live_frame *frame)
+{
+	(void)ctx;
+	static const char *const context[] = {
+	    "  r Rates v Views d Details", "  s/P/S/a/r Sort  v Views", "  v Views", "", "  b Buckets  p Polling  m Model"
+	};
+	struct live_frame laid_out = {0};
+	int width = ctx->view->environment.width > 0 ? ctx->view->environment.width : 80;
+	int height = ctx->view->environment.height > 0 ? ctx->view->environment.height : 24;
+	int limit = height > 1 ? height - 2 : 0, rows = 0;
+	int colors = ctx->view->environment.colors;
+	char *row, *start, *end, footer[128] = "1-5 Pages  Tab Next  ? Help  q Quit";
+	if (frame->failed || !frame->chrome)
+		return;
+	row = malloc((size_t)width + 1);
+	if (row == NULL) { frame->failed = 1; return; }
+	if (ctx->view->environment.terminal_controls)
+		live_frame_append(ctx, &laid_out, "\033[2J\033[H", 7);
+	for (start = frame->data; rows < limit && start != NULL && *start != '\0'; start = end + 1) {
+		end = strchr(start, '\n');
+		if (end == NULL) end = start + strlen(start);
+		int last = *end == '\0';
+		*end = '\0';
+		ui_format_layout(row, (size_t)width + 1, start, (size_t)width, 0, 0);
+		char *selected = strchr(row, '['), *close = selected != NULL ? strchr(selected, ']') : NULL;
+		if (rows == 1 && colors && close != NULL) {
+			live_frame_append(ctx, &laid_out, row, (size_t)(selected - row));
+			live_frame_append(ctx, &laid_out, ui_presentation_style(UI_STYLE_SELECTED), 7);
+			live_frame_append(ctx, &laid_out, selected, (size_t)(close - selected + 1));
+			live_frame_append(ctx, &laid_out, "\033[0m", 4);
+			live_frame_append(ctx, &laid_out, close + 1, strlen(close + 1));
+			live_frame_append(ctx, &laid_out, "\n", 1);
+		} else if ((ctx->ui->page == 1 || ctx->ui->page == 2) && colors && frame->focus_row_set &&
+		    (size_t)rows == frame->focus_row) {
+			live_styled_row(ctx, &laid_out, row, UI_STYLE_FOCUS, colors);
+		} else if (ctx->ui->page == 2 && colors && frame->sort_length != 0 &&
+		    (size_t)rows == frame->sort_row && frame->sort_start <= strlen(row) &&
+		    frame->sort_length <= strlen(row) - frame->sort_start) {
+			/* Header span is UI-owned metadata, applied only after plain clipping. */
+			const char *bold = ui_presentation_style(UI_STYLE_HEADING);
+			const char *sgr = ui_presentation_style(UI_STYLE_SELECTED);
+			live_frame_append(ctx, &laid_out, bold, strlen(bold));
+			live_frame_append(ctx, &laid_out, row, frame->sort_start);
+			live_frame_append(ctx, &laid_out, sgr, strlen(sgr));
+			live_frame_append(ctx, &laid_out, row + frame->sort_start, frame->sort_length);
+			live_frame_append(ctx, &laid_out, "\033[0m", 4);
+			live_frame_append(ctx, &laid_out, bold, strlen(bold));
+			live_frame_append(ctx, &laid_out, row + frame->sort_start + frame->sort_length,
+			    strlen(row) - frame->sort_start - frame->sort_length);
+			live_frame_append(ctx, &laid_out, "\033[0m", 4);
+			live_frame_append(ctx, &laid_out, "\n", 1);
+		} else
+			live_styled_row(ctx, &laid_out, row, rows == 0 ? UI_STYLE_SELECTED :
+			    rows == 2 ? UI_STYLE_HEADING : ui_presentation_row_style(ctx->ui->page, row), colors);
+		rows++;
+		if (last) break;
+	}
+	while (rows++ < limit)
+		live_frame_append(ctx, &laid_out, "\n", 1);
+	const char *keys = ctx->ui->page == 1 && ctx->ui->traffic_detail_view != 0 ? "  d Next [/] Record {/} Scroll" :
+	    ctx->ui->page == 1 && (ctx->ui->traffic_rates_view || ctx->ui->country_view != 0) ? "  r Rates v Views d Details [/] Rows" :
+	    ctx->ui->page == 2 && ctx->ui->asn_detail_visible ? "  d Back [/] Row {/} Scroll n Names" :
+	    ctx->ui->page == 2 && ctx->ui->asn_view != 0 ? "  v Views [/] ASN {/} Rows d Detail" :
+	    ctx->ui->page == 2 ? "  s/P/S/a/r Sort v Views n Names d Detail" :
+	    ctx->ui->page == 3 && ctx->ui->ntp_detail_visible ? "  d Back [/] Scroll v Views" :
+	    ctx->ui->page == 3 && ctx->ui->ntp_view != 0 ? "  v Views [/] Cols {/} Rows d Detail" :
+	    ctx->ui->page == 3 ? "  v Views [/] Scroll d Detail" :
+	    ctx->ui->page == 4 ? "  d Technical [/] Scroll" :
+	    ctx->ui->page == 5 ? "  b Buckets p Poll m Model d Detail [/]" :
+	    ctx->ui->page >= 1 && ctx->ui->page <= 5 ? context[ctx->ui->page - 1] : "";
+	if (strlen(footer) + strlen(keys) <= (size_t)width)
+		strlcat(footer, keys, sizeof(footer));
+	if (ctx->ui->help_visible && strlen(footer) + 11 <= (size_t)width)
+		strlcat(footer, "  Esc Close", sizeof(footer));
+	if (strlen(footer) + 8 <= (size_t)width)
+		strlcat(footer, "  C Mono", sizeof(footer));
+	ui_format_layout(row, (size_t)width + 1, footer, (size_t)width, 0, 0);
+	if (height > 1)
+		live_styled_row(ctx, &laid_out, row, UI_STYLE_NONE, 0);
+	free(row);
+	free(frame->data);
+	*frame = laid_out;
+}
+
+void
+live_text(struct ui_render_context *ctx, const char *text)
+{
+	(void)ctx;
+	live_frame_printf(ctx, "%.*s\n", ctx->view->environment.width > 0 ? ctx->view->environment.width : 80, text);
+}
+
+uint64_t
+validation_total(struct ui_render_context *ctx, const struct validation_stats *stats)
+{
+	(void)ctx;
+	uint64_t total = 0;
+	for (int i = 0; i < VALIDATION_OUTCOMES; i++) total += stats->outcomes[i];
+	return total;
+}
+
+int
+page1_rows(struct ui_render_context *ctx, const struct live_frame *frame)
+{
+	(void)ctx;
+	int rows = 0;
+	for (size_t i = 0; i < frame->length; i++)
+		if (frame->data[i] == '\n') rows++;
+	return rows;
+}
+
+void
+page1_pair(struct ui_render_context *ctx, const char *a, const char *value_a, const char *b, const char *value_b)
+{
+	(void)ctx;
+	int width = ctx->view->environment.width > 0 ? ctx->view->environment.width : 80;
+	if (b != NULL && strlen(a) + strlen(value_a) + strlen(b) + strlen(value_b) + 7 <= (size_t)width)
+		live_frame_printf(ctx, "%s %s | %s %s\n", a, value_a, b, value_b);
+	else {
+		for (int i = 0; i < (b != NULL ? 2 : 1); i++) {
+			const char *label = i == 0 ? a : b, *value = i == 0 ? value_a : value_b;
+			if (strlen(label) + strlen(value) + 1 <= (size_t)width)
+				live_frame_printf(ctx, "%s %s\n", label, value);
+			else { live_text(ctx, label); live_frame_printf(ctx, "%s\n", value); }
+		}
+	}
+}
+
+void
+page1_table_row(struct ui_render_context *ctx, char *line, size_t size, const char *const cells[],
+    const int widths[], int columns, unsigned int numeric)
+{
+	(void)ctx;
+	char field[512];
+	int first = 1;
+	line[0] = '\0';
+	for (int i = 0; i < columns; i++) {
+		if (widths[i] == 0) continue;
+		ui_format_field(field, sizeof(field), cells[i], (size_t)widths[i],
+		    (numeric & (1U << i)) != 0);
+		strlcat(line, first ? "" : " ", size);
+		strlcat(line, field, size);
+		first = 0;
+	}
+}
+
+int
+page1_columns_width(struct ui_render_context *ctx, const int widths[], int count)
+{
+	(void)ctx;
+	int total = -1;
+	for (int i = 0; i < count; i++) if (widths[i] != 0) total += widths[i] + 1;
+	return total < 0 ? 0 : total;
+}
+
+void
+page1_window_at(struct ui_render_context *ctx, struct live_frame *parent, struct live_frame *body, size_t *position,
+    const char *keys)
+{
+	(void)ctx;
+	int height = ctx->view->environment.height > 0 ? ctx->view->environment.height : 24;
+	int limit = height - 3 - page1_rows(ctx, parent);
+	int count = page1_rows(ctx, body), shown = 0;
+	size_t offset = *position;
+	char *line = body->data, *end, first[32], last[32], all[32];
+	ctx->frame = parent;
+	if (body->failed) { parent->failed = 1; free(body->data); return; }
+	if (limit < 0) limit = 0;
+	if (offset > (size_t)(count > limit ? count - limit : 0))
+		offset = (size_t)(count > limit ? count - limit : 0);
+	*position = offset;
+	for (size_t i = 0; i < offset && line != NULL; i++) {
+		end = strchr(line, '\n'); line = end != NULL ? end + 1 : NULL;
+	}
+	while (shown < limit && line != NULL && *line != '\0') {
+		end = strchr(line, '\n');
+		if (end == NULL) break;
+		*end = '\0'; live_frame_printf(ctx, "%s\n", line);
+		line = end + 1; shown++;
+	}
+	ui_format_count(first, sizeof(first), shown ? offset + 1 : 0);
+	ui_format_count(last, sizeof(last), offset + (size_t)shown);
+	ui_format_count(all, sizeof(all), (uint64_t)count);
+	live_frame_printf(ctx, "Rows %s-%s of %s%s\n", first, last, all,
+	    count > limit ? keys : "");
+	free(body->data);
+}
+
+void
+page1_window(struct ui_render_context *ctx, struct live_frame *parent, struct live_frame *body)
+{
+	(void)ctx;
+	page1_window_at(ctx, parent, body, &ctx->ui->traffic_detail_offset, "; [/] scroll");
+}
+
+void
+page1_validation(struct ui_render_context *ctx, const char *label, const struct validation_stats *stats)
+{
+	(void)ctx;
+	uint64_t total = validation_total(ctx, stats);
+	char cells[7][128], line[1024], pct[32];
+	static const char *const headers[] = {"UDP123", "Data", "Ctrl", "Priv", "Invalid", "Trunc", "Invalid%"};
+	const char *values[7];
+	int widths[7];
+	ui_format_count(cells[0], 128, total);
+	for (int i = 0; i < VALIDATION_OUTCOMES; i++) ui_format_count(cells[i + 1], 128, stats->outcomes[i]);
+	ui_format_percent(cells[6], 128, total ?
+	    100.0 * (double)stats->outcomes[3] / (double)total : 0.0, total != 0);
+	for (int i = 0; i < 7; i++) {
+		values[i] = cells[i];
+		widths[i] = (int)(strlen(headers[i]) > strlen(values[i]) ? strlen(headers[i]) : strlen(values[i]));
+	}
+	live_frame_printf(ctx, "%s\n", label);
+	if (page1_columns_width(ctx, widths, 7) <= ctx->view->environment.width) {
+		page1_table_row(ctx, line, sizeof(line), headers, widths, 7, 127); live_text(ctx, line);
+		page1_table_row(ctx, line, sizeof(line), values, widths, 7, 127); live_text(ctx, line);
+	} else {
+		for (int i = 0; i < 6; i += 2) page1_pair(ctx, headers[i], values[i], headers[i + 1], values[i + 1]);
+		strlcpy(pct, values[6], sizeof(pct)); page1_pair(ctx, "Invalid%", pct, NULL, NULL);
+	}
+}
+
+void
+page1_versions(struct ui_render_context *ctx, const char *label, const struct version_stats *stats, int ratio_available)
+{
+	(void)ctx;
+	static const char *const headers[] = {"V", "DataPkts", "DistSrc", "Pkt/src"};
+	char cells[4][4][128], line[512];
+	int widths[] = {2, 8, 7, 7};
+	for (int v = 1; v < NTP_VERSION_MAX; v++) {
+		snprintf(cells[v - 1][0], 128, "v%d", v);
+		ui_format_count(cells[v - 1][1], 128, stats->packets[v]);
+		ui_format_count(cells[v - 1][2], 128, stats->sources[v]);
+		ui_format_ratio(cells[v - 1][3], 128, stats->sources[v] ?
+		    (double)stats->packets[v] / (double)stats->sources[v] : 0.0, ratio_available && stats->sources[v] != 0);
+		for (int c = 1; c < 4; c++) if ((int)strlen(cells[v - 1][c]) > widths[c]) widths[c] = (int)strlen(cells[v - 1][c]);
+	}
+	live_frame_printf(ctx, "%s\n", label);
+	if (page1_columns_width(ctx, widths, 4) <= ctx->view->environment.width) {
+		page1_table_row(ctx, line, sizeof(line), headers, widths, 4, 14); live_text(ctx, line);
+		for (int v = 1; v < NTP_VERSION_MAX; v++) {
+			const char *values[] = {cells[v - 1][0], cells[v - 1][1], cells[v - 1][2], cells[v - 1][3]};
+			page1_table_row(ctx, line, sizeof(line), values, widths, 4, 14); live_text(ctx, line);
+		}
+	} else {
+		/* Keep complete fields, including UINT64_MAX, rather than clip a row. */
+		for (int v = 1; v < NTP_VERSION_MAX; v++) {
+			live_text(ctx, cells[v - 1][0]);
+			page1_pair(ctx, headers[1], cells[v - 1][1], headers[2], cells[v - 1][2]);
+			page1_pair(ctx, headers[3], cells[v - 1][3], NULL, NULL);
+		}
+	}
+}
+
+void
+page5_table(struct ui_render_context *ctx, const char *const headers[], char cells[][8][64], int rows, int columns, unsigned int numeric)
+{
+	(void)ctx;
+	int widths[8] = {0};
+	char line[1024];
+	for (int c = 0; c < columns; c++) {
+		widths[c] = (int)strlen(headers[c]);
+		for (int r = 0; r < rows; r++) if ((int)strlen(cells[r][c]) > widths[c]) widths[c] = (int)strlen(cells[r][c]);
+	}
+	if (page1_columns_width(ctx, widths, columns) <= ctx->view->environment.width) {
+		page1_table_row(ctx, line, sizeof(line), headers, widths, columns, numeric); live_text(ctx, line);
+		for (int r = 0; r < rows; r++) {
+			const char *values[8]; for (int c = 0; c < columns; c++) values[c] = cells[r][c];
+			page1_table_row(ctx, line, sizeof(line), values, widths, columns, numeric); live_text(ctx, line);
+		}
+	} else {
+		for (int r = 0; r < rows; r++) {
+			live_text(ctx, cells[r][0]);
+			for (int c = 1; c < columns; c += 2)
+				page1_pair(ctx, headers[c], cells[r][c], c + 1 < columns ? headers[c + 1] : NULL,
+				    c + 1 < columns ? cells[r][c + 1] : NULL);
+		}
+	}
+}

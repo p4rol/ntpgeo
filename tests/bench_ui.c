@@ -1,39 +1,8 @@
-#include <assert.h>
-#include <stdlib.h>
-#include <time.h>
+#include <sys/socket.h>
+#include <arpa/inet.h>
+#include "ui_test_fixture.h"
 
-/* Build this identical harness in the candidate and an ae2abd2 git archive.
- * Only print_live_countries runs: no CLI, callback, worker, source census,
- * capture handle acquisition, database, GeoIP lookup, or network operation.
- * The timed boundary includes locks/copies, normal ASN copy+sort, frame build,
- * the implementation's final clipping/styling, and frame_write to a copy sink.
- */
-static int bench_clock_gettime(clockid_t, struct timespec *);
-static time_t bench_time(time_t *);
-static void bench_qsort(void *, size_t, size_t, int (*)(const void *, const void *));
-#define main ntpgeo_application_main
-#define pcap_stats bench_pcap_stats
-#define write bench_write
-#define isatty bench_isatty
-#define ioctl bench_ioctl
-#define clock_gettime bench_clock_gettime
-#define time bench_time
-#define qsort bench_qsort
-#include "../ntpgeo.c"
-#undef qsort
-#undef time
-#undef clock_gettime
-#undef ioctl
-#undef isatty
-#undef write
-#undef pcap_stats
-#undef main
-
-_Static_assert(sizeof(struct live_source) == 744, "source footprint changed");
-_Static_assert(sizeof(struct live_asn) == 296, "ASN footprint changed");
-_Static_assert(sizeof(struct phase4_stats) == 2704, "protocol footprint changed");
-_Static_assert(sizeof(struct analysis_result) == 47632, "snapshot footprint changed");
-
+#define BENCH_VARIANT "candidate"
 #define BENCH_SOURCES 1024
 #define BENCH_ASNS 1000
 #define BENCH_COUNTRIES 16
@@ -43,87 +12,33 @@ _Static_assert(sizeof(struct analysis_result) == 47632, "snapshot footprint chan
 #define BENCH_ASOF UINT64_C(3601000000000)
 #define BENCH_NOW (BENCH_ASOF + UINT64_C(250000000))
 
-#ifdef UI_PRESENTATION_H
-#define BENCH_VARIANT "candidate"
-#else
-#define BENCH_VARIANT "ae2abd2"
-#endif
-
 static struct analysis_result fixture, fixture_before;
 static struct live_source source_rows[BENCH_SOURCES], sources_before[BENCH_SOURCES];
-static struct live_asn asn_rows[BENCH_ASNS], asns_before[BENCH_ASNS];
-static struct live_asn cache_before[BENCH_ASNS];
-static struct capture_schedule schedule_before;
-static struct source_store store_before;
-static struct phase4_stats phase_before;
-static uint64_t counts_before[32], gaps_before[8], phase_gaps_before[5];
+static struct live_asn asn_rows[BENCH_ASNS], asns_before[BENCH_ASNS], cache_before[BENCH_ASNS];
 static char sink[65536], sink_before[65536];
 static size_t sink_length, sink_writes, asn_sorts, asn_comparisons, bpf_calls;
 static int (*asn_comparator)(const void *, const void *);
-static unsigned int tty_calls, ioctl_calls;
+static int terminal_size_initialized, resize_requested, live_stdin_tty;
 
-static int
-bench_clock_gettime(clockid_t id, struct timespec *ts)
+static int __attribute__((unused))
+cmp_source_desc(const void *a, const void *b)
 {
-	assert(id == CLOCK_MONOTONIC || id == CLOCK_REALTIME);
-	uint64_t ns = id == CLOCK_MONOTONIC ? BENCH_NOW : (uint64_t)BENCH_WALL * UINT64_C(1000000000);
-	ts->tv_sec = (time_t)(ns / UINT64_C(1000000000));
-	ts->tv_nsec = (long)(ns % UINT64_C(1000000000));
-	return 0;
+	const struct live_source *sa = a, *sb = b;
+	if (sa->packets < sb->packets) return 1;
+	if (sa->packets > sb->packets) return -1;
+	return strcmp(sa->text, sb->text);
 }
 
-static time_t
-bench_time(time_t *value)
+static int __attribute__((unused))
+cmp_asn_packets(const void *a, const void *b)
 {
-	if (value != NULL) *value = BENCH_WALL;
-	return BENCH_WALL;
+	const struct live_asn *aa = a, *bb = b;
+	if (aa->packets != bb->packets) return aa->packets > bb->packets ? -1 : 1;
+	return aa->asn > bb->asn ? 1 : aa->asn < bb->asn ? -1 : 0;
 }
 
-int
-bench_isatty(int fd)
-{
-	assert(fd == STDIN_FILENO || fd == STDOUT_FILENO);
-	tty_calls++;
-	return 1;
-}
-
-int
-bench_ioctl(int fd, unsigned long request, ...)
-{
-	va_list ap;
-	assert(fd == STDOUT_FILENO && request == TIOCGWINSZ);
-	ioctl_calls++;
-	va_start(ap, request);
-	struct winsize *ws = va_arg(ap, struct winsize *);
-	va_end(ap);
-	memset(ws, 0, sizeof(*ws));
-	ws->ws_col = (unsigned short)terminal_width;
-	ws->ws_row = (unsigned short)terminal_height;
-	return 0;
-}
-
-ssize_t
-bench_write(int fd, const void *data, size_t length)
-{
-	assert(fd == STDOUT_FILENO && length < sizeof(sink) - sink_length);
-	memcpy(sink + sink_length, data, length);
-	sink_length += length;
-	sink[sink_length] = '\0';
-	sink_writes++;
-	return (ssize_t)length;
-}
-
-int
-bench_pcap_stats(pcap_t *handle, struct pcap_stat *stats)
-{
-	/* A sentinel only, never dereferenced or passed to a real pcap function. */
-	assert(handle == (pcap_t *)&fixture);
-	bpf_calls++;
-	memset(stats, 0, sizeof(*stats));
-	stats->ps_recv = 1234567;
-	return 0;
-}
-
+void __real_qsort(void *, size_t, size_t, int (*)(const void *, const void *));
+void __wrap_qsort(void *, size_t, size_t, int (*)(const void *, const void *));
 static int
 bench_asn_compare(const void *a, const void *b)
 {
@@ -131,15 +46,13 @@ bench_asn_compare(const void *a, const void *b)
 	return asn_comparator(a, b);
 }
 
-static void
-bench_qsort(void *base, size_t count, size_t size, int (*compare)(const void *, const void *))
+void
+__wrap_qsort(void *rows, size_t count, size_t size, int (*compare)(const void *, const void *))
 {
-	if (compare == cmp_asn_desc) {
-		assert(count == BENCH_ASNS && size == sizeof(struct live_asn));
-		asn_sorts++;
-		asn_comparator = compare;
-		qsort(base, count, size, bench_asn_compare);
-	} else qsort(base, count, size, compare);
+	if (size == sizeof(struct live_asn) && count == BENCH_ASNS) {
+		asn_sorts++; asn_comparator = compare;
+		__real_qsort(rows, count, size, bench_asn_compare);
+	} else __real_qsort(rows, count, size, compare);
 }
 
 static uint64_t
@@ -149,24 +62,6 @@ timer_ns(void)
 	/* Outside the include macros: real time measures a deterministic UI clock. */
 	assert(clock_gettime(CLOCK_MONOTONIC, &ts) == 0);
 	return (uint64_t)ts.tv_sec * UINT64_C(1000000000) + (uint64_t)ts.tv_nsec;
-}
-
-static void
-count_snapshot(uint64_t out[32])
-{
-	const uint64_t values[] = {
-		packets_seen, packets_ntp, packets_accounted, packets_accounting_failed,
-		packets_ipv4, packets_ipv6, live_unknown, live_source_count,
-		live_tracked_packets, ntp_data, ntp_control, ntp_private, ntp_invalid,
-		ntp_truncated, ntp_requests, source_tracking_alloc_failures, asn_unknown,
-		asn_tracking_alloc_failures, packets_parse_rejected, packets_ignored,
-		parse_capture_truncated, live_interval_count, live_asn_count,
-		poll_queue_count, db_queue_count, db_jobs_dropped, db_packets_lost,
-		flush_successes, flush_failures, capture_dispatches, capture_full_batches,
-		capture_start_ns
-	};
-	_Static_assert(sizeof(values) == 32 * sizeof(uint64_t), "count snapshot size");
-	memcpy(out, values, sizeof(values));
 }
 
 static void
@@ -307,69 +202,18 @@ fixture_init(void)
 		fixture.country_stats[0].validation.outcomes[i] = outcomes[i];
 		asn_rows[0].validation.outcomes[i] = outcomes[i];
 	}
-	memcpy(live_mem, fixture.countries, sizeof(live_mem));
-	memcpy(live_country_stats, fixture.country_stats, sizeof(live_country_stats));
-	live_phase4 = fixture.phase4; live_polling = fixture.polling;
-	packets_seen = packets_ntp = fixture.phase4.seen;
-	packets_accounted = ntp_data = live_tracked_packets = fixture.requests;
-	packets_ipv4 = fixture.live_v4; packets_ipv6 = fixture.live_v6;
-	live_unknown = fixture.live_unknown; ntp_requests = fixture.mode3_requests;
-	ntp_control = 123; ntp_private = 77; ntp_invalid = 19; ntp_truncated = 11;
-	ntp_invalid_version = 9; ntp_invalid_mode = 10; ntp_short_header = 11;
-	memcpy(ntp_versions, fixture.phase4.header_versions, sizeof(ntp_versions));
-	memcpy(ntp_modes, fixture.phase4.header_modes, sizeof(ntp_modes));
-	memcpy(ntp_strata, fixture.phase4.data_strata, sizeof(ntp_strata));
-	live_source_store.count = BENCH_SOURCES; live_source_store.capacity = 2048;
-	live_source_store.blocks = BENCH_SOURCES / SOURCE_STORE_BLOCK;
-	live_source_store.index_bytes = 2048 * sizeof(void *);
-	live_asn_count = BENCH_ASNS; live_interval_count = fixture.intervals;
-	capture_start_ns = BENCH_START; capture_schedule.instant_qps = 12345.625;
-	capture_schedule.rate_time = BENCH_ASOF; capture_schedule.rate_total = fixture.requests;
-	capture_schedule.service_deadline = BENCH_NOW; capture_schedule.redraw_deadline = BENCH_NOW;
-	capture_io.selectable_fd = 7; capture_io.dlt = DLT_EN10MB; capture_io.filter_installed = 1;
-	capture_io.effective_buffer = DEFAULT_BPF_BUFFER; capture_io.wait_timeout_ms = 100;
-	capture_dispatches = 123456; capture_full_batches = 123;
-	capture_max_gap_ns = 62000000; capture_max_duration_ns = 3000000;
-	capture_batch_ms = 2; capture_lag_ms = 0.125; capture_max_lag_ms = 4.25;
-	analysis_last_completed = fixture.completed_at; analysis_last_ms = fixture.duration_ms;
-	analysis_highwater_ms = 7.25; analysis_age_highwater = 10;
-	db_last_flush_ms = 2; db_flush_highwater_ms = 7; flush_successes = 12;
-	published_analysis = &fixture; capture_io.handle = NULL;
-	assert(db == NULL && !mmdb_opened && !workers_stop);
-	fixture_before = fixture; schedule_before = capture_schedule;
-	store_before = live_source_store; phase_before = live_phase4;
+	fixture_before = fixture;
 	memcpy(sources_before, source_rows, sizeof(source_rows));
 	memcpy(asns_before, asn_rows, sizeof(asn_rows));
-	count_snapshot(counts_before); accounting_discrepancies(gaps_before);
-	phase4_discrepancies(phase_gaps_before);
-	for (int i = 0; i < 8; i++) assert(gaps_before[i] == 0);
-	for (int i = 0; i < 5; i++) assert(phase_gaps_before[i] == 0);
-	assert(association_evaluate(&fixture.polling, BENCH_START, BENCH_ASOF,
-	    BENCH_NOW, 0).status == ASSOCIATION_READY);
+	assert(association_evaluate(&fixture.polling, BENCH_START, BENCH_ASOF, BENCH_NOW, 0).status == ASSOCIATION_READY);
 }
 
 static void
 check_immutable(void)
 {
-	uint64_t counts[32], gaps[8], phase_gaps[5];
-	count_snapshot(counts); accounting_discrepancies(gaps); phase4_discrepancies(phase_gaps);
-	assert(memcmp(counts, counts_before, sizeof(counts)) == 0);
-	assert(memcmp(gaps, gaps_before, sizeof(gaps)) == 0);
-	assert(memcmp(phase_gaps, phase_gaps_before, sizeof(phase_gaps)) == 0);
 	assert(memcmp(&fixture, &fixture_before, sizeof(fixture)) == 0);
 	assert(memcmp(source_rows, sources_before, sizeof(source_rows)) == 0);
 	assert(memcmp(asn_rows, asns_before, sizeof(asn_rows)) == 0);
-	assert(memcmp(&capture_schedule, &schedule_before, sizeof(schedule_before)) == 0);
-	assert(memcmp(&live_source_store, &store_before, sizeof(store_before)) == 0);
-	assert(memcmp(&live_phase4, &phase_before, sizeof(phase_before)) == 0);
-	assert(memcmp(ntp_versions, fixture.phase4.header_versions, sizeof(ntp_versions)) == 0);
-	assert(memcmp(ntp_modes, fixture.phase4.header_modes, sizeof(ntp_modes)) == 0);
-	assert(memcmp(ntp_strata, fixture.phase4.data_strata, sizeof(ntp_strata)) == 0);
-	assert(memcmp(live_mem, fixture.countries, sizeof(live_mem)) == 0);
-	assert(memcmp(live_country_stats, fixture.country_stats, sizeof(live_country_stats)) == 0);
-	assert(memcmp(&live_polling, &fixture.polling, sizeof(live_polling)) == 0);
-	assert(db == NULL && !mmdb_opened && capture_io.handle == NULL);
-	assert(analysis_age_highwater == 10 && tty_calls == 0 && ioctl_calls == 0);
 }
 
 struct bench_view { int page, view; const char *name; };
@@ -387,35 +231,36 @@ static const struct bench_view views[] = {
 #endif
 };
 
+
 static void
 select_view(const struct bench_view *view)
 {
-	live_page = view->page;
-	country_view = traffic_rates_view = asn_view = ntp_view = 0;
-	population_bucket_view = population_poll_view = population_model_view = 0;
-	asn_sort_mode = ASN_SORT_SOURCES;
+	ui_context.page = view->page;
+	ui_context.country_view = ui_context.traffic_rates_view = ui_context.asn_view = ui_context.ntp_view = 0;
+	ui_context.population_bucket_view = ui_context.population_poll_view = ui_context.population_model_view = 0;
+	ui_context.sort_mode = ASN_SORT_SOURCES;
 	if (view->page == 1) {
-		traffic_rates_view = view->view == 1;
-		country_view = view->view == 2 ? 1 : view->view == 3 ? 2 : 0;
-	} else if (view->page == 2 && view->view <= 2) asn_view = view->view;
-	else if (view->page == 3 && view->view <= 3) ntp_view = view->view;
+		ui_context.traffic_rates_view = view->view == 1;
+		ui_context.country_view = view->view == 2 ? 1 : view->view == 3 ? 2 : 0;
+	} else if (view->page == 2 && view->view <= 2) ui_context.asn_view = view->view;
+	else if (view->page == 3 && view->view <= 3) ui_context.ntp_view = view->view;
 	else if (view->page == 5) {
-		population_bucket_view = view->view == 1;
-		population_poll_view = view->view == 2 ? 1 : view->view == 3 ? 2 : 0;
-		population_model_view = view->view == 4;
+		ui_context.population_bucket_view = view->view == 1;
+		ui_context.population_poll_view = view->view == 2 ? 1 : view->view == 3 ? 2 : 0;
+		ui_context.population_model_view = view->view == 4;
 	}
 #ifdef UI_PRESENTATION_H
-	traffic_detail_view = view->page == 1 && view->view >= 4 && view->view <= 6 ? view->view - 3 : 0;
-	asn_detail_visible = view->page == 2 && view->view == 3;
-	ntp_detail_visible = view->page == 3 && view->view == 4;
-	health_detail_visible = view->page == 4 && view->view == 1;
-	population_detail_visible = view->page == 5 && view->view == 5;
-	live_help_visible = view->view == 9;
-	traffic_detail_offset = asn_row_offset = asn_detail_scroll = 0;
-	ntp_row_offset = ntp_col_offset = health_row_offset = population_row_offset = 0;
+	ui_context.traffic_detail_view = view->page == 1 && view->view >= 4 && view->view <= 6 ? view->view - 3 : 0;
+	ui_context.asn_detail_visible = view->page == 2 && view->view == 3;
+	ui_context.ntp_detail_visible = view->page == 3 && view->view == 4;
+	ui_context.health_detail_visible = view->page == 4 && view->view == 1;
+	ui_context.population_detail_visible = view->page == 5 && view->view == 5;
+	ui_context.help_visible = view->view == 9;
+	ui_context.traffic_detail_offset = ui_context.asn_row_offset = ui_context.asn_detail_scroll = 0;
+	ui_context.ntp_row_offset = ui_context.ntp_col_offset = ui_context.health_row_offset = ui_context.population_row_offset = 0;
 	if (view->page == 2 && view->view >= 4 && view->view <= 7) {
 		static const enum asn_sort_mode sorts[] = {ASN_SORT_PACKETS, ASN_SORT_SHARE, ASN_SORT_ACTIVE5, ASN_SORT_PACKET_SOURCE};
-		asn_sort_mode = sorts[view->view - 4];
+		ui_context.sort_mode = sorts[view->view - 4];
 	}
 #endif
 }
@@ -431,7 +276,8 @@ visible_rows(size_t *max_columns)
 			assert(i + 1 < sink_length && sink[++i] == '[');
 			while (++i < sink_length && ((sink[i] >= '0' && sink[i] <= '9') || sink[i] == ';')) {}
 			/* Both measured modes are monochrome, so no SGR is permitted. */
-			assert(i < sink_length && (sink[i] == 'H' || sink[i] == 'J'));
+			assert(i < sink_length && (sink[i] == 'H' || sink[i] == 'J' ||
+			    (getenv("NTPGEO_UI_COLOR") != NULL && sink[i] == 'm')));
 		} else if (ch == '\n') {
 			if (columns > *max_columns) *max_columns = columns;
 			rows++; columns = 0;
@@ -439,7 +285,7 @@ visible_rows(size_t *max_columns)
 	}
 	assert(columns == 0 && rows > 0);
 #ifdef UI_PRESENTATION_H
-	assert(*max_columns <= (size_t)terminal_width && rows == (size_t)terminal_height - 1);
+	assert(*max_columns <= (size_t)test_view.environment.width && rows == (size_t)test_view.environment.height - 1);
 #endif
 	return rows;
 }
@@ -464,13 +310,74 @@ print_times(struct samples *samples)
 	    (double)samples->ns[p95] / 1000.0, (double)samples->ns[samples->count - 1] / 1000.0);
 }
 
+
+static void
+bench_render(void)
+{
+	struct live_frame frame = {0};
+	struct ui_view_input view = {0};
+	struct row rows[NCOUNTRY];
+	int count = 0;
+	for (int i = 0; i < NCOUNTRY; i++) if (fixture.countries[i].total != 0) {
+		rows[count] = (struct row){.count = fixture.countries[i].total,
+		    .sources = fixture.country_stats[i].sources, .requests_mode3 = fixture.country_stats[i].requests_mode3,
+		    .pct = (double)fixture.countries[i].total * 100.0 / (double)fixture.requests};
+		strlcpy(rows[count++].country, fixture.countries[i].code, CODELEN);
+	}
+	for (int i = 0; i < count; i++) for (int j = i + 1; j < count; j++)
+		if (rows[j].count > rows[i].count || (rows[j].count == rows[i].count && strcmp(rows[j].country, rows[i].country) < 0)) {
+			struct row swap = rows[i]; rows[i] = rows[j]; rows[j] = swap;
+		}
+	test_sync();
+	view.environment = test_view.environment;
+	view.environment.wall_now = BENCH_WALL; view.environment.monotonic_now = BENCH_NOW;
+	view.environment.capture_started = 1; view.environment.uptime = 3600;
+	view.environment.version = getenv("NTPGEO_UI_VERSION") != NULL ? getenv("NTPGEO_UI_VERSION") : VERSION;
+	view.analysis = &fixture; view.phase4 = &fixture.phase4;
+	view.asof_ns = BENCH_ASOF; view.start_ns = BENCH_START; view.sources_complete = 1;
+	view.traffic = (struct ui_traffic_view){.rows = rows, .nrows = count, .sources = source_rows,
+	    .nsources = BENCH_SOURCES, .total = fixture.requests, .requests = fixture.mode3_requests,
+	    .elapsed = 3600.0, .data_sample = 12345.625,
+	    .wide = output_mode != OUTPUT_PLAIN && test_view.environment.height >= 40 && test_view.environment.width >= 110,
+	    .diagnostics = {fixture.live_v4, fixture.live_v6, fixture.live_unknown, BENCH_SOURCES, 0, 0, 0, 0, 0, 0}};
+	if (ui_context.page == 2 && !ui_context.help_visible) {
+		uint64_t total; ui_context_prepare_networks(&ui_context, &fixture, &total);
+		view.networks = (struct ui_networks_view){ui_context.sort_cache, (int)ui_context.sort_cache_count, total, 0, 0};
+	}
+	view.health = (struct ui_health_view){.health = "WAITING/UNKNOWN", .ipv6 = "enabled",
+	    .filter = "udp dst 123", .wait_mode = "poll+timer", .dlt = 1, .wait_ms = 100,
+	    .uptime = 3600, .retained_sources = BENCH_SOURCES, .seen = fixture.phase4.seen,
+	    .recognized = fixture.phase4.recognized, .valid = fixture.requests + 200,
+	    .data = fixture.requests, .control = 123, .private_packets = 77, .invalid = 19, .truncated = 11,
+	    .requests = fixture.mode3_requests, .accounted = fixture.requests, .ipv6_data = fixture.live_v6,
+	    .flush_ms = 2, .duration_peak = 7, .commits_ok = 12, .blocks = BENCH_SOURCES / 32,
+	    .index_bytes = 2048 * sizeof(void *), .block_bytes = 24592, .node_bytes = 768, .record_bytes = 744,
+	    .dispatches = 123456, .full_batches = 123, .gap_max_ns = 62000000,
+	    .batch_ms = 2, .duration_max_ns = 3000000, .buffer_req = 16777216, .buffer_eff = 16777216,
+	    .lag_ms = 0.125, .lag_peak_ms = 4.25, .analysis_available = 1, .analysis_age = 1,
+	    .analysis_ms = 2.75, .analysis_peak_ms = 7.25, .analysis_age_peak_s = 10,
+	    .protocol_reasons = {9, 10, 0, 11, 0, 0}};
+	struct ui_view_input before = view;
+	struct ui_render_context ctx = {&frame, &ui_context, &view};
+	assert(ui_page_dispatch(&ctx) == 0); live_frame_finish(&ctx, &frame);
+	assert(!frame.failed && ctx.frame == &frame && frame.length < sizeof(sink));
+	assert(memcmp(&view, &before, sizeof(view)) == 0);
+	memcpy(sink, frame.data, frame.length); sink_length = frame.length; sink[sink_length] = '\0';
+	sink_writes = 1; free(frame.data);
+}
+
 int
 main(int argc, char **argv)
 {
-	static const int sizes[][2] = {{80,24}, {100,30}, {120,40}, {160,45}, {200,60}};
+	static const int sizes[][2] = {{80,24}, {100,30}, {120,40}, {160,45}, {200,60}, {237,62}, {40,24}};
 	int self_test = 0, extended = 0;
 	unsigned long preview[3] = {0};
 	size_t iterations = 0, rendered = 0;
+	FILE *byte_fixture = NULL;
+	if (getenv("NTPGEO_UI_BYTES") != NULL) {
+		byte_fixture = fopen(getenv("NTPGEO_UI_BYTES"), "wb");
+		assert(byte_fixture != NULL);
+	}
 	for (int i = 1; i < argc; i++) {
 		if (strcmp(argv[i], "--self-test") == 0) self_test = extended = 1;
 		else if (strcmp(argv[i], "--extended") == 0) extended = 1;
@@ -502,16 +409,17 @@ main(int argc, char **argv)
 	}
 	assert(setenv("TZ", "UTC", 1) == 0 && setenv("TERM", "xterm", 1) == 0);
 	assert(setenv("NO_COLOR", "1", 1) == 0); tzset();
-	fixture_init();
+	if (getenv("NTPGEO_UI_COLOR") != NULL) assert(unsetenv("NO_COLOR") == 0);
+	test_fixture_init(); fixture_init();
 	if (preview[0] != 0) {
 		struct bench_view view = {(int)preview[0], 0, "preview"};
 		select_view(&view);
 		output_mode = OUTPUT_PLAIN;
 		live_stdout_tty = 1; live_stdin_tty = 0;
-		terminal_width = (int)preview[1]; terminal_height = (int)preview[2];
+		test_view.environment.width = (int)preview[1]; test_view.environment.height = (int)preview[2];
 		terminal_size_initialized = 1; resize_requested = 0;
 		sink_length = sink_writes = asn_sorts = asn_comparisons = bpf_calls = 0;
-		print_live_countries();
+		bench_render();
 		check_immutable();
 		return fwrite(sink, 1, sink_length, stdout) == sink_length ? 0 : 1;
 	}
@@ -523,7 +431,7 @@ main(int argc, char **argv)
 		printf("# Fixture data=%llu mode3=%llu intervals=%llu start_ns=%llu asof_ns=%llu QPS=%.3f model=ready\n",
 		    (unsigned long long)fixture.requests, (unsigned long long)fixture.mode3_requests,
 		    (unsigned long long)fixture.intervals, (unsigned long long)fixture.start_ns,
-		    (unsigned long long)fixture.asof_ns, capture_schedule.instant_qps);
+		    (unsigned long long)fixture.asof_ns, 12345.625);
 		puts("# ASN comparison-counter trampoline is identical in both builds; validation is outside timing");
 		puts("# p95 is nearest-rank; small per-case samples are deliberately bounded, not a tail certification");
 		puts("variant,page,view,mode,width,height,samples,mean_us,p95_us,max_us,output_bytes,visible_lines,max_columns,asn_sorts,asn_comparisons,bpf_stats_calls");
@@ -535,33 +443,38 @@ main(int argc, char **argv)
 		select_view(&views[v]);
 		output_mode = mode == 0 ? OUTPUT_PLAIN : OUTPUT_AUTO;
 		live_stdout_tty = 1; live_stdin_tty = 0;
-		terminal_width = sizes[d][0]; terminal_height = sizes[d][1];
+		test_view.environment.width = sizes[d][0]; test_view.environment.height = sizes[d][1];
 		terminal_size_initialized = 1; resize_requested = 0;
 #ifdef UI_PRESENTATION_H
-		live_monochrome = 0;
+		ui_context.monochrome = 0;
 #endif
 		for (size_t i = 0; i < iterations; i++) {
-			int same_cache = i != 0 && cached_asn_count == BENCH_ASNS;
-			if (same_cache) memcpy(cache_before, cached_asns, sizeof(cache_before));
+			int same_cache = i != 0 && ui_context.sort_cache_count == BENCH_ASNS;
+			if (same_cache) memcpy(cache_before, ui_context.sort_cache, sizeof(cache_before));
 			sink_length = sink_writes = asn_sorts = asn_comparisons = bpf_calls = 0;
 			uint64_t start = timer_ns();
-			print_live_countries();
+			bench_render();
 			uint64_t duration = timer_ns() - start;
 			assert(rendered++ < BENCH_FRAMES && sink_writes == 1 && sink_length != 0);
+			if (byte_fixture != NULL) {
+				uint64_t length = sink_length;
+				assert(fwrite(&length, sizeof(length), 1, byte_fixture) == 1);
+				assert(fwrite(sink, 1, sink_length, byte_fixture) == sink_length);
+			}
 			size_t max_columns, rows = visible_rows(&max_columns);
 			if (mode == 0) assert(strchr(sink, '\033') == NULL);
 			else assert(strncmp(sink, "\033[2J\033[H", 7) == 0);
 			int asn_render = views[v].page == 2 && views[v].view != 9;
 			assert(asn_sorts == (size_t)asn_render);
 			if (asn_render) {
-				assert(asn_comparisons >= BENCH_ASNS && cached_asn_count == BENCH_ASNS);
+				assert(asn_comparisons >= BENCH_ASNS && ui_context.sort_cache_count == BENCH_ASNS);
 				for (size_t j = 0; j < BENCH_ASNS; j++) {
-					size_t original = (size_t)(cached_asns[j].asn - 64512) * 973 % BENCH_ASNS;
-					assert(memcmp(&cached_asns[j], &asn_rows[original], sizeof(asn_rows[0])) == 0);
-					if (j != 0) assert(cmp_asn_desc(&cached_asns[j - 1], &cached_asns[j]) <= 0);
+					size_t original = (size_t)(ui_context.sort_cache[j].asn - 64512) * 973 % BENCH_ASNS;
+					assert(memcmp(&ui_context.sort_cache[j], &asn_rows[original], sizeof(asn_rows[0])) == 0);
+					if (j != 0) assert(ui_asn_compare(ui_context.sort_mode, &ui_context.sort_cache[j - 1], &ui_context.sort_cache[j]) <= 0);
 				}
 			}
-			if (same_cache) assert(memcmp(cache_before, cached_asns, sizeof(cache_before)) == 0);
+			if (same_cache) assert(memcmp(cache_before, ui_context.sort_cache, sizeof(cache_before)) == 0);
 			assert(bpf_calls == 0);
 			check_immutable();
 			if (i != 0) {
@@ -580,7 +493,7 @@ main(int argc, char **argv)
 		}
 		if (!self_test) {
 			printf("%s,%d,%s,%s,%d,%d,%zu,", BENCH_VARIANT, views[v].page, views[v].name,
-			    mode == 0 ? "plain" : "ansi-no-color", terminal_width, terminal_height, samples.count);
+			    mode == 0 ? "plain" : "ansi-no-color", test_view.environment.width, test_view.environment.height, samples.count);
 			print_times(&samples);
 			printf(",%zu,%zu,%zu,%zu,%zu,%zu\n", bytes, lines, columns, sorts, comparisons, stats);
 		}
@@ -596,7 +509,8 @@ main(int argc, char **argv)
 	    BENCH_VARIANT, self_test ? "self-test passed" : "benchmark passed", rendered);
 	/* Do not call application cleanup: the source-store fields are telemetry,
 	 * not allocated records. Only the real renderer's owned ASN cache is freed. */
-	published_analysis = NULL; capture_io.handle = NULL; cached_sources = NULL;
-	free(cached_asns); cached_asns = NULL;
+	
+	free(ui_context.sort_cache); ui_context.sort_cache = NULL;
+	if (byte_fixture != NULL) assert(fclose(byte_fixture) == 0);
 	return 0;
 }

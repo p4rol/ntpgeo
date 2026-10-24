@@ -1,0 +1,138 @@
+#include "../ui_render.h"
+
+#include <assert.h>
+
+void *__real_malloc(size_t);
+void *__real_realloc(void *, size_t);
+void __real_free(void *);
+void *__wrap_malloc(size_t);
+void *__wrap_realloc(void *, size_t);
+void __wrap_free(void *);
+
+static size_t calls, fail_at, outstanding;
+static void *owned[4096];
+
+static size_t
+slot(void *pointer)
+{
+	for (size_t i = 0; i < sizeof(owned) / sizeof(owned[0]); i++)
+		if (owned[i] == pointer) return i;
+	abort();
+}
+
+static int
+fail(void)
+{
+	calls++;
+	return fail_at != 0 && calls == fail_at;
+}
+
+void *
+__wrap_malloc(size_t size)
+{
+	if (fail()) return NULL;
+	void *result = __real_malloc(size);
+	if (result != NULL) { owned[slot(NULL)] = result; outstanding++; }
+	return result;
+}
+
+void *
+__wrap_realloc(void *pointer, size_t size)
+{
+	if (fail()) return NULL;
+	size_t index = slot(pointer);
+	void *result = __real_realloc(pointer, size);
+	if (result != NULL) {
+		if (pointer == NULL) outstanding++;
+		owned[index] = result;
+	}
+	return result;
+}
+
+void
+__wrap_free(void *pointer)
+{
+	if (pointer != NULL) { owned[slot(pointer)] = NULL; assert(outstanding != 0); outstanding--; }
+	__real_free(pointer);
+}
+
+static size_t
+attempt(const struct ui_context *initial, const struct ui_view_input *view, size_t failure)
+{
+	struct ui_context ui = *initial;
+	struct live_frame frame = {0};
+	struct ui_render_context ctx = {&frame, &ui, view};
+	struct ui_view_input before = *view;
+	calls = 0; fail_at = failure;
+	int rc = ui_page_dispatch(&ctx);
+	live_frame_finish(&ctx, &frame);
+	size_t count = calls;
+	fail_at = 0;
+	assert(ctx.frame == &frame);
+	assert(memcmp(view, &before, sizeof(before)) == 0);
+	if (failure == 0) assert(rc == 0 && !frame.failed && frame.data != NULL);
+	else assert(frame.failed && count >= failure);
+	free(frame.data);
+	assert(outstanding == 0);
+	return count;
+}
+
+int
+main(void)
+{
+	struct analysis_result snapshot = {0}, before;
+	struct live_asn asn = {.asn = 1, .packets = 10, .sources = 1};
+	struct live_source source = {.packets = 10, .asn = 1};
+	struct row country = {.country = "US", .count = 10, .sources = 1, .pct = 100};
+	struct ui_view_input view = {0};
+	strlcpy(source.text, "192.0.2.1", sizeof(source.text));
+	snapshot.start_ns = 1000000000; snapshot.asof_ns = 3601000000000;
+	snapshot.sources = &source; snapshot.source_count = snapshot.source_total = 1;
+	snapshot.asns = &asn; snapshot.asn_count = snapshot.asn_total = 1;
+	snapshot.requests = snapshot.countries[0].total = 10;
+	strlcpy(snapshot.countries[0].code, "US", CODELEN);
+	snapshot.country_stats[0].versions.packets[4] = 10;
+	snapshot.country_stats[0].validation.outcomes[0] = 10;
+	view.environment = (struct ui_environment){.width = 237, .height = 62,
+	    .version = "test", .colors = 1, .terminal_controls = 1, .monotonic_now = snapshot.asof_ns};
+	view.analysis = &snapshot; view.phase4 = &snapshot.phase4; view.sources_complete = 1;
+	view.traffic = (struct ui_traffic_view){.rows = &country, .nrows = 1,
+	    .sources = &source, .nsources = 1, .total = 10, .requests = 1, .wide = 1};
+	view.networks = (struct ui_networks_view){&asn, 1, 10, 0, 0};
+	view.health = (struct ui_health_view){.health = "OK", .ipv6 = "enabled",
+	    .filter = "udp dst 123", .wait_mode = "poll+timer", .block_bytes = 24592};
+	before = snapshot;
+	size_t injected = 0;
+	for (int page = 1; page <= 5; page++) for (int variant = 0; variant < 7; variant++) {
+		struct ui_context ui; ui_context_init(&ui); ui.page = page;
+		if (page == 1) {
+			ui.traffic_detail_view = variant <= 3 ? variant : 0;
+			ui.traffic_rates_view = variant == 4;
+			ui.country_view = variant >= 5 ? variant - 4 : 0;
+		} else if (page == 2) { ui.asn_view = variant % 3; ui.asn_detail_visible = variant == 3; }
+		else if (page == 3) { ui.ntp_view = variant % 4; ui.ntp_detail_visible = variant >= 4; }
+		else if (page == 4) ui.health_detail_visible = variant % 2;
+		else {
+			ui.population_bucket_view = variant == 1;
+			ui.population_poll_view = variant == 2 ? 1 : variant == 3 ? 2 : 0;
+			ui.population_model_view = variant == 4;
+			ui.population_detail_visible = variant >= 5;
+		}
+		if (variant == 6) ui.help_visible = 1;
+		size_t allocations = attempt(&ui, &view, 0);
+		for (size_t i = 1; i <= allocations; i++) { attempt(&ui, &view, i); injected++; }
+	}
+	assert(memcmp(&snapshot, &before, sizeof(snapshot)) == 0);
+	struct ui_context cache; ui_context_init(&cache);
+	uint64_t total;
+	calls = 0; fail_at = 1;
+	ui_context_prepare_networks(&cache, &snapshot, &total);
+	fail_at = 0;
+	assert(cache.sort_cache_count == 0 && cache.sort_cache == NULL && total == 10);
+	ui_context_prepare_networks(&cache, &snapshot, &total);
+	assert(cache.sort_cache_count == 1 && cache.sort_cache[0].asn == 1);
+	ui_context_destroy(&cache);
+	assert(outstanding == 0);
+	printf("UI allocation failure propagation passed: %zu injected positions, no leaks\n", injected);
+	return 0;
+}

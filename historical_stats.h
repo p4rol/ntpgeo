@@ -89,6 +89,29 @@ struct history_countries_result {
 	size_t row_count;
 };
 
+#define HISTORY_LEGACY_PACKET_BUCKETS 9
+#define HISTORY_LEGACY_LIFETIME_BUCKETS 8
+/* A half-open 72-hour minute window can intersect 73 UTC hours. */
+#define HISTORY_LEGACY_HOURS 73
+
+struct history_legacy_hour {
+	uint64_t hour;
+	uint64_t active, new_sources, preexisting, absent_now, cumulative;
+};
+
+/* Untyped packet evidence only: no mode-3, polling, or device inference. */
+struct history_legacy_population_result {
+	uint64_t start, end, sources, packets;
+	uint64_t packet_sources[HISTORY_LEGACY_PACKET_BUCKETS];
+	uint64_t bucket_packets[HISTORY_LEGACY_PACKET_BUCKETS];
+	/* The last lifetime counter overlaps the seven duration buckets. */
+	uint64_t lifetime[HISTORY_LEGACY_LIFETIME_BUCKETS];
+	uint64_t top_packets[4]; /* 10, 100, 1000, 10000 sources. */
+	struct history_legacy_hour hours[HISTORY_LEGACY_HOURS];
+	size_t hour_count;
+	int has_data, session_supported;
+};
+
 static inline unsigned int
 history_window_minutes(const char *window)
 {

@@ -15,12 +15,7 @@
 #define NCOUNTRY 256
 #endif
 
-struct row {
-	char country[CODELEN];
-	uint64_t count;
-	uint64_t sources, requests_mode3;
-	double pct;
-};
+#include "ui_row.h"
 
 struct history_query {
 	sqlite3 *database;
@@ -65,8 +60,6 @@ int history_query_stats(struct history_query *, uint64_t start_minute,
 int history_query_rows(struct history_query *, int, struct row *, size_t,
     size_t *, uint64_t *);
 int history_query_latest_minute(struct history_query *, uint64_t *);
-int history_query_legacy_prepare(struct history_query *, int, const char *, int, int,
-    uint64_t *, uint64_t *, uint64_t *, uint64_t *);
 int history_query_rate(struct history_query *, int, struct history_rate_result *);
 int history_query_country(struct history_query *, const char *,
     struct history_country_result *);
@@ -78,5 +71,7 @@ int history_query_source_population(struct history_query *, uint64_t, uint64_t,
 int history_query_source_coverage(struct history_query *, uint64_t, uint64_t,
     const char *);
 void history_query_rank_free(struct history_rank_result *);
+int history_query_legacy_population(struct history_query *, int, const char *,
+    int, int, const char *, struct history_legacy_population_result *);
 
 #endif

@@ -531,7 +531,6 @@ take_snapshot(const struct reference *ref, const char *label, int drained)
 	atomic_store(&clock_runs, 0);
 	pthread_mutex_lock(&analysis_lock);
 	analysis_result_free(published_analysis); published_analysis = NULL;
-	cached_sources = NULL; cached_source_count = 0; cached_source_capacity = 0;
 	pthread_mutex_unlock(&analysis_lock);
 }
 

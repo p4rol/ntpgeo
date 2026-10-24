@@ -401,11 +401,11 @@ main(void)
 	    "symmetric-passive", "client", "server", "broadcast", "control", "private"};
 	strlcpy(asn_mode, "off", sizeof(asn_mode));
 	mem_minute = now_minute();
-	for (int i = 0; i < 8; i++) assert(strcmp(ntp_mode_labels[i], expected[i]) == 0);
-	assert(strcmp(ntp_stratum_label(0), "unspecified/KoD") == 0);
-	assert(strcmp(ntp_stratum_label(1), "primary") == 0);
-	assert(strcmp(ntp_stratum_label(2), "secondary") == 0);
-	assert(strcmp(ntp_stratum_label(16), "unsynchronized") == 0);
+	for (int i = 0; i < 8; i++) assert(strcmp(ui_protocol_mode_label(i), expected[i]) == 0);
+	assert(strcmp(ui_protocol_stratum_label(0), "unspecified/KoD") == 0);
+	assert(strcmp(ui_protocol_stratum_label(1), "primary") == 0);
+	assert(strcmp(ui_protocol_stratum_label(2), "secondary") == 0);
+	assert(strcmp(ui_protocol_stratum_label(16), "unsynchronized") == 0);
 	assert(counter_gap(7, 10) == 3 && counter_gap(10, 7) == 3);
 	capture_start_ns = monotonic_ns() - 2000000000ULL;
 	assert(capture_uptime() >= 2.0 && capture_uptime() < 3.0);

@@ -1,0 +1,67 @@
+#ifndef NTPGEO_UI_TEST_FIXTURE_H
+#define NTPGEO_UI_TEST_FIXTURE_H
+
+#include <assert.h>
+#include <errno.h>
+#include <limits.h>
+#include "../ui_render.h"
+#include "../capture_schedule.h"
+
+#define VERSION "0.24.0"
+enum output_mode { OUTPUT_AUTO, OUTPUT_FULL, OUTPUT_COMPACT, OUTPUT_PLAIN };
+static enum output_mode output_mode;
+static int live_stdout_tty;
+static struct ui_context ui_context;
+static struct ui_view_input test_view;
+static struct capture_schedule capture_schedule __attribute__((unused));
+static struct ui_render_context test_render __attribute__((unused)) = {NULL, &ui_context, &test_view};
+
+_Static_assert(sizeof(struct live_source) == 744, "source footprint changed");
+_Static_assert(sizeof(struct live_asn) == 296, "ASN footprint changed");
+_Static_assert(sizeof(struct phase4_stats) == 2704, "protocol footprint changed");
+_Static_assert(sizeof(struct analysis_result) == 47632, "snapshot footprint changed");
+
+static inline void
+test_fixture_init(void)
+{
+	ui_context_init(&ui_context);
+	ui_view_input_init(&test_view);
+	test_view.environment = (struct ui_environment){.width = 80, .height = 24,
+	    .version = VERSION, .monotonic_now = 1000000000ULL};
+}
+
+static inline void
+test_sync(void)
+{
+	test_view.environment.terminal_controls = ui_presentation_terminal(live_stdout_tty,
+	    output_mode == OUTPUT_PLAIN, getenv("TERM"));
+	test_view.environment.colors = ui_presentation_color(live_stdout_tty,
+	    output_mode == OUTPUT_PLAIN, getenv("TERM"), getenv("NO_COLOR"), ui_context.monochrome);
+}
+
+static inline void
+test_networks(struct ui_render_context *ctx, const struct analysis_result *snapshot,
+    uint64_t total, uint64_t unknown, uint64_t failures)
+{
+	struct ui_view_input view = *ctx->view;
+	view.analysis = snapshot;
+	view.networks = (struct ui_networks_view){ctx->ui->sort_cache,
+	    (int)ctx->ui->sort_cache_count, total, unknown, failures};
+	struct ui_render_context child = {ctx->frame, ctx->ui, &view};
+	render_page2(&child, snapshot, total, unknown, failures);
+	ctx->frame = child.frame;
+}
+
+static inline void
+test_networks_alternate(struct ui_render_context *ctx, const struct analysis_result *snapshot)
+{
+	struct ui_view_input view = *ctx->view;
+	view.analysis = snapshot;
+	view.networks = (struct ui_networks_view){.rows = ctx->ui->sort_cache,
+	    .count = (int)ctx->ui->sort_cache_count};
+	struct ui_render_context child = {ctx->frame, ctx->ui, &view};
+	page2_alternate(&child, snapshot);
+	ctx->frame = child.frame;
+}
+
+#endif

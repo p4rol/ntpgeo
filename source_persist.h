@@ -1,21 +1,7 @@
 #ifndef NTPGEO_SOURCE_PERSIST_H
 #define NTPGEO_SOURCE_PERSIST_H
 
-/* Owned by a persistence job; contains no live-store indexes or poll queue state. */
-struct source_persist_row {
-	int family;
-	struct in_addr addr4;
-	struct in6_addr addr6;
-	char country[CODELEN];
-	uint32_t asn;
-	uint64_t minute, minute_packets, minute_client_requests;
-	double minute_first_seen, minute_last_seen, minute_client_first, minute_client_last;
-	uint64_t interval_count;
-	double interval_sum, interval_min, interval_max;
-	uint64_t interval_hist[HIST_BINS];
-	unsigned int minute_version_mask, poll_flags;
-	double minute_first_interval_prev, minute_first_interval;
-};
+#include "source_persist_types.h"
 
 static inline void
 source_persist_project(struct source_persist_row *row, const struct live_source *src)

@@ -1,148 +1,6 @@
 #include <assert.h>
+#include "ui_test_fixture.h"
 
-/* Only UI compositions/input/transport helpers run. No statistics acquisition,
- * capture, database, source-store service, or worker is invoked by this fixture.
- */
-#define main ntpgeo_application_main
-#define read ui_test_read
-#define write ui_test_write
-#define fcntl ui_test_fcntl
-#define tcgetattr ui_test_tcgetattr
-#define tcsetattr ui_test_tcsetattr
-#define clock_gettime ui_test_clock_gettime
-#define poll ui_test_poll
-#include "../ntpgeo.c"
-#undef poll
-#undef clock_gettime
-#undef tcsetattr
-#undef tcgetattr
-#undef fcntl
-#undef write
-#undef read
-#undef main
-
-_Static_assert(sizeof(struct live_source) == 744, "source footprint changed");
-_Static_assert(sizeof(struct live_asn) == 296, "ASN footprint changed");
-_Static_assert(sizeof(struct phase4_stats) == 2704, "protocol footprint changed");
-_Static_assert(sizeof(struct analysis_result) == 47632, "snapshot footprint changed");
-
-static unsigned char input[12000];
-static size_t input_length, input_position, read_chunk = sizeof(input);
-static uint64_t clock_ns = 1000000000ULL;
-static struct termios original_termios, current_termios;
-static int fd_flags, stdout_fd_flags, getfl_failure, setfl_failure, getterm_failure, setterm_failure;
-static unsigned int getfl_calls, setfl_calls, getterm_calls, setterm_calls;
-static char output[65536];
-static size_t output_length, write_chunk = sizeof(output);
-static int write_interrupt;
-static size_t write_allowance = SIZE_MAX;
-static int write_failure, write_zero;
-static short poll_output_events, poll_capture_events;
-static int poll_interrupt, poll_stdout_seen, poll_timeout_seen;
-
-int
-ui_test_poll(struct pollfd *descriptors, nfds_t count, int timeout)
-{
-	int ready = 0;
-	poll_stdout_seen = 0; poll_timeout_seen = timeout;
-	for (nfds_t i = 0; i < count; i++) {
-		if (descriptors[i].fd == STDOUT_FILENO) {
-			assert(descriptors[i].events == POLLOUT);
-			poll_stdout_seen++;
-			descriptors[i].revents = poll_output_events;
-		} else {
-			assert(descriptors[i].fd == capture_io.selectable_fd);
-			descriptors[i].revents = poll_capture_events;
-		}
-		if (descriptors[i].revents != 0) ready++;
-	}
-	if (poll_interrupt) { poll_interrupt = 0; errno = EINTR; return -1; }
-	return ready;
-}
-
-int
-ui_test_clock_gettime(clockid_t id, struct timespec *ts)
-{
-	assert(id == CLOCK_MONOTONIC);
-	ts->tv_sec = (time_t)(clock_ns / 1000000000ULL);
-	ts->tv_nsec = (long)(clock_ns % 1000000000ULL);
-	return 0;
-}
-
-ssize_t
-ui_test_read(int fd, void *buffer, size_t size)
-{
-	size_t length = input_length - input_position;
-	assert(fd == STDIN_FILENO || fd == STDOUT_FILENO);
-	if (length == 0) { errno = EAGAIN; return -1; }
-	if (length > size) length = size;
-	if (length > read_chunk) length = read_chunk;
-	memcpy(buffer, input + input_position, length);
-	input_position += length;
-	return (ssize_t)length;
-}
-
-ssize_t
-ui_test_write(int fd, const void *buffer, size_t size)
-{
-	assert(fd == STDOUT_FILENO);
-	if (write_interrupt) { write_interrupt = 0; errno = EINTR; return -1; }
-	if (write_failure) { errno = EPIPE; return -1; }
-	if (write_zero) return 0;
-	if (write_allowance == 0) { errno = EAGAIN; return -1; }
-	if (size > write_chunk) size = write_chunk;
-	if (size > write_allowance) size = write_allowance;
-	assert(size < sizeof(output) - output_length);
-	memcpy(output + output_length, buffer, size);
-	output_length += size;
-	write_allowance -= size;
-	output[output_length] = '\0';
-	return (ssize_t)size;
-}
-
-int
-ui_test_fcntl(int fd, int command, ...)
-{
-	va_list ap;
-	assert(fd == STDIN_FILENO || fd == STDOUT_FILENO);
-	if (command == F_GETFL) {
-		getfl_calls++;
-		if (getfl_failure) { errno = EIO; return -1; }
-		return fd == STDIN_FILENO ? fd_flags : stdout_fd_flags;
-	}
-	assert(command == F_SETFL);
-	setfl_calls++;
-	if (setfl_failure) { setfl_failure--; errno = EIO; return -1; }
-	va_start(ap, command);
-	if (fd == STDIN_FILENO) fd_flags = va_arg(ap, int);
-	else stdout_fd_flags = va_arg(ap, int);
-	va_end(ap);
-	return 0;
-}
-
-int
-ui_test_tcgetattr(int fd, struct termios *attributes)
-{
-	assert(fd == STDIN_FILENO);
-	getterm_calls++;
-	if (getterm_failure) { errno = EIO; return -1; }
-	*attributes = current_termios;
-	return 0;
-}
-
-int
-ui_test_tcsetattr(int fd, int action, const struct termios *attributes)
-{
-	assert(fd == STDIN_FILENO && action == TCSAFLUSH);
-	setterm_calls++;
-	if (setterm_failure) { setterm_failure--; errno = EIO; return -1; }
-	current_termios = *attributes;
-	return 0;
-}
-
-/* Decode only the emitted trusted vocabulary, not arbitrary terminal escapes.
- * All SGR must close before newline; visible bytes/cells are checked separately.
- */
 static int
 decode_frame(char *plain, size_t size, const char *styled, int width)
 {
@@ -186,7 +44,7 @@ decode_frame(char *plain, size_t size, const char *styled, int width)
 static void
 test_chrome(void)
 {
-	static const int dimensions[][2] = {{80,24}, {100,30}, {120,40}, {160,45}, {200,60}};
+	static const int dimensions[][2] = {{80,24}, {100,30}, {120,40}, {160,45}, {200,60}, {237,62}};
 	static const char *const names[] = {"Traffic", "Networks", "Protocol", "Health", "Population"};
 	struct analysis_result snapshot = {0}, before;
 	struct live_source source = {0}, source_before;
@@ -199,24 +57,24 @@ test_chrome(void)
 	strlcpy(asn.org, "Org\033]0;bad\a\303\251", sizeof(asn.org));
 	strlcpy(source.asn_org, asn.org, sizeof(source.asn_org));
 	before = snapshot; source_before = source; asn_before = asn;
-	published_analysis = &snapshot;
+	
 	capture_schedule.instant_qps = 123.75;
 	schedule_before = capture_schedule;
 	assert(setenv("TERM", "xterm-256color", 1) == 0);
 	assert(unsetenv("NO_COLOR") == 0);
-	live_stdout_tty = 1; output_mode = OUTPUT_AUTO; live_monochrome = live_help_visible = 0;
+	live_stdout_tty = 1; output_mode = OUTPUT_AUTO; ui_context.monochrome = ui_context.help_visible = 0;
 	for (size_t d = 0; d < sizeof(dimensions) / sizeof(dimensions[0]); d++) {
-		terminal_width = dimensions[d][0]; terminal_height = dimensions[d][1];
+		test_view.environment.width = dimensions[d][0]; test_view.environment.height = dimensions[d][1];
 		for (int page = 1; page <= 5; page++) {
 			struct live_frame frame = {0};
-			live_page = page; active_live_frame = &frame;
-			live_page_header(names[page - 1], 0, 90061, 1);
-			live_frame_printf("Organization: %s\n", asn.org);
-			live_frame_printf("Embedded\nnewline\r\t\233 and \033[31m style\n");
-			for (int row = 0; row < 100; row++) live_frame_printf("Fixture body row %d\n", row);
-			live_frame_finish(&frame); active_live_frame = NULL;
+			ui_context.page = page; test_render.frame = &frame; test_sync();
+			live_page_header(&test_render, names[page - 1], 0, 90061, 1);
+			live_frame_printf(&test_render, "Organization: %s\n", asn.org);
+			live_frame_printf(&test_render, "Embedded\nnewline\r\t\233 and \033[31m style\n");
+			for (int row = 0; row < 100; row++) live_frame_printf(&test_render, "Fixture body row %d\n", row);
+			live_frame_finish(&test_render, &frame); test_render.frame = NULL;
 			assert(!frame.failed && frame.data != NULL);
-			assert(decode_frame(plain, sizeof(plain), frame.data, terminal_width) == terminal_height - 1);
+			assert(decode_frame(plain, sizeof(plain), frame.data, test_view.environment.width) == test_view.environment.height - 1);
 			assert(strstr(plain, "ntpgeo " VERSION " | local ") == plain);
 			assert(strstr(plain, "runtime 25:01:01\n") != NULL);
 			assert(strstr(plain, "Organization: Org?]0;bad???\n") != NULL);
@@ -227,28 +85,6 @@ test_chrome(void)
 			assert(strstr(frame.data, "\033[1;36m") != NULL);
 			assert(strstr(frame.data, "\033]") == NULL);
 			assert(strstr(frame.data, "\033[31m") == NULL);
-			output_length = 0; write_chunk = 7; write_interrupt = 1;
-			assert(live_frame_write(&frame) == 0);
-			struct pollfd descriptor;
-			while (live_output_pollfd(&descriptor)) {
-				assert(descriptor.fd == STDOUT_FILENO && descriptor.events == POLLOUT);
-				assert(live_output_dispatch(POLLOUT) >= 0);
-			}
-			assert(output_length == frame.length && memcmp(output, frame.data, frame.length) == 0);
-			if (page <= 2) for (int tick = 0; tick < 20; tick++) {
-				output_length = 0; write_chunk = sizeof(output);
-				write_allowance = frame.length / 2;
-				assert(live_frame_write(&frame) == 0);
-				assert(output_length > 0 && output_length < frame.length);
-				assert(live_output_pollfd(&descriptor));
-				assert(live_output_dispatch(0) == 0);
-				assert(output_length == frame.length / 2);
-				write_allowance = SIZE_MAX;
-				/* POLLOUT completes the current frame without another render. */
-				assert(live_output_dispatch(POLLOUT) == 0);
-				assert(!live_output_pollfd(&descriptor));
-				assert(output_length == frame.length && memcmp(output, frame.data, frame.length) == 0);
-			}
 			free(frame.data);
 		}
 	}
@@ -256,101 +92,25 @@ test_chrome(void)
 	assert(memcmp(&source, &source_before, sizeof(source)) == 0);
 	assert(memcmp(&asn, &asn_before, sizeof(asn)) == 0);
 	assert(memcmp(&capture_schedule, &schedule_before, sizeof(capture_schedule)) == 0);
-	published_analysis = NULL;
-}
-
-static void
-test_output_disconnect(void)
-{
-	struct live_frame frame = {.data = "test", .length = 4};
-	struct pollfd descriptor;
-	static const short events[] = {POLLERR, POLLHUP, POLLNVAL};
-	diagnostic_init(&diagnostic_events);
-	for (size_t i = 0; i < 5; i++) {
-		ui_output_destroy(&live_output); ui_output_init(&live_output);
-		live_output_disabled = 0;
-		assert(ui_output_submit(&live_output, frame.data, frame.length) == 0);
-		if (i >= 3) { write_failure = i == 3; write_zero = i == 4; }
-		assert(live_output_dispatch((short)(i < 3 ? events[i] : POLLOUT)) == -1);
-		assert(live_output_disabled && !live_output_pollfd(&descriptor));
-		assert(!ui_output_pending(&live_output) && live_output.write_failures == 1);
-		assert(live_frame_write(&frame) == -1);
-		assert(live_output_dispatch(POLLOUT) == -1);
-		assert(live_output.write_failures == 1);
-		write_failure = write_zero = 0;
-	}
-	assert(diagnostic_events.count == 5);
-	diagnostic_destroy(&diagnostic_events);
-	ui_output_destroy(&live_output); ui_output_init(&live_output);
-	live_output_disabled = 0;
-}
-
-static void
-test_capture_output_poll(void)
-{
-	struct live_frame frame = {.data = "\033[2J\033[HROW\nFOOTER\n"};
-	struct capture_schedule before;
-	int original_capture_fd = capture_io.selectable_fd;
-	frame.length = strlen(frame.data);
-	diagnostic_init(&diagnostic_events);
-	ui_output_destroy(&live_output); ui_output_init(&live_output);
-	live_output_disabled = live_tty_enabled = stop_requested = 0;
-	live_redraw_requested = resize_requested = 0;
-	capture_io.selectable_fd = 99;
-	capture_schedule_init(&capture_schedule, clock_ns, 0);
-	capture_schedule.service_deadline = clock_ns + CAPTURE_SERVICE_NS;
-	capture_schedule.redraw_deadline = clock_ns + RATE_SAMPLE_NS;
-	before = capture_schedule;
-	poll_capture_events = POLLIN; poll_output_events = POLLOUT;
-	output_length = 0; write_chunk = sizeof(output); write_allowance = 4;
-	assert(live_frame_write(&frame) == 0 && output_length == 4);
-	write_allowance = SIZE_MAX;
-	/* Exercise the same readiness step used by run_capture(), before redraw. */
-	assert(capture_poll_ready(1) == 1 && poll_stdout_seen == 1);
-	assert(!ui_output_pending(&live_output) && output_length == frame.length);
-	assert(memcmp(output, frame.data, frame.length) == 0);
-	assert(memcmp(&before, &capture_schedule, sizeof(before)) == 0);
-	assert(capture_poll_ready(1) == 1 && poll_stdout_seen == 0);
-	output_length = 0; write_allowance = 4;
-	assert(live_frame_write(&frame) == 0);
-	write_allowance = SIZE_MAX; poll_interrupt = 1;
-	assert(capture_poll_ready(1) == 0 && output_length == 4);
-	assert(ui_output_pending(&live_output)); /* Discard stale stdout revents after EINTR. */
-	assert(capture_poll_ready(1) == 1 && output_length == frame.length);
-	output_length = 0; write_allowance = 4;
-	assert(live_frame_write(&frame) == 0);
-	poll_output_events = POLLHUP;
-	assert(capture_poll_ready(1) == 1 && live_output_disabled);
-	assert(!ui_output_pending(&live_output) && diagnostic_events.count == 1);
-	live_redraw_requested = resize_requested = 1;
-	capture_schedule.redraw_deadline = 0;
-	poll_capture_events = 0;
-	assert(capture_poll_ready(1) == 0 && poll_stdout_seen == 0 && poll_timeout_seen > 0);
-	assert(output_length == 4 && diagnostic_events.count == 1);
-	assert(live_frame_write(&frame) == -1);
-	assert(capture_poll_ready(1) == 0 && diagnostic_events.count == 1);
-	write_allowance = SIZE_MAX;
-	capture_io.selectable_fd = original_capture_fd;
-	live_output_disabled = live_redraw_requested = resize_requested = 0;
-	diagnostic_destroy(&diagnostic_events);
+	
 }
 
 static void
 test_capabilities_help(void)
 {
 	char plain[65536];
-	terminal_width = 80; terminal_height = 24;
+	test_view.environment.width = 80; test_view.environment.height = 24;
 	for (int mode = 0; mode <= 6; mode++) {
 		live_stdout_tty = mode == 2 ? 0 : 1;
 		output_mode = mode == 1 ? OUTPUT_PLAIN : OUTPUT_AUTO;
-		live_monochrome = mode == 6;
+		ui_context.monochrome = mode == 6;
 		assert(setenv("TERM", mode == 3 ? "dumb" : "xterm", 1) == 0);
 		assert(unsetenv("NO_COLOR") == 0);
 		if (mode == 4 || mode == 5) assert(setenv("NO_COLOR", mode == 4 ? "" : "1", 1) == 0);
 		for (int page = 1; page <= 5; page++) {
 			struct live_frame frame = {0};
-			live_page = page; live_help_visible = 1; active_live_frame = &frame;
-			live_help_page(); live_frame_finish(&frame); active_live_frame = NULL;
+			ui_context.page = page; ui_context.help_visible = 1; test_render.frame = &frame; test_sync();
+			live_help_page(&test_render); live_frame_finish(&test_render, &frame); test_render.frame = NULL;
 			assert(!frame.failed);
 			assert(decode_frame(plain, sizeof(plain), frame.data, 80) == 23);
 			assert(strstr(plain, "Page ") != NULL && strstr(plain, "/5 | Help\n") != NULL);
@@ -366,7 +126,7 @@ test_capabilities_help(void)
 			free(frame.data);
 		}
 	}
-	live_help_visible = live_monochrome = 0;
+	ui_context.help_visible = ui_context.monochrome = 0;
 	live_stdout_tty = 1; output_mode = OUTPUT_AUTO;
 	assert(unsetenv("NO_COLOR") == 0 && setenv("TERM", "xterm", 1) == 0);
 	assert(ui_presentation_row_style(4, "Health: OK") == UI_STYLE_HEALTHY);
@@ -386,138 +146,13 @@ test_capabilities_help(void)
 		static const char *const labels[] = {"OK", "WAITING/UNKNOWN", "LOSS/FAILURE"};
 		static const char *const sgr[] = {"\033[32m", "\033[33m", "\033[31m"};
 		struct live_frame frame = {0};
-		live_page = 4; active_live_frame = &frame;
-		live_page_header("Capture health", 0, 0, 0);
-			live_frame_printf("Health: %s\n", labels[state]);
-		live_frame_finish(&frame); active_live_frame = NULL;
+		ui_context.page = 4; test_render.frame = &frame; test_sync();
+		live_page_header(&test_render, "Capture health", 0, 0, 0);
+			live_frame_printf(&test_render, "Health: %s\n", labels[state]);
+		live_frame_finish(&test_render, &frame); test_render.frame = NULL;
 		assert(strstr(frame.data, sgr[state]) != NULL);
 		assert(decode_frame(plain, sizeof(plain), frame.data, 80) == 23);
 		free(frame.data);
-	}
-}
-
-static void
-feed(const char *keys, size_t length)
-{
-	assert(length <= sizeof(input));
-	memcpy(input, keys, length);
-	input_length = length; input_position = 0;
-}
-
-static void
-test_keys(void)
-{
-	struct capture_schedule before = capture_schedule;
-	struct analysis_result snapshot = {0}, snapshot_before;
-	published_analysis = &snapshot; snapshot_before = snapshot;
-	live_tty_enabled = 1; live_page = 1;
-	live_help_visible = live_monochrome = 0;
-	memset(&live_key_decoder, 0, sizeof(live_key_decoder));
-	memset(input, '\t', 4201); memcpy(input + 4201, "C5", 2);
-	input_length = 4203; input_position = 0;
-	live_keyboard_poll(); assert(input_position == 4096 && live_page == 2 && !live_monochrome);
-	live_keyboard_poll(); assert(input_position == input_length && live_page == 5 && live_monochrome);
-	feed("1?", 2); live_keyboard_poll(); assert(live_page == 1 && live_help_visible);
-	static const char arrow[] = "\033[1;5C";
-	for (size_t i = 0; i < sizeof(arrow) - 1; i++) {
-		feed(arrow + i, 1); clock_ns += 10000000ULL; live_keyboard_poll();
-		assert(live_help_visible == (i + 1 == sizeof(arrow) - 1));
-	}
-	assert(live_page == 2);
-	feed("\033O", 2); live_keyboard_poll(); assert(live_page == 2 && !live_help_visible);
-	feed("D", 1); live_keyboard_poll(); assert(live_page == 1 && live_help_visible);
-	feed("\033[Z", 3); live_keyboard_poll(); assert(live_page == 5);
-	feed("\033[C\033OD", 6); read_chunk = 1; live_keyboard_poll(); read_chunk = sizeof(input);
-	assert(live_page == 5 && live_help_visible);
-	feed("\033", 1); live_keyboard_poll(); assert(!live_help_visible);
-	feed("", 0); clock_ns += 100000000ULL; live_keyboard_poll(); assert(!live_help_visible);
-	feed("?\033[", 3); live_keyboard_poll(); assert(!live_help_visible);
-	feed("", 0); clock_ns += 150000000ULL; live_keyboard_poll();
-	feed("2", 1); live_keyboard_poll(); assert(live_page == 2 && !live_help_visible);
-	feed("??", 2); live_keyboard_poll(); assert(!live_help_visible);
-	feed("\033X5", 3); live_keyboard_poll(); assert(live_page == 5);
-	live_page = 1; country_view = traffic_rates_view = 0;
-	live_key('r'); assert(traffic_rates_view); live_key('v'); assert(!traffic_rates_view && country_view == 1);
-	live_key('v'); assert(country_view == 2); live_key('v'); assert(country_view == 0);
-	live_page = 2; asn_view = 0;
-	live_key('v'); assert(asn_view == 1); live_key('v'); live_key('v'); assert(asn_view == 0);
-	cached_asn_count = 100; asn_detail_visible = 0; asn_row_offset = 5;
-	feed("\033[A", 3); live_keyboard_poll(); assert(asn_row_offset == 4);
-	feed("\033[B", 3); live_keyboard_poll(); assert(asn_row_offset == 5);
-	feed("\033[5~", 4); live_keyboard_poll(); assert(asn_row_offset == 0);
-	feed("\033[6~", 4); live_keyboard_poll(); assert(asn_row_offset > 0);
-	cached_asn_count = 0;
-	live_page = 1; traffic_rates_view = country_view = traffic_detail_view = 0;
-	traffic_row_count = 100; traffic_row_offset = 5;
-	feed("\033[A", 3); live_keyboard_poll(); assert(traffic_row_offset == 4);
-	feed("\033[B", 3); live_keyboard_poll(); assert(traffic_row_offset == 5);
-	feed("\033[5~", 4); live_keyboard_poll(); assert(traffic_row_offset == 0);
-	feed("\033[6~", 4); live_keyboard_poll(); assert(traffic_row_offset > 0);
-	traffic_row_count = 0;
-	live_page = 2;
-	static const unsigned char sorts[] = {'s', 'P', 'S', 'a', 'r'};
-	static const enum asn_sort_mode modes[] = {ASN_SORT_SOURCES, ASN_SORT_PACKETS,
-	    ASN_SORT_SHARE, ASN_SORT_ACTIVE5, ASN_SORT_PACKET_SOURCE};
-	for (size_t i = 0; i < sizeof(sorts); i++) {
-		cached_asn_count = 10; top_cache_time = 123;
-		live_key(sorts[i]); assert(asn_sort_mode == modes[i] && !cached_asn_count && !top_cache_time);
-	}
-	live_page = 3; ntp_view = 0;
-	for (int i = 1; i <= 4; i++) { live_key('v'); assert(ntp_view == i % 4); }
-	live_page = 5; population_bucket_view = population_poll_view = population_model_view = 0;
-	live_key('b'); assert(population_bucket_view);
-	live_key('p'); assert(!population_bucket_view && population_poll_view == 1);
-	live_key('p'); assert(population_poll_view == 2); live_key('p'); assert(!population_poll_view);
-	live_key('m'); assert(population_model_view); live_key('b'); assert(!population_model_view);
-	stop_requested = 0; live_help_visible = 1;
-	feed("\033[q", 3); live_keyboard_poll(); assert(stop_requested);
-	stop_requested = 0; feed("\003", 1); live_keyboard_poll(); assert(stop_requested);
-	stop_requested = 0; live_help_visible = live_monochrome = 0;
-	live_tty_enabled = 0;
-	assert(memcmp(&capture_schedule, &before, sizeof(before)) == 0);
-	assert(memcmp(&snapshot, &snapshot_before, sizeof(snapshot)) == 0);
-	published_analysis = NULL;
-}
-
-static void
-test_terminal_restore(void)
-{
-	memset(&original_termios, 0, sizeof(original_termios));
-	original_termios.c_iflag = ICRNL;
-	original_termios.c_oflag = OPOST | ONLCR;
-	original_termios.c_lflag = ISIG | ICANON | ECHO;
-	original_termios.c_cflag = CS8;
-	live_stdin_tty = live_stdout_tty = 1; output_mode = OUTPUT_AUTO;
-	assert(setenv("TERM", "xterm", 1) == 0);
-	for (int nonblock = 0; nonblock <= 1; nonblock++) {
-		int original_flags = O_RDONLY | O_APPEND | (nonblock ? O_NONBLOCK : 0);
-		current_termios = original_termios; fd_flags = stdout_fd_flags = original_flags;
-		getfl_calls = setfl_calls = getterm_calls = setterm_calls = 0;
-		assert(live_terminal_setup() == 0 && live_tty_saved && live_tty_enabled);
-		assert(fd_flags == (original_flags | O_NONBLOCK));
-		assert(current_termios.c_oflag == original_termios.c_oflag);
-		assert(live_terminal_setup() == 0 && getfl_calls == 2 && getterm_calls == 1);
-		live_terminal_restore();
-		assert(!live_tty_saved && !live_tty_enabled && fd_flags == original_flags && stdout_fd_flags == original_flags);
-		assert(memcmp(&current_termios, &original_termios, sizeof(current_termios)) == 0);
-		unsigned int restores = setfl_calls;
-		live_terminal_restore(); assert(setfl_calls == restores);
-	}
-	for (int failure = 0; failure < 4; failure++) {
-		current_termios = original_termios; fd_flags = stdout_fd_flags = O_RDONLY | O_APPEND;
-		getterm_failure = failure == 0; getfl_failure = failure == 1;
-		setterm_failure = failure == 2; setfl_failure = failure == 3;
-		assert(live_terminal_setup() == -1 && !live_tty_saved && !live_tty_enabled);
-		assert(fd_flags == (O_RDONLY | O_APPEND));
-		assert(memcmp(&current_termios, &original_termios, sizeof(current_termios)) == 0);
-		getterm_failure = getfl_failure = setterm_failure = setfl_failure = 0;
-	}
-	for (int mode = 0; mode < 4; mode++) {
-		live_stdin_tty = mode != 0; live_stdout_tty = mode != 1;
-		output_mode = mode == 2 ? OUTPUT_PLAIN : OUTPUT_AUTO;
-		assert(setenv("TERM", mode == 3 ? "dumb" : "xterm", 1) == 0);
-		unsigned int calls = getterm_calls;
-		assert(live_terminal_setup() == 0 && !live_tty_enabled && getterm_calls == calls);
 	}
 }
 
@@ -550,7 +185,7 @@ test_original_and_cells(void)
 static void
 test_page1(void)
 {
-	static const int dimensions[][2] = {{80,24}, {100,30}, {120,40}, {160,45}, {200,60}};
+	static const int dimensions[][2] = {{80,24}, {100,30}, {120,40}, {160,45}, {200,60}, {237,62}};
 	static const char ipv6[] = "ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff";
 	struct analysis_result snapshot = {0}, before;
 	struct live_source sources[3] = {{0}}, sources_before[3];
@@ -611,7 +246,7 @@ test_page1(void)
 	snapshot.rates[0].current_count = 2500; snapshot.rates[0].total = 500000;
 	snapshot.rates[0].counts[0] = 150000; snapshot.rates[0].counts[1] = 750000;
 	snapshot.rates[0].peak_minute = 180000; snapshot.rates[0].peak_tick = 800;
-	clock_ns = snapshot.asof_ns + 100000000ULL;
+	test_view.environment.monotonic_now = snapshot.asof_ns + 100000000ULL;
 	capture_schedule.instant_qps = 12345.6;
 	schedule_before = capture_schedule;
 	strlcpy(sources[0].text, ipv6, sizeof(sources[0].text));
@@ -660,21 +295,21 @@ test_page1(void)
 		memcpy(sources_before, sources, sizeof(sources)); memcpy(asns_before, asns, sizeof(asns));
 		memcpy(countries_before, countries, sizeof(countries));
 		for (size_t d = 0; d < sizeof(dimensions) / sizeof(dimensions[0]); d++) {
-			terminal_width = dimensions[d][0]; terminal_height = dimensions[d][1];
+			test_view.environment.width = dimensions[d][0]; test_view.environment.height = dimensions[d][1];
 			for (int mono = 0; mono < 2; mono++) {
-				live_page = 1; output_mode = OUTPUT_AUTO; live_stdout_tty = 1; live_monochrome = mono;
+				ui_context.page = 1; output_mode = OUTPUT_AUTO; live_stdout_tty = 1; ui_context.monochrome = mono;
 				for (int detail = 0; detail < 4; detail++) {
 					struct live_frame frame = {0};
-					traffic_detail_view = detail; traffic_detail_offset = 0; active_live_frame = &frame;
-					render_page1_primary(&snapshot, countries, state == 0 ? 0 : 3,
+					ui_context.traffic_detail_view = detail; ui_context.traffic_detail_offset = 0; test_render.frame = &frame; test_sync();
+					render_page1_primary(&test_render, &snapshot, countries, state == 0 ? 0 : 3,
 					    sources, (int)snapshot.source_count, snapshot.requests, snapshot.mode3_requests,
-					    1000.0, capture_schedule.instant_qps, terminal_width >= 110, diagnostics);
+					    1000.0, capture_schedule.instant_qps, test_view.environment.width >= 110, diagnostics);
 					/* Do not let the terminal finalizer hide row-budget mistakes. */
-					assert(page1_rows(&frame) <= terminal_height - 2);
+					assert(page1_rows(&test_render, &frame) <= test_view.environment.height - 2);
 					for (const char *line = frame.data, *end; (end = strchr(line, '\n')) != NULL; line = end + 1)
-						assert(end - line <= terminal_width);
-					live_frame_finish(&frame); active_live_frame = NULL;
-					assert(!frame.failed && decode_frame(plain, sizeof(plain), frame.data, terminal_width) == terminal_height - 1);
+						assert(end - line <= test_view.environment.width);
+					live_frame_finish(&test_render, &frame); test_render.frame = NULL;
+					assert(!frame.failed && decode_frame(plain, sizeof(plain), frame.data, test_view.environment.width) == test_view.environment.height - 1);
 					assert(strstr(plain, "d ") != NULL);
 					if (detail == 0) {
 						assert(strstr(plain, "REQUESTS (UDP123) ") != NULL && strstr(plain, "SOURCES (retained) ") != NULL);
@@ -701,14 +336,14 @@ test_page1(void)
 			}
 			for (int view = 1; view <= 3; view++) {
 				struct live_frame frame = {0};
-				traffic_detail_view = 0; traffic_detail_offset = 0; active_live_frame = &frame;
-				if (view == 3) render_live_rates_page(&snapshot);
-				else { country_view = view; render_country_alternate(&snapshot); }
-				assert(page1_rows(&frame) <= terminal_height - 2);
+				ui_context.traffic_detail_view = 0; ui_context.traffic_detail_offset = 0; test_render.frame = &frame; test_sync();
+				if (view == 3) render_live_rates_page(&test_render, &snapshot);
+				else { ui_context.country_view = view; render_country_alternate(&test_render, &snapshot); }
+				assert(page1_rows(&test_render, &frame) <= test_view.environment.height - 2);
 				for (const char *line = frame.data, *end; (end = strchr(line, '\n')) != NULL; line = end + 1)
-					assert(end - line <= terminal_width);
-				live_frame_finish(&frame); active_live_frame = NULL;
-				assert(!frame.failed && decode_frame(plain, sizeof(plain), frame.data, terminal_width) == terminal_height - 1);
+					assert(end - line <= test_view.environment.width);
+				live_frame_finish(&test_render, &frame); test_render.frame = NULL;
+				assert(!frame.failed && decode_frame(plain, sizeof(plain), frame.data, test_view.environment.width) == test_view.environment.height - 1);
 				assert(strstr(plain, "Rows ") != NULL);
 				free(frame.data);
 			}
@@ -719,13 +354,13 @@ test_page1(void)
 		assert(memcmp(countries, countries_before, sizeof(countries)) == 0);
 		assert(memcmp(&capture_schedule, &schedule_before, sizeof(schedule_before)) == 0);
 	}
-	terminal_width = 80; terminal_height = 24; live_monochrome = 0; live_page = 1;
+	test_view.environment.width = 80; test_view.environment.height = 24; ui_context.monochrome = 0; ui_context.page = 1;
 	for (size_t index = 1; index < 3; index++) {
 		struct live_frame frame = {0};
-		traffic_detail_view = 2; traffic_detail_offset = index; active_live_frame = &frame;
-		render_page1_primary(&snapshot, countries, 3, sources, 3, snapshot.requests,
+		ui_context.traffic_detail_view = 2; ui_context.traffic_detail_offset = index; test_render.frame = &frame; test_sync();
+		render_page1_primary(&test_render, &snapshot, countries, 3, sources, 3, snapshot.requests,
 		    snapshot.mode3_requests, 1000.0, capture_schedule.instant_qps, 0, diagnostics);
-		live_frame_finish(&frame); active_live_frame = NULL;
+		live_frame_finish(&test_render, &frame); test_render.frame = NULL;
 		assert(decode_frame(plain, sizeof(plain), frame.data, 80) == 23);
 		assert(strstr(plain, index == 1 ? "ASN 4294967295" : "ASN unknown") != NULL);
 		if (index == 2) assert(strstr(plain, "Organization unavailable: empty stored text.") != NULL);
@@ -737,12 +372,12 @@ test_page1(void)
 		snapshot.active_windows[i] = UINT64_MAX;
 		snapshot.new_windows[i] = UINT64_C(9223372036854775807);
 	}
-	snapshot.asof_ns = 4001000000000ULL; clock_ns = snapshot.asof_ns + 100000000ULL;
+	snapshot.asof_ns = 4001000000000ULL; test_view.environment.monotonic_now = snapshot.asof_ns + 100000000ULL;
 	memcpy(&before, &snapshot, sizeof(before));
 	{
 		struct live_frame frame = {0};
-		traffic_detail_view = 0; traffic_detail_offset = SIZE_MAX; active_live_frame = &frame;
-		render_live_rates_page(&snapshot); live_frame_finish(&frame); active_live_frame = NULL;
+		ui_context.traffic_detail_view = 0; ui_context.traffic_detail_offset = SIZE_MAX; test_render.frame = &frame; test_sync();
+		render_live_rates_page(&test_render, &snapshot); live_frame_finish(&test_render, &frame); test_render.frame = NULL;
 		assert(decode_frame(plain, sizeof(plain), frame.data, 80) == 23);
 		assert(strstr(plain, "60m") != NULL && strstr(plain, "18,446,744,073,709,551,615") != NULL);
 		assert(strstr(plain, "9,223,372,036,854,775,807") != NULL && strstr(plain, "Returning") != NULL);
@@ -753,9 +388,9 @@ test_page1(void)
 	{
 		struct live_frame frame = {0};
 		uint64_t empty[10] = {0};
-		traffic_detail_offset = 0; active_live_frame = &frame;
-		render_page1_primary(NULL, NULL, 0, NULL, 0, 0, 0, 0.0, 0.0, 0, empty);
-		live_frame_finish(&frame); active_live_frame = NULL;
+		ui_context.traffic_detail_offset = 0; test_render.frame = &frame; test_sync();
+		render_page1_primary(&test_render, NULL, NULL, 0, NULL, 0, 0, 0, 0.0, 0.0, 0, empty);
+		live_frame_finish(&test_render, &frame); test_render.frame = NULL;
 		assert(decode_frame(plain, sizeof(plain), frame.data, 80) == 23);
 		assert(strstr(plain, "RATE (last 1s) N/A") != NULL && strstr(plain, "RATE (session avg) N/A") != NULL);
 		assert(strstr(plain, "Source rows N/A: awaiting immutable snapshot") != NULL);
@@ -765,25 +400,25 @@ test_page1(void)
 	 * sufficient cells; exact numeric fields still fit in this narrow viewport. */
 	{
 		struct live_frame frame = {0};
-		terminal_width = 40; terminal_height = 40; active_live_frame = &frame;
-		render_page1_primary(&snapshot, countries, 3, sources, 3, snapshot.requests,
+		test_view.environment.width = 40; test_view.environment.height = 40; test_render.frame = &frame; test_sync();
+		render_page1_primary(&test_render, &snapshot, countries, 3, sources, 3, snapshot.requests,
 		    snapshot.mode3_requests, 1000.0, capture_schedule.instant_qps, 0, diagnostics);
-		live_frame_finish(&frame); active_live_frame = NULL;
+		live_frame_finish(&test_render, &frame); test_render.frame = NULL;
 		assert(decode_frame(plain, sizeof(plain), frame.data, 40) == 39);
 		assert(strstr(plain, "ffff:ffff:...") != NULL);
 		assert(strstr(plain, "18,446,744,073,709,551,615") != NULL);
-		free(frame.data); terminal_width = 80; terminal_height = 24;
+		free(frame.data); test_view.environment.width = 80; test_view.environment.height = 24;
 	}
-	page1_country_cells(&countries[0], 0, 1, cells); assert(strcmp(cells[4], "N/A") == 0);
-	page1_source_cells(&sources[2], snapshot.requests, cells); assert(strcmp(cells[2], "unknown") == 0);
-	traffic_detail_view = 0; traffic_detail_offset = 0; country_view = traffic_rates_view = 0;
-	live_monochrome = 0; live_page = 1;
-	live_key('d'); assert(traffic_detail_view == 1); live_key('d'); assert(traffic_detail_view == 2);
-	live_key(']'); assert(traffic_detail_offset == 1); live_key('['); assert(traffic_detail_offset == 0);
-	live_key('d'); assert(traffic_detail_view == 3); live_key('d'); assert(traffic_detail_view == 0);
-	live_key('d'); live_key('r'); assert(traffic_detail_view == 0 && traffic_rates_view);
-	live_key(']'); assert(traffic_detail_offset == 1); live_key('v'); assert(!traffic_rates_view && country_view == 1 && !traffic_detail_offset);
-	country_view = traffic_rates_view = traffic_detail_view = 0;
+	page1_country_cells(&test_render, &countries[0], 0, 1, cells); assert(strcmp(cells[4], "N/A") == 0);
+	page1_source_cells(&test_render, &sources[2], snapshot.requests, cells); assert(strcmp(cells[2], "unknown") == 0);
+	ui_context.traffic_detail_view = 0; ui_context.traffic_detail_offset = 0; ui_context.country_view = ui_context.traffic_rates_view = 0;
+	ui_context.monochrome = 0; ui_context.page = 1;
+	ui_context_key(&ui_context, 'd'); assert(ui_context.traffic_detail_view == 1); ui_context_key(&ui_context, 'd'); assert(ui_context.traffic_detail_view == 2);
+	ui_context_key(&ui_context, ']'); assert(ui_context.traffic_detail_offset == 1); ui_context_key(&ui_context, '['); assert(ui_context.traffic_detail_offset == 0);
+	ui_context_key(&ui_context, 'd'); assert(ui_context.traffic_detail_view == 3); ui_context_key(&ui_context, 'd'); assert(ui_context.traffic_detail_view == 0);
+	ui_context_key(&ui_context, 'd'); ui_context_key(&ui_context, 'r'); assert(ui_context.traffic_detail_view == 0 && ui_context.traffic_rates_view);
+	ui_context_key(&ui_context, ']'); assert(ui_context.traffic_detail_offset == 1); ui_context_key(&ui_context, 'v'); assert(!ui_context.traffic_rates_view && ui_context.country_view == 1 && !ui_context.traffic_detail_offset);
+	ui_context.country_view = ui_context.traffic_rates_view = ui_context.traffic_detail_view = 0;
 }
 
 static void
@@ -802,15 +437,15 @@ test_country_display_names(void)
 	snapshot.start_ns = 1000000000ULL; snapshot.asof_ns = 1001000000000ULL;
 	snapshot.requests = UINT64_MAX;
 	memcpy(&before, &snapshot, sizeof(before)); memcpy(rows_before, rows, sizeof(rows));
-	live_page = 1; traffic_detail_view = traffic_rates_view = country_view = 0;
-	traffic_row_offset = 0;
+	ui_context.page = 1; ui_context.traffic_detail_view = ui_context.traffic_rates_view = ui_context.country_view = 0;
+	ui_context.traffic_row_offset = 0;
 	output_mode = OUTPUT_PLAIN; live_stdout_tty = 0;
 	for (int narrow = 0; narrow < 2; narrow++) {
-		struct live_frame frame = {0}; terminal_width = narrow ? 30 : 120; terminal_height = 40;
-		active_live_frame = &frame;
-		render_page1_primary(&snapshot, rows, 2, NULL, 0, snapshot.requests, 0, 1000.0, 0, !narrow, diagnostics);
-		live_frame_finish(&frame); active_live_frame = NULL;
-		assert(decode_frame(plain, sizeof(plain), frame.data, terminal_width) == 39);
+		struct live_frame frame = {0}; test_view.environment.width = narrow ? 30 : 120; test_view.environment.height = 40;
+		test_render.frame = &frame; test_sync();
+		render_page1_primary(&test_render, &snapshot, rows, 2, NULL, 0, snapshot.requests, 0, 1000.0, 0, !narrow, diagnostics);
+		live_frame_finish(&test_render, &frame); test_render.frame = NULL;
+		assert(decode_frame(plain, sizeof(plain), frame.data, test_view.environment.width) == 39);
 		if (!narrow) assert(strstr(plain, "Norway") != NULL && strstr(plain, "China") != NULL);
 		else {
 			assert(strstr(plain, "Norway") != NULL && strstr(plain, "China") != NULL);
@@ -821,23 +456,23 @@ test_country_display_names(void)
 	/* When summary rows cannot fit, country details must still expose both identities. */
 	for (size_t i = 0; i < 2; i++) {
 		struct live_frame frame = {0};
-		traffic_detail_view = 3; traffic_detail_offset = i; traffic_detail_scroll = 0;
-		active_live_frame = &frame;
-		render_page1_primary(&snapshot, rows, 2, NULL, 0, snapshot.requests, 0, 1000.0, 0, 0, diagnostics);
-		live_frame_finish(&frame); active_live_frame = NULL;
-		assert(decode_frame(plain, sizeof(plain), frame.data, terminal_width) == 39);
+		ui_context.traffic_detail_view = 3; ui_context.traffic_detail_offset = i; ui_context.traffic_detail_scroll = 0;
+		test_render.frame = &frame; test_sync();
+		render_page1_primary(&test_render, &snapshot, rows, 2, NULL, 0, snapshot.requests, 0, 1000.0, 0, 0, diagnostics);
+		live_frame_finish(&test_render, &frame); test_render.frame = NULL;
+		assert(decode_frame(plain, sizeof(plain), frame.data, test_view.environment.width) == 39);
 		assert(strstr(plain, i == 0 ? "Norway" : "China") != NULL);
 		assert(strstr(plain, "18,446,744,073,709,551,615") != NULL);
 		free(frame.data);
 	}
-	traffic_detail_view = 0; traffic_detail_offset = traffic_detail_scroll = 0;
+	ui_context.traffic_detail_view = 0; ui_context.traffic_detail_offset = ui_context.traffic_detail_scroll = 0;
 	assert(memcmp(&snapshot, &before, sizeof(snapshot)) == 0 && memcmp(rows, rows_before, sizeof(rows)) == 0);
 }
 
 static void
 test_page2(void)
 {
-	static const int sizes[][2] = {{80,24}, {100,30}, {120,40}, {160,45}, {200,60}};
+	static const int sizes[][2] = {{80,24}, {100,30}, {120,40}, {160,45}, {200,60}, {237,62}};
 	static const uint32_t ids[] = {64498, 64505, 64504, 64503, 64497, 64496, 64499, UINT32_MAX};
 	static const enum asn_sort_mode sorts[] = {ASN_SORT_SOURCES, ASN_SORT_PACKETS,
 	    ASN_SORT_SHARE, ASN_SORT_ACTIVE5, ASN_SORT_PACKET_SOURCE};
@@ -870,7 +505,7 @@ test_page2(void)
 	assert(strcmp(ui_asn_display_name(64498, "Stored", 0), "Stored") == 0);
 	assert(strcmp(ui_asn_display_name(UINT32_MAX, "Original", 1), "Original") == 0);
 	assert(strcmp(ui_asn_display_name(0, "", 1), "unknown") == 0);
-	live_page = 2; output_mode = OUTPUT_AUTO; live_stdout_tty = 1;
+	ui_context.page = 2; output_mode = OUTPUT_AUTO; live_stdout_tty = 1;
 	assert(setenv("TERM", "xterm", 1) == 0 && unsetenv("NO_COLOR") == 0);
 	for (int extreme = 0; extreme < 2; extreme++) {
 		snapshot.requests = extreme ? UINT64_MAX : 1000000000;
@@ -893,29 +528,29 @@ test_page2(void)
 		memcpy(&before, &snapshot, sizeof(before)); memcpy(asns_before, asns, sizeof(asns));
 		memcpy(&source_before, &source, sizeof(source));
 		for (size_t sort = 0; sort < sizeof(sorts) / sizeof(sorts[0]); sort++) {
-			asn_sort_mode = sorts[sort]; refresh_live_asn_cache(&snapshot, &total);
-			assert(total == snapshot.requests && cached_asn_count == 8);
-			for (int i = 1; i < 8; i++) assert(cmp_asn_desc(&cached_asns[i - 1], &cached_asns[i]) <= 0);
-			memcpy(cache_before, cached_asns, sizeof(cache_before));
+			ui_context.sort_mode = sorts[sort]; ui_context_prepare_networks(&ui_context, &snapshot, &total);
+			assert(total == snapshot.requests && ui_context.sort_cache_count == 8);
+			for (int i = 1; i < 8; i++) assert(ui_asn_compare(ui_context.sort_mode, &ui_context.sort_cache[i - 1], &ui_context.sort_cache[i]) <= 0);
+			memcpy(cache_before, ui_context.sort_cache, sizeof(cache_before));
 			for (size_t size = 0; size < sizeof(sizes) / sizeof(sizes[0]); size++) {
-				terminal_width = sizes[size][0]; terminal_height = sizes[size][1];
+				test_view.environment.width = sizes[size][0]; test_view.environment.height = sizes[size][1];
 				for (int names = 0; names < 2; names++) {
-					asn_aliases = names;
+					ui_context.aliases_enabled = names;
 					for (int view = 0; view < 3; view++) {
 						struct live_frame frame = {0};
-						asn_view = view; asn_detail_visible = 0; asn_row_offset = asn_detail_scroll = 0;
-						live_monochrome = names == 0; active_live_frame = &frame;
-						render_page2(&snapshot, total, snapshot.asn_unknown, snapshot.asn_tracking_alloc_failures);
-						assert(page1_rows(&frame) <= terminal_height - 2);
+						ui_context.asn_view = view; ui_context.asn_detail_visible = 0; ui_context.asn_row_offset = ui_context.asn_detail_scroll = 0;
+						ui_context.monochrome = names == 0; test_render.frame = &frame; test_sync();
+						test_networks(&test_render, &snapshot, total, snapshot.asn_unknown, snapshot.asn_tracking_alloc_failures);
+						assert(page1_rows(&test_render, &frame) <= test_view.environment.height - 2);
 						for (const char *line = frame.data, *end; (end = strchr(line, '\n')) != NULL; line = end + 1)
-							assert(end - line <= terminal_width);
+							assert(end - line <= test_view.environment.width);
 						if (view == 0) {
-							assert(frame.sort_length != 0 && frame.sort_start + frame.sort_length <= (size_t)terminal_width);
+							assert(frame.sort_length != 0 && frame.sort_start + frame.sort_length <= (size_t)test_view.environment.width);
 							assert(strstr(frame.data, "NETWORK TRAFFIC") != NULL);
 							assert(strstr(frame.data, "descending") != NULL);
 						}
-						live_frame_finish(&frame); active_live_frame = NULL;
-						assert(!frame.failed && decode_frame(plain, sizeof(plain), frame.data, terminal_width) == terminal_height - 1);
+						live_frame_finish(&test_render, &frame); test_render.frame = NULL;
+						assert(!frame.failed && decode_frame(plain, sizeof(plain), frame.data, test_view.environment.width) == test_view.environment.height - 1);
 						if (view == 2) assert(strstr(plain, "UNATTR") != NULL && strstr(plain, "Invalid%") != NULL);
 						if (view == 0 && names && sort == 0)
 							assert(strstr(frame.data, "\033[1;36mSources*\033[0m") != NULL);
@@ -923,29 +558,29 @@ test_page2(void)
 					}
 					for (size_t row = 0; row < 8; row++) {
 						struct live_frame frame = {0};
-						asn_detail_visible = 1; asn_row_offset = row; asn_detail_scroll = 0; active_live_frame = &frame;
-						render_page2(&snapshot, total, snapshot.asn_unknown, snapshot.asn_tracking_alloc_failures);
-						assert(page1_rows(&frame) <= terminal_height - 2);
-						live_frame_finish(&frame); active_live_frame = NULL;
-						assert(decode_frame(plain, sizeof(plain), frame.data, terminal_width) == terminal_height - 1);
+						ui_context.asn_detail_visible = 1; ui_context.asn_row_offset = row; ui_context.asn_detail_scroll = 0; test_render.frame = &frame; test_sync();
+						test_networks(&test_render, &snapshot, total, snapshot.asn_unknown, snapshot.asn_tracking_alloc_failures);
+						assert(page1_rows(&test_render, &frame) <= test_view.environment.height - 2);
+						live_frame_finish(&test_render, &frame); test_render.frame = NULL;
+						assert(decode_frame(plain, sizeof(plain), frame.data, test_view.environment.width) == test_view.environment.height - 1);
 						assert(strstr(plain, "Original organization") != NULL);
-						if (cached_asns[row].asn == UINT32_MAX) assert(strstr(plain, "ASN 4294967295") != NULL);
-						if (cached_asns[row].sources == 0) assert(strstr(plain, "Pkt/src N/A") != NULL);
-						if (cached_asns[row].multi_country) assert(strstr(plain, "Range CC MIXED") != NULL);
+						if (ui_context.sort_cache[row].asn == UINT32_MAX) assert(strstr(plain, "ASN 4294967295") != NULL);
+						if (ui_context.sort_cache[row].sources == 0) assert(strstr(plain, "Pkt/src N/A") != NULL);
+						if (ui_context.sort_cache[row].multi_country) assert(strstr(plain, "Range CC MIXED") != NULL);
 						free(frame.data);
 					}
 				}
 			}
-			assert(memcmp(cached_asns, cache_before, sizeof(cache_before)) == 0);
+			assert(memcmp(ui_context.sort_cache, cache_before, sizeof(cache_before)) == 0);
 		}
 		assert(memcmp(&snapshot, &before, sizeof(before)) == 0 && memcmp(asns, asns_before, sizeof(asns)) == 0);
 		assert(memcmp(&source, &source_before, sizeof(source)) == 0);
 		assert(memcmp(&capture_schedule, &schedule_before, sizeof(schedule_before)) == 0);
 	}
-	terminal_width = 80; terminal_height = 24;
+	test_view.environment.width = 80; test_view.environment.height = 24;
 	{
-		struct live_frame frame = {0}; active_live_frame = &frame;
-		page2_original(asns[0].org); active_live_frame = NULL;
+		struct live_frame frame = {0}; test_render.frame = &frame; test_sync();
+		page2_original(&test_render, asns[0].org); test_render.frame = NULL;
 		joined[0] = '\0';
 		for (char *line = frame.data, *end; (end = strchr(line, '\n')) != NULL; line = end + 1) {
 			*end = '\0'; if (strncmp(line, "  ", 2) == 0) strlcat(joined, line + 2, sizeof(joined));
@@ -956,43 +591,43 @@ test_page2(void)
 	}
 	{
 		struct live_frame frame = {0};
-		asn_detail_visible = 1; asn_detail_scroll = SIZE_MAX; asn_row_offset = 0; active_live_frame = &frame;
-		render_page2(&snapshot, total, snapshot.asn_unknown, 0); live_frame_finish(&frame); active_live_frame = NULL;
+		ui_context.asn_detail_visible = 1; ui_context.asn_detail_scroll = SIZE_MAX; ui_context.asn_row_offset = 0; test_render.frame = &frame; test_sync();
+		test_networks(&test_render, &snapshot, total, snapshot.asn_unknown, 0); live_frame_finish(&test_render, &frame); test_render.frame = NULL;
 		assert(decode_frame(plain, sizeof(plain), frame.data, 80) == 23);
 		assert(strstr(plain, "Malformed rows 3") != NULL && strstr(plain, "Detail lines ") != NULL);
 		free(frame.data);
 	}
-	page2_cells(&asns[7], 7, 1000000000, cells); /* Formatting availability is explicit. */
-	asns[7].packets = 1; page2_cells(&asns[7], 7, 1000000000, cells); assert(strcmp(cells[8], "<0.01%") == 0);
-	page2_cells(&asns[5], 5, 0, cells); assert(strcmp(cells[7], "N/A") == 0 && strcmp(cells[8], "N/A") == 0);
+	page2_cells(&test_render, &asns[7], 7, 1000000000, cells); /* Formatting availability is explicit. */
+	asns[7].packets = 1; page2_cells(&test_render, &asns[7], 7, 1000000000, cells); assert(strcmp(cells[8], "<0.01%") == 0);
+	page2_cells(&test_render, &asns[5], 5, 0, cells); assert(strcmp(cells[7], "N/A") == 0 && strcmp(cells[8], "N/A") == 0);
 	for (int kind = 0; kind < 4; kind++) {
 		struct live_frame frame = {0}; struct analysis_result empty = {0};
-		asn_detail_visible = asn_view = 0; asn_row_offset = 0;
+		ui_context.asn_detail_visible = ui_context.asn_view = 0; ui_context.asn_row_offset = 0;
 		if (kind == 2) { empty.asn_total = 10; }
 		if (kind == 3) { empty.asns = asns; empty.asn_count = empty.asn_total = 8; empty.requests = total; }
-		refresh_live_asn_cache(kind == 0 ? NULL : &empty, &total);
-		if (kind == 3) cached_asn_count = 0; /* Isolated display-cache allocation failure fixture. */
-		active_live_frame = &frame; render_page2(kind == 0 ? NULL : &empty, total, 0, 0);
-		assert(page1_rows(&frame) <= 22); live_frame_finish(&frame); active_live_frame = NULL;
+		ui_context_prepare_networks(&ui_context, kind == 0 ? NULL : &empty, &total);
+		if (kind == 3) ui_context.sort_cache_count = 0; /* Isolated display-cache allocation failure fixture. */
+		test_render.frame = &frame; test_sync(); test_networks(&test_render, kind == 0 ? NULL : &empty, total, 0, 0);
+		assert(page1_rows(&test_render, &frame) <= 22); live_frame_finish(&test_render, &frame); test_render.frame = NULL;
 		assert(decode_frame(plain, sizeof(plain), frame.data, 80) == 23);
 		assert(strstr(plain, kind == 0 ? "waiting for immutable ASN snapshot" :
 		    kind == 2 ? "Partial ASN snapshot 0 | retained 10" : kind == 3 ? "ASN display cache unavailable" : "No cached ASN rows") != NULL);
 		free(frame.data);
 	}
-	asn_aliases = 1; asn_detail_visible = asn_view = 0; asn_row_offset = asn_detail_scroll = 0;
-	live_key('n'); assert(!asn_aliases); live_key('n'); assert(asn_aliases);
-	live_key('d'); assert(asn_detail_visible); live_key(']'); assert(asn_row_offset == 1);
-	live_key('}'); assert(asn_detail_scroll == 1); live_key('{'); assert(!asn_detail_scroll);
-	live_key('v'); assert(asn_view == 1 && !asn_detail_visible && !asn_row_offset);
-	live_key('v'); live_key('v'); assert(asn_view == 0);
-	free(cached_asns); cached_asns = NULL; cached_asn_count = 0; cached_asn_capacity = 0;
-	asn_detail_visible = asn_view = 0; asn_aliases = 1; asn_row_offset = asn_detail_scroll = 0; live_monochrome = 0;
+	ui_context.aliases_enabled = 1; ui_context.asn_detail_visible = ui_context.asn_view = 0; ui_context.asn_row_offset = ui_context.asn_detail_scroll = 0;
+	ui_context_key(&ui_context, 'n'); assert(!ui_context.aliases_enabled); ui_context_key(&ui_context, 'n'); assert(ui_context.aliases_enabled);
+	ui_context_key(&ui_context, 'd'); assert(ui_context.asn_detail_visible); ui_context_key(&ui_context, ']'); assert(ui_context.asn_row_offset == 1);
+	ui_context_key(&ui_context, '}'); assert(ui_context.asn_detail_scroll == 1); ui_context_key(&ui_context, '{'); assert(!ui_context.asn_detail_scroll);
+	ui_context_key(&ui_context, 'v'); assert(ui_context.asn_view == 1 && !ui_context.asn_detail_visible && !ui_context.asn_row_offset);
+	ui_context_key(&ui_context, 'v'); ui_context_key(&ui_context, 'v'); assert(ui_context.asn_view == 0);
+	free(ui_context.sort_cache); ui_context.sort_cache = NULL; ui_context.sort_cache_count = 0; ui_context.sort_cache_capacity = 0;
+	ui_context.asn_detail_visible = ui_context.asn_view = 0; ui_context.aliases_enabled = 1; ui_context.asn_row_offset = ui_context.asn_detail_scroll = 0; ui_context.monochrome = 0;
 }
 
 static void
 test_page3(void)
 {
-	static const int sizes[][2] = {{80,24}, {100,30}, {120,40}, {160,45}, {200,60}};
+	static const int sizes[][2] = {{80,24}, {100,30}, {120,40}, {160,45}, {200,60}, {237,62}};
 	struct analysis_result snapshot = {0}, before;
 	struct live_source sources[2] = {{0}}, sources_before[2];
 	struct live_asn asns[2] = {{0}}, asns_before[2];
@@ -1001,12 +636,14 @@ test_page3(void)
 	char plain[65536], expected[64];
 	snapshot.sources = sources; snapshot.source_count = 2;
 	snapshot.asns = asns; snapshot.asn_count = 2;
-	assert(strcmp(ntp_mode_labels[0], "reserved") == 0);
-	assert(strcmp(ntp_mode_labels[1], "symmetric-active") == 0);
-	assert(strcmp(ntp_mode_labels[2], "symmetric-passive") == 0);
-	assert(strcmp(ntp_mode_labels[3], "client") == 0 && strcmp(ntp_mode_labels[4], "server") == 0);
-	assert(strcmp(ntp_mode_labels[5], "broadcast") == 0 && strcmp(ntp_mode_labels[6], "control") == 0 && strcmp(ntp_mode_labels[7], "private") == 0);
-	live_page = 3; live_stdout_tty = 1; output_mode = OUTPUT_AUTO;
+	assert(strcmp(ui_protocol_mode_label(0), "reserved") == 0);
+	assert(strcmp(ui_protocol_mode_label(1), "symmetric-active") == 0);
+	assert(strcmp(ui_protocol_mode_label(2), "symmetric-passive") == 0);
+	assert(strcmp(ui_protocol_mode_label(3), "client") == 0 && strcmp(ui_protocol_mode_label(4), "server") == 0);
+	assert(strcmp(ui_protocol_mode_label(5), "broadcast") == 0 && strcmp(ui_protocol_mode_label(6), "control") == 0 && strcmp(ui_protocol_mode_label(7), "private") == 0);
+	assert(strcmp(ui_protocol_stratum_label(0), "unspecified/KoD") == 0 && strcmp(ui_protocol_stratum_label(1), "primary") == 0);
+	assert(strcmp(ui_protocol_stratum_label(2), "secondary") == 0 && strcmp(ui_protocol_stratum_label(16), "unsynchronized") == 0);
+	ui_context.page = 3; live_stdout_tty = 1; output_mode = OUTPUT_AUTO;
 	assert(setenv("TERM", "xterm", 1) == 0 && unsetenv("NO_COLOR") == 0);
 	for (int state = 0; state < 3; state++) {
 		struct phase4_stats *stats = &snapshot.phase4;
@@ -1038,20 +675,20 @@ test_page3(void)
 		memcpy(&before, &snapshot, sizeof(before)); memcpy(sources_before, sources, sizeof(sources));
 		memcpy(asns_before, asns, sizeof(asns)); memcpy(countries_before, snapshot.countries, sizeof(countries_before));
 		for (size_t size = 0; size < sizeof(sizes) / sizeof(sizes[0]); size++) {
-			terminal_width = sizes[size][0]; terminal_height = sizes[size][1];
+			test_view.environment.width = sizes[size][0]; test_view.environment.height = sizes[size][1];
 			for (int mono = 0; mono < 2; mono++) {
-				live_monochrome = mono;
+				ui_context.monochrome = mono;
 				for (int view = 0; view < 4; view++) {
-					ntp_view = view; ntp_detail_visible = 0; ntp_row_offset = ntp_col_offset = 0;
+					ui_context.ntp_view = view; ui_context.ntp_detail_visible = 0; ui_context.ntp_row_offset = ui_context.ntp_col_offset = 0;
 					int columns = view == 0 ? 1 : view == 3 ? NTP_VERSION_MAX : NTP_MODE_MAX;
 					for (int col = 0; col < columns; col++) {
-						struct live_frame frame = {0}; ntp_col_offset = (size_t)col; active_live_frame = &frame;
-						render_live_ntp_page(stats, 1001000000000ULL, 1000000000ULL, 1);
-						assert(page1_rows(&frame) <= terminal_height - 2);
+						struct live_frame frame = {0}; ui_context.ntp_col_offset = (size_t)col; test_render.frame = &frame; test_sync();
+						render_live_ntp_page(&test_render, stats, 1001000000000ULL, 1000000000ULL, 1);
+						assert(page1_rows(&test_render, &frame) <= test_view.environment.height - 2);
 						for (const char *line = frame.data, *end; (end = strchr(line, '\n')) != NULL; line = end + 1)
-							assert(end - line <= terminal_width);
-						live_frame_finish(&frame); active_live_frame = NULL;
-						assert(!frame.failed && decode_frame(plain, sizeof(plain), frame.data, terminal_width) == terminal_height - 1);
+							assert(end - line <= test_view.environment.width);
+						live_frame_finish(&test_render, &frame); test_render.frame = NULL;
+						assert(!frame.failed && decode_frame(plain, sizeof(plain), frame.data, test_view.environment.width) == test_view.environment.height - 1);
 						if (view == 0) {
 							assert(strstr(plain, "NTP PROTOCOL OVERVIEW") != NULL && strstr(plain, "CAPTURE callbacks ") != NULL);
 							assert(strstr(plain, "STRUCTURAL valid ") != NULL && strstr(plain, "DATA accounted ") != NULL);
@@ -1060,7 +697,7 @@ test_page3(void)
 						} else {
 							assert(strstr(plain, "DATA only") != NULL && strstr(plain, "[/] columns") != NULL);
 							int row = view == 1 ? 4 : 16;
-							ui_format_count(expected, sizeof(expected), page3_matrix_value(stats, row, col));
+							ui_format_count(expected, sizeof(expected), page3_matrix_value(&test_render, stats, row, col));
 							assert(strstr(plain, expected) != NULL);
 							if (view >= 2) assert(strstr(plain, "s16") != NULL);
 						}
@@ -1068,10 +705,10 @@ test_page3(void)
 					}
 				}
 				{
-					struct live_frame frame = {0}; ntp_view = 0; ntp_detail_visible = 1; ntp_row_offset = SIZE_MAX; active_live_frame = &frame;
-					render_live_ntp_page(stats, 1001000000000ULL, 1000000000ULL, 1);
-					assert(page1_rows(&frame) <= terminal_height - 2); live_frame_finish(&frame); active_live_frame = NULL;
-					assert(decode_frame(plain, sizeof(plain), frame.data, terminal_width) == terminal_height - 1);
+					struct live_frame frame = {0}; ui_context.ntp_view = 0; ui_context.ntp_detail_visible = 1; ui_context.ntp_row_offset = SIZE_MAX; test_render.frame = &frame; test_sync();
+					render_live_ntp_page(&test_render, stats, 1001000000000ULL, 1000000000ULL, 1);
+					assert(page1_rows(&test_render, &frame) <= test_view.environment.height - 2); live_frame_finish(&test_render, &frame); test_render.frame = NULL;
+					assert(decode_frame(plain, sizeof(plain), frame.data, test_view.environment.width) == test_view.environment.height - 1);
 					assert(strstr(plain, "ASN UNATTR") != NULL && strstr(plain, "[/] scroll") != NULL);
 					free(frame.data);
 				}
@@ -1083,7 +720,7 @@ test_page3(void)
 		for (int v = 1; v < NTP_VERSION_MAX; v++) for (int m = 1; m <= 5; m++) data[v] += stats->cross.version_mode[v][m];
 		for (int m = 1; m < NTP_MODE_MAX; m++) modes += stats->header_modes[m];
 		for (int s = 0; s < 17; s++) strata += stats->data_strata[s];
-		page3_tables(stats, data, modes, strata, tables);
+		page3_tables(&test_render, stats, data, modes, strata, tables);
 		assert(strcmp(tables[1].cells[0][0], "m3 client") == 0 && strcmp(tables[1].cells[1][0], "m4 server") == 0);
 		assert(strcmp(tables[1].cells[7][0], "m0 reserved") == 0);
 		assert(strstr(tables[2].cells[0][0], "unspecified/KoD") != NULL && strstr(tables[2].cells[16][0], "unsynchronized") != NULL);
@@ -1095,8 +732,8 @@ test_page3(void)
 		assert(memcmp(&capture_schedule, &schedule_before, sizeof(schedule_before)) == 0);
 	}
 	{
-		struct live_frame frame = {0}; active_live_frame = &frame; ntp_view = 0; ntp_detail_visible = 0;
-		render_live_ntp_page(NULL, 0, 0, 1); live_frame_finish(&frame); active_live_frame = NULL;
+		struct live_frame frame = {0}; test_render.frame = &frame; test_sync(); ui_context.ntp_view = 0; ui_context.ntp_detail_visible = 0;
+		render_live_ntp_page(&test_render, NULL, 0, 0, 1); live_frame_finish(&test_render, &frame); test_render.frame = NULL;
 		assert(strstr(frame.data, "N/A: immutable protocol snapshot unavailable") != NULL); free(frame.data);
 	}
 	{
@@ -1106,7 +743,7 @@ test_page3(void)
 		control_only.control = 20; control_only.private = 30;
 		control_only.header_versions[1] = 50;
 		control_only.header_modes[6] = 20; control_only.header_modes[7] = 30;
-		page3_tables(&control_only, data, 50, 0, tables);
+		page3_tables(&test_render, &control_only, data, 50, 0, tables);
 		assert(strcmp(tables[0].cells[0][1], "50") == 0 && strcmp(tables[0].cells[0][2], "0") == 0);
 		assert(strcmp(tables[0].cells[0][4], "0") == 0 && strcmp(tables[0].cells[0][5], "N/A") == 0);
 		assert(strcmp(tables[0].cells[0][6], "N/A") == 0);
@@ -1114,24 +751,24 @@ test_page3(void)
 		assert(strcmp(tables[1].cells[6][0], "m7 private") == 0 && strcmp(tables[1].cells[6][2], "60.0%") == 0);
 		control_only.header_modes[3] = control_only.data_strata[0] = data[1] = 1;
 		control_only.data = 1000000000;
-		page3_tables(&control_only, data, 1000000000, 1000000000, tables);
+		page3_tables(&test_render, &control_only, data, 1000000000, 1000000000, tables);
 		assert(strcmp(tables[0].cells[0][6], "<0.01%") == 0);
 		assert(strcmp(tables[1].cells[0][2], "<0.01%") == 0 && strcmp(tables[2].cells[0][2], "<0.01%") == 0);
 	}
-	ntp_view = 0; ntp_detail_visible = 0; ntp_row_offset = ntp_col_offset = 0;
-	live_key(']'); assert(ntp_row_offset == 1 && ntp_col_offset == 0);
-	live_key('v'); assert(ntp_view == 1 && !ntp_row_offset);
-	live_key(']'); assert(ntp_col_offset == 1 && !ntp_row_offset);
-	live_key('d'); assert(ntp_detail_visible); live_key(']'); assert(ntp_row_offset == 1);
-	live_key('d'); assert(!ntp_detail_visible && !ntp_row_offset);
-	live_key('v'); live_key('v'); live_key('v'); assert(ntp_view == 0);
-	live_monochrome = 0; ntp_detail_visible = ntp_view = 0; ntp_row_offset = ntp_col_offset = 0;
+	ui_context.ntp_view = 0; ui_context.ntp_detail_visible = 0; ui_context.ntp_row_offset = ui_context.ntp_col_offset = 0;
+	ui_context_key(&ui_context, ']'); assert(ui_context.ntp_row_offset == 1 && ui_context.ntp_col_offset == 0);
+	ui_context_key(&ui_context, 'v'); assert(ui_context.ntp_view == 1 && !ui_context.ntp_row_offset);
+	ui_context_key(&ui_context, ']'); assert(ui_context.ntp_col_offset == 1 && !ui_context.ntp_row_offset);
+	ui_context_key(&ui_context, 'd'); assert(ui_context.ntp_detail_visible); ui_context_key(&ui_context, ']'); assert(ui_context.ntp_row_offset == 1);
+	ui_context_key(&ui_context, 'd'); assert(!ui_context.ntp_detail_visible && !ui_context.ntp_row_offset);
+	ui_context_key(&ui_context, 'v'); ui_context_key(&ui_context, 'v'); ui_context_key(&ui_context, 'v'); assert(ui_context.ntp_view == 0);
+	ui_context.monochrome = 0; ui_context.ntp_detail_visible = ui_context.ntp_view = 0; ui_context.ntp_row_offset = ui_context.ntp_col_offset = 0;
 }
 
 static void
 test_page4(void)
 {
-	static const int sizes[][2] = {{80,24}, {100,30}, {120,40}, {160,45}, {200,60}};
+	static const int sizes[][2] = {{80,24}, {100,30}, {120,40}, {160,45}, {200,60}, {237,62}};
 	struct ui_health_view view = {0}, before;
 	struct analysis_result snapshot = {0}, snapshot_before;
 	struct live_source source = {0}, source_before;
@@ -1147,8 +784,8 @@ test_page4(void)
 	view.batch_ms = 2; view.duration_max_ns = 13262000; view.dispatches = 1;
 	view.lag_ms = 0.001; view.lag_peak_ms = 4.000;
 	view.flush_ms = 0; view.duration_peak = 104714; view.commits_ok = 1;
-	view.blocks = 3; view.retained_sources = 1000; view.index_bytes = 1024; view.retired_bytes = 1536;
-	live_page = 4; live_stdout_tty = 1; output_mode = OUTPUT_AUTO;
+	view.block_bytes = 191504; view.node_bytes = 752; view.record_bytes = sizeof(struct live_source); view.blocks = 3; view.retained_sources = 1000; view.index_bytes = 1024; view.retired_bytes = 1536;
+	ui_context.page = 4; live_stdout_tty = 1; output_mode = OUTPUT_AUTO;
 	assert(setenv("TERM", "xterm", 1) == 0 && unsetenv("NO_COLOR") == 0);
 	for (int state = 0; state < 4; state++) {
 		view.health = state == 0 ? "WAITING/UNKNOWN" : state >= 2 ? "LOSS/FAILURE" : "OK";
@@ -1161,19 +798,19 @@ test_page4(void)
 		}
 		memcpy(&before, &view, sizeof(view));
 		for (size_t size = 0; size < sizeof(sizes) / sizeof(sizes[0]); size++) {
-			terminal_width = sizes[size][0]; terminal_height = sizes[size][1];
+			test_view.environment.width = sizes[size][0]; test_view.environment.height = sizes[size][1];
 			for (int mono = 0; mono < 2; mono++) {
-				live_monochrome = mono;
+				ui_context.monochrome = mono;
 				for (int detail = 0; detail < 2; detail++) {
 					struct live_frame frame = {0}, body = {0};
-					active_live_frame = &frame; health_detail_visible = detail; health_row_offset = 0;
-					live_page_begin(detail ? "Capture health technical" : "Capture health");
-					active_live_frame = &body; page4_start(&view); page4_finish(&view); page4_window(&frame, &body);
-					assert(page1_rows(&frame) <= terminal_height - 2);
+					test_render.frame = &frame; test_sync(); ui_context.health_detail_visible = detail; ui_context.health_row_offset = 0;
+					live_page_begin(&test_render, detail ? "Capture health technical" : "Capture health");
+					test_render.frame = &body; page4_start(&test_render, &view); page4_finish(&test_render, &view); page4_window(&test_render, &frame, &body);
+					assert(page1_rows(&test_render, &frame) <= test_view.environment.height - 2);
 					for (const char *line = frame.data, *end; (end = strchr(line, '\n')) != NULL; line = end + 1)
-						assert(end - line <= terminal_width);
-					live_frame_finish(&frame); active_live_frame = NULL;
-			assert(!frame.failed && decode_frame(plain, sizeof(plain), frame.data, terminal_width) == terminal_height - 1);
+						assert(end - line <= test_view.environment.width);
+					live_frame_finish(&test_render, &frame); test_render.frame = NULL;
+			assert(!frame.failed && decode_frame(plain, sizeof(plain), frame.data, test_view.environment.width) == test_view.environment.height - 1);
 			assert(strstr(plain, "Health: ") != NULL);
 					if (!detail && state != 3) {
 						assert(strstr(plain, "RAW_BPF_DROPS") != NULL && strstr(plain, "NTP loss fraction N/A") != NULL);
@@ -1187,17 +824,17 @@ test_page4(void)
 		}
 		assert(memcmp(&view, &before, sizeof(view)) == 0);
 	}
-	terminal_width = 80; terminal_height = 24; health_detail_visible = 1; health_row_offset = SIZE_MAX;
+	test_view.environment.width = 80; test_view.environment.height = 24; ui_context.health_detail_visible = 1; ui_context.health_row_offset = SIZE_MAX;
 	{
-		struct live_frame frame = {0}, body = {0}; active_live_frame = &frame; live_page_begin("Capture health technical");
-		active_live_frame = &body; page4_start(&view); page4_finish(&view); page4_window(&frame, &body);
-		live_frame_finish(&frame); active_live_frame = NULL;
+		struct live_frame frame = {0}, body = {0}; test_render.frame = &frame; test_sync(); live_page_begin(&test_render, "Capture health technical");
+		test_render.frame = &body; page4_start(&test_render, &view); page4_finish(&test_render, &view); page4_window(&test_render, &frame, &body);
+		live_frame_finish(&test_render, &frame); test_render.frame = NULL;
 		assert(decode_frame(plain, sizeof(plain), frame.data, 80) == 23);
 		assert(strstr(plain, "ASN unrouted") != NULL && strstr(plain, "[/] scroll") != NULL); free(frame.data);
 	}
-	page4_coarse_ms(time, sizeof(time), 0, 1); assert(strcmp(time, "0ms (coarse)") == 0);
-	page4_coarse_ms(time, sizeof(time), 2, 1); assert(strcmp(time, "2ms") == 0);
-	page4_coarse_ms(time, sizeof(time), 0, 0); assert(strcmp(time, "N/A") == 0);
+	page4_coarse_ms(&test_render, time, sizeof(time), 0, 1); assert(strcmp(time, "0ms (coarse)") == 0);
+	page4_coarse_ms(&test_render, time, sizeof(time), 2, 1); assert(strcmp(time, "2ms") == 0);
+	page4_coarse_ms(&test_render, time, sizeof(time), 0, 0); assert(strcmp(time, "N/A") == 0);
 	assert(ui_presentation_row_style(4, "RAW_BPF_DROPS 0 | raw recv 0") == UI_STYLE_HEALTHY);
 	assert(ui_presentation_row_style(4, "RAW_BPF_DROPS 1 | raw recv 0") == UI_STYLE_FAILURE);
 	assert(ui_presentation_row_style(4, "RAW_BPF_DROPS N/A") == UI_STYLE_WARNING);
@@ -1205,15 +842,15 @@ test_page4(void)
 	assert(memcmp(&snapshot, &snapshot_before, sizeof(snapshot)) == 0);
 	assert(memcmp(&source, &source_before, sizeof(source)) == 0 && memcmp(&asn, &asn_before, sizeof(asn)) == 0);
 	assert(memcmp(&capture_schedule, &schedule_before, sizeof(schedule_before)) == 0);
-	health_detail_visible = 0; health_row_offset = 0; live_monochrome = 0;
-	live_key('d'); assert(health_detail_visible); live_key(']'); assert(health_row_offset == 1);
-	live_key('['); assert(!health_row_offset); live_key('d'); assert(!health_detail_visible && !health_row_offset);
+	ui_context.health_detail_visible = 0; ui_context.health_row_offset = 0; ui_context.monochrome = 0;
+	ui_context_key(&ui_context, 'd'); assert(ui_context.health_detail_visible); ui_context_key(&ui_context, ']'); assert(ui_context.health_row_offset == 1);
+	ui_context_key(&ui_context, '['); assert(!ui_context.health_row_offset); ui_context_key(&ui_context, 'd'); assert(!ui_context.health_detail_visible && !ui_context.health_row_offset);
 }
 
 static void
 test_page4_scroll_coverage(void)
 {
-	static const int sizes[][2] = {{80,24}, {100,30}, {120,40}, {160,45}, {200,60}};
+	static const int sizes[][2] = {{80,24}, {100,30}, {120,40}, {160,45}, {200,60}, {237,62}};
 	struct ui_health_view view = {0}, before;
 	struct capture_schedule schedule_before = capture_schedule;
 	struct live_frame reference = {0};
@@ -1228,14 +865,14 @@ test_page4_scroll_coverage(void)
 	view.dispatches = 1; view.batch_ms = view.flush_ms = 0;
 	view.duration_max_ns = 13262; view.analysis_ms = 1009.44; view.analysis_age = 7;
 	memcpy(&before, &view, sizeof(before));
-	live_page = 4; live_stdout_tty = 1; output_mode = OUTPUT_AUTO; health_detail_visible = 1;
+	ui_context.page = 4; live_stdout_tty = 1; output_mode = OUTPUT_AUTO; ui_context.health_detail_visible = 1;
 	for (size_t size = 0; size < sizeof(sizes) / sizeof(sizes[0]); size++) {
-		terminal_width = sizes[size][0]; terminal_height = sizes[size][1];
-		memset(&reference, 0, sizeof(reference)); active_live_frame = &reference;
-		page4_start(&view); page4_finish(&view);
+		test_view.environment.width = sizes[size][0]; test_view.environment.height = sizes[size][1];
+		memset(&reference, 0, sizeof(reference)); test_render.frame = &reference; test_sync();
+		page4_start(&test_render, &view); page4_finish(&test_render, &view);
 		static const char *const gap_labels[] = {"tabs", "population", "tracked", "country", "ASN"};
-		page4_gap_rows(view.phase4_gaps, 5, "Phase4 gaps", gap_labels);
-		active_live_frame = NULL;
+		page4_gap_rows(&test_render, view.phase4_gaps, 5, "Phase4 gaps", gap_labels);
+		test_render.frame = NULL;
 		/* Every original diagnostic category/explanation is still in the body. */
 		assert(strstr(reference.data, "All reconciliation gaps are absolute counts.") != NULL);
 		assert(strstr(reference.data, "NTP validation reasons") != NULL && strstr(reference.data, "Parser stage reasons") != NULL);
@@ -1246,16 +883,16 @@ test_page4_scroll_coverage(void)
 		ui_format_count(number, sizeof(number), UINT32_MAX);
 		assert(strstr(reference.data, number) != NULL);
 		for (char *line = reference.data, *end; (end = strchr(line, '\n')) != NULL; line = end + 1) {
-			assert(end - line <= terminal_width);
+			assert(end - line <= test_view.environment.width);
 			/* Put each body row at the viewport start. The last page clamps;
 			 * the sought row must still be present, including its exact numbers. */
 			size_t offset = 0;
 			for (char *p = reference.data; p < line; p++) if (*p == '\n') offset++;
 			struct live_frame frame = {0}, body = {0};
-			active_live_frame = &frame; live_page_begin("Capture health technical");
-			live_frame_append(&body, reference.data, reference.length);
-			health_row_offset = offset; page4_window(&frame, &body); live_frame_finish(&frame); active_live_frame = NULL;
-			assert(!frame.failed && decode_frame(plain, sizeof(plain), frame.data, terminal_width) == terminal_height - 1);
+			test_render.frame = &frame; test_sync(); live_page_begin(&test_render, "Capture health technical");
+			live_frame_append(&test_render, &body, reference.data, reference.length);
+			ui_context.health_row_offset = offset; page4_window(&test_render, &frame, &body); live_frame_finish(&test_render, &frame); test_render.frame = NULL;
+			assert(!frame.failed && decode_frame(plain, sizeof(plain), frame.data, test_view.environment.width) == test_view.environment.height - 1);
 			char saved = *end; *end = '\0'; assert(strstr(plain, line) != NULL); *end = saved;
 			free(frame.data);
 		}
@@ -1263,7 +900,7 @@ test_page4_scroll_coverage(void)
 	}
 	assert(memcmp(&view, &before, sizeof(view)) == 0);
 	assert(memcmp(&capture_schedule, &schedule_before, sizeof(schedule_before)) == 0);
-	health_detail_visible = 0; health_row_offset = 0; live_monochrome = 0;
+	ui_context.health_detail_visible = 0; ui_context.health_row_offset = 0; ui_context.monochrome = 0;
 }
 
 static uint64_t
@@ -1310,17 +947,17 @@ test_narrow_review_regressions(void)
 	live_stdout_tty = 1; output_mode = OUTPUT_AUTO;
 	assert(setenv("TERM", "xterm", 1) == 0 && unsetenv("NO_COLOR") == 0);
 	for (size_t size = 0; size < sizeof(sizes) / sizeof(sizes[0]); size++) {
-		terminal_width = sizes[size][0]; terminal_height = sizes[size][1];
+		test_view.environment.width = sizes[size][0]; test_view.environment.height = sizes[size][1];
 		for (int mono = 0; mono < 2; mono++) {
-			live_monochrome = mono; live_page = 1; traffic_detail_view = 2; traffic_detail_offset = traffic_detail_scroll = 0;
+			ui_context.monochrome = mono; ui_context.page = 1; ui_context.traffic_detail_view = 2; ui_context.traffic_detail_offset = ui_context.traffic_detail_scroll = 0;
 			memset(body_rows, 0, sizeof(body_rows)); size_t count = 0, last_start = 0;
 			for (size_t requested = 0; requested < 64; requested++) {
-				struct live_frame frame = {0}; active_live_frame = &frame; traffic_detail_scroll = requested;
-				render_page1_primary(&snapshot, NULL, 0, sources, 2, 1, 1, 1000.0, 1.0, 0, diagnostics);
-				assert(page1_rows(&frame) <= terminal_height - 2);
-				last_start = traffic_detail_scroll; live_frame_finish(&frame); active_live_frame = NULL;
-				assert(!frame.failed && decode_frame(plain, sizeof(plain), frame.data, terminal_width) == terminal_height - 1);
-				assert(traffic_detail_offset == 0);
+				struct live_frame frame = {0}; test_render.frame = &frame; test_sync(); ui_context.traffic_detail_scroll = requested;
+				render_page1_primary(&test_render, &snapshot, NULL, 0, sources, 2, 1, 1, 1000.0, 1.0, 0, diagnostics);
+				assert(page1_rows(&test_render, &frame) <= test_view.environment.height - 2);
+				last_start = ui_context.traffic_detail_scroll; live_frame_finish(&test_render, &frame); test_render.frame = NULL;
+				assert(!frame.failed && decode_frame(plain, sizeof(plain), frame.data, test_view.environment.width) == test_view.environment.height - 1);
+				assert(ui_context.traffic_detail_offset == 0);
 				char *line = plain;
 				for (int header = 0; header < 3; header++) line = strchr(line, '\n') + 1;
 				size_t slot = last_start;
@@ -1353,11 +990,11 @@ test_narrow_review_regressions(void)
 				else if (address) break;
 			}
 			assert(strcmp(recovered, sources[0].text) == 0);
-			live_key('}'); assert(traffic_detail_offset == 0); live_key(']'); assert(traffic_detail_offset == 1 && traffic_detail_scroll == 0);
+			ui_context_key(&ui_context, '}'); assert(ui_context.traffic_detail_offset == 0); ui_context_key(&ui_context, ']'); assert(ui_context.traffic_detail_offset == 1 && ui_context.traffic_detail_scroll == 0);
 		}
 	}
 	for (int view = 1; view <= 3; view++) {
-		memset(&protocol, 0, sizeof(protocol)); ntp_view = view;
+		memset(&protocol, 0, sizeof(protocol)); ui_context.ntp_view = view;
 		int rows = view == 1 ? NTP_VERSION_MAX : 17, columns = view == 3 ? NTP_VERSION_MAX : NTP_MODE_MAX;
 		for (int row = 0; row < rows; row++) for (int col = 0; col < columns; col++) {
 			uint64_t value = col % 2 == 0 ? UINT64_MAX - (uint64_t)(row * 10 + col) : (uint64_t)(100000000 + row * 10 + col);
@@ -1368,14 +1005,14 @@ test_narrow_review_regressions(void)
 		if (view == 2) protocol.cross.stratum_mode[16][3] = 123456789;
 		memcpy(&protocol_before, &protocol, sizeof(protocol));
 		for (size_t size = 0; size < sizeof(sizes) / sizeof(sizes[0]); size++) {
-			terminal_width = sizes[size][0]; terminal_height = sizes[size][1];
+			test_view.environment.width = sizes[size][0]; test_view.environment.height = sizes[size][1];
 			unsigned char seen[17][8] = {{0}};
-			live_page = 3; ntp_detail_visible = 0;
+			ui_context.page = 3; ui_context.ntp_detail_visible = 0;
 			for (int col = 0; col < columns; col++) for (int start = 0; start < rows; start++) {
-				struct live_frame frame = {0}; ntp_row_offset = (size_t)start; ntp_col_offset = (size_t)col; active_live_frame = &frame;
-				render_live_ntp_page(&protocol, snapshot.asof_ns, snapshot.start_ns, 1);
-				assert(page1_rows(&frame) <= terminal_height - 2); live_frame_finish(&frame); active_live_frame = NULL;
-				assert(decode_frame(plain, sizeof(plain), frame.data, terminal_width) == terminal_height - 1);
+				struct live_frame frame = {0}; ui_context.ntp_row_offset = (size_t)start; ui_context.ntp_col_offset = (size_t)col; test_render.frame = &frame; test_sync();
+				render_live_ntp_page(&test_render, &protocol, snapshot.asof_ns, snapshot.start_ns, 1);
+				assert(page1_rows(&test_render, &frame) <= test_view.environment.height - 2); live_frame_finish(&test_render, &frame); test_render.frame = NULL;
+				assert(decode_frame(plain, sizeof(plain), frame.data, test_view.environment.width) == test_view.environment.height - 1);
 				int labels[8], nlabels = 0; char *line = plain, *end;
 				for (int header = 0; header < 4; header++) line = strchr(line, '\n') + 1;
 				end = strchr(line, '\n'); *end = '\0';
@@ -1385,37 +1022,37 @@ test_narrow_review_regressions(void)
 					if (!((line[0] == 's' || line[0] == 'v') && line[1] >= '0' && line[1] <= '9')) continue;
 					*end = '\0'; token = strtok_r(line, " ", &save); int row = atoi(token + 1); assert(row < rows);
 					for (int slot = 0; slot < nlabels; slot++) { token = strtok_r(NULL, " ", &save); assert(token != NULL);
-						assert(ui_test_grouped_integer(token) == page3_matrix_value(&protocol, row, labels[slot])); seen[row][labels[slot]] = 1; }
+						assert(ui_test_grouped_integer(token) == page3_matrix_value(&test_render, &protocol, row, labels[slot])); seen[row][labels[slot]] = 1; }
 				}
 				free(frame.data);
 			}
 			for (int row = 0; row < rows; row++) for (int col = 0; col < columns; col++) assert(seen[row][col]);
-			ntp_col_offset = 3; ntp_row_offset = 0; live_key('}'); assert(ntp_row_offset == 1 && ntp_col_offset == 3);
-			live_key(']'); assert(ntp_col_offset == 4 && ntp_row_offset == 1);
+			ui_context.ntp_col_offset = 3; ui_context.ntp_row_offset = 0; ui_context_key(&ui_context, '}'); assert(ui_context.ntp_row_offset == 1 && ui_context.ntp_col_offset == 3);
+			ui_context_key(&ui_context, ']'); assert(ui_context.ntp_col_offset == 4 && ui_context.ntp_row_offset == 1);
 		}
 		assert(memcmp(&protocol, &protocol_before, sizeof(protocol)) == 0);
 	}
-	terminal_width = 40; terminal_height = 24;
+	test_view.environment.width = 40; test_view.environment.height = 24;
 	for (int mode = 0; mode < 2; mode++) {
-		int found = 0, ratio = 0; live_page = mode ? 2 : 1; asn_view = country_view = 1; asn_detail_visible = traffic_detail_view = 0;
-		cached_asns = asns; cached_asn_count = 2; asn_row_offset = 0;
+		int found = 0, ratio = 0; ui_context.page = mode ? 2 : 1; ui_context.asn_view = ui_context.country_view = 1; ui_context.asn_detail_visible = ui_context.traffic_detail_view = 0;
+		ui_context.sort_cache = asns; ui_context.sort_cache_count = 2; ui_context.asn_row_offset = 0;
 		if (!mode) { snapshot.country_stats[0].versions = asns[0].versions; strlcpy(snapshot.countries[0].code, "US", CODELEN); }
 		for (size_t start = 0; start < 40; start++) {
-			struct live_frame frame = {0}; active_live_frame = &frame; asn_detail_scroll = traffic_detail_offset = start;
-			if (mode) page2_alternate(&snapshot); else render_country_alternate(&snapshot);
+			struct live_frame frame = {0}; test_render.frame = &frame; test_sync(); ui_context.asn_detail_scroll = ui_context.traffic_detail_offset = start;
+			if (mode) test_networks_alternate(&test_render, &snapshot); else render_country_alternate(&test_render, &snapshot);
 			const char *body_start = frame.data;
 			for (int header = 0; header < 3; header++) body_start = strchr(body_start, '\n') + 1;
 			for (const char *line = body_start, *end; (end = strchr(line, '\n')) != NULL; line = end + 1) {
 				if (end - line > 40) fprintf(stderr, "version narrow mode=%d: %.*s\n", mode, (int)(end - line), line);
 				assert(end - line <= 40);
 			}
-			live_frame_finish(&frame); active_live_frame = NULL; assert(decode_frame(plain, sizeof(plain), frame.data, 40) == 23);
+			live_frame_finish(&test_render, &frame); test_render.frame = NULL; assert(decode_frame(plain, sizeof(plain), frame.data, 40) == 23);
 			found |= strstr(plain, "18,446,744,073,709,551,615") != NULL; ratio |= strstr(plain, "Pkt/src 1.00") != NULL;
-			assert(asn_row_offset == 0); free(frame.data);
+			assert(ui_context.asn_row_offset == 0); free(frame.data);
 		}
 		assert(found && ratio);
 	}
-	cached_asns = NULL; cached_asn_count = 0;
+	ui_context.sort_cache = NULL; ui_context.sort_cache_count = 0;
 	assert(ui_presentation_row_style(4, "RAW_BPF_DROPS 0") == UI_STYLE_HEALTHY);
 	assert(ui_presentation_row_style(4, "RAW_BPF_DROPS 0 | raw recv 1") == UI_STYLE_HEALTHY);
 	assert(ui_presentation_row_style(4, "RAW_BPF_DROPS 01") == UI_STYLE_FAILURE);
@@ -1427,14 +1064,14 @@ test_narrow_review_regressions(void)
 	assert(memcmp(&snapshot, &before, sizeof(snapshot)) == 0);
 	assert(memcmp(sources, sources_before, sizeof(sources)) == 0 && memcmp(asns, asns_before, sizeof(asns)) == 0);
 	assert(memcmp(&capture_schedule, &schedule_before, sizeof(schedule_before)) == 0);
-	traffic_detail_view = country_view = asn_view = ntp_view = 0;
-	traffic_detail_offset = traffic_detail_scroll = asn_row_offset = asn_detail_scroll = ntp_row_offset = ntp_col_offset = 0;
+	ui_context.traffic_detail_view = ui_context.country_view = ui_context.asn_view = ui_context.ntp_view = 0;
+	ui_context.traffic_detail_offset = ui_context.traffic_detail_scroll = ui_context.asn_row_offset = ui_context.asn_detail_scroll = ui_context.ntp_row_offset = ui_context.ntp_col_offset = 0;
 }
 
 static void
 test_page5(void)
 {
-	static const int sizes[][2] = {{80,24}, {100,30}, {120,40}, {160,45}, {200,60}};
+	static const int sizes[][2] = {{80,24}, {100,30}, {120,40}, {160,45}, {200,60}, {237,62}};
 	struct analysis_result snapshot = {0}, before;
 	struct live_source sources[2] = {{0}}, sources_before[2];
 	struct live_asn asns[2] = {{0}}, asns_before[2];
@@ -1442,12 +1079,12 @@ test_page5(void)
 	struct capture_schedule schedule_before = capture_schedule;
 	char plain[65536], bracket[64];
 	snapshot.sources = sources; snapshot.asns = asns;
-	live_page = 5; live_stdout_tty = 1; output_mode = OUTPUT_AUTO;
+	ui_context.page = 5; live_stdout_tty = 1; output_mode = OUTPUT_AUTO;
 	assert(setenv("TERM", "xterm", 1) == 0 && unsetenv("NO_COLOR") == 0);
 	for (int scenario = 0; scenario < 13; scenario++) {
 		memset(&snapshot, 0, sizeof(snapshot)); snapshot.sources = sources; snapshot.asns = asns;
 		snapshot.start_ns = 1000000000ULL; snapshot.asof_ns = 1801000000000ULL;
-		clock_ns = snapshot.asof_ns + 200000000ULL;
+		test_view.environment.monotonic_now = snapshot.asof_ns + 200000000ULL;
 		if (scenario >= 2) {
 			snapshot.source_total = 100; snapshot.source_count = snapshot.asn_count = 2;
 			snapshot.mode3_requests = 960; snapshot.requests = 2000;
@@ -1466,9 +1103,9 @@ test_page5(void)
 				snapshot.polling.common[c][2] = 40;
 			}
 		}
-		if (scenario == 2) { snapshot.asof_ns = 31000000000ULL; clock_ns = snapshot.asof_ns; snapshot.polling.observed_asof_ns = snapshot.asof_ns; }
+		if (scenario == 2) { snapshot.asof_ns = 31000000000ULL; test_view.environment.monotonic_now = snapshot.asof_ns; snapshot.polling.observed_asof_ns = snapshot.asof_ns; }
 		if (scenario == 4) { snapshot.polling.pending = 12; snapshot.polling.rescan = 1; snapshot.polling.overflows = 3000; }
-		if (scenario == 5) clock_ns = snapshot.asof_ns + 6000000000ULL;
+		if (scenario == 5) test_view.environment.monotonic_now = snapshot.asof_ns + 6000000000ULL;
 		if (scenario == 6) { snapshot.source_tracking_alloc_failures = 1; snapshot.source_concentration_mask = 0; }
 		if (scenario == 7) snapshot.polling.gap_epoch = 1;
 		if (scenario == 8) snapshot.polling.low_confidence[ASSOCIATION_COHORT] = 1;
@@ -1491,20 +1128,20 @@ test_page5(void)
 		}
 		memcpy(&before, &snapshot, sizeof(before)); memcpy(sources_before, sources, sizeof(sources));
 		memcpy(asns_before, asns, sizeof(asns)); memcpy(countries_before, snapshot.countries, sizeof(countries_before));
-		struct association_result result_before = association_evaluate(&snapshot.polling, snapshot.start_ns, snapshot.asof_ns, clock_ns, !analysis_sources_complete(&snapshot));
+		struct association_result result_before = association_evaluate(&snapshot.polling, snapshot.start_ns, snapshot.asof_ns, test_view.environment.monotonic_now, !analysis_sources_complete(&snapshot));
 		for (size_t size = 0; size < sizeof(sizes) / sizeof(sizes[0]); size++) {
-			terminal_width = sizes[size][0]; terminal_height = sizes[size][1];
+			test_view.environment.width = sizes[size][0]; test_view.environment.height = sizes[size][1];
 			for (int view = 0; view < 5; view++) {
-				population_bucket_view = view == 1; population_poll_view = view == 2 ? 1 : view == 3 ? 2 : 0; population_model_view = view == 4;
+				ui_context.population_bucket_view = view == 1; ui_context.population_poll_view = view == 2 ? 1 : view == 3 ? 2 : 0; ui_context.population_model_view = view == 4;
 				for (int detail = 0; detail < 2; detail++) {
-					struct live_frame frame = {0}; active_live_frame = &frame;
-					population_detail_visible = detail; population_row_offset = 0; live_monochrome = detail;
-					render_live_population_page(scenario == 0 ? NULL : &snapshot);
-					assert(page1_rows(&frame) <= terminal_height - 2);
+					struct live_frame frame = {0}; test_render.frame = &frame; test_sync();
+					ui_context.population_detail_visible = detail; ui_context.population_row_offset = 0; ui_context.monochrome = detail;
+					render_live_population_page(&test_render, scenario == 0 ? NULL : &snapshot);
+					assert(page1_rows(&test_render, &frame) <= test_view.environment.height - 2);
 					for (const char *line = frame.data, *end; (end = strchr(line, '\n')) != NULL; line = end + 1)
-						assert(end - line <= terminal_width);
-					live_frame_finish(&frame); active_live_frame = NULL;
-					assert(!frame.failed && decode_frame(plain, sizeof(plain), frame.data, terminal_width) == terminal_height - 1);
+						assert(end - line <= test_view.environment.width);
+					live_frame_finish(&test_render, &frame); test_render.frame = NULL;
+					assert(!frame.failed && decode_frame(plain, sizeof(plain), frame.data, test_view.environment.width) == test_view.environment.height - 1);
 					if (scenario == 0) assert(strstr(plain, "N/A:") != NULL);
 					else if (view == 0) {
 						assert(strstr(plain, "SOURCE POPULATION") != NULL);
@@ -1515,14 +1152,14 @@ test_page5(void)
 					if (view == 4 && scenario != 0) {
 						assert(strstr(plain, "Confidence: not quantified") != NULL);
 						if (result_before.status != ASSOCIATION_READY) assert(strstr(plain, association_reasons[result_before.status]) != NULL);
-						else { page5_association_format_range(bracket, sizeof(bracket), &result_before.scenarios[1]); assert(strstr(plain, bracket) != NULL); }
+						else { page5_association_format_range(&test_render, bracket, sizeof(bracket), &result_before.scenarios[1]); assert(strstr(plain, bracket) != NULL); }
 					}
 					if (scenario == 4 && view != 4) assert(strstr(plain, "PARTIAL/stale") != NULL);
 					free(frame.data);
 				}
 			}
 		}
-		struct association_result result_after = association_evaluate(&snapshot.polling, snapshot.start_ns, snapshot.asof_ns, clock_ns, !analysis_sources_complete(&snapshot));
+		struct association_result result_after = association_evaluate(&snapshot.polling, snapshot.start_ns, snapshot.asof_ns, test_view.environment.monotonic_now, !analysis_sources_complete(&snapshot));
 		assert(memcmp(&result_before, &result_after, sizeof(result_before)) == 0);
 		assert(memcmp(&snapshot, &before, sizeof(snapshot)) == 0);
 		assert(memcmp(sources, sources_before, sizeof(sources)) == 0 && memcmp(asns, asns_before, sizeof(asns)) == 0);
@@ -1530,39 +1167,36 @@ test_page5(void)
 		assert(memcmp(&capture_schedule, &schedule_before, sizeof(schedule_before)) == 0);
 	}
 	snapshot.source_limit_rejections = snapshot.source_tracking_alloc_failures = 0;
-	terminal_width = 80; terminal_height = 24; population_model_view = population_bucket_view = 0;
-	population_poll_view = 1; population_detail_visible = 1;
+	test_view.environment.width = 80; test_view.environment.height = 24; ui_context.population_model_view = ui_context.population_bucket_view = 0;
+	ui_context.population_poll_view = 1; ui_context.population_detail_visible = 1;
 	{
-		struct live_frame frame = {0}; population_row_offset = 0; active_live_frame = &frame;
-		render_live_population_page(&snapshot); active_live_frame = NULL;
+		struct live_frame frame = {0}; ui_context.population_row_offset = 0; test_render.frame = &frame; test_sync();
+		render_live_population_page(&test_render, &snapshot); test_render.frame = NULL;
 		assert(strstr(frame.data, "[512,1024)s") != NULL); /* Original bucket, never a mean masquerading as median. */
 		assert(strstr(frame.data, "Observed packet mean") != NULL && strstr(frame.data, "13m20s") != NULL);
 		free(frame.data);
 	}
-	population_poll_view = 2;
+	ui_context.population_poll_view = 2;
 	{
-		struct live_frame frame = {0}; population_row_offset = 0; active_live_frame = &frame;
-		render_live_population_page(&snapshot); active_live_frame = NULL;
+		struct live_frame frame = {0}; ui_context.population_row_offset = 0; test_render.frame = &frame; test_sync();
+		render_live_population_page(&test_render, &snapshot); test_render.frame = NULL;
 		assert(strstr(frame.data, "one median-bucket vote") != NULL && strstr(frame.data, "Mean N/A") != NULL);
 		free(frame.data);
 	}
-	population_poll_view = population_bucket_view = population_model_view = population_detail_visible = 0; population_row_offset = 0;
-	live_page = 5; live_key('d'); assert(population_detail_visible); live_key(']'); assert(population_row_offset == 1);
-	live_key('p'); assert(!population_detail_visible && !population_row_offset && population_poll_view == 1);
-	live_key('p'); live_key('p'); assert(population_poll_view == 0);
-	live_key('b'); assert(population_bucket_view); live_key('m'); assert(population_model_view && !population_bucket_view);
-	live_key('m'); assert(!population_model_view); live_monochrome = 0;
+	ui_context.population_poll_view = ui_context.population_bucket_view = ui_context.population_model_view = ui_context.population_detail_visible = 0; ui_context.population_row_offset = 0;
+	ui_context.page = 5; ui_context_key(&ui_context, 'd'); assert(ui_context.population_detail_visible); ui_context_key(&ui_context, ']'); assert(ui_context.population_row_offset == 1);
+	ui_context_key(&ui_context, 'p'); assert(!ui_context.population_detail_visible && !ui_context.population_row_offset && ui_context.population_poll_view == 1);
+	ui_context_key(&ui_context, 'p'); ui_context_key(&ui_context, 'p'); assert(ui_context.population_poll_view == 0);
+	ui_context_key(&ui_context, 'b'); assert(ui_context.population_bucket_view); ui_context_key(&ui_context, 'm'); assert(ui_context.population_model_view && !ui_context.population_bucket_view);
+	ui_context_key(&ui_context, 'm'); assert(!ui_context.population_model_view); ui_context.monochrome = 0;
 }
 
 int
 main(void)
 {
-	char *term = getenv("TERM") == NULL ? NULL : strdup(getenv("TERM"));
-	char *no_color = getenv("NO_COLOR") == NULL ? NULL : strdup(getenv("NO_COLOR"));
+	test_fixture_init();
 	test_chrome();
 	test_capabilities_help();
-	test_keys();
-	test_terminal_restore();
 	test_original_and_cells();
 	test_page1();
 	test_country_display_names();
@@ -1570,14 +1204,9 @@ main(void)
 	test_page3();
 	test_page4();
 	test_page4_scroll_coverage();
-	test_page5();
 	test_narrow_review_regressions();
-	test_output_disconnect();
-	test_capture_output_poll();
-	if (term != NULL) { assert(setenv("TERM", term, 1) == 0); free(term); }
-	else assert(unsetenv("TERM") == 0);
-	if (no_color != NULL) { assert(setenv("NO_COLOR", no_color, 1) == 0); free(no_color); }
-	else assert(unsetenv("NO_COLOR") == 0);
-	puts("ntpgeo UI layout tests passed: five sizes/pages, immutable views, production POLLOUT retries, EINTR and disconnect");
+	test_page5();
+	ui_context_destroy(&ui_context);
+	puts("ntpgeo standalone UI layout tests passed");
 	return 0;
 }

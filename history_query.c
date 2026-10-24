@@ -131,7 +131,9 @@ history_query_close(struct history_query *query)
 	if (query == NULL) return;
 	if (query->database != NULL)
 		(void)sqlite3_exec(query->database,
-		    "DROP TABLE IF EXISTS temp.source_population;DROP TABLE IF EXISTS temp.source_window",
+		    "DROP TABLE IF EXISTS temp.source_population;DROP TABLE IF EXISTS temp.source_window;"
+		    "DROP VIEW IF EXISTS temp.source_minute;DROP TABLE IF EXISTS temp.pop_source;"
+		    "DROP TABLE IF EXISTS temp.pop_minute",
 		    NULL, NULL, NULL);
 	if (query->database != NULL && query->transaction_active)
 		(void)sqlite3_exec(query->database, "ROLLBACK", NULL, NULL, NULL);
@@ -262,7 +264,7 @@ history_query_latest_minute(struct history_query *query, uint64_t *minute)
 	return rc == SQLITE_ROW ? 0 : -1;
 }
 
-int
+static int
 history_query_legacy_prepare(struct history_query *query, int hours,
     const char *country, int asn, int family, uint64_t *start, uint64_t *end,
     uint64_t *sources, uint64_t *packets)
@@ -288,11 +290,15 @@ history_query_legacy_prepare(struct history_query *query, int hours,
 	    country[0] ? " AND country=?" : "", asn >= 0 ? " AND asn=?" : "", family ? " AND family=?" : "");
 	if (sqlite3_prepare_v2(query->database, sql, -1, &statement, NULL) != SQLITE_OK) return -1;
 	bind = 1;
-	sqlite3_bind_int64(statement, bind++, (sqlite3_int64)*start);
-	sqlite3_bind_int64(statement, bind++, (sqlite3_int64)*end);
-	if (country[0]) sqlite3_bind_text(statement, bind++, country, -1, SQLITE_STATIC);
-	if (asn >= 0) sqlite3_bind_int(statement, bind++, asn);
-	if (family) sqlite3_bind_int(statement, bind++, family);
+	if (sqlite3_bind_int64(statement, bind++, (sqlite3_int64)*start) != SQLITE_OK ||
+	    sqlite3_bind_int64(statement, bind++, (sqlite3_int64)*end) != SQLITE_OK ||
+	    (country[0] && sqlite3_bind_text(statement, bind++, country, -1, SQLITE_STATIC) != SQLITE_OK) ||
+	    (asn >= 0 && sqlite3_bind_int(statement, bind++, asn) != SQLITE_OK) ||
+	    (family && sqlite3_bind_int(statement, bind++, family) != SQLITE_OK)) {
+		history_query_set_error(query, sqlite3_errmsg(query->database));
+		sqlite3_finalize(statement);
+		return -1;
+	}
 	rc = sqlite3_step(statement);
 	sqlite3_finalize(statement);
 	if (rc != SQLITE_DONE || history_query_exec(query, "CREATE TEMP VIEW source_minute AS SELECT * FROM pop_minute") == -1)
@@ -300,8 +306,11 @@ history_query_legacy_prepare(struct history_query *query, int hours,
 	if (sqlite3_prepare_v2(query->database,
 	    "CREATE TEMP TABLE pop_source AS SELECT family,source,MAX(country) country,MAX(asn) asn,SUM(packets) packets,MIN(first_seen) first_seen,MAX(last_seen) last_seen,SUM(interval_count) interval_count,SUM(interval_sum) interval_sum,MIN(interval_min) interval_min,MAX(interval_max) interval_max FROM source_minute WHERE minute>=? AND minute<? GROUP BY family,source",
 	    -1, &statement, NULL) != SQLITE_OK) return -1;
-	sqlite3_bind_int64(statement, 1, (sqlite3_int64)*start);
-	sqlite3_bind_int64(statement, 2, (sqlite3_int64)*end);
+	if (history_query_bind_window(statement, *start, *end) == -1) {
+		history_query_set_error(query, sqlite3_errmsg(query->database));
+		sqlite3_finalize(statement);
+		return -1;
+	}
 	rc = sqlite3_step(statement);
 	sqlite3_finalize(statement);
 	if (rc != SQLITE_DONE) return -1;
@@ -314,6 +323,134 @@ history_query_legacy_prepare(struct history_query *query, int hours,
 	}
 	sqlite3_finalize(statement);
 	return rc == SQLITE_ROW ? 0 : -1;
+}
+
+int
+history_query_legacy_population(struct history_query *query, int hours,
+    const char *country, int asn, int family, const char *session,
+    struct history_legacy_population_result *result)
+{
+	static const char cleanup[] =
+	    "DROP VIEW IF EXISTS temp.source_minute;DROP TABLE IF EXISTS temp.pop_source;"
+	    "DROP TABLE IF EXISTS temp.pop_minute";
+	sqlite3_stmt *statement = NULL;
+	struct history_legacy_population_result values;
+	char saved_error[256];
+	int rc, status = -1;
+	if (query == NULL || query->database == NULL || result == NULL ||
+	    country == NULL || session == NULL || hours <= 0 || hours > 72) return -1;
+	memset(result, 0, sizeof(*result));
+	memset(&values, 0, sizeof(values));
+	query->error[0] = '\0';
+	/* Legacy rows have no session identity; never silently ignore this filter. */
+	if (session[0]) return 0;
+	values.session_supported = 1;
+	if (sqlite3_get_autocommit(query->database)) {
+		if (history_query_exec(query, "BEGIN") == -1) return -1;
+		query->transaction_active = 1;
+	}
+	if (history_query_exec(query, cleanup) == -1) goto done;
+	if (history_query_legacy_prepare(query, hours, country, asn, family,
+	    &values.start, &values.end, &values.sources, &values.packets) == -1) goto done;
+	if (values.end == 0) { status = 0; goto done; }
+	values.has_data = 1;
+	if (sqlite3_prepare_v2(query->database,
+	    "SELECT SUM(CASE WHEN packets=1 THEN 1 ELSE 0 END),SUM(CASE WHEN packets=1 THEN packets ELSE 0 END),"
+	    "SUM(CASE WHEN packets BETWEEN 2 AND 5 THEN 1 ELSE 0 END),SUM(CASE WHEN packets BETWEEN 2 AND 5 THEN packets ELSE 0 END),"
+	    "SUM(CASE WHEN packets BETWEEN 6 AND 10 THEN 1 ELSE 0 END),SUM(CASE WHEN packets BETWEEN 6 AND 10 THEN packets ELSE 0 END),"
+	    "SUM(CASE WHEN packets BETWEEN 11 AND 30 THEN 1 ELSE 0 END),SUM(CASE WHEN packets BETWEEN 11 AND 30 THEN packets ELSE 0 END),"
+	    "SUM(CASE WHEN packets BETWEEN 31 AND 100 THEN 1 ELSE 0 END),SUM(CASE WHEN packets BETWEEN 31 AND 100 THEN packets ELSE 0 END),"
+	    "SUM(CASE WHEN packets BETWEEN 101 AND 1000 THEN 1 ELSE 0 END),SUM(CASE WHEN packets BETWEEN 101 AND 1000 THEN packets ELSE 0 END),"
+	    "SUM(CASE WHEN packets BETWEEN 1001 AND 10000 THEN 1 ELSE 0 END),SUM(CASE WHEN packets BETWEEN 1001 AND 10000 THEN packets ELSE 0 END),"
+	    "SUM(CASE WHEN packets BETWEEN 10001 AND 100000 THEN 1 ELSE 0 END),SUM(CASE WHEN packets BETWEEN 10001 AND 100000 THEN packets ELSE 0 END),"
+	    "SUM(CASE WHEN packets>100000 THEN 1 ELSE 0 END),SUM(CASE WHEN packets>100000 THEN packets ELSE 0 END) FROM pop_source",
+	    -1, &statement, NULL) != SQLITE_OK) goto done;
+	if (sqlite3_step(statement) != SQLITE_ROW) goto done;
+	for (int i = 0; i < HISTORY_LEGACY_PACKET_BUCKETS; i++) {
+		values.packet_sources[i] = (uint64_t)sqlite3_column_int64(statement, i * 2);
+		values.bucket_packets[i] = (uint64_t)sqlite3_column_int64(statement, i * 2 + 1);
+	}
+	rc = sqlite3_finalize(statement); statement = NULL;
+	if (rc != SQLITE_OK) goto done;
+	if (sqlite3_prepare_v2(query->database,
+	    "SELECT SUM(CASE WHEN last_seen-first_seen<60 THEN 1 ELSE 0 END),"
+	    "SUM(CASE WHEN last_seen-first_seen>=60 AND last_seen-first_seen<300 THEN 1 ELSE 0 END),"
+	    "SUM(CASE WHEN last_seen-first_seen>=300 AND last_seen-first_seen<1800 THEN 1 ELSE 0 END),"
+	    "SUM(CASE WHEN last_seen-first_seen>=1800 AND last_seen-first_seen<3600 THEN 1 ELSE 0 END),"
+	    "SUM(CASE WHEN last_seen-first_seen>=3600 AND last_seen-first_seen<21600 THEN 1 ELSE 0 END),"
+	    "SUM(CASE WHEN last_seen-first_seen>=21600 AND last_seen-first_seen<43200 THEN 1 ELSE 0 END),"
+	    "SUM(CASE WHEN last_seen-first_seen>=43200 AND last_seen-first_seen<86400 THEN 1 ELSE 0 END),"
+	    "SUM(CASE WHEN first_seen<=? AND last_seen>=? THEN 1 ELSE 0 END) FROM pop_source",
+	    -1, &statement, NULL) != SQLITE_OK) goto done;
+	if (sqlite3_bind_double(statement, 1, (double)values.start * 60.0) != SQLITE_OK ||
+	    sqlite3_bind_double(statement, 2, (double)(values.end * 60 - 60)) != SQLITE_OK ||
+	    sqlite3_step(statement) != SQLITE_ROW) goto done;
+	for (int i = 0; i < HISTORY_LEGACY_LIFETIME_BUCKETS; i++)
+		values.lifetime[i] = (uint64_t)sqlite3_column_int64(statement, i);
+	rc = sqlite3_finalize(statement); statement = NULL;
+	if (rc != SQLITE_OK) goto done;
+	if (sqlite3_prepare_v2(query->database,
+	    "SELECT COALESCE((SELECT SUM(packets) FROM (SELECT packets FROM pop_source ORDER BY packets DESC LIMIT 10)),0),"
+	    "COALESCE((SELECT SUM(packets) FROM (SELECT packets FROM pop_source ORDER BY packets DESC LIMIT 100)),0),"
+	    "COALESCE((SELECT SUM(packets) FROM (SELECT packets FROM pop_source ORDER BY packets DESC LIMIT 1000)),0),"
+	    "COALESCE((SELECT SUM(packets) FROM (SELECT packets FROM pop_source ORDER BY packets DESC LIMIT 10000)),0)",
+	    -1, &statement, NULL) != SQLITE_OK) goto done;
+	if (sqlite3_step(statement) != SQLITE_ROW) goto done;
+	for (int i = 0; i < 4; i++) values.top_packets[i] = (uint64_t)sqlite3_column_int64(statement, i);
+	rc = sqlite3_finalize(statement); statement = NULL;
+	if (rc != SQLITE_OK) goto done;
+	if (sqlite3_prepare_v2(query->database,
+	    "WITH cur AS (SELECT DISTINCT family,source FROM source_minute WHERE minute/60=?),"
+	    "prev AS (SELECT DISTINCT family,source FROM source_minute WHERE minute/60=?),"
+	    "allseen AS (SELECT family,source,MIN(first_seen) first_seen FROM source_minute WHERE minute>=? AND minute<? GROUP BY family,source)"
+	    " SELECT (SELECT COUNT(*) FROM cur),(SELECT COUNT(*) FROM allseen WHERE first_seen>=? AND first_seen<?),"
+	    "(SELECT COUNT(*) FROM cur c JOIN allseen a ON a.family=c.family AND a.source=c.source WHERE a.first_seen<?),"
+	    "(SELECT COUNT(*) FROM prev p LEFT JOIN cur c ON c.family=p.family AND c.source=p.source WHERE c.source IS NULL),"
+	    "(SELECT COUNT(*) FROM allseen WHERE first_seen<?)", -1, &statement, NULL) != SQLITE_OK) goto done;
+	for (uint64_t hour = values.start / 60; hour <= (values.end - 1) / 60; hour++) {
+		struct history_legacy_hour *row;
+		if (values.hour_count == HISTORY_LEGACY_HOURS) {
+			history_query_set_error(query, "legacy hourly result capacity exceeded"); goto done;
+		}
+		if (sqlite3_reset(statement) != SQLITE_OK || sqlite3_clear_bindings(statement) != SQLITE_OK ||
+		    sqlite3_bind_int64(statement, 1, (sqlite3_int64)hour) != SQLITE_OK ||
+		    sqlite3_bind_int64(statement, 2, (sqlite3_int64)(hour ? hour - 1 : 0)) != SQLITE_OK ||
+		    sqlite3_bind_int64(statement, 3, (sqlite3_int64)values.start) != SQLITE_OK ||
+		    sqlite3_bind_int64(statement, 4, (sqlite3_int64)values.end) != SQLITE_OK ||
+		    sqlite3_bind_double(statement, 5, (double)hour * 3600.0) != SQLITE_OK ||
+		    sqlite3_bind_double(statement, 6, (double)(hour + 1) * 3600.0) != SQLITE_OK ||
+		    sqlite3_bind_double(statement, 7, (double)hour * 3600.0) != SQLITE_OK ||
+		    sqlite3_bind_double(statement, 8, (double)(hour + 1) * 3600.0) != SQLITE_OK ||
+		    sqlite3_step(statement) != SQLITE_ROW) goto done;
+		row = &values.hours[values.hour_count++];
+		row->hour = hour;
+		row->active = (uint64_t)sqlite3_column_int64(statement, 0);
+		row->new_sources = (uint64_t)sqlite3_column_int64(statement, 1);
+		row->preexisting = (uint64_t)sqlite3_column_int64(statement, 2);
+		row->absent_now = (uint64_t)sqlite3_column_int64(statement, 3);
+		row->cumulative = (uint64_t)sqlite3_column_int64(statement, 4);
+	}
+	status = 0;
+done:
+	if (status == -1) {
+		(void)snprintf(saved_error, sizeof(saved_error), "%s", history_query_error(query));
+	}
+	rc = sqlite3_finalize(statement);
+	if (status == 0 && rc != SQLITE_OK) {
+		status = -1;
+		(void)snprintf(saved_error, sizeof(saved_error), "%s", sqlite3_errmsg(query->database));
+	}
+	if (history_query_exec(query, cleanup) == -1) {
+		/* An interrupted DROP can leave later objects in the cleanup batch. */
+		if (status == 0)
+			(void)snprintf(saved_error, sizeof(saved_error), "%s", history_query_error(query));
+		if (sqlite3_errcode(query->database) == SQLITE_INTERRUPT)
+			(void)history_query_exec(query, cleanup);
+		status = -1;
+	}
+	if (status == -1) history_query_set_error(query, saved_error);
+	else *result = values;
+	return status;
 }
 
 int
