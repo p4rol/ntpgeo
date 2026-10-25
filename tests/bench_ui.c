@@ -326,6 +326,7 @@ bench_render(void)
 	for (int i = 0; i < NCOUNTRY; i++) if (fixture.countries[i].total != 0) {
 		rows[count] = (struct row){.count = fixture.countries[i].total,
 		    .sources = fixture.country_stats[i].sources, .requests_mode3 = fixture.country_stats[i].requests_mode3,
+		    .v4 = fixture.country_stats[i].versions.packets[4], .v3 = fixture.country_stats[i].versions.packets[3],
 		    .pct = (double)fixture.countries[i].total * 100.0 / (double)fixture.requests};
 		strlcpy(rows[count++].country, fixture.countries[i].code, CODELEN);
 	}

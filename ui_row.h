@@ -9,6 +9,7 @@ struct row {
 	char country[CODELEN];
 	uint64_t count;
 	uint64_t sources, requests_mode3;
+	uint64_t v4, v3;	/* data packets by NTP version; part of count */
 	double pct;
 };
 

@@ -65,6 +65,8 @@ live_view_render(struct live_terminal *t, const struct live_view_sample *sample,
 		rows[nrows].count = countries[i].total;
 		rows[nrows].sources = country_stats[i].sources;
 		rows[nrows].requests_mode3 = country_stats[i].requests_mode3;
+		rows[nrows].v4 = country_stats[i].versions.packets[4];
+		rows[nrows].v3 = country_stats[i].versions.packets[3];
 		nrows++;
 	}
 	for (int i = 0; i < nrows; i++)

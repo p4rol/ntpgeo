@@ -226,8 +226,8 @@ capture/statistical code. Small samples and a mock sink do not establish actual
 terminal/network tail latency or unchanged live BPF loss. No new dependency,
 packet-path formatting, statistical calculation, or database operation is added.
 
-Page 1 ranks countries by accounted `DATA` packets, with sources, mode-3
-requests per source and share. Count columns are exact comma-grouped integers;
+Page 1 ranks countries by accounted `DATA` packets, with NTPv4 and NTPv3
+packet counts, sources, mode-3 requests per source and share. Count columns are exact comma-grouped integers;
 share and ratio denominators are unchanged, with unavailable denominators
 displayed as `N/A`. Country names use a static common-code catalog with code
 fallback, not additional lookups. `d` toggles country detail, `v` cycles the
@@ -240,7 +240,8 @@ ASN, country, data packets, share, mode-3 requests and time since last seen.
 full address and reversibly escaped stored organization bytes. Narrow tables
 hide lower-priority columns before shortening addresses or clipping text.
 
-Page 2 keeps the existing descending `s/P/S/a/r` sorts and `v` views. The selected
+Page 2 keeps the existing descending `s/P/S/a/r` sorts and `v` views, and shows
+NTPv4 and NTPv3 packet counts beside each network's data packets. The selected
 column has `*` plus a trusted color span when color is enabled. `n` toggles the
 small user-provided cosmetic ASN-name catalog (default on); these labels are not
 ASN database facts. Off/unmapped rows use stored organization text safely clipped

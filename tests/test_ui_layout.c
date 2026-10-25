@@ -241,6 +241,8 @@ traffic_fixture_state(struct traffic_fixture *f, int state)
 		f->countries[i].count = state == 2 ? UINT64_MAX : state == 0 ? 0 : 1000;
 		f->countries[i].sources = state == 2 ? UINT64_MAX : state == 0 ? 0 : 2;
 		f->countries[i].requests_mode3 = state == 2 ? UINT64_MAX : state == 0 ? 0 : 10;
+		f->countries[i].v4 = state == 2 ? UINT64_MAX : state == 0 ? 0 : 987;
+		f->countries[i].v3 = state == 2 ? UINT64_MAX - 1 : state == 0 ? 0 : 13;
 		f->countries[i].pct = s->requests ? ((double)f->countries[i].count * 100.0) / (double)s->requests : 0.0;
 		f->sources[i].packets = f->countries[i].count;
 		f->sources[i].requests_mode3 = f->countries[i].requests_mode3;
@@ -344,12 +346,17 @@ test_country_page(void)
 						assert(strstr(plain, "DATA packets ") != NULL && strstr(plain, "Countries ") != NULL);
 						assert(strstr(plain, "Unknown country ") != NULL && strstr(plain, "Countries not shown ") != NULL);
 						assert(strstr(plain, "v Views d Detail") != NULL);
+						/* The version columns outrank Sources, M3/src and Code for width. */
+						if (state == 1) assert(strstr(plain, "NTPv4") != NULL && strstr(plain, "NTPv3") != NULL);
+						if (state == 1) assert(strstr(plain, " 987 ") != NULL && strstr(plain, " 13 ") != NULL);
 						if (state != 0) assert(strstr(plain, "United States") != NULL || strstr(plain, " US ") != NULL);
 						if (state == 2) assert(strstr(plain, "18,446,744,073,709,551,615") != NULL);
 					} else {
 						assert(strstr(plain, "Country detail") != NULL);
 						if (state != 0) assert(strstr(plain, "United States") != NULL && strstr(plain, "Retained mode3") != NULL);
 						else assert(strstr(plain, "No accounted country rows.") != NULL);
+						if (state == 1) assert(strstr(plain, "NTPv4 packets 987") != NULL && strstr(plain, "NTPv3 packets 13") != NULL);
+						if (state == 2) assert(strstr(plain, "NTPv3 packets 18,446,744,073,709,551,614") != NULL);
 					}
 					free(frame.data);
 				}
@@ -636,7 +643,7 @@ test_page2(void)
 	struct live_asn asns[8] = {{0}}, asns_before[8], cache_before[8];
 	struct live_source source = {0}, source_before;
 	struct capture_schedule schedule_before = capture_schedule;
-	char plain[65536], cells[9][128], escaped[1024], joined[1024];
+	char plain[65536], cells[NETWORKS_CELLS][128], escaped[1024], joined[1024];
 	uint64_t total = 0;
 	snapshot.asns = asns; snapshot.sources = &source;
 	snapshot.start_ns = 1000000000ULL; snapshot.asof_ns = 1001000000000ULL;
@@ -708,6 +715,8 @@ test_page2(void)
 						live_frame_finish(&test_render, &frame); test_render.frame = NULL;
 						assert(!frame.failed && decode_frame(plain, sizeof(plain), frame.data, test_view.environment.width) == test_view.environment.height - 1);
 						if (view == 2) assert(strstr(plain, "UNATTR") != NULL && strstr(plain, "Invalid%") != NULL);
+						if (view == 0 && !extreme && test_view.environment.width >= 120)
+							assert(strstr(plain, "NTPv4") != NULL && strstr(plain, "NTPv3") != NULL);
 						if (view == 0 && names && sort == 0)
 							assert(strstr(frame.data, "\033[1;36mSources*\033[0m") != NULL);
 						free(frame.data);
@@ -719,7 +728,7 @@ test_page2(void)
 						assert(ui_rows(&test_render, &frame) <= test_view.environment.height - 2);
 						live_frame_finish(&test_render, &frame); test_render.frame = NULL;
 						assert(decode_frame(plain, sizeof(plain), frame.data, test_view.environment.width) == test_view.environment.height - 1);
-						assert(strstr(plain, "Original organization") != NULL);
+						assert(strstr(plain, "Original organization") != NULL && strstr(plain, "NTPv4 packets ") != NULL);
 						if (ui_context.sort_cache[row].asn == UINT32_MAX) assert(strstr(plain, "ASN 4294967295") != NULL);
 						if (ui_context.sort_cache[row].sources == 0) assert(strstr(plain, "Pkt/src N/A") != NULL);
 						if (ui_context.sort_cache[row].multi_country) assert(strstr(plain, "Range CC MIXED") != NULL);
@@ -756,6 +765,8 @@ test_page2(void)
 	networks_cells(&test_render, &asns[7], 7, 1000000000, cells); /* Formatting availability is explicit. */
 	asns[7].packets = 1; networks_cells(&test_render, &asns[7], 7, 1000000000, cells); assert(strcmp(cells[8], "<0.01%") == 0);
 	networks_cells(&test_render, &asns[5], 5, 0, cells); assert(strcmp(cells[7], "N/A") == 0 && strcmp(cells[8], "N/A") == 0);
+	asns[7].versions.packets[4] = 12345; asns[7].versions.packets[3] = 67;
+	networks_cells(&test_render, &asns[7], 7, 1000000000, cells); assert(strcmp(cells[9], "12,345") == 0 && strcmp(cells[10], "67") == 0);
 	for (int kind = 0; kind < 4; kind++) {
 		struct live_frame frame = {0}; struct analysis_result empty = {0};
 		ui_context.asn_detail_visible = ui_context.asn_view = 0; ui_context.asn_row_offset = 0;
