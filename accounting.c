@@ -1,0 +1,850 @@
+#include "accounting.h"
+
+#include <arpa/inet.h>
+#include <errno.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+struct source_address_key {
+	int family;
+	const void *address;
+	size_t length;
+};
+
+static uint64_t
+accounting_minute(struct accounting *a)
+{
+	return (uint64_t)(a->hooks.wall(a->hooks.context) / 60);
+}
+
+static int country_slot(struct accounting *a, const char *code) REQUIRES(state_lock);
+static int country_slot_live(struct accounting *a, const char *code) REQUIRES(state_lock);
+static uint64_t live_source_hash(int family, const void *address, size_t address_len);
+static int live_source_equal(const struct live_source *src, const void *argument);
+static struct live_source * live_source_lookup(struct accounting *a, int family, const void *address, size_t address_len,
+    uint64_t hash) REQUIRES(state_lock);
+static size_t source_growth_migrate(struct accounting *a, size_t limit) REQUIRES(state_lock);
+static int live_source_ensure_capacity(struct accounting *a) REQUIRES(state_lock);
+static size_t asn_index_hash(uint32_t asn);
+static int asn_index_rehash(struct accounting *a, size_t new_capacity) REQUIRES(state_lock);
+static int asn_index_ensure_capacity(struct accounting *a) REQUIRES(state_lock);
+static struct live_asn * live_asn_get_or_add(struct accounting *a, uint32_t asn, const char *country, const char *org) REQUIRES(state_lock);
+static void attribute_udp123(struct accounting *a, const struct sockaddr *sa, enum packet_outcome outcome,
+    int known_country, const char *country, unsigned int version, unsigned int mode) REQUIRES(state_lock);
+static void attribute_nondata(struct accounting *a, const struct sockaddr *sa, enum packet_outcome outcome, unsigned int version, unsigned int mode) REQUIRES(state_lock);
+static void track_source_version(struct accounting *a, struct live_source *src, unsigned int version) REQUIRES(state_lock);
+static int top_source_worse(const struct live_source *a, const struct live_source *b);
+static void live_top_swap(struct accounting *a, size_t i, size_t j) REQUIRES(state_lock);
+static void live_top_sift_up(struct accounting *a, size_t index) REQUIRES(state_lock);
+static void live_top_sift_down(struct accounting *a, size_t index) REQUIRES(state_lock);
+static void live_top_update(struct accounting *a, struct live_source *src) REQUIRES(state_lock);
+static int active_minute_touch(struct accounting *a, struct live_source *src) REQUIRES(state_lock);
+static int account_packet(struct accounting *a, const struct sockaddr *sa, int request, unsigned int version, unsigned int mode) REQUIRES(state_lock);
+
+static int
+country_slot(struct accounting *a, const char *code)
+{
+	int key = accounting_country_key(code);
+	uint16_t value = a->mem_country_index[key];
+	int i;
+
+	if (value != 0)
+		return (int)value - 1;
+	for (i = 0; i < NCOUNTRY; i++) {
+		if (a->mem[i].total == 0) {
+			strlcpy(a->mem[i].code, code, sizeof(a->mem[i].code));
+			a->mem_country_index[key] = (uint16_t)(i + 1);
+			return i;
+		}
+	}
+	return -1;
+}
+
+static int
+country_slot_live(struct accounting *a, const char *code)
+{
+	int key = accounting_country_key(code);
+	uint16_t value = a->live_country_index[key];
+	int i;
+
+	if (value != 0)
+		return (int)value - 1;
+	for (i = 0; i < NCOUNTRY; i++) {
+		if (a->live_mem[i].total == 0 && a->live_mem[i].code[0] == '\0') {
+			strlcpy(a->live_mem[i].code, code, sizeof(a->live_mem[i].code));
+			a->live_country_index[key] = (uint16_t)(i + 1);
+			return i;
+		}
+	}
+	return -1;
+}
+
+static uint64_t
+live_source_hash(int family, const void *address, size_t address_len)
+{
+	const unsigned char *p = address;
+	uint64_t hash = UINT64_C(1469598103934665603);
+
+	hash ^= (unsigned char)family;
+	hash *= UINT64_C(1099511628211);
+	for (size_t i = 0; i < address_len; i++) {
+		hash ^= p[i];
+		hash *= UINT64_C(1099511628211);
+	}
+	return hash;
+}
+
+static int
+live_source_equal(const struct live_source *src, const void *argument)
+{
+	const struct source_address_key *key = argument;
+	return src->family == key->family &&
+	    ((key->family == AF_INET && memcmp(&src->addr4, key->address, key->length) == 0) ||
+	    (key->family == AF_INET6 && memcmp(&src->addr6, key->address, key->length) == 0));
+}
+
+static struct live_source *
+live_source_lookup(struct accounting *a, int family, const void *address, size_t address_len,
+    uint64_t hash)
+{
+	struct source_address_key key = {family, address, address_len};
+	return source_store_find(&a->live_source_store, hash, &key, live_source_equal);
+}
+
+/* Callers hold state_lock. Record addresses, heap handles and dirty keys do
+ * not change when the small pointer index migrates. */
+static size_t
+source_growth_migrate(struct accounting *a, size_t limit)
+{
+	assert_state_locked();
+	if (a->live_source_store.old == NULL) return 0;
+	uint64_t began = a->hooks.monotonic_ns(a->hooks.context);
+	size_t units = source_store_step(&a->live_source_store, limit);
+	a->source_growth_last_ns = a->hooks.monotonic_ns(a->hooks.context) - began;
+	if (a->source_growth_last_ns > a->source_growth_max_ns)
+		a->source_growth_max_ns = a->source_growth_last_ns;
+	return units;
+}
+
+void
+accounting_service_sources(struct accounting *a)
+{
+	owned_lock_acquire(&state_lock);
+	(void)source_growth_migrate(a, SOURCE_STORE_MIGRATE);
+	owned_lock_release(&state_lock);
+	owned_lock_acquire(&state_lock);
+	if (a->live_source_store.retired != NULL) {
+		uint64_t began = a->hooks.monotonic_ns(a->hooks.context);
+		if (source_store_release(&a->live_source_store) == -1 &&
+		    a->live_source_store.release_failures == 1)
+			fprintf(stderr, "ntpgeo: source index retirement deferred: %s\n", strerror(errno));
+		a->source_release_last_ns = a->hooks.monotonic_ns(a->hooks.context) - began;
+		if (a->source_release_last_ns > a->source_release_max_ns)
+			a->source_release_max_ns = a->source_release_last_ns;
+	}
+	owned_lock_release(&state_lock);
+}
+
+void
+accounting_dispose_sources(struct accounting *a)
+{
+	source_store_destroy(&a->live_source_store);
+	free(a->active_minute_sources);
+	a->active_minute_sources = NULL; a->active_minute_count = a->active_minute_capacity = 0;
+	a->active_minute_tracking_failed = 0;
+	memset(a->live_top_heap, 0, sizeof(a->live_top_heap));
+	a->live_top_heap_count = 0;
+	a->source_growth_last_ns = a->source_growth_max_ns = 0;
+	a->source_release_last_ns = a->source_release_max_ns = 0;
+	a->source_growth_callback_max_units = 0;
+}
+
+static int
+live_source_ensure_capacity(struct accounting *a)
+{
+	if (source_store_reserve(&a->live_source_store) == 0) return 0;
+	if (a->live_source_store.allocation_failures == 1)
+		fprintf(stderr, "ntpgeo: source index growth deferred: %s; existing records retained\n",
+		    strerror(errno));
+	/* Chains can keep all new records even when index growth is unavailable. */
+	return a->live_source_store.current == NULL ? -1 : 0;
+}
+
+static size_t
+asn_index_hash(uint32_t asn)
+{
+	uint32_t x = asn;
+
+	x ^= x >> 16;
+	x *= UINT32_C(0x7feb352d);
+	x ^= x >> 15;
+	x *= UINT32_C(0x846ca68b);
+	x ^= x >> 16;
+	return (size_t)x;
+}
+
+static int
+asn_index_rehash(struct accounting *a, size_t new_capacity)
+{
+	struct asn_index_entry *new_index;
+
+	if (new_capacity < 128 ||
+	    new_capacity > SIZE_MAX / sizeof(*new_index)) {
+		errno = ENOMEM;
+		return -1;
+	}
+	new_index = calloc(new_capacity, sizeof(*new_index));
+	if (new_index == NULL)
+		return -1;
+	for (size_t i = 0; i < a->live_asn_count; i++) {
+		size_t slot = asn_index_hash(a->live_asns[i].asn) &
+		    (new_capacity - 1);
+		while (new_index[slot].used)
+			slot = (slot + 1) & (new_capacity - 1);
+		new_index[slot].used = 1;
+		new_index[slot].asn = a->live_asns[i].asn;
+		new_index[slot].index = i;
+	}
+	free(a->live_asn_index);
+	a->live_asn_index = new_index;
+	a->live_asn_index_capacity = new_capacity;
+	return 0;
+}
+
+static int
+asn_index_ensure_capacity(struct accounting *a)
+{
+	size_t new_capacity;
+
+	if (a->live_asn_index_capacity != 0 &&
+	    a->live_asn_count + 1 <= a->live_asn_index_capacity -
+	    a->live_asn_index_capacity / 4)
+		return 0;
+	if (a->live_asn_index_capacity == 0)
+		new_capacity = 128;
+	else {
+		if (a->live_asn_index_capacity > SIZE_MAX / 2) {
+			errno = ENOMEM;
+			return -1;
+		}
+		new_capacity = a->live_asn_index_capacity * 2;
+	}
+	return asn_index_rehash(a, new_capacity);
+}
+
+struct live_asn *
+accounting_asn(struct accounting *a, uint32_t asn)
+{
+	size_t slot;
+
+	if (a->live_asn_index_capacity == 0)
+		return NULL;
+	slot = asn_index_hash(asn) & (a->live_asn_index_capacity - 1);
+	for (;;) {
+		struct asn_index_entry *entry = &a->live_asn_index[slot];
+		if (!entry->used)
+			return NULL;
+		if (entry->asn == asn)
+			return &a->live_asns[entry->index];
+		slot = (slot + 1) & (a->live_asn_index_capacity - 1);
+	}
+}
+
+static struct live_asn *
+live_asn_get_or_add(struct accounting *a, uint32_t asn, const char *country, const char *org)
+{
+	struct live_asn *entry;
+
+	entry = accounting_asn(a, asn);
+	if (entry != NULL) {
+		if (!entry->multi_country && strcmp(entry->country, country) != 0) {
+			strlcpy(entry->country, "multi", sizeof(entry->country));
+			entry->multi_country = 1;
+		}
+		return entry;
+	}
+	if (a->live_asn_count == a->live_asn_capacity) {
+		size_t cap;
+		struct live_asn *v;
+
+		if (a->live_asn_capacity == 0)
+			cap = 64;
+		else {
+			if (a->live_asn_capacity > SIZE_MAX / 2) {
+				errno = ENOMEM;
+				return NULL;
+			}
+			cap = a->live_asn_capacity * 2;
+		}
+		if (cap > SIZE_MAX / sizeof(*v)) {
+			errno = ENOMEM;
+			return NULL;
+		}
+		v = realloc(a->live_asns, cap * sizeof(*v));
+		if (v == NULL)
+			return NULL;
+		a->live_asns = v;
+		a->live_asn_capacity = cap;
+	}
+	if (asn_index_ensure_capacity(a) == -1)
+		return NULL;
+	entry = &a->live_asns[a->live_asn_count];
+	memset(entry, 0, sizeof(*entry));
+	entry->activity = calloc(OBS_ASN_SLOTS, sizeof(*entry->activity));
+	if (entry->activity == NULL)
+		return NULL;
+	entry->asn = asn;
+	strlcpy(entry->country, country, sizeof(entry->country));
+	strlcpy(entry->org, org, sizeof(entry->org));
+	{
+		size_t slot = asn_index_hash(asn) & (a->live_asn_index_capacity - 1);
+		while (a->live_asn_index[slot].used)
+			slot = (slot + 1) & (a->live_asn_index_capacity - 1);
+		a->live_asn_index[slot].used = 1;
+		a->live_asn_index[slot].asn = asn;
+		a->live_asn_index[slot].index = a->live_asn_count;
+	}
+	a->live_asn_count++;
+	return entry;
+}
+
+struct live_source *
+accounting_source_for(struct accounting *a, const struct sockaddr *sa)
+{
+	const void *address;
+	size_t len;
+	if (sa->sa_family == AF_INET) { address = &((const struct sockaddr_in *)sa)->sin_addr; len = 4; }
+	else if (sa->sa_family == AF_INET6) { address = &((const struct sockaddr_in6 *)sa)->sin6_addr; len = 16; }
+	else return NULL;
+	return accounting_find_source(a, sa->sa_family, address, len);
+}
+
+/* Called only after safe IP/UDP destination recognition. Aggregate attribution
+ * is separate from successful source accounting; it never inserts a source. */
+static void
+attribute_udp123(struct accounting *a, const struct sockaddr *sa, enum packet_outcome outcome,
+    int known_country, const char *country, unsigned int version, unsigned int mode)
+{
+	assert_state_locked();
+	int index = (int)outcome - (int)PACKET_DATA;
+	if (index < 0 || index >= VALIDATION_OUTCOMES) return;
+	int slot = known_country ? country_slot_live(a, country) : -1;
+	if (slot >= 0) {
+		a->live_country_stats[slot].validation.outcomes[index]++;
+		a->live_phase4.attributed[ATTR_COUNTRY].outcomes[index]++;
+	} else a->live_phase4.unattributable[ATTR_COUNTRY].outcomes[index]++;
+	struct live_asn *asn = NULL;
+	if (a->hooks.asn_enabled(a->hooks.context)) {
+		struct live_source *src = accounting_source_for(a, sa);
+		if (src != NULL && src->asn != 0) asn = accounting_asn(a, src->asn);
+		if (asn == NULL) {
+			const struct asn_range *range = a->hooks.asn(a->hooks.context, sa);
+			if (range != NULL && range->asn != 0) {
+				asn = live_asn_get_or_add(a, range->asn, range->country, range->org);
+				if (asn == NULL) a->asn_tracking_alloc_failures++;
+			}
+		}
+	}
+	if (asn != NULL) {
+		asn->validation.outcomes[index]++;
+		a->live_phase4.attributed[ATTR_ASN].outcomes[index]++;
+	} else a->live_phase4.unattributable[ATTR_ASN].outcomes[index]++;
+	(void)a->hooks.history(a->hooks.context, known_country ? country : "??", asn ? asn->asn : 0, sa->sa_family, outcome, version, mode);
+}
+
+static void
+attribute_nondata(struct accounting *a, const struct sockaddr *sa, enum packet_outcome outcome, unsigned int version, unsigned int mode)
+{
+	assert_state_locked();
+	char country[CODELEN];
+	struct live_source *src = accounting_source_for(a, sa);
+	int known;
+	if (src != NULL && strcmp(src->country, "??") != 0) {
+		strlcpy(country, src->country, sizeof(country));
+		known = 1;
+	} else known = a->hooks.country(a->hooks.context, sa, country);
+	attribute_udp123(a, sa, outcome, known, country, version, mode);
+}
+
+static void
+track_source_version(struct accounting *a, struct live_source *src, unsigned int version)
+{
+	unsigned int bit = 1U << (version - 1), old = src->version_mask;
+	a->live_phase4.population.tracked_packets[version]++;
+	if (old & bit) return;
+	a->live_phase4.population.distinct[version]++;
+	if (old == 0) a->live_phase4.population.only[version]++;
+	else if ((old & (old - 1)) == 0) {
+		for (int v = 1; v < NTP_VERSION_MAX; v++)
+			if (old == (1U << (v - 1))) a->live_phase4.population.only[v]--;
+		a->live_phase4.population.mixed++;
+	}
+	src->version_mask = (unsigned char)(old | bit);
+	uint16_t owner = a->live_country_index[accounting_country_key(src->country)];
+	if (owner != 0) a->live_country_stats[owner - 1].versions.sources[version]++;
+	struct live_asn *asn = src->asn ? accounting_asn(a, src->asn) : NULL;
+	if (asn != NULL) asn->versions.sources[version]++;
+}
+
+/* Caller holds state_lock: every Phase 4 view receives one immutable epoch. */
+void
+accounting_phase4_copy(struct accounting *a, struct phase4_stats *copy)
+{
+	assert_state_locked();
+	*copy = a->live_phase4;
+	memcpy(copy->header_versions, a->packet_counts.versions, sizeof(copy->header_versions));
+	memcpy(copy->header_modes, a->packet_counts.modes, sizeof(copy->header_modes));
+	memcpy(copy->data_strata, a->packet_counts.strata, sizeof(copy->data_strata));
+	copy->seen = a->packet_counts.seen; copy->recognized = a->packet_counts.recognized;
+	copy->accounted = a->packets_accounted; copy->data = a->packet_counts.data;
+	copy->control = a->packet_counts.control; copy->private = a->packet_counts.private_msgs;
+	copy->invalid = a->packet_counts.invalid; copy->truncated = a->packet_counts.truncated; copy->mode3 = a->packet_counts.requests;
+	copy->ipv4 = a->packets_ipv4; copy->ipv6 = a->packets_ipv6;
+}
+
+static int
+top_source_worse(const struct live_source *a, const struct live_source *b)
+{
+	if (a->packets != b->packets)
+		return a->packets < b->packets;
+	return strcmp(a->text, b->text) > 0;
+}
+
+static void
+live_top_swap(struct accounting *a, size_t i, size_t j)
+{
+	struct live_source *src = a->live_top_heap[i];
+
+	a->live_top_heap[i] = a->live_top_heap[j];
+	a->live_top_heap[j] = src;
+	a->live_top_heap[i]->top_heap_index = i;
+	a->live_top_heap[j]->top_heap_index = j;
+}
+
+static void
+live_top_sift_up(struct accounting *a, size_t index)
+{
+	while (index != 0) {
+		size_t parent = (index - 1) / 2;
+		if (!top_source_worse(a->live_top_heap[index], a->live_top_heap[parent]))
+			break;
+		live_top_swap(a, index, parent);
+		index = parent;
+	}
+}
+
+static void
+live_top_sift_down(struct accounting *a, size_t index)
+{
+	for (;;) {
+		size_t child = index * 2 + 1;
+
+		if (child >= a->live_top_heap_count)
+			return;
+		if (child + 1 < a->live_top_heap_count &&
+		    top_source_worse(a->live_top_heap[child + 1], a->live_top_heap[child]))
+			child++;
+		if (!top_source_worse(a->live_top_heap[child], a->live_top_heap[index]))
+			return;
+		live_top_swap(a, index, child);
+		index = child;
+	}
+}
+
+static void
+live_top_update(struct accounting *a, struct live_source *src)
+{
+	if (src->top_heap_index != SIZE_MAX) {
+		live_top_sift_down(a, src->top_heap_index);
+		return;
+	}
+	if (a->live_top_heap_count < LIVE_SOURCE_CACHE_MAX) {
+		src->top_heap_index = a->live_top_heap_count;
+		a->live_top_heap[a->live_top_heap_count++] = src;
+		live_top_sift_up(a, src->top_heap_index);
+		return;
+	}
+	if (top_source_worse(a->live_top_heap[0], src)) {
+		a->live_top_heap[0]->top_heap_index = SIZE_MAX;
+		a->live_top_heap[0] = src;
+		src->top_heap_index = 0;
+		live_top_sift_down(a, 0);
+	}
+}
+
+static int
+active_minute_touch(struct accounting *a, struct live_source *src)
+{
+	if (a->active_minute_count == a->active_minute_capacity) {
+		size_t capacity = a->active_minute_capacity ? a->active_minute_capacity * 2 : 256;
+		struct live_source **next = realloc(a->active_minute_sources, capacity * sizeof(*next));
+		if (next == NULL) {
+			a->active_minute_tracking_failed = 1;
+			return -1;
+		}
+		a->active_minute_sources = next;
+		a->active_minute_capacity = capacity;
+	}
+	a->active_minute_sources[a->active_minute_count++] = src;
+	return 0;
+}
+
+void
+accounting_reset_minute_sources(struct accounting *a)
+{
+	a->active_minute_count = 0;
+	a->active_minute_tracking_failed = 0;
+}
+
+void
+accounting_track_source(struct accounting *a, const struct sockaddr *sa, const char *country, time_t seen, int request, unsigned int version)
+{
+	assert_state_locked();
+	struct live_source *src;
+	const void *address;
+	size_t address_len;
+	char text[INET6_ADDRSTRLEN];
+	uint64_t hash;
+	int new_source = 0;
+
+	if (sa->sa_family == AF_INET) {
+		address = &((const struct sockaddr_in *)sa)->sin_addr;
+		address_len = sizeof(struct in_addr);
+		if (inet_ntop(AF_INET, address, text, sizeof(text)) == NULL)
+			return;
+	} else if (sa->sa_family == AF_INET6) {
+		address = &((const struct sockaddr_in6 *)sa)->sin6_addr;
+		address_len = sizeof(struct in6_addr);
+		if (inet_ntop(AF_INET6, address, text, sizeof(text)) == NULL)
+			return;
+	} else
+		return;
+
+	size_t migration_units = source_growth_migrate(a, SOURCE_STORE_CALLBACK);
+	if (migration_units > a->source_growth_callback_max_units)
+		a->source_growth_callback_max_units = migration_units;
+	hash = live_source_hash(sa->sa_family, address, address_len);
+	src = live_source_lookup(a, sa->sa_family, address, address_len, hash);
+	if (src == NULL) {
+		if (source_capacity_reject(&a->source_capacity, a->live_source_store.count)) {
+			a->source_capacity.limit_rejections++;
+			a->source_capacity.tracking_incomplete = 1;
+			return;
+		}
+		if (live_source_ensure_capacity(a) == -1 ||
+		    (src = source_store_insert(&a->live_source_store, hash)) == NULL) {
+			a->source_tracking_alloc_failures++;
+			a->source_capacity.tracking_incomplete = 1;
+			return;
+		}
+		{
+			memset(src, 0, sizeof(*src));
+			src->used = 1;
+			src->top_heap_index = SIZE_MAX;
+			src->family = sa->sa_family;
+			if (sa->sa_family == AF_INET)
+				memcpy(&src->addr4, address, sizeof(src->addr4));
+			else
+				memcpy(&src->addr6, address, sizeof(src->addr6));
+			strlcpy(src->text, text, sizeof(src->text));
+			strlcpy(src->country, country, sizeof(src->country));
+			src->first_seen = seen;
+			src->first_tick = a->packet_mono_tick;
+			new_source = 1;
+			int country_index = country_slot_live(a, country);
+			if (country_index >= 0) a->live_country_stats[country_index].sources++;
+			obs_bin_add(a->live_observation.first, OBS_SOURCE_SLOTS, a->packet_mono_tick, 1);
+			if (a->hooks.asn_enabled(a->hooks.context)) {
+				const struct asn_range *range = a->hooks.asn(a->hooks.context, sa);
+				if (range != NULL) {
+					src->asn = range->asn;
+					strlcpy(src->asn_org, range->org, sizeof(src->asn_org));
+					strlcpy(src->asn_country, range->country, sizeof(src->asn_country));
+					if (src->asn != 0) {
+						struct live_asn *asn = live_asn_get_or_add(a, src->asn,
+						    src->asn_country, src->asn_org);
+						if (asn == NULL) {
+							a->asn_tracking_alloc_failures++;
+							src->asn = 0;
+						} else {
+							asn->sources++;
+						}
+					}
+				}
+				if (src->asn == 0) a->asn_unknown++;
+			}
+		}
+	}
+	track_source_version(a, src, version);
+	if (!new_source)
+		obs_bin_remove(a->live_observation.last, OBS_LAST_SLOTS, src->last_tick);
+	obs_bin_add(a->live_observation.last, OBS_LAST_SLOTS, a->packet_mono_tick, 1);
+	if (src->requests_mode3 != 0) {
+		int old_bucket = obs_request_bucket(src->requests_mode3);
+		a->live_request_buckets[old_bucket]--;
+		a->live_bucket_requests[old_bucket] -= src->requests_mode3;
+		a->live_bucket_packets[old_bucket] -= src->packets;
+	}
+	src->packets++;
+	if (request) src->requests_mode3++;
+	a->live_tracked_packets++;
+	if (src->requests_mode3 != 0) {
+		int new_bucket = obs_request_bucket(src->requests_mode3);
+		a->live_request_buckets[new_bucket]++;
+		a->live_bucket_requests[new_bucket] += src->requests_mode3;
+		a->live_bucket_packets[new_bucket] += src->packets;
+	}
+	{
+		int old_bucket = obs_lifetime_bucket(new_source ? 0 : src->last_tick - src->first_tick);
+		int new_bucket;
+		if (!new_source)
+			a->live_lifetime[old_bucket]--;
+		src->last_seen = seen;
+		new_bucket = obs_lifetime_bucket(a->packet_mono_tick - src->first_tick);
+		a->live_lifetime[new_bucket]++;
+	}
+	if (src->minute != a->mem_minute) {
+		(void)active_minute_touch(a, src);
+		src->minute = a->mem_minute;
+		src->minute_packets = 0;
+		src->minute_first_seen = a->packet_timestamp;
+		src->interval_count = 0;
+		src->interval_sum = src->interval_min = src->interval_max = 0.0;
+		memset(src->interval_hist, 0, sizeof(src->interval_hist));
+		src->minute_client_requests=0; src->minute_client_first=src->minute_client_last=0;
+		src->minute_first_interval_prev=src->minute_first_interval=0;
+		src->minute_version_mask=0;
+	}
+	src->minute_packets++;
+	if (src->minute_packets == 1)
+		src->minute_first_seen = a->packet_timestamp;
+	src->minute_last_seen = a->packet_timestamp;
+	src->minute_version_mask |= (unsigned char)(1U << (version-1));
+	if(request) {
+		if(src->minute_client_requests==0) src->minute_client_first=a->packet_timestamp;
+		src->minute_client_last=a->packet_timestamp; src->minute_client_requests++;
+	}
+	if (request) a->hooks.poll_client(a->hooks.context, src);
+	if (src->asn != 0) {
+		struct live_asn *asn = accounting_asn(a, src->asn);
+		if (asn != NULL) {
+			if (!new_source) obs_bin_remove(asn->activity, OBS_ASN_SLOTS, src->last_tick);
+			obs_bin_add(asn->activity, OBS_ASN_SLOTS, a->packet_mono_tick, 1);
+			asn->packets++;
+			asn->versions.packets[version]++;
+		}
+	}
+	src->last_tick = a->packet_mono_tick;
+	live_top_update(a, src);
+}
+
+static int
+account_packet(struct accounting *a, const struct sockaddr *sa, int request, unsigned int version, unsigned int mode)
+{
+	assert_state_locked();
+	char country[CODELEN] = "??";
+	int family = sa->sa_family;
+	struct sockaddr_storage ss;
+	int slot, live_slot, known_country;
+
+	if (a->mem_minute == 0)
+		a->mem_minute = accounting_minute(a);
+	memset(&ss, 0, sizeof(ss));
+	if (family == AF_INET)
+		memcpy(&ss, sa, sizeof(struct sockaddr_in));
+	else if (family == AF_INET6)
+		memcpy(&ss, sa, sizeof(struct sockaddr_in6));
+	else {
+		a->packets_unknown++;
+		a->live_unknown++;
+		a->packets_accounting_failed++;
+		return -1;
+	}
+
+	known_country = a->hooks.country(a->hooks.context, (const struct sockaddr *)&ss, country);
+	if (!known_country) {
+		a->packets_unknown++;
+		a->live_unknown++;
+	}
+	attribute_udp123(a, sa, PACKET_DATA, known_country, country, version, mode);
+
+	/* A new minute: session history rolls over itself; otherwise flush here. */
+	if (a->mem_minute != 0 && a->mem_minute != accounting_minute(a)) {
+		int rolled = a->hooks.rollover(a->hooks.context);
+		if (rolled == -1) {
+			a->packets_accounting_failed++;
+			a->rollover_events++;
+			return -1;
+		}
+		if (rolled == 0) {
+			a->rollover_count++;
+			a->rollover_events++;
+			a->mem_minute = accounting_minute(a);
+		}
+	}
+
+	slot = country_slot(a, country);
+	if (slot < 0) {
+		a->packets_accounting_failed++;
+		a->accounting_rejection_events++;
+		return -1;
+	}
+	live_slot = country_slot_live(a, country);
+	if (live_slot < 0) {
+		a->packets_accounting_failed++;
+		a->accounting_rejection_events++;
+		return -1;
+	}
+
+	a->mem[slot].total++;
+	if (family == AF_INET)
+		a->mem[slot].v4++;
+	else
+		a->mem[slot].v6++;
+	a->live_mem[live_slot].total++;
+	a->live_country_stats[live_slot].versions.packets[version]++;
+	if (request)
+		a->live_country_stats[live_slot].requests_mode3++;
+	if (family == AF_INET)
+		a->live_mem[live_slot].v4++;
+	else
+		a->live_mem[live_slot].v6++;
+	/* Source tracking is part of capture persistence, not just live display. */
+	if (a->hooks.tracking(a->hooks.context))
+		accounting_track_source(a, sa, country, a->hooks.wall(a->hooks.context), request, version);
+	a->packets_accounted++;
+	obs_rate_add(&a->live_observation.rates[1], a->packet_mono_tick, 1);
+	a->last_accounted_packet = a->hooks.wall(a->hooks.context);
+	a->last_accounted_minute = a->mem_minute;
+	return 0;
+}
+
+/* Counters and attribution for one decoded packet. Decoding happens in the
+ * capture process (or packet_parse in-process for fixtures); this side only
+ * applies a validated result. Caller holds state_lock. */
+enum packet_outcome
+accounting_apply(struct accounting *a, const struct packet_parse *r)
+{
+	assert_state_locked();
+	enum packet_outcome outcome = r->outcome;
+	packet_counters_parse(&a->packet_counts, r);
+	if (!r->recognized)
+		return outcome;
+	a->last_parsed_packet = a->hooks.wall(a->hooks.context);
+	a->last_parsed_minute = accounting_minute(a);
+	if (outcome == PACKET_DATA) {
+		a->live_phase4.cross.version_mode[r->version][r->mode]++;
+		a->live_phase4.cross.stratum_mode[r->stratum][r->mode]++;
+		a->live_phase4.cross.stratum_version[r->stratum][r->version]++;
+		if (r->mode == 3)
+			obs_rate_add(&a->live_observation.rates[0], a->packet_mono_tick, 1);
+		if (account_packet(a, &r->source.sa, r->mode == 3, r->version, r->mode) == 0) {
+			if (r->source.sa.sa_family == AF_INET) a->packets_ipv4++;
+			else a->packets_ipv6++;
+		}
+	} else {
+		int header = outcome == PACKET_CONTROL || outcome == PACKET_PRIVATE;
+		attribute_nondata(a, &r->source.sa, outcome, header ? r->version : 0, header ? r->mode : 0);
+	}
+	return outcome;
+}
+
+void
+accounting_finish_packet(struct accounting *a, enum packet_outcome outcome)
+{
+	packet_counters_outcome(&a->packet_counts, outcome);
+}
+
+void
+accounting_discrepancies(struct accounting *a, uint64_t gaps[8])
+{
+	uint64_t countries = 0, modes = 0, strata = 0, versions = 0;
+	owned_lock_acquire(&state_lock);
+	for (int i = 0; i < NCOUNTRY; i++) countries += a->live_mem[i].total;
+	for (int i = 1; i < NTP_MODE_MAX; i++) modes += a->packet_counts.modes[i];
+	for (int i = 0; i <= 16; i++) strata += a->packet_counts.strata[i];
+	for (int i = 1; i < NTP_VERSION_MAX; i++) versions += a->packet_counts.versions[i];
+	gaps[0] = accounting_counter_gap(a->packet_counts.seen, a->packet_counts.rejected + a->packet_counts.capture_truncated + a->packet_counts.ignored + a->packet_counts.recognized);
+	gaps[1] = accounting_counter_gap(a->packet_counts.recognized, a->packet_counts.data + a->packet_counts.control + a->packet_counts.private_msgs + a->packet_counts.invalid + a->packet_counts.truncated);
+	gaps[2] = accounting_counter_gap(a->packet_counts.data, a->packets_accounted + a->packets_accounting_failed);
+	gaps[3] = accounting_counter_gap(a->packets_accounted, countries);
+	gaps[4] = accounting_counter_gap(a->packets_accounted, a->packets_ipv4 + a->packets_ipv6);
+	gaps[5] = accounting_counter_gap(a->packets_accounted, a->live_tracked_packets);
+	gaps[6] = accounting_counter_gap(a->packet_counts.data + a->packet_counts.control + a->packet_counts.private_msgs, modes) +
+	    accounting_counter_gap(a->packet_counts.data + a->packet_counts.control + a->packet_counts.private_msgs, versions);
+	gaps[7] = accounting_counter_gap(a->packet_counts.data, strata);
+	owned_lock_release(&state_lock);
+}
+
+void
+accounting_phase4_discrepancies(struct accounting *a, uint64_t gaps[5])
+{
+	owned_lock_acquire(&state_lock);
+	uint64_t vm = 0, sm = 0, sv = 0, sources = a->live_phase4.population.mixed, tracked = 0;
+	for (int v = 0; v < NTP_VERSION_MAX; v++) {
+		for (int m = 0; m < NTP_MODE_MAX; m++) vm += a->live_phase4.cross.version_mode[v][m];
+		sources += a->live_phase4.population.only[v];
+		tracked += a->live_phase4.population.tracked_packets[v];
+	}
+	for (int s = 0; s < 17; s++) {
+		for (int m = 0; m < NTP_MODE_MAX; m++) sm += a->live_phase4.cross.stratum_mode[s][m];
+		for (int v = 0; v < NTP_VERSION_MAX; v++) sv += a->live_phase4.cross.stratum_version[s][v];
+	}
+	gaps[0] = accounting_counter_gap(vm, a->packet_counts.data) + accounting_counter_gap(sm, a->packet_counts.data) + accounting_counter_gap(sv, a->packet_counts.data);
+	gaps[1] = accounting_counter_gap(sources, a->live_source_store.count);
+	gaps[2] = accounting_counter_gap(tracked, a->live_tracked_packets);
+	uint64_t outcomes[VALIDATION_OUTCOMES] = {a->packet_counts.data, a->packet_counts.control, a->packet_counts.private_msgs, a->packet_counts.invalid, a->packet_counts.truncated};
+	for (int kind = 0; kind < ATTR_KINDS; kind++) {
+		gaps[3 + kind] = 0;
+		for (int i = 0; i < VALIDATION_OUTCOMES; i++)
+			gaps[3 + kind] += accounting_counter_gap(outcomes[i], a->live_phase4.attributed[kind].outcomes[i] +
+			    a->live_phase4.unattributable[kind].outcomes[i]);
+	}
+	owned_lock_release(&state_lock);
+}
+
+void
+accounting_begin_packet(struct accounting *a, int short_capture, uint64_t mono_tick, double timestamp)
+{
+	packet_counters_begin(&a->packet_counts, short_capture);
+	a->packet_mono_tick = mono_tick;
+	a->packet_timestamp = timestamp;
+}
+
+/* Forget the live totals between capture sessions; sources are disposed
+ * separately by accounting_dispose_sources(). */
+void
+accounting_reset(struct accounting *a)
+{
+	memset(&a->live_observation, 0, sizeof(a->live_observation));
+	memset(a->live_country_stats, 0, sizeof(a->live_country_stats));
+	memset(&a->live_phase4, 0, sizeof(a->live_phase4));
+	for (size_t i = 0; i < a->live_asn_count; i++) free(a->live_asns[i].activity);
+	free(a->live_asns);
+	a->live_asns = NULL;
+	a->live_asn_capacity = 0;
+	a->live_asn_count = 0;
+	free(a->live_asn_index);
+	a->live_asn_index = NULL;
+	a->live_asn_index_capacity = 0;
+	a->live_top_heap_count = 0;
+	memset(a->mem_country_index, 0, sizeof(a->mem_country_index));
+	memset(a->live_country_index, 0, sizeof(a->live_country_index));
+	memset(a->live_request_buckets, 0, sizeof(a->live_request_buckets));
+	memset(a->live_bucket_requests, 0, sizeof(a->live_bucket_requests));
+	memset(a->live_bucket_packets, 0, sizeof(a->live_bucket_packets));
+	memset(a->live_lifetime, 0, sizeof(a->live_lifetime));
+}
+
+struct live_source *
+accounting_find_source(struct accounting *a, int family, const void *address, size_t length)
+{
+	return live_source_lookup(a, family, address, length, live_source_hash(family, address, length));
+}
+
+int
+accounting_live_country_slot(struct accounting *a, const char *code)
+{
+	return country_slot_live(a, code);
+}

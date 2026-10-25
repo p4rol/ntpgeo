@@ -4,14 +4,14 @@
  * and clock stubs, synthetic ASN ranges, dead pcap: no internet/live capture/DB. */
 #define main ntpgeo_cli_main
 #define clock_gettime versions_test_clock
-#define MMDB_lookup_sockaddr versions_test_lookup
-#define MMDB_get_value versions_test_value
 #include "../ntpgeo.c"
 #include "coordinator_fixture.h"
-#undef MMDB_get_value
-#undef MMDB_lookup_sockaddr
 #undef clock_gettime
 #undef main
+
+/* geoip.o is linked, not included: these replace its MaxMind calls (--wrap). */
+MMDB_lookup_result_s __wrap_MMDB_lookup_sockaddr(const MMDB_s *, const struct sockaddr *, int *);
+int __wrap_MMDB_get_value(MMDB_entry_s *, MMDB_entry_data_s *, ...);
 #include "ui_application_fixture.h"
 
 static unsigned int lookup_calls, callbacks;
@@ -28,10 +28,10 @@ versions_test_clock(clockid_t clock, struct timespec *ts)
 }
 
 MMDB_lookup_result_s
-versions_test_lookup(const MMDB_s *database, const struct sockaddr *sa, int *error)
+__wrap_MMDB_lookup_sockaddr(const MMDB_s *database, const struct sockaddr *sa, int *error)
 {
 	MMDB_lookup_result_s result = {0};
-	assert(database == &mmdb);
+	assert(database == &geoip.mmdb);
 	lookup_calls++; *error = MMDB_SUCCESS; geo_country = NULL;
 	if (sa->sa_family == AF_INET) {
 		uint32_t address = ntohl(((const struct sockaddr_in *)sa)->sin_addr.s_addr);
@@ -45,7 +45,7 @@ versions_test_lookup(const MMDB_s *database, const struct sockaddr *sa, int *err
 }
 
 int
-versions_test_value(MMDB_entry_s *entry, MMDB_entry_data_s *data, ...)
+__wrap_MMDB_get_value(MMDB_entry_s *entry, MMDB_entry_data_s *data, ...)
 {
 	(void)entry; assert(geo_country != NULL);
 	memset(data, 0, sizeof(*data)); data->has_data = 1;
@@ -104,42 +104,42 @@ static void
 reconcile(void)
 {
 	uint64_t gaps[8], extra[5];
-	accounting_discrepancies(gaps); phase4_discrepancies(extra);
+	accounting_discrepancies(&accounting, gaps); accounting_phase4_discrepancies(&accounting, extra);
 	for (int i = 0; i < 8; i++) assert(gaps[i] == 0);
 	for (int i = 0; i < 5; i++) assert(extra[i] == 0);
 	for (int kind = 0; kind < ATTR_KINDS; kind++) {
 		uint64_t group_total[VALIDATION_OUTCOMES] = {0};
 		if (kind == ATTR_ASN)
-			for (size_t a = 0; a < live_asn_count; a++)
-				for (int i = 0; i < VALIDATION_OUTCOMES; i++) group_total[i] += live_asns[a].validation.outcomes[i];
+			for (size_t a = 0; a < accounting.live_asn_count; a++)
+				for (int i = 0; i < VALIDATION_OUTCOMES; i++) group_total[i] += accounting.live_asns[a].validation.outcomes[i];
 		else
 			for (int c = 0; c < NCOUNTRY; c++)
-				for (int i = 0; i < VALIDATION_OUTCOMES; i++) group_total[i] += live_country_stats[c].validation.outcomes[i];
-		for (int i = 0; i < VALIDATION_OUTCOMES; i++) assert(group_total[i] == live_phase4.attributed[kind].outcomes[i]);
+				for (int i = 0; i < VALIDATION_OUTCOMES; i++) group_total[i] += accounting.live_country_stats[c].validation.outcomes[i];
+		for (int i = 0; i < VALIDATION_OUTCOMES; i++) assert(group_total[i] == accounting.live_phase4.attributed[kind].outcomes[i]);
 	}
 }
 
 static void
 emit(struct fixture *f, enum packet_outcome expected, int failure)
 {
-	uint64_t seen = packet_counts.seen, accounted = packets_accounted, failed = packets_accounting_failed;
+	uint64_t seen = accounting.packet_counts.seen, accounted = accounting.packets_accounted, failed = accounting.packets_accounting_failed;
 	uint64_t clients = live_polling.observations, pending = live_polling.pending;
-	uint64_t sources = live_source_count, tracked = live_tracked_packets;
+	uint64_t sources = accounting.live_source_store.count, tracked = accounting.live_tracked_packets;
 	unsigned int lookups = lookup_calls;
-	struct live_source *src = cached_source((struct sockaddr *)&f->source);
+	struct live_source *src = accounting_source_for(&accounting, (struct sockaddr *)&f->source);
 	unsigned int mask = src ? src->version_mask : 0;
 	int geo_cached = src != NULL && strcmp(src->country, "??") != 0;
 	int recognized = expected >= PACKET_DATA && expected <= PACKET_TRUNCATED;
 	mono_ns += 1000000000ULL; realtime_seconds = f->h.ts.tv_sec;
 	packet_cb(NULL, &f->h, f->bytes); callbacks++;
-	assert(packet_counts.seen == seen + 1);
-	assert(packets_accounted == accounted + (expected == PACKET_DATA && !failure));
-	assert(packets_accounting_failed == failed + (unsigned int)failure);
+	assert(accounting.packet_counts.seen == seen + 1);
+	assert(accounting.packets_accounted == accounted + (expected == PACKET_DATA && !failure));
+	assert(accounting.packets_accounting_failed == failed + (unsigned int)failure);
 	assert(lookup_calls == lookups + (expected == PACKET_DATA || (recognized && !geo_cached)));
 	if (expected != PACKET_DATA || failure) {
-		assert(live_source_count == sources && live_tracked_packets == tracked);
+		assert(accounting.live_source_store.count == sources && accounting.live_tracked_packets == tracked);
 		assert(live_polling.observations == clients && live_polling.pending == pending);
-		src = cached_source((struct sockaddr *)&f->source);
+		src = accounting_source_for(&accounting, (struct sockaddr *)&f->source);
 		assert((src ? src->version_mask : 0) == mask);
 	}
 	reconcile();
@@ -151,15 +151,15 @@ snapshot(void)
 	struct analysis_result *r = calloc(1, sizeof(*r)); assert(r != NULL);
 	owned_lock_acquire(&state_lock);
 	r->asof_ns = mono_ns; r->start_ns = capture_start_ns;
-	r->requests = packets_accounted; r->source_total = live_source_count;
-	(phase4_copy_locked)(&r->phase4); /* caller already holds state_lock */
-	memcpy(r->countries, live_mem, sizeof(r->countries));
-	memcpy(r->country_stats, live_country_stats, sizeof(r->country_stats));
-	r->asn_count = r->asn_total = live_asn_count;
+	r->requests = accounting.packets_accounted; r->source_total = accounting.live_source_store.count;
+	(accounting_phase4_copy)(&accounting, &r->phase4); /* caller already holds state_lock */
+	memcpy(r->countries, accounting.live_mem, sizeof(r->countries));
+	memcpy(r->country_stats, accounting.live_country_stats, sizeof(r->country_stats));
+	r->asn_count = r->asn_total = accounting.live_asn_count;
 	r->asns = calloc(r->asn_count, sizeof(*r->asns)); assert(r->asns != NULL);
 	for (size_t i = 0; i < r->asn_count; i++) {
-		r->asns[i] = live_asns[i]; r->asns[i].activity = NULL;
-		r->asns[i].active5 = obs_bin_sum(live_asns[i].activity, OBS_ASN_SLOTS, mono_ns / 1000000000ULL, 300);
+		r->asns[i] = accounting.live_asns[i]; r->asns[i].activity = NULL;
+		r->asns[i].active5 = obs_bin_sum(accounting.live_asns[i].activity, OBS_ASN_SLOTS, mono_ns / 1000000000ULL, 300);
 	}
 	owned_lock_release(&state_lock);
 	return r;
@@ -225,7 +225,7 @@ main(void)
 {
 	capture_io.handle = pcap_open_dead(DLT_EN10MB, 512); assert(capture_io.handle != NULL); capture_io.dlt = DLT_EN10MB;
 	strlcpy(options.asn_mode, "test-local", sizeof(options.asn_mode)); capture_start_ns = mono_ns;
-	mem_minute = now_minute(); asn_table.count = 5;
+	accounting.mem_minute = now_minute(); asn_table.count = 5;
 	asn_table.ranges = calloc(asn_table.count, sizeof(*asn_table.ranges)); assert(asn_table.ranges != NULL);
 	const uint32_t starts[] = {0xc0000000U, 0xc0008000U, 0xc6120000U, 0xc6130000U};
 	const uint32_t ends[] = {0xc0007fffU, 0xc000ffffU, 0xc612ffffU, 0xc613ffffU};
@@ -248,17 +248,17 @@ main(void)
 					f = make_fixture(group == 2 ? AF_INET6 : AF_INET, group == 1 ? 32769 : 1, v, m, s, 48);
 					emit(&f, PACKET_DATA, 0);
 				}
-	assert(packet_counts.data == 1020 && live_source_count == 3 && live_phase4.population.mixed == 3);
+	assert(accounting.packet_counts.data == 1020 && accounting.live_source_store.count == 3 && accounting.live_phase4.population.mixed == 3);
 	for (int v = 0; v < NTP_VERSION_MAX; v++)
 		for (int m = 0; m < NTP_MODE_MAX; m++)
-			assert(live_phase4.cross.version_mode[v][m] == (uint64_t)(v && m >= 1 && m <= 5 ? 51 : 0));
+			assert(accounting.live_phase4.cross.version_mode[v][m] == (uint64_t)(v && m >= 1 && m <= 5 ? 51 : 0));
 	for (int s = 0; s < 17; s++) {
-		for (int m = 0; m < NTP_MODE_MAX; m++) assert(live_phase4.cross.stratum_mode[s][m] == (uint64_t)(m >= 1 && m <= 5 ? 12 : 0));
-		for (int v = 0; v < NTP_VERSION_MAX; v++) assert(live_phase4.cross.stratum_version[s][v] == (uint64_t)(v ? 15 : 0));
+		for (int m = 0; m < NTP_MODE_MAX; m++) assert(accounting.live_phase4.cross.stratum_mode[s][m] == (uint64_t)(m >= 1 && m <= 5 ? 12 : 0));
+		for (int v = 0; v < NTP_VERSION_MAX; v++) assert(accounting.live_phase4.cross.stratum_version[s][v] == (uint64_t)(v ? 15 : 0));
 	}
 	for (int v = 1; v <= 4; v++) {
-		assert(live_phase4.population.distinct[v] == 3 && live_phase4.population.only[v] == 0);
-		assert(live_phase4.population.tracked_packets[v] == 255);
+		assert(accounting.live_phase4.population.distinct[v] == 3 && accounting.live_phase4.population.only[v] == 0);
+		assert(accounting.live_phase4.population.tracked_packets[v] == 255);
 	}
 	for (int group = 0; group < 3; group++) {
 		int family = group == 2 ? AF_INET6 : AF_INET; uint32_t id = group == 1 ? 32769 : 1;
@@ -270,20 +270,20 @@ main(void)
 			emit(&f, PACKET_INVALID, 0);
 		}
 		f = make_fixture(family, id, 4, 3, 1, 64); f.h.caplen = (bpf_u_int32)(f.ntp + 2); emit(&f, PACKET_TRUNCATED, 0);
-		struct live_asn *asn = live_asn_lookup((uint32_t)(group + 1) * 100);
+		struct live_asn *asn = accounting_asn(&accounting, (uint32_t)(group + 1) * 100);
 		assert(asn != NULL && validation_total(&test_render, &asn->validation) == 348 && asn->validation.outcomes[3] == 5);
 		for (int v = 1; v <= 4; v++) assert(asn->versions.packets[v] == 85 && asn->versions.sources[v] == 1);
 	}
 	f = make_fixture(AF_INET, 0xcb007101U, 4, 0, 1, 48); emit(&f, PACKET_INVALID, 0);
-	assert(live_phase4.unattributable[ATTR_COUNTRY].outcomes[3] == 1 && live_phase4.unattributable[ATTR_ASN].outcomes[3] == 1);
+	assert(accounting.live_phase4.unattributable[ATTR_COUNTRY].outcomes[3] == 1 && accounting.live_phase4.unattributable[ATTR_ASN].outcomes[3] == 1);
 	strlcpy(options.asn_mode, "off", sizeof(options.asn_mode));
 	f = make_fixture(AF_INET, 1, 0, 3, 1, 48); emit(&f, PACKET_INVALID, 0);
-	assert(live_phase4.unattributable[ATTR_ASN].outcomes[3] == 2);
+	assert(accounting.live_phase4.unattributable[ATTR_ASN].outcomes[3] == 2);
 	strlcpy(options.asn_mode, "test-local", sizeof(options.asn_mode));
 	f = make_fixture(AF_INET, 0xc6120001U, 4, 0, 1, 48); emit(&f, PACKET_INVALID, 0);
 	f = make_fixture(AF_INET, 0xc6130001U, 4, 0, 1, 48); emit(&f, PACKET_INVALID, 0);
-	assert(live_country_index[country_key("JP")] != live_country_index[country_key("AU")]);
-	assert(live_asn_lookup(400)->sources == 0 && live_asn_lookup(400)->packets == 0);
+	assert(accounting.live_country_index[accounting_country_key("JP")] != accounting.live_country_index[accounting_country_key("AU")]);
+	assert(accounting_asn(&accounting, 400)->sources == 0 && accounting_asn(&accounting, 400)->packets == 0);
 	for (int family = 0; family < 2; family++) {
 		f = make_fixture(family ? AF_INET6 : AF_INET, 1, 4, 3, 1, 48);
 		if (family) put16(f.bytes + f.ip + 4, 65535); else put16(f.bytes + f.ip + 2, 65535);
@@ -293,34 +293,34 @@ main(void)
 	}
 	for (unsigned int v = 1; v <= 4; v++) { f = make_fixture(AF_INET, v + 1, v, 4, 1, 48); emit(&f, PACKET_DATA, 0); }
 	f = make_fixture(AF_INET, 0xc6336401U, 2, 4, 1, 48); emit(&f, PACKET_DATA, 0);
-	assert(live_phase4.population.only[1] == 1 && live_phase4.population.only[2] == 2);
-	assert(live_phase4.population.only[3] == 1 && live_phase4.population.only[4] == 1);
-	struct mem_country saved[NCOUNTRY]; memcpy(saved, mem, sizeof(saved));
-	memset(mem_country_index, 0, sizeof(mem_country_index));
-	for (int i = 0; i < NCOUNTRY; i++) mem[i].total = 1;
+	assert(accounting.live_phase4.population.only[1] == 1 && accounting.live_phase4.population.only[2] == 2);
+	assert(accounting.live_phase4.population.only[3] == 1 && accounting.live_phase4.population.only[4] == 1);
+	struct mem_country saved[NCOUNTRY]; memcpy(saved, accounting.mem, sizeof(saved));
+	memset(accounting.mem_country_index, 0, sizeof(accounting.mem_country_index));
+	for (int i = 0; i < NCOUNTRY; i++) accounting.mem[i].total = 1;
 	f = make_fixture(AF_INET, 66, 1, 3, 1, 48); emit(&f, PACKET_DATA, 1);
-	assert(cached_source((struct sockaddr *)&f.source) == NULL);
-	memcpy(mem, saved, sizeof(saved));
-	for (int i = 0; i < NCOUNTRY; i++) if (mem[i].total) mem_country_index[country_key(mem[i].code)] = (uint16_t)(i + 1);
+	assert(accounting_source_for(&accounting, (struct sockaddr *)&f.source) == NULL);
+	memcpy(accounting.mem, saved, sizeof(saved));
+	for (int i = 0; i < NCOUNTRY; i++) if (accounting.mem[i].total) accounting.mem_country_index[accounting_country_key(accounting.mem[i].code)] = (uint16_t)(i + 1);
 	struct analysis_result *r = snapshot();
 	f = make_fixture(AF_INET, 2, 2, 4, 1, 48); emit(&f, PACKET_DATA, 0);
 	assert(r->phase4.population.only[1] == 1 && r->phase4.population.mixed == 3);
-	assert(live_phase4.population.only[1] == 0 && live_phase4.population.mixed == 4);
-	uint16_t us = live_country_index[country_key("US")];
+	assert(accounting.live_phase4.population.only[1] == 0 && accounting.live_phase4.population.mixed == 4);
+	uint16_t us = accounting.live_country_index[accounting_country_key("US")];
 	assert(r->country_stats[us - 1].versions.sources[2] == 2);
-	assert(live_country_stats[us - 1].versions.sources[2] == 3);
+	assert(accounting.live_country_stats[us - 1].versions.sources[2] == 3);
 	for (size_t a = 0; a < r->asn_count; a++)
 		if (r->asns[a].asn == 100) assert(r->asns[a].versions.sources[2] == 2);
-	assert(live_asn_lookup(100)->versions.sources[2] == 3);
+	assert(accounting_asn(&accounting, 100)->versions.sources[2] == 3);
 	check_layout(r); analysis_result_free(r);
 	printf("ntpgeo version/validation tests passed: %u callbacks, %u country lookups; source=%llu mask=%llu ASN=%llu country=%llu cross-tabs=%llu phase4=%llu snapshot=%llu country-table=%llu bytes\n",
 	    callbacks, lookup_calls, (unsigned long long)sizeof(struct live_source),
 	    (unsigned long long)sizeof(((struct live_source *)0)->version_mask), (unsigned long long)sizeof(struct live_asn),
 	    (unsigned long long)sizeof(struct obs_country), (unsigned long long)sizeof(struct ntp_cross_stats),
 	    (unsigned long long)sizeof(struct phase4_stats), (unsigned long long)sizeof(struct analysis_result),
-	    (unsigned long long)sizeof(live_country_stats));
-	free(ui_context.sort_cache); live_source_dispose(); free(asn_table.ranges); free(live_asn_index);
-	for (size_t i = 0; i < live_asn_count; i++) free(live_asns[i].activity);
-	free(live_asns); pcap_close(capture_io.handle); capture_io.handle = NULL;
+	    (unsigned long long)sizeof(accounting.live_country_stats));
+	free(ui_context.sort_cache); live_source_dispose(); free(asn_table.ranges); free(accounting.live_asn_index);
+	for (size_t i = 0; i < accounting.live_asn_count; i++) free(accounting.live_asns[i].activity);
+	free(accounting.live_asns); pcap_close(capture_io.handle); capture_io.handle = NULL;
 	return 0;
 }

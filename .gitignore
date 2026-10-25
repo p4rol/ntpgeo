@@ -34,3 +34,5 @@ ntpgeo.c.before-*
 /tests/thread_safety_negative.log
 /tests/test_reports
 /tests/test_live_terminal
+/tests/test_accounting
+/tests/accounting_*.o

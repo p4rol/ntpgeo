@@ -5,6 +5,7 @@ root=$(pwd)
 targets=$(make -V APPLICATION_TESTS)
 headers=$(make -V APPLICATION_HEADERS)
 objects=$(make -V APPLICATION_OBJECTS)
+test_objects=$(make -V APPLICATION_TEST_OBJECTS)
 [ -n "$targets" ] && [ -n "$headers" ]
 tmpdir=$(mktemp -d "${TMPDIR:-/tmp}/ntpgeo-dependencies.XXXXXXXX")
 trap 'rm -rf "$tmpdir"' 0
@@ -19,6 +20,9 @@ cd "$tmpdir"
 touch -t 200001010000 ntpgeo.c $headers
 for object in $objects; do
 	touch -t 200001010000 "${object%.o}.c"
+	touch -t 200101010000 "$object"
+done
+for object in $test_objects; do
 	touch -t 200101010000 "$object"
 done
 for target in $targets; do

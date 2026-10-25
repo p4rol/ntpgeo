@@ -1,17 +1,64 @@
 #include <assert.h>
 
-/* Deterministic mutation fuzzing of the production packet, NTP header, ASN
- * database, and source-limit decoders. No capture device, MMDB file, network,
- * or database is used. Built with -fsanitize=undefined -fsanitize-trap=undefined
- * and run with guard-page malloc options; any UB or bounds fault traps. */
-#define main ntpgeo_cli_main
-#define MMDB_lookup_sockaddr fuzz_country_lookup
-#define MMDB_get_value fuzz_country_value
-#include "../ntpgeo.c"
-#include "coordinator_fixture.h"
-#undef MMDB_get_value
-#undef MMDB_lookup_sockaddr
-#undef main
+/* Deterministic mutation fuzzing of the production packet decoder, the GeoIP
+ * country validation and live accounting, plus the source-limit parser. No
+ * capture device, MMDB file, network, or database is used: accounting.o runs
+ * with its own hooks and geoip.o's MaxMind calls are replaced at link time.
+ * Built with -fsanitize=undefined -fsanitize-trap=undefined and run with
+ * guard-page malloc options; any UB or bounds fault traps. */
+#include <pcap.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <time.h>
+
+#include "../accounting.h"
+#include "../geoip.h"
+#include "../packet_parse.h"
+#include "../source_capacity.h"
+
+#ifndef ETHERTYPE_IP
+#define ETHERTYPE_IP 0x0800
+#endif
+#ifndef ETHERTYPE_IPV6
+#define ETHERTYPE_IPV6 0x86dd
+#endif
+#ifndef DLT_PPP_ETHER
+#define DLT_PPP_ETHER 51
+#endif
+#ifndef DLT_LOOP
+#define DLT_LOOP 108
+#endif
+
+/* geoip.o is linked, not included: these replace its MaxMind calls (--wrap). */
+MMDB_lookup_result_s __wrap_MMDB_lookup_sockaddr(const MMDB_s *, const struct sockaddr *, int *);
+int __wrap_MMDB_get_value(MMDB_entry_s *, MMDB_entry_data_s *, ...);
+
+static struct geoip geoip;
+static int country(void *c, const struct sockaddr *sa, char code[CODELEN]) { (void)c; return geoip_country(&geoip, sa, code); }
+static int asn_off(void *c) { (void)c; return 0; }
+static const struct asn_range *no_asn(void *c, const struct sockaddr *sa) { (void)c; (void)sa; return NULL; }
+static int tracking(void *c) { (void)c; return 1; }
+static time_t wall(void *c) { (void)c; return time(NULL); }
+static uint64_t monotonic(void *c)
+{
+	struct timespec ts;
+	(void)c;
+	clock_gettime(CLOCK_MONOTONIC, &ts);
+	return (uint64_t)ts.tv_sec * 1000000000ULL + (uint64_t)ts.tv_nsec;
+}
+static int history(void *c, const char *cc, uint32_t asn, int family, enum packet_outcome o, unsigned int v, unsigned int m)
+{
+	(void)c; (void)cc; (void)asn; (void)family; (void)o; (void)v; (void)m;
+	return 0;
+}
+static int rollover(void *c) { (void)c; return 0; }
+static void poll_client(void *c, struct live_source *src) { (void)c; (void)src; }
+static struct accounting accounting = {.hooks = {
+	.country = country, .asn_enabled = asn_off, .asn = no_asn, .tracking = tracking,
+	.wall = wall, .monotonic_ns = monotonic, .history = history, .rollover = rollover,
+	.poll_client = poll_client
+}};
 
 #ifdef NDEBUG
 #error "fuzz_parsers requires assertions"
@@ -27,7 +74,7 @@ next(void)
 }
 
 MMDB_lookup_result_s
-fuzz_country_lookup(const MMDB_s *database, const struct sockaddr *sa, int *error)
+__wrap_MMDB_lookup_sockaddr(const MMDB_s *database, const struct sockaddr *sa, int *error)
 {
 	MMDB_lookup_result_s result = {0};
 	(void)database;
@@ -38,7 +85,7 @@ fuzz_country_lookup(const MMDB_s *database, const struct sockaddr *sa, int *erro
 }
 
 int
-fuzz_country_value(MMDB_entry_s *entry, MMDB_entry_data_s *data, ...)
+__wrap_MMDB_get_value(MMDB_entry_s *entry, MMDB_entry_data_s *data, ...)
 {
 	static const char *const codes[] = {"US", "GB", "D", "XYZ", ""};
 	const char *code = codes[next() % 5];
@@ -110,27 +157,41 @@ mutate(u_char *bytes, size_t *length, size_t capacity)
 	}
 }
 
-static uint64_t
-outcome_total(void)
+/* Counters copied under the lock. */
+static struct packet_counters
+counters(uint64_t *accounted, uint64_t *failed)
 {
-	return packet_counts.rejected + packet_counts.ignored + packet_counts.data + packet_counts.control +
-	    packet_counts.private_msgs + packet_counts.invalid + packet_counts.truncated + packet_counts.capture_truncated;
+	struct packet_counters c;
+	owned_lock_acquire(&state_lock);
+	c = accounting.packet_counts;
+	if (accounted != NULL) *accounted = accounting.packets_accounted;
+	if (failed != NULL) *failed = accounting.packets_accounting_failed;
+	owned_lock_release(&state_lock);
+	return c;
+}
+
+static uint64_t
+outcome_total(const struct packet_counters *c)
+{
+	return c->rejected + c->ignored + c->data + c->control +
+	    c->private_msgs + c->invalid + c->truncated + c->capture_truncated;
 }
 
 static void
 assert_reconciled(void)
 {
-	uint64_t gaps[8], extra[5];
-	accounting_discrepancies(gaps);
-	phase4_discrepancies(extra);
+	uint64_t gaps[8], extra[5], accounted, failed;
+	accounting_discrepancies(&accounting, gaps);
+	accounting_phase4_discrepancies(&accounting, extra);
+	struct packet_counters c = counters(&accounted, &failed);
 	for (int i = 0; i < 13; i++) if (i < 8 ? gaps[i] != 0 : extra[i - 8] != 0) {
 		fprintf(stderr, "reconciliation gap %s%d=%llu seen=%llu ntp=%llu data=%llu accounted=%llu failed=%llu\n",
 		    i < 8 ? "accounting" : "phase4", i < 8 ? i : i - 8, (unsigned long long)(i < 8 ? gaps[i] : extra[i - 8]),
-		    (unsigned long long)packet_counts.seen, (unsigned long long)packet_counts.recognized, (unsigned long long)packet_counts.data,
-		    (unsigned long long)packets_accounted, (unsigned long long)packets_accounting_failed);
+		    (unsigned long long)c.seen, (unsigned long long)c.recognized, (unsigned long long)c.data,
+		    (unsigned long long)accounted, (unsigned long long)failed);
 		abort();
 	}
-	assert(packet_counts.requests <= packet_counts.data && packet_counts.requests == packet_counts.modes[3]);
+	assert(c.requests <= c.data && c.requests == c.modes[3]);
 }
 
 static void
@@ -143,20 +204,22 @@ fuzz_packets(unsigned long iterations)
 		size_t length = seed_frame(dlt, family, bytes, sizeof(bytes));
 		struct pcap_pkthdr h = {0};
 		mutate(bytes, &length, sizeof(bytes));
-		capture_io.handle = pcap_open_dead(dlt, 2048);
-		assert(capture_io.handle != NULL);
-		capture_io.dlt = dlt;
 		h.caplen = (bpf_u_int32)length;
 		h.len = (bpf_u_int32)(next() % 8 ? length : length + next() % 4096);
 		if (next() % 16 == 0 && h.len > 0) h.len--; /* invalid declared wire length */
 		h.ts.tv_sec = (bpf_u_int32)(1760000000 + i / 1000);
 		h.ts.tv_usec = (bpf_u_int32)(i % 1000000);
-		uint64_t seen = packet_counts.seen, outcomes = outcome_total();
-		packet_cb(NULL, &h, bytes);
+		struct packet_counters before = counters(NULL, NULL);
+		struct packet_parse r;
+		(void)packet_parse(dlt, bytes, h.caplen, h.len, &r);
+		owned_lock_acquire(&state_lock);
+		accounting_begin_packet(&accounting, h.caplen < h.len, monotonic(NULL) / 1000000000ULL,
+		    (double)h.ts.tv_sec + (double)h.ts.tv_usec / 1000000.0);
+		accounting_finish_packet(&accounting, accounting_apply(&accounting, &r));
+		owned_lock_release(&state_lock);
 		/* Every packet is counted once and receives exactly one outcome. */
-		assert(packet_counts.seen == seen + 1 && outcome_total() == outcomes + 1);
-		pcap_close(capture_io.handle);
-		capture_io.handle = NULL;
+		struct packet_counters after = counters(NULL, NULL);
+		assert(after.seen == before.seen + 1 && outcome_total(&after) == outcome_total(&before) + 1);
 		if (i % 4096 == 0) assert_reconciled();
 	}
 	assert_reconciled();
@@ -184,15 +247,16 @@ main(int argc, char **argv)
 	if (argc > 2) state = strtoull(argv[2], NULL, 0) | 1;
 	uint64_t seed = state;
 	if (iterations == 0 || iterations > 100000000) return 2;
-	strlcpy(options.asn_mode, "off", sizeof(options.asn_mode));
-	mem_minute = now_minute();
-	capture_start_ns = monotonic_ns();
+	owned_lock_acquire(&state_lock);
+	accounting.mem_minute = (uint64_t)(time(NULL) / 60);
+	owned_lock_release(&state_lock);
 	fuzz_packets(iterations);
 	fuzz_source_limit(iterations / 10 + 1);
+	struct packet_counters c = counters(NULL, NULL);
 	printf("parser fuzz passed: packets=%lu source_limits=%lu seen=%llu data=%llu invalid=%llu truncated=%llu reject=%llu seed=0x%llx\n",
 	    iterations, iterations / 10 + 1,
-	    (unsigned long long)packet_counts.seen, (unsigned long long)packet_counts.data,
-	    (unsigned long long)packet_counts.invalid, (unsigned long long)packet_counts.truncated,
-	    (unsigned long long)packet_counts.rejected, (unsigned long long)seed);
+	    (unsigned long long)c.seen, (unsigned long long)c.data,
+	    (unsigned long long)c.invalid, (unsigned long long)c.truncated,
+	    (unsigned long long)c.rejected, (unsigned long long)seed);
 	return 0;
 }

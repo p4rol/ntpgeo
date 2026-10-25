@@ -19,19 +19,19 @@ static double cpu_seconds(const struct timeval *);
 #define main ntpgeo_cli_main
 #define clock_gettime replay_clock
 #define time replay_time
-#define MMDB_lookup_sockaddr replay_lookup
-#define MMDB_get_value replay_value
 #define pcap_stats replay_pcap_stats
 #define SOURCE_STORE_MUNMAP replay_unmap
 #include "../ntpgeo.c"
 #include "coordinator_fixture.h"
 #undef pcap_stats
-#undef MMDB_get_value
-#undef MMDB_lookup_sockaddr
 #undef time
 #undef clock_gettime
 #undef main
 #undef SOURCE_STORE_MUNMAP
+
+/* geoip.o is linked, not included: these replace its MaxMind calls (--wrap). */
+MMDB_lookup_result_s __wrap_MMDB_lookup_sockaddr(const MMDB_s *, const struct sockaddr *, int *);
+int __wrap_MMDB_get_value(MMDB_entry_s *, MMDB_entry_data_s *, ...);
 
 #define GROUPS 32
 #define COUNTRIES 8
@@ -103,11 +103,11 @@ replay_pcap_stats(pcap_t *handle, struct pcap_stat *stats)
 }
 
 MMDB_lookup_result_s
-replay_lookup(const MMDB_s *database, const struct sockaddr *sa, int *error)
+__wrap_MMDB_lookup_sockaddr(const MMDB_s *database, const struct sockaddr *sa, int *error)
 {
 	MMDB_lookup_result_s result = {0};
 	unsigned int group;
-	assert(database == &mmdb);
+	assert(database == &geoip.mmdb);
 	if (sa->sa_family == AF_INET)
 		group = (ntohl(((const struct sockaddr_in *)sa)->sin_addr.s_addr) >> 19) & 31U;
 	else {
@@ -121,7 +121,7 @@ replay_lookup(const MMDB_s *database, const struct sockaddr *sa, int *error)
 }
 
 int
-replay_value(MMDB_entry_s *entry, MMDB_entry_data_s *data, ...)
+__wrap_MMDB_get_value(MMDB_entry_s *entry, MMDB_entry_data_s *data, ...)
 {
 	(void)entry;
 	memset(data, 0, sizeof(*data));
@@ -338,31 +338,31 @@ reconcile(const struct reference *ref, int history)
 	uint64_t lifetime[9] = {0}, total = 0, intervals = 0, client_sources = 0;
 	uint64_t cohort_requests[POLL_COHORTS] = {0}, cohort_intervals[POLL_COHORTS] = {0};
 	uint64_t oracle_votes[11] = {0}, oracle_common[9] = {0}, oracle_low = 0, oracle_requests = 0, oracle_intervals = 0;
-	assert(packet_counts.seen == ref->seen && packets_accounted == ref->data && packet_counts.data == ref->data);
-	assert(packet_counts.control == ref->control && packet_counts.private_msgs == ref->private && packet_counts.invalid == ref->invalid);
-	assert(packet_counts.truncated == ref->truncated && packet_counts.ignored == ref->ignored && packet_counts.rejected == ref->rejected);
-	assert(packet_counts.capture_truncated == ref->pre_truncated && packet_counts.requests == ref->requests);
-	assert(packets_ipv4 == ref->ipv4 && packets_ipv6 == ref->ipv6 && live_source_count == ref->population);
+	assert(accounting.packet_counts.seen == ref->seen && accounting.packets_accounted == ref->data && accounting.packet_counts.data == ref->data);
+	assert(accounting.packet_counts.control == ref->control && accounting.packet_counts.private_msgs == ref->private && accounting.packet_counts.invalid == ref->invalid);
+	assert(accounting.packet_counts.truncated == ref->truncated && accounting.packet_counts.ignored == ref->ignored && accounting.packet_counts.rejected == ref->rejected);
+	assert(accounting.packet_counts.capture_truncated == ref->pre_truncated && accounting.packet_counts.requests == ref->requests);
+	assert(accounting.packets_ipv4 == ref->ipv4 && accounting.packets_ipv6 == ref->ipv6 && accounting.live_source_store.count == ref->population);
 	assert(live_polling.observations == ref->requests && live_polling.client_sources == ref->clients);
 	assert(live_polling.first == ref->clients && live_polling.same_second == ref->same_second);
 	assert(live_polling.reversed == 0 && live_polling.late == 0 && live_polling.gap == 0 && live_polling.overlong == 0);
 	assert(live_interval_count == ref->intervals);
-	assert(live_observation.rates[0].total == ref->requests && live_observation.rates[1].total == ref->data);
+	assert(accounting.live_observation.rates[0].total == ref->requests && accounting.live_observation.rates[1].total == ref->data);
 	assert(live_interval_sum >= ref->interval_sum - 0.001 && live_interval_sum <= ref->interval_sum + 0.001);
 	assert(memcmp(live_interval_hist, ref->hist, sizeof(ref->hist)) == 0);
-	assert(memcmp(packet_counts.versions, ref->versions, sizeof(ref->versions)) == 0);
-	assert(memcmp(packet_counts.modes, ref->modes, sizeof(ref->modes)) == 0);
-	assert(memcmp(packet_counts.strata, ref->strata, sizeof(ref->strata)) == 0);
-	accounting_discrepancies(gaps); phase4_discrepancies(extra);
+	assert(memcmp(accounting.packet_counts.versions, ref->versions, sizeof(ref->versions)) == 0);
+	assert(memcmp(accounting.packet_counts.modes, ref->modes, sizeof(ref->modes)) == 0);
+	assert(memcmp(accounting.packet_counts.strata, ref->strata, sizeof(ref->strata)) == 0);
+	accounting_discrepancies(&accounting, gaps); accounting_phase4_discrepancies(&accounting, extra);
 	for (int i = 0; i < 8; i++) assert(gaps[i] == 0);
 	for (int i = 0; i < 5; i++) assert(extra[i] == 0);
 #ifdef SOURCE_STORE_H
-	struct source_cursor cursor = source_store_cursor(&live_source_store);
+	struct source_cursor cursor = source_store_cursor(&accounting.live_source_store);
 	const struct live_source *src;
 	while ((src = source_census_next(&cursor)) != NULL) {
 		assert(src->used);
 #else
-	for (size_t i = 0; i < live_source_capacity; i++) if (live_sources[i].used) {
+	for (size_t i = 0; i < accounting.live_source_store.capacity; i++) if (live_sources[i].used) {
 		const struct live_source *src = &live_sources[i];
 #endif
 		size_t id = source_id(src); assert(id < ref->capacity);
@@ -391,10 +391,10 @@ reconcile(const struct reference *ref, int history)
 		lifetime[bucket]++;
 #ifdef SOURCE_STORE_H
 		if (src->top_heap_index != SIZE_MAX) {
-			assert(src->top_heap_index < live_top_heap_count && live_top_heap[src->top_heap_index] == src);
+			assert(src->top_heap_index < accounting.live_top_heap_count && accounting.live_top_heap[src->top_heap_index] == src);
 		} else {
-			const struct live_source *worst = live_top_heap[0];
-			assert(live_top_heap_count == LIVE_SOURCE_CACHE_MAX);
+			const struct live_source *worst = accounting.live_top_heap[0];
+			assert(accounting.live_top_heap_count == LIVE_SOURCE_CACHE_MAX);
 			assert(expected->packets < worst->packets || (expected->packets == worst->packets && strcmp(src->text, worst->text) >= 0));
 		}
 #endif
@@ -416,24 +416,24 @@ reconcile(const struct reference *ref, int history)
 	}
 	assert(total == ref->data && intervals == ref->intervals && client_sources == ref->clients);
 #ifdef SOURCE_STORE_H
-	assert(live_top_heap_count == (ref->population < LIVE_SOURCE_CACHE_MAX ? ref->population : LIVE_SOURCE_CACHE_MAX));
-	for (size_t i = 0; i < live_top_heap_count; i++) {
-		const struct live_source *heap_src = live_top_heap[i]; assert(heap_src != NULL && heap_src->top_heap_index == i);
+	assert(accounting.live_top_heap_count == (ref->population < LIVE_SOURCE_CACHE_MAX ? ref->population : LIVE_SOURCE_CACHE_MAX));
+	for (size_t i = 0; i < accounting.live_top_heap_count; i++) {
+		const struct live_source *heap_src = accounting.live_top_heap[i]; assert(heap_src != NULL && heap_src->top_heap_index == i);
 		size_t id = source_id(heap_src); assert(id < ref->capacity && heap_src->packets == ref->sources[id].packets);
 		struct in_addr v4; struct in6_addr v6; source_address(id, &v4, &v6);
 		const void *address = heap_src->family == AF_INET ? (const void *)&v4 : (const void *)&v6;
 		size_t bytes = heap_src->family == AF_INET ? sizeof(v4) : sizeof(v6);
-		assert(live_source_lookup(heap_src->family, address, bytes, live_source_hash(heap_src->family, address, bytes)) == heap_src);
+		assert(accounting_find_source(&accounting, heap_src->family, address, bytes) == heap_src);
 		if (i) {
-			const struct live_source *parent = live_top_heap[(i - 1) / 2];
+			const struct live_source *parent = accounting.live_top_heap[(i - 1) / 2];
 			assert(parent->packets < heap_src->packets || (parent->packets == heap_src->packets && strcmp(parent->text, heap_src->text) >= 0));
 		}
 	}
 #endif
-	assert(memcmp(buckets, live_request_buckets, sizeof(buckets)) == 0);
-	assert(memcmp(requests, live_bucket_requests, sizeof(requests)) == 0);
-	assert(memcmp(packets, live_bucket_packets, sizeof(packets)) == 0);
-	assert(memcmp(lifetime, live_lifetime, sizeof(lifetime)) == 0);
+	assert(memcmp(buckets, accounting.live_request_buckets, sizeof(buckets)) == 0);
+	assert(memcmp(requests, accounting.live_bucket_requests, sizeof(requests)) == 0);
+	assert(memcmp(packets, accounting.live_bucket_packets, sizeof(packets)) == 0);
+	assert(memcmp(lifetime, accounting.live_lifetime, sizeof(lifetime)) == 0);
 	assert(memcmp(cohort_requests, live_polling.requests, sizeof(cohort_requests)) == 0);
 	assert(memcmp(cohort_intervals, live_polling.intervals, sizeof(cohort_intervals)) == 0);
 	if (!live_polling.pending) {
@@ -444,14 +444,14 @@ reconcile(const struct reference *ref, int history)
 		for (int c = 1; c < POLL_COHORTS; c++) assert(live_polling.requests[c] == 0 && live_polling.intervals[c] == 0);
 	}
 	for (int c = 0; c < COUNTRIES; c++) {
-		int slot = country_slot_live(country_codes[c]); assert(slot >= 0);
-		assert(live_mem[slot].total == ref->country_packets[c]);
-		assert(live_country_stats[slot].sources == ref->country_sources[c]);
-		assert(live_country_stats[slot].requests_mode3 == ref->country_requests[c]);
-		assert(memcmp(live_country_stats[slot].validation.outcomes, ref->country_outcomes[c], sizeof(ref->country_outcomes[c])) == 0);
+		int slot = accounting_live_country_slot(&accounting, country_codes[c]); assert(slot >= 0);
+		assert(accounting.live_mem[slot].total == ref->country_packets[c]);
+		assert(accounting.live_country_stats[slot].sources == ref->country_sources[c]);
+		assert(accounting.live_country_stats[slot].requests_mode3 == ref->country_requests[c]);
+		assert(memcmp(accounting.live_country_stats[slot].validation.outcomes, ref->country_outcomes[c], sizeof(ref->country_outcomes[c])) == 0);
 	}
 	for (unsigned int a = 0; a < GROUPS; a++) {
-		struct live_asn *asn = live_asn_lookup(64512 + a); assert(asn != NULL);
+		struct live_asn *asn = accounting_asn(&accounting, 64512 + a); assert(asn != NULL);
 		assert(asn->sources == ref->asn_sources[a] && asn->packets == ref->asn_packets[a]);
 		assert(memcmp(asn->validation.outcomes, ref->asn_outcomes[a], sizeof(ref->asn_outcomes[a])) == 0);
 	}
@@ -462,7 +462,7 @@ reconcile(const struct reference *ref, int history)
 		assert(memcmp(session_history.delta.versions, ref->versions, sizeof(ref->versions)) == 0);
 		assert(memcmp(session_history.delta.modes, ref->modes, sizeof(ref->modes)) == 0);
 	}
-	assert(packets_accounting_failed == 0 && source_tracking_alloc_failures == 0 && asn_tracking_alloc_failures == 0);
+	assert(accounting.packets_accounting_failed == 0 && accounting.source_tracking_alloc_failures == 0 && accounting.asn_tracking_alloc_failures == 0);
 }
 
 static void
@@ -497,11 +497,11 @@ take_snapshot(const struct reference *ref, const char *label, int drained)
 			assert(r->intervals == ref->intervals && memcmp(r->hist, ref->hist, sizeof(ref->hist)) == 0);
 			assert(r->source_count <= LIVE_SOURCE_CACHE_MAX && r->asn_count == GROUPS);
 			assert(r->phase4.data == ref->data && r->phase4.invalid == ref->invalid);
-			assert(memcmp(r->request_buckets, live_request_buckets, sizeof(r->request_buckets)) == 0);
-			assert(memcmp(r->bucket_requests, live_bucket_requests, sizeof(r->bucket_requests)) == 0);
-			assert(memcmp(r->bucket_packets, live_bucket_packets, sizeof(r->bucket_packets)) == 0);
+			assert(memcmp(r->request_buckets, accounting.live_request_buckets, sizeof(r->request_buckets)) == 0);
+			assert(memcmp(r->bucket_requests, accounting.live_bucket_requests, sizeof(r->bucket_requests)) == 0);
+			assert(memcmp(r->bucket_packets, accounting.live_bucket_packets, sizeof(r->bucket_packets)) == 0);
 			for (int c = 0; c < COUNTRIES; c++) {
-				int slot = country_slot_live(country_codes[c]); assert(slot >= 0);
+				int slot = accounting_live_country_slot(&accounting, country_codes[c]); assert(slot >= 0);
 				assert(r->countries[slot].total == ref->country_packets[c]);
 				assert(r->country_stats[slot].sources == ref->country_sources[c]);
 				assert(r->country_stats[slot].requests_mode3 == ref->country_requests[c]);
@@ -764,7 +764,7 @@ main(int argc, char **argv)
 	uint64_t real_start = 1700000040000000000ULL + 10 * NS_SECOND;
 	uint64_t mono_start = 1000000000000ULL;
 	atomic_store(&replay_real, real_start); atomic_store(&replay_mono, mono_start);
-	mem_minute = now_minute();
+	accounting.mem_minute = now_minute();
 #ifndef BENCH_BASELINE
 	capture_start_ns = mono_start;
 	poll_capture_check(mono_start);
@@ -784,12 +784,12 @@ main(int argc, char **argv)
 		uint64_t offset = (uint64_t)id * NS_SECOND / opt.population;
 		atomic_store(&replay_real, real_start + offset); atomic_store(&replay_mono, mono_start + offset);
 		struct fixture f = make_fixture(id, 99, 0, real_start + offset);
-		size_t old_capacity = live_source_capacity;
-		int growth = live_source_capacity == 0 || live_source_count + 1 > live_source_capacity - live_source_capacity / 4;
-		int allocation = live_source_count % 32 == 0;
+		size_t old_capacity = accounting.live_source_store.capacity;
+		int growth = accounting.live_source_store.capacity == 0 || accounting.live_source_store.count + 1 > accounting.live_source_store.capacity - accounting.live_source_store.capacity / 4;
+		int allocation = accounting.live_source_store.count % 32 == 0;
 		int sampled = opt.all_callbacks || growth || allocation;
 #ifdef SOURCE_STORE_H
-		int migrating = live_source_store.old != NULL;
+		int migrating = accounting.live_source_store.old != NULL;
 #endif
 		uint64_t service = sampled ? wall_ns() : 0;
 		packet_cb(NULL, &f.header, f.bytes);
@@ -798,16 +798,16 @@ main(int argc, char **argv)
 			if (service > seed_sample_max) seed_sample_max = service;
 		}
 #ifdef SOURCE_STORE_H
-		if (sampled && (migrating || live_source_store.old != NULL)) {
+		if (sampled && (migrating || accounting.live_source_store.old != NULL)) {
 			migration_samples++; migration_ns += service;
 			if (service > migration_max) migration_max = service;
 		}
 #endif
 		if (allocation) { allocation_samples++; if (service > allocation_max) allocation_max = service; }
-		if (live_source_capacity != old_capacity) {
+		if (accounting.live_source_store.capacity != old_capacity) {
 			assert(growth); rehash_count++;
 			if (service > rehash_max) rehash_max = service;
-			printf("source_rehash phase=seed sources=%zu old_slots=%zu new_slots=%zu callback_ms=%.3f\n", live_source_count, old_capacity, live_source_capacity, (double)service / 1000000.0);
+			printf("source_rehash phase=seed sources=%zu old_slots=%zu new_slots=%zu callback_ms=%.3f\n", accounting.live_source_store.count, old_capacity, accounting.live_source_store.capacity, (double)service / 1000000.0);
 		}
 		reference_add(&ref, id, &f, mono_start + offset);
 #ifndef BENCH_BASELINE
@@ -841,13 +841,13 @@ main(int argc, char **argv)
 		atomic_store(&replay_mono, mono); atomic_store(&replay_real, real);
 		size_t id = i % 5 == 4 ? (size_t)next_new++ : (size_t)((i * 33) % opt.population);
 		struct fixture f = make_fixture(id, i, !opt.basic, real);
-		size_t old_capacity = live_source_capacity;
+		size_t old_capacity = accounting.live_source_store.capacity;
 		int growth = f.outcome == 0 && !ref.sources[id].packets &&
-		    (live_source_count + 1 > live_source_capacity - live_source_capacity / 4);
-		int allocation = f.outcome == 0 && !ref.sources[id].packets && live_source_count % 32 == 0;
+		    (accounting.live_source_store.count + 1 > accounting.live_source_store.capacity - accounting.live_source_store.capacity / 4);
+		int allocation = f.outcome == 0 && !ref.sources[id].packets && accounting.live_source_store.count % 32 == 0;
 		int sampled = opt.all_callbacks || i % 257 == 0 || growth || allocation;
 #ifdef SOURCE_STORE_H
-		int migrating = live_source_store.old != NULL;
+		int migrating = accounting.live_source_store.old != NULL;
 #endif
 		uint64_t service = 0;
 		if (sampled) service = wall_ns();
@@ -860,15 +860,15 @@ main(int argc, char **argv)
 		}
 		if (allocation) { allocation_samples++; if (service > allocation_max) allocation_max = service; }
 #ifdef SOURCE_STORE_H
-		if (sampled && (migrating || live_source_store.old != NULL)) {
+		if (sampled && (migrating || accounting.live_source_store.old != NULL)) {
 			migration_samples++; migration_ns += service;
 			if (service > migration_max) migration_max = service;
 		}
 #endif
-		if (live_source_capacity != old_capacity) {
+		if (accounting.live_source_store.capacity != old_capacity) {
 			assert(growth); rehash_count++;
 			if (service > rehash_max) rehash_max = service;
-			printf("source_rehash phase=replay sources=%zu old_slots=%zu new_slots=%zu callback_ms=%.3f\n", live_source_count, old_capacity, live_source_capacity, (double)service / 1000000.0);
+			printf("source_rehash phase=replay sources=%zu old_slots=%zu new_slots=%zu callback_ms=%.3f\n", accounting.live_source_store.count, old_capacity, accounting.live_source_store.capacity, (double)service / 1000000.0);
 		}
 		reference_add(&ref, id, &f, mono);
 #ifndef BENCH_BASELINE
@@ -921,27 +921,27 @@ main(int argc, char **argv)
 #ifndef BENCH_BASELINE
 	reconcile(&ref, !opt.basic);
 	printf("online counter_checks=passed source_size=%zu allocated_slots=%zu table_mib=%.1f new_sources=%llu alloc_loss=%llu dirty_queue=%zu dirty_peak=%llu pending=%llu pending_peak=%llu overflows=%llu rescan=%d\n",
-	    sizeof(struct live_source), live_source_capacity,
+	    sizeof(struct live_source), accounting.live_source_store.capacity,
 #ifdef SOURCE_STORE_H
-	    ((double)live_source_store.blocks * sizeof(struct source_block) + (double)live_source_store.index_bytes) / 1048576.0,
+	    ((double)accounting.live_source_store.blocks * sizeof(struct source_block) + (double)accounting.live_source_store.index_bytes) / 1048576.0,
 #else
-	    (double)live_source_capacity * sizeof(struct live_source) / 1048576.0,
+	    (double)accounting.live_source_store.capacity * sizeof(struct live_source) / 1048576.0,
 #endif
-	    U64(ref.population - opt.population), U64(source_tracking_alloc_failures + asn_tracking_alloc_failures), poll_queue_count,
+	    U64(ref.population - opt.population), U64(accounting.source_tracking_alloc_failures + accounting.asn_tracking_alloc_failures), poll_queue_count,
 	    U64(dirty_peak), U64(live_polling.pending), U64(pending_peak), U64(live_polling.overflows), live_polling.rescan);
 #ifdef SOURCE_STORE_H
 	printf("source_store node_size=%zu block_size=%zu blocks=%zu index_bytes=%zu retired_bytes=%zu growth_backlog=%zu last_units=%zu max_units=%zu growths=%llu allocation_failures=%llu release_failures=%llu\n",
-	    sizeof(struct source_node), sizeof(struct source_block), live_source_store.blocks, live_source_store.index_bytes, live_source_store.retired_bytes, source_store_backlog(&live_source_store),
-	    live_source_store.last_units, live_source_store.max_units, U64(live_source_store.growths), U64(live_source_store.allocation_failures), U64(live_source_store.release_failures));
-	assert(live_source_store.max_units <= SOURCE_STORE_MIGRATE && live_source_store.allocation_failures == 0 && live_source_store.release_failures == 0);
-	assert(live_source_store.count == ref.population);
-	assert(source_growth_callback_max_units <= SOURCE_STORE_CALLBACK);
+	    sizeof(struct source_node), sizeof(struct source_block), accounting.live_source_store.blocks, accounting.live_source_store.index_bytes, accounting.live_source_store.retired_bytes, source_store_backlog(&accounting.live_source_store),
+	    accounting.live_source_store.last_units, accounting.live_source_store.max_units, U64(accounting.live_source_store.growths), U64(accounting.live_source_store.allocation_failures), U64(accounting.live_source_store.release_failures));
+	assert(accounting.live_source_store.max_units <= SOURCE_STORE_MIGRATE && accounting.live_source_store.allocation_failures == 0 && accounting.live_source_store.release_failures == 0);
+	assert(accounting.live_source_store.count == ref.population);
+	assert(accounting.source_growth_callback_max_units <= SOURCE_STORE_CALLBACK);
 	printf("source_work callback_max_units=%zu callback_limit=%d service_limit=%d retirement_limit_bytes=%zu clock_ns=not-measured\n",
-	    source_growth_callback_max_units, SOURCE_STORE_CALLBACK, SOURCE_STORE_MIGRATE, live_source_store.page_size * SOURCE_STORE_RELEASE_PAGES);
+	    accounting.source_growth_callback_max_units, SOURCE_STORE_CALLBACK, SOURCE_STORE_MIGRATE, accounting.live_source_store.page_size * SOURCE_STORE_RELEASE_PAGES);
 #endif
 	take_snapshot(&ref, "before-drain", 0);
 	uint64_t drained_at = wall_ns(), rounds = 0;
-	while (live_polling.pending) { poll_analyze_bounded(work); assert(++rounds < live_source_capacity * 4 + 100); }
+	while (live_polling.pending) { poll_analyze_bounded(work); assert(++rounds < accounting.live_source_store.capacity * 4 + 100); }
 	printf("poll_drain wall_ms=%.3f calls=%llu pending=%llu queue=%zu rescan=%d\n", (double)(wall_ns() - drained_at) / 1000000.0,
 	    U64(rounds), U64(live_polling.pending), poll_queue_count, live_polling.rescan);
 	assert(poll_queue_count == 0 && !live_polling.rescan);
@@ -955,35 +955,35 @@ main(int argc, char **argv)
 		    (double)lock.wait_max_ns / 1000000.0, (double)lock.hold_max_ns / 1000000.0);
 	}
 	printf("source_store_final growth_backlog=%zu index_bytes=%zu retired_bytes=%zu migration_incomplete=%d\n",
-	    source_store_backlog(&live_source_store), live_source_store.index_bytes, live_source_store.retired_bytes, live_source_store.old != NULL);
+	    source_store_backlog(&accounting.live_source_store), accounting.live_source_store.index_bytes, accounting.live_source_store.retired_bytes, accounting.live_source_store.old != NULL);
 	printf("source_retirement calls=%llu wall_ms=%.3f syscall_max_us=%.3f max_bytes=%zu remaining_bytes=%zu\n",
-	    U64(unmap_calls), (double)unmap_ns / 1000000.0, (double)unmap_max_ns / 1000.0, unmap_max_bytes, live_source_store.retired_bytes);
-	assert(unmap_max_bytes <= live_source_store.page_size * SOURCE_STORE_RELEASE_PAGES);
+	    U64(unmap_calls), (double)unmap_ns / 1000000.0, (double)unmap_max_ns / 1000.0, unmap_max_bytes, accounting.live_source_store.retired_bytes);
+	assert(unmap_max_bytes <= accounting.live_source_store.page_size * SOURCE_STORE_RELEASE_PAGES);
 #endif
 	if (opt.sqlite) commit_snapshot(&ref, opt.sqlite_cache_kib);
 	printf("db_loss jobs=%llu packets=%llu queue_rejections=%llu write_failures=%llu\n", U64(db_jobs_dropped), U64(db_packets_lost), U64(db_queue_rejections), U64(db_write_failures));
 	assert(db_jobs_dropped == 0 && db_packets_lost == 0 && db_write_failures == 0 && db_queue_rejections == 0);
 	free(work);
 #else
-	assert(packet_counts.seen == ref.seen && packets_accounted == ref.data && packets_ipv4 == ref.ipv4 && packets_ipv6 == ref.ipv6);
-	assert(live_source_count == ref.population && source_tracking_alloc_failures == 0 && asn_tracking_alloc_failures == 0);
-	printf("baseline counter_checks=basic-passed source_size=%zu allocated_slots=%zu\n", sizeof(struct live_source), live_source_capacity);
+	assert(accounting.packet_counts.seen == ref.seen && accounting.packets_accounted == ref.data && accounting.packets_ipv4 == ref.ipv4 && accounting.packets_ipv6 == ref.ipv6);
+	assert(accounting.live_source_store.count == ref.population && accounting.source_tracking_alloc_failures == 0 && accounting.asn_tracking_alloc_failures == 0);
+	printf("baseline counter_checks=basic-passed source_size=%zu allocated_slots=%zu\n", sizeof(struct live_source), accounting.live_source_store.capacity);
 #endif
 	assert(getrusage(RUSAGE_SELF, &after) == 0);
 	printf("complete peak_rss_kib=%ld measured_bpf_receive=unavailable measured_bpf_drops=unavailable synthetic_pcap_stats=zero\n", after.ru_maxrss);
-	for (size_t i = 0; i < live_asn_count; i++) {
+	for (size_t i = 0; i < accounting.live_asn_count; i++) {
 #ifndef BENCH_BASELINE
-		free(live_asns[i].activity);
+		free(accounting.live_asns[i].activity);
 #endif
 	}
 	pcap_close(capture_io.handle);
 	measure_unmaps = 0;
 #ifdef SOURCE_STORE_H
 	live_source_dispose();
-	assert(live_source_count == 0 && live_source_capacity == 0 && live_top_heap_count == 0);
+	assert(accounting.live_source_store.count == 0 && accounting.live_source_store.capacity == 0 && accounting.live_top_heap_count == 0);
 #else
 	free(live_sources);
 #endif
-	free(live_asns); free(asn_table.ranges); free(ref.sources);
+	free(accounting.live_asns); free(asn_table.ranges); free(ref.sources);
 	return 0;
 }

@@ -10,6 +10,8 @@ CFLAGS+=	-Wthread-safety -Werror=thread-safety
 # Tests that #include ntpgeo.c poke its state single-threaded; ntpgeo.o itself
 # is checked, and these tests are being retired (see tests/test_ownership.sh).
 WHITEBOX_CFLAGS=	-Wno-thread-safety-analysis
+# Tests that fake MaxMind replace geoip.o's calls at link time.
+GEOIP_WRAPS= -Wl,--wrap=MMDB_lookup_sockaddr -Wl,--wrap=MMDB_get_value
 
 LDADD+=		-L/usr/local/lib -lpcap -lmaxminddb -lsqlite3 -lcurl -lz -pthread
 
@@ -22,11 +24,11 @@ UI_OBJECTS= ui_page_dispatch.o ui_page_traffic.o ui_page_networks.o ui_page_prot
 UI_HEADERS= ui_view_input.h ui_context.h ui_frame.h ui_help.h ui_render.h ui_row.h ui_format.h ui_presentation.h ui_catalog.h analysis_snapshot.h analysis_types.h db_value_types.h observability_stats.h polling_stats.h association_model.h
 STANDALONE_HEADERS= capture_schedule.h observability_stats.h polling_stats.h association_model.h historical_stats.h source_capacity.h analysis_types.h analysis_snapshot.h snapshot_store.h analysis_service.h analysis_worker.h db_writer_sql.h ui_view_input.h shutdown_result.h shutdown_report.h history_query.h ui_format.h ui_presentation.h ui_catalog.h
 
-SRCS+= database.c analysis.c packet_parse.c capture_channel.c capture_child.c asn_table.c asn_fetch.c packet_counters.c owned_lock.c options.c sandbox.c reports.c live_terminal.c live_view.c
-APPLICATION_HEADERS+= database.h source_persist_types.h analysis.h packet_parse.h capture_channel.h capture_child.h asn_table.h asn_fetch.h owned_lock.h thread_safety.h packet_counters.h options.h sandbox.h reports.h live_terminal.h live_view.h
-APPLICATION_HEADERS+= tests/ui_application_fixture.h
-APPLICATION_OBJECTS+= database.o analysis.o packet_parse.o capture_channel.o capture_child.o asn_table.o asn_fetch.o packet_counters.o owned_lock.o options.o sandbox.o reports.o live_terminal.o live_view.o
-STANDALONE_HEADERS+= database.h source_persist_types.h analysis.h packet_parse.h capture_channel.h capture_child.h asn_table.h asn_fetch.h owned_lock.h thread_safety.h packet_counters.h options.h sandbox.h reports.h live_terminal.h live_view.h
+SRCS+= database.c analysis.c packet_parse.c capture_channel.c capture_child.c asn_table.c asn_fetch.c packet_counters.c owned_lock.c options.c sandbox.c reports.c live_terminal.c live_view.c accounting.c state_lock.c geoip.c
+APPLICATION_HEADERS+= database.h source_persist_types.h analysis.h packet_parse.h capture_channel.h capture_child.h asn_table.h asn_fetch.h owned_lock.h thread_safety.h packet_counters.h options.h sandbox.h reports.h live_terminal.h live_view.h accounting.h state_lock.h geoip.h
+APPLICATION_HEADERS+= tests/ui_application_fixture.h tests/source_store_faults.h
+APPLICATION_OBJECTS+= database.o analysis.o packet_parse.o capture_channel.o capture_child.o asn_table.o asn_fetch.o packet_counters.o owned_lock.o options.o sandbox.o reports.o live_terminal.o live_view.o accounting.o state_lock.o geoip.o
+STANDALONE_HEADERS+= database.h source_persist_types.h analysis.h packet_parse.h capture_channel.h capture_child.h asn_table.h asn_fetch.h owned_lock.h thread_safety.h packet_counters.h options.h sandbox.h reports.h live_terminal.h live_view.h accounting.h state_lock.h geoip.h
 
 ntpgeo.o ${APPLICATION_TESTS}: ${APPLICATION_HEADERS}
 ${APPLICATION_TESTS}: ntpgeo.c ${APPLICATION_OBJECTS}
@@ -147,7 +149,7 @@ test-health: tests/test_health_layout
 	@./tests/test_health_layout
 
 tests/test_parser: tests/test_parser.c
-	${CC} ${CFLAGS} ${WHITEBOX_CFLAGS} ${CPPFLAGS} -o ${.TARGET} tests/test_parser.c ${APPLICATION_OBJECTS} ${LDADD}
+	${CC} ${CFLAGS} ${WHITEBOX_CFLAGS} ${CPPFLAGS} -o ${.TARGET} tests/test_parser.c ${APPLICATION_OBJECTS} ${LDADD} ${GEOIP_WRAPS}
 
 test-parser: tests/test_parser
 	@./tests/test_parser
@@ -156,20 +158,20 @@ tests/test_observability: tests/test_observability.c observability_stats.h
 	${CC} ${CFLAGS} ${CPPFLAGS} -o ${.TARGET} tests/test_observability.c
 
 tests/test_stats: tests/test_stats.c
-	${CC} ${CFLAGS} ${WHITEBOX_CFLAGS} ${CPPFLAGS} -o ${.TARGET} tests/test_stats.c ${APPLICATION_OBJECTS} ${LDADD}
+	${CC} ${CFLAGS} ${WHITEBOX_CFLAGS} ${CPPFLAGS} -o ${.TARGET} tests/test_stats.c ${APPLICATION_OBJECTS} ${LDADD} ${GEOIP_WRAPS}
 
 test-stats: tests/test_observability tests/test_stats
 	@./tests/test_observability
 	@./tests/test_stats
 
 tests/test_polling: tests/test_polling.c
-	${CC} ${CFLAGS} ${WHITEBOX_CFLAGS} ${CPPFLAGS} -o ${.TARGET} tests/test_polling.c ${APPLICATION_OBJECTS} ${LDADD}
+	${CC} ${CFLAGS} ${WHITEBOX_CFLAGS} ${CPPFLAGS} -o ${.TARGET} tests/test_polling.c ${APPLICATION_OBJECTS} ${LDADD} ${GEOIP_WRAPS}
 
 test-polling: tests/test_polling
 	@./tests/test_polling
 
 tests/test_versions: tests/test_versions.c
-	${CC} ${CFLAGS} ${WHITEBOX_CFLAGS} ${CPPFLAGS} -o ${.TARGET} tests/test_versions.c ${APPLICATION_OBJECTS} ${LDADD}
+	${CC} ${CFLAGS} ${WHITEBOX_CFLAGS} ${CPPFLAGS} -o ${.TARGET} tests/test_versions.c ${APPLICATION_OBJECTS} ${LDADD} ${GEOIP_WRAPS}
 
 test-versions: tests/test_versions
 	@./tests/test_versions
@@ -298,8 +300,10 @@ packet_parse.o: packet_parse.c packet_parse.h
 tests/fuzz_packet: tests/fuzz_packet.c packet_parse.c packet_parse.h packet_counters.c packet_counters.h
 	${CC} ${CFLAGS} ${CPPFLAGS} ${FUZZ_CFLAGS} -o ${.TARGET} tests/fuzz_packet.c packet_parse.c packet_counters.c
 
-tests/fuzz_parsers: tests/fuzz_parsers.c ntpgeo.c ${APPLICATION_HEADERS} ${APPLICATION_OBJECTS}
-	${CC} ${CFLAGS} ${WHITEBOX_CFLAGS} ${CPPFLAGS} ${FUZZ_CFLAGS} -o ${.TARGET} tests/fuzz_parsers.c ${APPLICATION_OBJECTS} ${LDADD}
+# Decoder, GeoIP validation and accounting together, without the coordinator.
+FUZZ_ACCOUNTING_SOURCES= accounting.c geoip.c packet_parse.c packet_counters.c state_lock.c owned_lock.c
+tests/fuzz_parsers: tests/fuzz_parsers.c ${FUZZ_ACCOUNTING_SOURCES} accounting.h geoip.h packet_parse.h packet_counters.h
+	${CC} ${CFLAGS} ${CPPFLAGS} ${FUZZ_CFLAGS} -o ${.TARGET} tests/fuzz_parsers.c ${FUZZ_ACCOUNTING_SOURCES} -L/usr/local/lib -lmaxminddb ${GEOIP_WRAPS} -pthread
 
 tests/fuzz_asn: tests/fuzz_asn.c asn_table.c asn_table.h
 	${CC} ${CFLAGS} ${CPPFLAGS} ${FUZZ_CFLAGS} -o ${.TARGET} tests/fuzz_asn.c asn_table.c
@@ -390,7 +394,7 @@ test: test-fuzz-drivers
 # Fast feedback: build, guards and unit-level tests in well under a minute.
 # The full suite takes about a minute with `make -j4 test` (it is parallel
 # safe) and under three sequentially; validation adds golden replay and stress.
-QUICK_TESTS= test-ownership test-thread-safety test-headers test-ui-contracts test-ui-pages test-ui-layout test-ui-page-link test-capture-channel test-asn-fetch test-packet-parse test-history-query test-history-status test-history-stats test-history-rank test-history-legacy test-db-sql-context test-db-writer-sql test-analysis-runtime test-snapshot-store test-parser test-cli test-reports test-live-terminal test-sandbox test-capture-e2e
+QUICK_TESTS= test-ownership test-thread-safety test-headers test-ui-contracts test-ui-pages test-ui-layout test-ui-page-link test-capture-channel test-asn-fetch test-packet-parse test-history-query test-history-status test-history-stats test-history-rank test-history-legacy test-db-sql-context test-db-writer-sql test-analysis-runtime test-snapshot-store test-parser test-cli test-reports test-accounting test-live-terminal test-sandbox test-capture-e2e
 test-quick: ${PROG} ${QUICK_TESTS}
 	@echo "quick tests passed"
 
@@ -521,14 +525,25 @@ tests/test_source_history: tests/test_source_history.c
 test-source-history: tests/test_source_history
 	@./tests/test_source_history
 
-tests/test_source_growth: tests/test_source_growth.c
-	${CC} ${CFLAGS} ${WHITEBOX_CFLAGS} ${CPPFLAGS} -o ${.TARGET} tests/test_source_growth.c ${APPLICATION_OBJECTS} ${LDADD}
+# These tests give the source store fault-injecting or counting allocators,
+# which must reach the store inside accounting: they link their own build of it.
+GROWTH_STORE_FAULTS= -DSOURCE_STORE_CALLOC=growth_calloc -DSOURCE_STORE_MMAP=growth_mmap -DSOURCE_STORE_MUNMAP=growth_munmap
+REPLAY_STORE_FAULTS= -DSOURCE_STORE_MUNMAP=replay_unmap
+tests/accounting_growth.o: accounting.c accounting.h tests/source_store_faults.h
+	${CC} ${CFLAGS} ${CPPFLAGS} ${GROWTH_STORE_FAULTS} -include tests/source_store_faults.h -c -o ${.TARGET} accounting.c
+tests/accounting_replay.o: accounting.c accounting.h tests/source_store_faults.h
+	${CC} ${CFLAGS} ${CPPFLAGS} ${REPLAY_STORE_FAULTS} -include tests/source_store_faults.h -c -o ${.TARGET} accounting.c
+APPLICATION_TEST_OBJECTS= tests/accounting_growth.o tests/accounting_replay.o
+CLEANFILES+= tests/accounting_growth.o tests/accounting_replay.o
+
+tests/test_source_growth: tests/test_source_growth.c tests/accounting_growth.o
+	${CC} ${CFLAGS} ${WHITEBOX_CFLAGS} ${CPPFLAGS} -o ${.TARGET} tests/test_source_growth.c tests/accounting_growth.o ${APPLICATION_OBJECTS:Naccounting.o} ${LDADD}
 
 test-source-growth: tests/test_source_growth
 	@./tests/test_source_growth
 
-tests/bench_replay: tests/bench_replay.c
-	${CC} ${CFLAGS} ${WHITEBOX_CFLAGS} ${CPPFLAGS} -o ${.TARGET} tests/bench_replay.c ${APPLICATION_OBJECTS} ${LDADD}
+tests/bench_replay: tests/bench_replay.c tests/accounting_replay.o
+	${CC} ${CFLAGS} ${WHITEBOX_CFLAGS} ${CPPFLAGS} -o ${.TARGET} tests/bench_replay.c tests/accounting_replay.o ${APPLICATION_OBJECTS:Naccounting.o} ${LDADD} ${GEOIP_WRAPS}
 
 test-replay: tests/bench_replay
 	@./tests/bench_replay --self-test
@@ -564,6 +579,17 @@ tests/test_reports: tests/test_reports.c reports.o sandbox.o history_query.o dat
 
 test-reports: tests/test_reports
 	@./tests/test_reports
+
+# Live accounting on its own, with fake hooks.
+tests/test_accounting: tests/test_accounting.c accounting.o packet_counters.o state_lock.o owned_lock.o accounting.h
+	${CC} ${CFLAGS} ${CPPFLAGS} -o ${.TARGET} tests/test_accounting.c accounting.o packet_counters.o state_lock.o owned_lock.o -pthread
+
+test-accounting: tests/test_accounting
+	@./tests/test_accounting
+
+CLEANFILES+= tests/test_accounting
+test: test-accounting
+.PHONY: test-accounting
 
 CLEANFILES+= tests/test_reports
 test: test-reports

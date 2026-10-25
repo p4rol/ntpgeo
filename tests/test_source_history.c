@@ -286,16 +286,16 @@ static void
 test_minute_fields(void)
 {
 	struct sockaddr_in sa={0}; sa.sin_family=AF_INET; sa.sin_addr.s_addr=htonl(0xc0000201);
-	strlcpy(options.asn_mode,"off",sizeof(options.asn_mode)); mem_minute=now_minute();
-	int slot=country_slot_live("US"); assert(slot>=0); live_mem[slot].total=1;
+	strlcpy(options.asn_mode,"off",sizeof(options.asn_mode)); accounting.mem_minute=now_minute();
+	int slot=accounting_live_country_slot(&accounting, "US"); assert(slot>=0); accounting.live_mem[slot].total=1;
 	capture_io.handle=pcap_open_dead(DLT_EN10MB,512); assert(capture_io.handle!=NULL); capture_io.dlt=DLT_EN10MB;
-	packet_mono_tick=1000; packet_timestamp=100; packet_poll_late=0;
-	track_source((struct sockaddr *)&sa,"US",time(NULL),1,4);
-	struct live_source *source=cached_source((struct sockaddr *)&sa); assert(source && source->minute_client_requests==1 && source->minute_version_mask==8);
-	packet_mono_tick=1064; packet_timestamp=164;
-	track_source((struct sockaddr *)&sa,"US",time(NULL),0,2); assert(source->minute_client_requests==1 && source->minute_version_mask==10);
-	source->minute=mem_minute-1; packet_mono_tick=1128; packet_timestamp=228;
-	track_source((struct sockaddr *)&sa,"US",time(NULL),1,1);
+	accounting.packet_mono_tick=1000; accounting.packet_timestamp=100; packet_poll_late=0;
+	accounting_track_source(&accounting, (struct sockaddr *)&sa,"US",time(NULL),1,4);
+	struct live_source *source=accounting_source_for(&accounting, (struct sockaddr *)&sa); assert(source && source->minute_client_requests==1 && source->minute_version_mask==8);
+	accounting.packet_mono_tick=1064; accounting.packet_timestamp=164;
+	accounting_track_source(&accounting, (struct sockaddr *)&sa,"US",time(NULL),0,2); assert(source->minute_client_requests==1 && source->minute_version_mask==10);
+	source->minute=accounting.mem_minute-1; accounting.packet_mono_tick=1128; accounting.packet_timestamp=228;
+	accounting_track_source(&accounting, (struct sockaddr *)&sa,"US",time(NULL),1,1);
 	assert(source->minute_client_requests==1 && source->minute_client_first==228 && source->minute_client_last==228 && source->minute_version_mask==1);
 	assert(source->interval_count==1 && source->minute_first_interval_prev==100 && source->minute_first_interval==128);
 	pcap_close(capture_io.handle); capture_io.handle=NULL; live_source_dispose();

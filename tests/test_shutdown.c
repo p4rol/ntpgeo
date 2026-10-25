@@ -29,11 +29,11 @@ child_shutdown(enum shutdown_case scenario)
 	alarm(15);
 	strlcpy(options.db_path, ":memory:", sizeof(options.db_path));
 	assert(db_open() == 0);
-	mem_minute = now_minute();
+	accounting.mem_minute = now_minute();
 	capture_start_ns = monotonic_ns();
 	history_begin(realtime_us(), capture_start_ns);
-	strlcpy(mem[0].code, "US", CODELEN);
-	mem[0].total = mem[0].v4 = packets_accounted = 9;
+	strlcpy(accounting.mem[0].code, "US", CODELEN);
+	accounting.mem[0].total = accounting.mem[0].v4 = accounting.packets_accounted = 9;
 	if (scenario == WRITE_FAILURE)
 		assert(db_exec("CREATE TRIGGER fail_job BEFORE INSERT ON capture_minute "
 		    "BEGIN SELECT RAISE(ABORT,'shutdown fixture'); END;") == 0);
@@ -43,7 +43,7 @@ child_shutdown(enum shutdown_case scenario)
 		    "SELECT x+1 FROM n WHERE x<1000000000) SELECT x FROM n); END;") == 0);
 	if (scenario == RECOVERED_REJECTION) {
 		db_queue_bytes = DB_PAYLOAD_BYTE_LIMIT;
-		assert(flush_counters(0) == -1 && mem[0].total == 9);
+		assert(flush_counters(0) == -1 && accounting.mem[0].total == 9);
 		db_queue_bytes = 0;
 	}
 	if (scenario == EARLIER_LOSS) {

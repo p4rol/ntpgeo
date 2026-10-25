@@ -6,9 +6,7 @@
 #include <time.h>
 #include <pthread.h>
 
-static void *growth_calloc(size_t, size_t);
-static void *growth_mmap(void *, size_t, int, int, int, off_t);
-static int growth_munmap(void *, size_t);
+#include "source_store_faults.h"
 #define SOURCE_STORE_CALLOC growth_calloc
 #define SOURCE_STORE_MMAP growth_mmap
 #define SOURCE_STORE_MUNMAP growth_munmap
@@ -43,7 +41,7 @@ step(struct source_store *store, size_t limit)
 	return units;
 }
 
-static void *
+void *
 growth_calloc(size_t count, size_t size)
 {
 	if (fail_metadata && size == sizeof(struct source_index)) {
@@ -59,14 +57,14 @@ growth_calloc(size_t count, size_t size)
 	return result;
 }
 
-static void *
+void *
 growth_mmap(void *address, size_t size, int prot, int flags, int fd, off_t offset)
 {
 	if (fail_map) { fail_map = 0; errno = ENOMEM; return MAP_FAILED; }
 	return mmap(address, size, prot, flags, fd, offset);
 }
 
-static int
+int
 growth_munmap(void *address, size_t size)
 {
 	if (fail_unmap) { fail_unmap = 0; errno = EINVAL; return -1; }
@@ -206,8 +204,7 @@ static struct live_source *
 live_lookup(uint32_t id)
 {
 	struct in_addr address = {htonl(0xc0000000U + id)};
-	return live_source_lookup(AF_INET, &address, sizeof(address),
-	    live_source_hash(AF_INET, &address, sizeof(address)));
+	return accounting_find_source(&accounting, AF_INET, &address, sizeof(address));
 }
 
 static void
@@ -215,9 +212,9 @@ emit_source(uint32_t id, int request, unsigned int version, double seconds)
 {
 	struct sockaddr_in sa = {0};
 	sa.sin_family = AF_INET; sa.sin_addr.s_addr = htonl(0xc0000000U + id);
-	packet_timestamp = 1700000040.0 + seconds;
-	packet_mono_tick = 2000 + (uint64_t)seconds;
-	track_source((const struct sockaddr *)&sa, "US", (time_t)packet_timestamp, request, version);
+	accounting.packet_timestamp = 1700000040.0 + seconds;
+	accounting.packet_mono_tick = 2000 + (uint64_t)seconds;
+	accounting_track_source(&accounting, (const struct sockaddr *)&sa, "US", (time_t)accounting.packet_timestamp, request, version);
 }
 
 static int
@@ -232,20 +229,20 @@ reference_order(const void *a, const void *b)
 static void
 check_heap(void)
 {
-	struct live_source **all = calloc(live_source_count, sizeof(*all));
+	struct live_source **all = calloc(accounting.live_source_store.count, sizeof(*all));
 	struct live_source *top[LIVE_SOURCE_CACHE_MAX], *src;
-	struct source_cursor cursor = source_store_cursor(&live_source_store);
+	struct source_cursor cursor = source_store_cursor(&accounting.live_source_store);
 	size_t count = 0;
 	assert(all != NULL);
 	while ((src = source_census_next(&cursor)) != NULL) all[count++] = src;
-	assert(count == live_source_count);
-	for (size_t i = 0; i < live_top_heap_count; i++) {
-		assert(live_top_heap[i]->top_heap_index == i);
-		top[i] = live_top_heap[i];
+	assert(count == accounting.live_source_store.count);
+	for (size_t i = 0; i < accounting.live_top_heap_count; i++) {
+		assert(accounting.live_top_heap[i]->top_heap_index == i);
+		top[i] = accounting.live_top_heap[i];
 	}
 	qsort(all, count, sizeof(*all), reference_order);
-	qsort(top, live_top_heap_count, sizeof(top[0]), reference_order);
-	for (size_t i = 0; i < live_top_heap_count; i++) assert(top[i] == all[i]);
+	qsort(top, accounting.live_top_heap_count, sizeof(top[0]), reference_order);
+	for (size_t i = 0; i < accounting.live_top_heap_count; i++) assert(top[i] == all[i]);
 	free(all);
 }
 
@@ -260,14 +257,14 @@ static void
 reset_live(void)
 {
 	clear_jobs(); capture_close();
-	memset(mem, 0, sizeof(mem)); memset(live_mem, 0, sizeof(live_mem));
+	memset(accounting.mem, 0, sizeof(accounting.mem)); memset(accounting.live_mem, 0, sizeof(accounting.live_mem));
 	session_history.active = session_history.closing = session_history.shutdown = 0;
 	db_stop_requested = db_cancel_requested = 0;
-	source_tracking_alloc_failures = live_tracked_packets = 0;
+	accounting.source_tracking_alloc_failures = accounting.live_tracked_packets = 0;
 	strlcpy(options.asn_mode, "off", sizeof(options.asn_mode));
-	mem_minute = 1700000040ULL / 60;
-	active_minute_reset();
-	memset(&source_capacity, 0, sizeof(source_capacity));
+	accounting.mem_minute = 1700000040ULL / 60;
+	accounting_reset_minute_sources(&accounting);
+	memset(&accounting.source_capacity, 0, sizeof(accounting.source_capacity));
 }
 
 static void
@@ -308,22 +305,22 @@ test_production_fidelity(void)
 			assert(src != NULL && src == saved[id] && src->packets == round + 1);
 			assert(src->requests_mode3 == round + 1 && src->minute_client_requests == round + 1);
 		}
-		if (round == 0) assert(live_source_store.old != NULL);
+		if (round == 0) assert(accounting.live_source_store.old != NULL);
 		check_heap();
 	}
-	assert(live_source_count == population && live_polling.pending == population && live_polling.rescan);
+	assert(accounting.live_source_store.count == population && live_polling.pending == population && live_polling.rescan);
 	for (int i = 0; i < 64; i++) emit_source(population, 0, 4, 300);
 	emit_source(4, 1, 4, 320); emit_source(4, 1, 4, 384);
 	check_heap();
 	assert(saved[population]->packets == 69 && saved[4]->packets == 7);
-	assert(source_store_grow(&live_source_store, live_source_capacity * 2) == 0);
+	assert(source_store_grow(&accounting.live_source_store, accounting.live_source_store.capacity * 2) == 0);
 	size_t taken = poll_take_work(work);
-	assert(taken == POLL_WORK_BATCH && live_source_store.old != NULL);
+	assert(taken == POLL_WORK_BATCH && accounting.live_source_store.old != NULL);
 	uint32_t id;
 	memcpy(&id, work[0].key.address, sizeof(id)); id = ntohl(id) - 0xc0000000U;
 	assert(id == 1 && saved[id]->poll.processing);
 	emit_source(id, 1, 4, 512);
-	source_growth_service();
+	accounting_service_sources(&accounting);
 	assert(saved[id] == live_lookup(id));
 	for (size_t i = 0; i < taken; i++) work[i].vote = poll_infer(&work[i].input);
 	poll_apply_work(work, taken);
@@ -331,7 +328,7 @@ test_production_fidelity(void)
 	for (int pass = 0; live_polling.pending != 0; pass++) {
 		assert(pass < 100); poll_analyze_bounded(work);
 	}
-	assert(!live_polling.rescan && poll_queue_count == 0 && live_source_store.old != NULL);
+	assert(!live_polling.rescan && poll_queue_count == 0 && accounting.live_source_store.old != NULL);
 	for (uint32_t n = 1; n <= population; n++) {
 		assert(live_lookup(n) == saved[n]);
 		assert(!saved[n]->poll.dirty && !saved[n]->poll.queued && !saved[n]->poll.processing);
@@ -343,30 +340,30 @@ test_production_fidelity(void)
 	assert(live_polling.votes[0][poll_bin(64)] == population);
 	assert(live_polling.requests[1] == 13 && live_polling.intervals[1] == 11);
 	assert(live_polling.votes[1][poll_bin(64)] == 2);
-	assert(obs_bin_sum(live_observation.last, OBS_LAST_SLOTS, 3000, 300) == 0);
+	assert(obs_bin_sum(accounting.live_observation.last, OBS_LAST_SLOTS, 3000, 300) == 0);
 	check_heap();
-	uint64_t minute = mem_minute;
+	uint64_t minute = accounting.mem_minute;
 	check_flush(population, 35067, minute);
-	assert(live_source_store.old != NULL); /* Closure never forces an unbounded finish. */
-	mem_minute++;
-	active_minute_reset();
+	assert(accounting.live_source_store.old != NULL); /* Closure never forces an unbounded finish. */
+	accounting.mem_minute++;
+	accounting_reset_minute_sources(&accounting);
 	for (uint32_t n = 1; n <= 257; n++) emit_source(n, 0, 4, 600);
 	struct live_source before = *saved[1];
 	db_cancel_requested = 1;
 	assert(enqueue_flush(1) == -1 && db_queue_count == 0);
 	assert(memcmp(&before, saved[1], sizeof(before)) == 0);
 	db_cancel_requested = 0;
-	check_flush(257, 257, mem_minute);
+	check_flush(257, 257, accounting.mem_minute);
 	check_heap();
 	for (uint32_t n = 258; n <= population; n++) assert(saved[n]->minute == minute);
-	while (live_source_store.old != NULL || live_source_store.retired != NULL) source_growth_service();
-	assert(live_source_store.max_units <= 64 && live_source_count == population);
-	assert(source_growth_callback_max_units <= SOURCE_STORE_CALLBACK);
+	while (accounting.live_source_store.old != NULL || accounting.live_source_store.retired != NULL) accounting_service_sources(&accounting);
+	assert(accounting.live_source_store.max_units <= 64 && accounting.live_source_store.count == population);
+	assert(accounting.source_growth_callback_max_units <= SOURCE_STORE_CALLBACK);
 	printf("production growth metrics: source=%zu node=%zu block=%zu max_units=%zu callback_max_units=%zu migrate_last/max_us=%.3f/%.3f release_last/max_us=%.3f/%.3f\n",
 	    sizeof(struct live_source), sizeof(struct source_node), sizeof(struct source_block),
-	    live_source_store.max_units, source_growth_callback_max_units,
-	    (double)source_growth_last_ns / 1000.0, (double)source_growth_max_ns / 1000.0,
-	    (double)source_release_last_ns / 1000.0, (double)source_release_max_ns / 1000.0);
+	    accounting.live_source_store.max_units, accounting.source_growth_callback_max_units,
+	    (double)accounting.source_growth_last_ns / 1000.0, (double)accounting.source_growth_max_ns / 1000.0,
+	    (double)accounting.source_release_last_ns / 1000.0, (double)accounting.source_release_max_ns / 1000.0);
 	free(saved); free(work); reset_live();
 }
 
@@ -377,22 +374,22 @@ test_production_failure(void)
 	for (uint32_t id = 1; id <= 768; id++) emit_source(id, 0, 4, 0);
 	struct live_source *saved = live_lookup(1);
 	fail_map = 1; emit_source(769, 0, 4, 0);
-	assert(live_source_count == 769 && live_lookup(769) != NULL);
-	assert(live_source_store.allocation_failures == 1 && source_tracking_alloc_failures == 0);
-	assert(!source_capacity.tracking_incomplete);
+	assert(accounting.live_source_store.count == 769 && live_lookup(769) != NULL);
+	assert(accounting.live_source_store.allocation_failures == 1 && accounting.source_tracking_alloc_failures == 0);
+	assert(!accounting.source_capacity.tracking_incomplete);
 	for (uint32_t id = 770; id <= 832; id++) emit_source(id, 0, 4, 0);
-	assert(live_source_count == 832 && live_lookup(1) == saved && live_source_store.old != NULL);
+	assert(accounting.live_source_store.count == 832 && live_lookup(1) == saved && accounting.live_source_store.old != NULL);
 	fail_block = 1; emit_source(833, 0, 4, 0);
-	assert(live_source_count == 832 && live_lookup(833) == NULL && source_tracking_alloc_failures == 1);
-	assert(source_capacity.tracking_incomplete);
+	assert(accounting.live_source_store.count == 832 && live_lookup(833) == NULL && accounting.source_tracking_alloc_failures == 1);
+	assert(accounting.source_capacity.tracking_incomplete);
 	assert(saved->packets == 1 && live_lookup(1) == saved);
 	emit_source(833, 0, 4, 0); emit_source(1, 0, 4, 1);
-	assert(live_source_count == 833 && saved->packets == 2);
-	assert(source_capacity.tracking_incomplete);
+	assert(accounting.live_source_store.count == 833 && saved->packets == 2);
+	assert(accounting.source_capacity.tracking_incomplete);
 	check_heap();
 	stop_requested = 1; live_source_dispose();
-	assert(live_source_count == 0 && live_source_capacity == 0 && live_top_heap_count == 0);
-	assert(live_source_store.current == NULL && live_source_store.old == NULL && live_source_store.retired == NULL);
+	assert(accounting.live_source_store.count == 0 && accounting.live_source_store.capacity == 0 && accounting.live_top_heap_count == 0);
+	assert(accounting.live_source_store.current == NULL && accounting.live_source_store.old == NULL && accounting.live_source_store.retired == NULL);
 	assert(live_lookup(1) == NULL);
 	stop_requested = 0; reset_live();
 	printf("production source-growth fidelity passed: partial lookup, exact heap, repeated updates, poll revision/rescan, idle expiry, minute census/closure, cancellation, allocation recovery\n");
@@ -402,13 +399,13 @@ static void
 test_source_capacity_limit(void)
 {
 	reset_live();
-	source_capacity.record_limit = 8;
-	source_capacity.limit_rejections = 0;
-	source_capacity.tracking_incomplete = 0;
+	accounting.source_capacity.record_limit = 8;
+	accounting.source_capacity.limit_rejections = 0;
+	accounting.source_capacity.tracking_incomplete = 0;
 	for (uint32_t id = 1; id <= 16; id++) emit_source(id, 0, 4, 1);
-	assert(live_source_count == 8);
-	assert(source_capacity.limit_rejections == 8 && source_capacity.tracking_incomplete);
-	source_capacity.record_limit = 0;
+	assert(accounting.live_source_store.count == 8);
+	assert(accounting.source_capacity.limit_rejections == 8 && accounting.source_capacity.tracking_incomplete);
+	accounting.source_capacity.record_limit = 0;
 	reset_live();
 	printf("source capacity policy passed: retained-record limit, rejection attempts, sticky incomplete flag\n");
 }

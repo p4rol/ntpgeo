@@ -34,6 +34,12 @@ guard 'the main-process sandbox belongs to sandbox.c' \
     '\b(pledge|unveil)\(' ntpgeo.c
 guard 'report commands belong to reports.c' \
     '^(report_(top|countries|country|rate|status|population|source_population|stats|historical)|print_legacy_population|query_rows)\(' ntpgeo.c
+guard 'per-packet accounting belongs to accounting.c' \
+    '^(account_packet|track_source|attribute_udp123|attribute_nondata|country_slot(_live)?|live_top_[a-z_]+|live_asn_[a-z_]+|asn_index_[a-z_]+|cached_source|packet_apply_result)\(' ntpgeo.c
+guard 'accounting reaches the rest of the program only through its hooks' \
+    'options\.|session_history|flush_counters|capture_io\b|MMDB_|asn_table\b|history_record' accounting.c
+guard 'GeoIP lookups belong to geoip.c' \
+    '\bMMDB_[a-z_]+\(' ntpgeo.c accounting.c
 guard 'terminal control belongs to live_terminal.c' \
     '\b(tcsetattr|tcgetattr|cfmakeraw|TIOCGWINSZ)\b' ntpgeo.c live_view.c
 guard 'frames are composed in live_view.c' \
@@ -67,7 +73,7 @@ fi
 
 # Ratchet: tests that include ntpgeo.c may only decrease as modules gain
 # interfaces. Lower this number when one is retired; never raise it.
-whitebox_max=13
+whitebox_max=12
 whitebox=$(grep -l 'include "../ntpgeo.c"' tests/*.c | wc -l | tr -d ' ')
 if [ "$whitebox" -gt "$whitebox_max" ]; then
 	printf 'ownership guard failed: %s tests include ntpgeo.c (limit %s)\n' "$whitebox" "$whitebox_max" >&2
@@ -83,7 +89,7 @@ fi
 guard 'only lock primitives may opt out of thread-safety analysis' \
     'NO_THREAD_SAFETY_ANALYSIS|no_thread_safety_analysis|-Wno-thread-safety' \
     $(ls *.c *.h | grep -vxE 'thread_safety.h|owned_lock.h')
-if grep -nE 'WHITEBOX_CFLAGS\}' Makefile | grep -vE 'tests/(test_parser|test_stats|test_polling|test_versions|test_history|test_source_history|test_source_growth|bench_replay|test_ui_io|test_ui_acquisition|test_shutdown|test_characterization|fuzz_parsers)\.c'; then
+if grep -nE 'WHITEBOX_CFLAGS\}' Makefile | grep -vE 'tests/(test_parser|test_stats|test_polling|test_versions|test_history|test_source_history|test_source_growth|bench_replay|test_ui_io|test_ui_acquisition|test_shutdown|test_characterization)\.c'; then
 	printf 'ownership guard failed: only tests that include ntpgeo.c may skip the lock analysis\n' >&2
 	fail=1
 fi

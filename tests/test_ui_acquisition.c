@@ -98,16 +98,16 @@ check_validation_telemetry(void)
 	ui_context.page = 4;
 	options.output_mode = OUTPUT_PLAIN; terminal.plain = options.output_mode == OUTPUT_PLAIN;
 	ui_context.health_detail_visible = 1; ui_context.health_row_offset = 0;
-	packet_counts.seen = packet_counts.recognized = 20;
-	packet_counts.data = packets_accounted = packets_ipv4 = live_tracked_packets = 10;
-	packet_counts.control = 2; packet_counts.private_msgs = 3; packet_counts.invalid = 4; packet_counts.truncated = 1;
-	packet_counts.ntp_version = 2; packet_counts.ntp_mode = 3;
-	packet_counts.requests = 7;
-	live_mem[0].total = 10;
-	packet_counts.modes[3] = 10; packet_counts.modes[6] = 2; packet_counts.modes[7] = 3;
-	packet_counts.versions[4] = 15; packet_counts.strata[1] = 10;
+	accounting.packet_counts.seen = accounting.packet_counts.recognized = 20;
+	accounting.packet_counts.data = accounting.packets_accounted = accounting.packets_ipv4 = accounting.live_tracked_packets = 10;
+	accounting.packet_counts.control = 2; accounting.packet_counts.private_msgs = 3; accounting.packet_counts.invalid = 4; accounting.packet_counts.truncated = 1;
+	accounting.packet_counts.ntp_version = 2; accounting.packet_counts.ntp_mode = 3;
+	accounting.packet_counts.requests = 7;
+	accounting.live_mem[0].total = 10;
+	accounting.packet_counts.modes[3] = 10; accounting.packet_counts.modes[6] = 2; accounting.packet_counts.modes[7] = 3;
+	accounting.packet_counts.versions[4] = 15; accounting.packet_counts.strata[1] = 10;
 	uint64_t before_gaps[8], after_gaps[8];
-	accounting_discrepancies(before_gaps);
+	accounting_discrepancies(&accounting, before_gaps);
 	for (int i = 0; i < 8; i++) assert(before_gaps[i] == 0);
 	int found_valid = 0, found_invalid = 0, found_truncated = 0, found_version = 0, found_mode = 0;
 	for (size_t offset = 0; offset < 110; offset += 10) {
@@ -118,15 +118,15 @@ check_validation_telemetry(void)
 		found_truncated |= strstr(frame.data, "Truncated: 1 | Share 5.0%") != NULL;
 		found_version |= strstr(frame.data, "Version invalid 2 | Share 10.0%") != NULL;
 		found_mode |= strstr(frame.data, "Mode invalid 3 | Share 15.0%") != NULL;
-		accounting_discrepancies(after_gaps); assert(memcmp(before_gaps, after_gaps, sizeof(before_gaps)) == 0);
-		assert(packet_counts.seen == 20 && packet_counts.recognized == 20 && packet_counts.invalid == 4 && packet_counts.ntp_mode == 3 && packet_counts.ntp_version == 2);
+		accounting_discrepancies(&accounting, after_gaps); assert(memcmp(before_gaps, after_gaps, sizeof(before_gaps)) == 0);
+		assert(accounting.packet_counts.seen == 20 && accounting.packet_counts.recognized == 20 && accounting.packet_counts.invalid == 4 && accounting.packet_counts.ntp_mode == 3 && accounting.packet_counts.ntp_version == 2);
 		free(frame.data);
 	}
 	assert(found_valid && found_invalid && found_truncated && found_version && found_mode);
 	memset(&frame, 0, sizeof(frame));
-	packet_counts.seen++;
-	live_tracked_packets--;
-	accounting_discrepancies(before_gaps);
+	accounting.packet_counts.seen++;
+	accounting.live_tracked_packets--;
+	accounting_discrepancies(&accounting, before_gaps);
 	assert(before_gaps[0] == 1 && before_gaps[5] == 1);
 	ui_context.health_row_offset = 0;
 	test_render.frame = &frame; test_application_sync();
@@ -134,16 +134,16 @@ check_validation_telemetry(void)
 	assert(strstr(frame.data, "Reconciliation gaps: seen=1 UDP123=0 data=0") != NULL);
 	assert(strstr(frame.data, "Accounting gaps: country=0 family=0 source=1") != NULL);
 	assert(strstr(frame.data, "Health: LOSS/FAILURE") != NULL);
-	accounting_discrepancies(after_gaps); assert(memcmp(before_gaps, after_gaps, sizeof(before_gaps)) == 0);
+	accounting_discrepancies(&accounting, after_gaps); assert(memcmp(before_gaps, after_gaps, sizeof(before_gaps)) == 0);
 	test_render.frame = NULL;
 	free(frame.data);
-	packet_counts.seen = packet_counts.recognized = packet_counts.data = packets_accounted = packets_ipv4 = 0;
-	live_tracked_packets = packet_counts.control = packet_counts.private_msgs = packet_counts.invalid = packet_counts.truncated = packet_counts.requests = 0;
-	packet_counts.ntp_version = packet_counts.ntp_mode = 0;
-	memset(live_mem, 0, sizeof(live_mem));
-	memset(packet_counts.modes, 0, sizeof(packet_counts.modes));
-	memset(packet_counts.versions, 0, sizeof(packet_counts.versions));
-	memset(packet_counts.strata, 0, sizeof(packet_counts.strata));
+	accounting.packet_counts.seen = accounting.packet_counts.recognized = accounting.packet_counts.data = accounting.packets_accounted = accounting.packets_ipv4 = 0;
+	accounting.live_tracked_packets = accounting.packet_counts.control = accounting.packet_counts.private_msgs = accounting.packet_counts.invalid = accounting.packet_counts.truncated = accounting.packet_counts.requests = 0;
+	accounting.packet_counts.ntp_version = accounting.packet_counts.ntp_mode = 0;
+	memset(accounting.live_mem, 0, sizeof(accounting.live_mem));
+	memset(accounting.packet_counts.modes, 0, sizeof(accounting.packet_counts.modes));
+	memset(accounting.packet_counts.versions, 0, sizeof(accounting.packet_counts.versions));
+	memset(accounting.packet_counts.strata, 0, sizeof(accounting.packet_counts.strata));
 	ui_context.health_detail_visible = 0; ui_context.health_row_offset = 0;
 }
 
@@ -162,19 +162,19 @@ check_health_predicate_and_highwater(void)
 		for (int size = 0; size < 5; size++) {
 			terminal.width = widths[size]; terminal.height = heights[size];
 			for (int detail = 0; detail < 2; detail++) {
-				struct live_frame frame = {0}; struct phase4_stats phase_before = live_phase4;
-				struct source_store store_before = live_source_store;
+				struct live_frame frame = {0}; struct phase4_stats phase_before = accounting.live_phase4;
+				struct source_store store_before = accounting.live_source_store;
 				struct capture_schedule schedule_before = capture_schedule;
-				uint64_t before[8], after[8]; accounting_discrepancies(before);
+				uint64_t before[8], after[8]; accounting_discrepancies(&accounting, before);
 				unsigned int calls = bpf_calls;
 				ui_context.health_detail_visible = detail; ui_context.health_row_offset = 0; ui_context.page = 4; options.output_mode = OUTPUT_PLAIN; terminal.plain = options.output_mode == OUTPUT_PLAIN;
 						capture_io.handle = (pcap_t *)&frame; capture_io.stats_override = health_test_pcap_stats; test_render.frame = &frame; test_application_sync();
 				test_application_health(&test_render);
 				assert(bpf_calls == calls + 1 && analysis_age_highwater == 1000.0);
 				assert(strstr(frame.data, expected) != NULL);
-				accounting_discrepancies(after); assert(memcmp(before, after, sizeof(before)) == 0);
-				assert(memcmp(&live_phase4, &phase_before, sizeof(phase_before)) == 0);
-				assert(memcmp(&live_source_store, &store_before, sizeof(store_before)) == 0);
+				accounting_discrepancies(&accounting, after); assert(memcmp(before, after, sizeof(before)) == 0);
+				assert(memcmp(&accounting.live_phase4, &phase_before, sizeof(phase_before)) == 0);
+				assert(memcmp(&accounting.live_source_store, &store_before, sizeof(store_before)) == 0);
 				assert(memcmp(&capture_schedule, &schedule_before, sizeof(schedule_before)) == 0);
 						live_frame_finish(&test_render, &frame); test_render.frame = NULL; capture_io.handle = NULL; capture_io.stats_override = NULL; free(frame.data);
 			}
@@ -272,16 +272,16 @@ check_summary_viewport(void)
 		source_rows[i].packets = 100;
 	}
 	for (int i = 0; i < 10; i++) {
-		live_mem[i].code[0] = 'A';
-		live_mem[i].code[1] = (char)('A' + i);
-		live_mem[i].total = 100;
+		accounting.live_mem[i].code[0] = 'A';
+		accounting.live_mem[i].code[1] = (char)('A' + i);
+		accounting.live_mem[i].total = 100;
 	}
-	packets_accounted = 1000;
+	accounting.packets_accounted = 1000;
 	snapshot.requests = 1000;
 	snapshot.mode3_requests = 500;
 	snapshot.start_ns = 1000000000ULL;
 	snapshot.asof_ns = 2000000000ULL;
-	memcpy(snapshot.countries, live_mem, sizeof(snapshot.countries));
+	memcpy(snapshot.countries, accounting.live_mem, sizeof(snapshot.countries));
 	for (int i = 0; i < 10; i++) {
 		snapshot.country_stats[i].sources = 1;
 		snapshot.country_stats[i].requests_mode3 = 50;
@@ -293,8 +293,8 @@ check_summary_viewport(void)
 	options.output_mode = OUTPUT_AUTO; terminal.plain = options.output_mode == OUTPUT_PLAIN;
 	for (int capped = 0; capped <= 1; capped++) {
 		snapshot.source_count = capped ? LIVE_SOURCE_CACHE_MAX : 10;
-		live_source_count = snapshot.source_count + (size_t)capped;
-		snapshot.source_total = live_source_count;
+		accounting.live_source_store.count = snapshot.source_count + (size_t)capped;
+		snapshot.source_total = accounting.live_source_store.count;
 		test_terminal_width = 80;
 		test_terminal_height = 24;
 		terminal.resize_requested = 1;
@@ -321,7 +321,7 @@ check_summary_viewport(void)
 	}
 	/* Wide mode keeps the side-by-side table and the same populated row budget. */
 	snapshot.source_count = 10;
-	live_source_count = 10;
+	accounting.live_source_store.count = 10;
 	snapshot.source_total = 10;
 	test_terminal_width = 120;
 	test_terminal_height = 40;
@@ -344,9 +344,9 @@ check_summary_viewport(void)
 	assert(lines < 40);
 	assert(strstr(rendered_frame, "M3/src") != NULL);
 	published_analysis = NULL;
-	live_source_count = 0;
-	packets_accounted = 0;
-	memset(live_mem, 0, sizeof(live_mem));
+	accounting.live_source_store.count = 0;
+	accounting.packets_accounted = 0;
+	memset(accounting.live_mem, 0, sizeof(accounting.live_mem));
 	free(source_rows);
 }
 

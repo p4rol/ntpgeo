@@ -139,8 +139,8 @@ failure_fixture(const char *scenario)
 		assert(db_exec("CREATE TRIGGER reject_source BEFORE INSERT ON capture_source WHEN NEW.minute=28000020 "
 		    "BEGIN SELECT RAISE(ABORT,'characterization source failure'); END;") == 0);
 	if (reject) sqlite3_commit_hook(db, reject_commit, &reject);
-	mem_minute = FIXTURE_MINUTE;
-	mem[0].total = mem[0].v4 = 7;
+	accounting.mem_minute = FIXTURE_MINUTE;
+	accounting.mem[0].total = accounting.mem[0].v4 = 7;
 	db_writer_context_set_processor(&db_writer_context, db_writer_process_adapter, NULL);
 	/* Lock before start: cancellation and job admission cannot race the worker. */
 	ts_mutex_lock(&db_queue_lock);
@@ -156,7 +156,7 @@ failure_fixture(const char *scenario)
 	int drain_status = db_shutdown_with_result(5000, &drained);
 	assert(drain_status == 0 && drained.worker_stopped && drained.drain_complete);
 	assert(db_queue_count == 0 && db_active_bytes == 0 && db_queue_bytes == 0);
-	assert(mem_minute == FIXTURE_MINUTE && mem[0].total == 7 && mem[0].v4 == 7);
+	assert(accounting.mem_minute == FIXTURE_MINUTE && accounting.mem[0].total == 7 && accounting.mem[0].v4 == 7);
 	assert(sqlite3_get_autocommit(db) && reject == 0);
 	sqlite3_commit_hook(db, NULL, NULL);
 	if (drained.submitted != submitted || drained.committed != committed) {

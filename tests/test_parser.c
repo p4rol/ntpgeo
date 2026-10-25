@@ -3,23 +3,23 @@
 /* Include the production callback/accounting code. No capture, MMDB file,
  * database, workers, DNS, or internet is used by these fixtures. */
 #define main ntpgeo_cli_main
-#define MMDB_lookup_sockaddr parser_test_country_lookup
-#define MMDB_get_value parser_test_country_value
 #include "../ntpgeo.c"
 #include "coordinator_fixture.h"
-#undef MMDB_get_value
-#undef MMDB_lookup_sockaddr
 #undef main
+
+/* geoip.o is linked, not included: these replace its MaxMind calls (--wrap). */
+MMDB_lookup_result_s __wrap_MMDB_lookup_sockaddr(const MMDB_s *, const struct sockaddr *, int *);
+int __wrap_MMDB_get_value(MMDB_entry_s *, MMDB_entry_data_s *, ...);
 
 static unsigned int lookup_calls, fixture_count;
 static int lookup_unknown;
 
 MMDB_lookup_result_s
-parser_test_country_lookup(const MMDB_s *database, const struct sockaddr *sa,
+__wrap_MMDB_lookup_sockaddr(const MMDB_s *database, const struct sockaddr *sa,
     int *error)
 {
 	MMDB_lookup_result_s result = {0};
-	assert(database == &mmdb);
+	assert(database == &geoip.mmdb);
 	assert(sa->sa_family == AF_INET || sa->sa_family == AF_INET6);
 	lookup_calls++;
 	*error = MMDB_SUCCESS;
@@ -28,7 +28,7 @@ parser_test_country_lookup(const MMDB_s *database, const struct sockaddr *sa,
 }
 
 int
-parser_test_country_value(MMDB_entry_s *entry, MMDB_entry_data_s *data, ...)
+__wrap_MMDB_get_value(MMDB_entry_s *entry, MMDB_entry_data_s *data, ...)
 {
 	(void)entry;
 	memset(data, 0, sizeof(*data));
@@ -133,37 +133,37 @@ static void
 assert_reconciled(void)
 {
 	uint64_t gaps[8];
-	accounting_discrepancies(gaps);
+	accounting_discrepancies(&accounting, gaps);
 	for (int i = 0; i < 8; i++) assert(gaps[i] == 0);
 	uint64_t extra[5];
-	phase4_discrepancies(extra);
+	accounting_phase4_discrepancies(&accounting, extra);
 	for (int i = 0; i < 5; i++) assert(extra[i] == 0);
-	assert(packet_counts.requests <= packet_counts.data);
-	assert(packet_counts.requests == packet_counts.modes[3]);
-	assert(live_observation.rates[0].total == packet_counts.requests);
-	assert(live_observation.rates[1].total == packets_accounted);
+	assert(accounting.packet_counts.requests <= accounting.packet_counts.data);
+	assert(accounting.packet_counts.requests == accounting.packet_counts.modes[3]);
+	assert(accounting.live_observation.rates[0].total == accounting.packet_counts.requests);
+	assert(accounting.live_observation.rates[1].total == accounting.packets_accounted);
 }
 
 static void
 outcomes(uint64_t counts[8])
 {
-	counts[0] = packet_counts.rejected;
-	counts[1] = packet_counts.ignored;
-	counts[2] = packet_counts.data;
-	counts[3] = packet_counts.control;
-	counts[4] = packet_counts.private_msgs;
-	counts[5] = packet_counts.invalid;
-	counts[6] = packet_counts.truncated;
-	counts[7] = packet_counts.capture_truncated;
+	counts[0] = accounting.packet_counts.rejected;
+	counts[1] = accounting.packet_counts.ignored;
+	counts[2] = accounting.packet_counts.data;
+	counts[3] = accounting.packet_counts.control;
+	counts[4] = accounting.packet_counts.private_msgs;
+	counts[5] = accounting.packet_counts.invalid;
+	counts[6] = accounting.packet_counts.truncated;
+	counts[7] = accounting.packet_counts.capture_truncated;
 }
 
 static void
 emit(struct fixture *f, enum packet_outcome expected, int accounting_failure)
 {
-	uint64_t before[8], after[8], seen = packet_counts.seen, recognized = packet_counts.recognized;
-	uint64_t accounted = packets_accounted, failed = packets_accounting_failed;
-	uint64_t tracked = live_tracked_packets, intervals = live_interval_count;
-	uint64_t request_count = packet_counts.requests;
+	uint64_t before[8], after[8], seen = accounting.packet_counts.seen, recognized = accounting.packet_counts.recognized;
+	uint64_t accounted = accounting.packets_accounted, failed = accounting.packets_accounting_failed;
+	uint64_t tracked = accounting.live_tracked_packets, intervals = live_interval_count;
+	uint64_t request_count = accounting.packet_counts.requests;
 	unsigned int calls = lookup_calls;
 	int index = (int)expected + 1;
 	outcomes(before);
@@ -171,15 +171,15 @@ emit(struct fixture *f, enum packet_outcome expected, int accounting_failure)
 	outcomes(after);
 	fixture_count++;
 	for (int i = 0; i < 8; i++) assert(after[i] == before[i] + (i == index));
-	assert(packet_counts.seen == seen + 1);
-	assert(packet_counts.recognized == recognized + (expected >= PACKET_DATA && expected <= PACKET_TRUNCATED));
-	assert(packets_accounted == accounted + (expected == PACKET_DATA && !accounting_failure));
-	assert(packets_accounting_failed == failed + (unsigned int)accounting_failure);
+	assert(accounting.packet_counts.seen == seen + 1);
+	assert(accounting.packet_counts.recognized == recognized + (expected >= PACKET_DATA && expected <= PACKET_TRUNCATED));
+	assert(accounting.packets_accounted == accounted + (expected == PACKET_DATA && !accounting_failure));
+	assert(accounting.packets_accounting_failed == failed + (unsigned int)accounting_failure);
 	assert(lookup_calls == calls + (expected == PACKET_DATA));
 	if (expected != PACKET_DATA) {
-		assert(live_tracked_packets == tracked);
+		assert(accounting.live_tracked_packets == tracked);
 		assert(live_interval_count == intervals);
-		assert(packet_counts.requests == request_count);
+		assert(accounting.packet_counts.requests == request_count);
 	}
 	pcap_close(capture_io.handle);
 	capture_io.handle = NULL;
@@ -217,16 +217,16 @@ test_headers(void)
 	f = make_fixture(DLT_EN10MB, AF_INET, 4, 3, 17, 48, 0);
 	emit(&f, PACKET_INVALID, 0);
 	/* Overlapping reasons, exactly one invalid outcome and no table entries. */
-	versions = packet_counts.ntp_version; modes = packet_counts.ntp_mode;
+	versions = accounting.packet_counts.ntp_version; modes = accounting.packet_counts.ntp_mode;
 	f = make_fixture(DLT_EN10MB, AF_INET, 0, 0, 255, 48, 0);
 	emit(&f, PACKET_INVALID, 0);
-	assert(packet_counts.ntp_version == versions + 1 && packet_counts.ntp_mode == modes + 1);
-	versions = packet_counts.ntp_version; strata = packet_counts.ntp_stratum;
-	short_headers = packet_counts.ntp_short;
+	assert(accounting.packet_counts.ntp_version == versions + 1 && accounting.packet_counts.ntp_mode == modes + 1);
+	versions = accounting.packet_counts.ntp_version; strata = accounting.packet_counts.ntp_stratum;
+	short_headers = accounting.packet_counts.ntp_short;
 	f = make_fixture(DLT_EN10MB, AF_INET, 7, 3, 255, 2, 0);
 	emit(&f, PACKET_INVALID, 0);
-	assert(packet_counts.ntp_version == versions + 1 && packet_counts.ntp_stratum == strata + 1);
-	assert(packet_counts.ntp_short == short_headers + 1);
+	assert(accounting.packet_counts.ntp_version == versions + 1 && accounting.packet_counts.ntp_stratum == strata + 1);
+	assert(accounting.packet_counts.ntp_short == short_headers + 1);
 	for (unsigned int mode = 1; mode <= 7; mode++) {
 		size_t minimum = mode == 6 ? 12 : mode == 7 ? 8 : 48;
 		for (size_t len = 0; len < minimum; len++) {
@@ -356,42 +356,42 @@ test_accounting(void)
 	lookup_unknown = 1;
 	f = make_fixture(DLT_EN10MB, AF_INET, 4, 3, 1, 48, 0);
 	emit(&f, PACKET_DATA, 0);
-	assert(live_unknown == 1);
+	assert(accounting.live_unknown == 1);
 	lookup_unknown = 0;
 	/* Force the real country-slot failure, without opening SQLite. */
-	memcpy(saved, mem, sizeof(saved));
-	memset(mem_country_index, 0, sizeof(mem_country_index));
-	for (int i = 0; i < NCOUNTRY; i++) mem[i].total = 1;
+	memcpy(saved, accounting.mem, sizeof(saved));
+	memset(accounting.mem_country_index, 0, sizeof(accounting.mem_country_index));
+	for (int i = 0; i < NCOUNTRY; i++) accounting.mem[i].total = 1;
 	f = make_fixture(DLT_EN10MB, AF_INET, 4, 3, 1, 48, 0);
-	total = packet_counts.requests;
+	total = accounting.packet_counts.requests;
 	emit(&f, PACKET_DATA, 1);
-	assert(packet_counts.requests == total + 1); /* request admission is not accounting */
-	memcpy(mem, saved, sizeof(saved));
+	assert(accounting.packet_counts.requests == total + 1); /* request admission is not accounting */
+	memcpy(accounting.mem, saved, sizeof(saved));
 	for (int i = 0; i < NCOUNTRY; i++)
-		if (mem[i].total) mem_country_index[country_key(mem[i].code)] = (uint16_t)(i + 1);
+		if (accounting.mem[i].total) accounting.mem_country_index[accounting_country_key(accounting.mem[i].code)] = (uint16_t)(i + 1);
 	/* Saturate the live slots with the same total; a live-slot failure must
 	 * not leave the persistent minute counters partially incremented. */
-	memcpy(saved, live_mem, sizeof(saved));
-	memcpy(saved_live_index, live_country_index, sizeof(saved_live_index));
-	memset(live_country_index, 0, sizeof(live_country_index));
-	assert(packets_accounted >= NCOUNTRY);
-	for (int i = 0; i < NCOUNTRY; i++) live_mem[i].total = 1;
-	live_mem[0].total += packets_accounted - NCOUNTRY;
+	memcpy(saved, accounting.live_mem, sizeof(saved));
+	memcpy(saved_live_index, accounting.live_country_index, sizeof(saved_live_index));
+	memset(accounting.live_country_index, 0, sizeof(accounting.live_country_index));
+	assert(accounting.packets_accounted >= NCOUNTRY);
+	for (int i = 0; i < NCOUNTRY; i++) accounting.live_mem[i].total = 1;
+	accounting.live_mem[0].total += accounting.packets_accounted - NCOUNTRY;
 	total = 0;
-	for (int i = 0; i < NCOUNTRY; i++) total += mem[i].total;
+	for (int i = 0; i < NCOUNTRY; i++) total += accounting.mem[i].total;
 	f = make_fixture(DLT_EN10MB, AF_INET, 4, 3, 1, 48, 0);
 	emit(&f, PACKET_DATA, 1);
 	uint64_t after = 0;
-	for (int i = 0; i < NCOUNTRY; i++) after += mem[i].total;
+	for (int i = 0; i < NCOUNTRY; i++) after += accounting.mem[i].total;
 	assert(after == total);
-	memcpy(live_mem, saved, sizeof(saved));
-	memcpy(live_country_index, saved_live_index, sizeof(saved_live_index));
+	memcpy(accounting.live_mem, saved, sizeof(saved));
+	memcpy(accounting.live_country_index, saved_live_index, sizeof(saved_live_index));
 	/* Prove discrepancies detect corruption, instead of always reporting zero. */
 	uint64_t gaps[8];
-	packet_counts.seen++; packets_accounted++;
-	accounting_discrepancies(gaps);
+	accounting.packet_counts.seen++; accounting.packets_accounted++;
+	accounting_discrepancies(&accounting, gaps);
 	assert(gaps[0] == 1 && gaps[2] == 1 && gaps[3] == 1 && gaps[4] == 1 && gaps[5] == 1);
-	packet_counts.seen--; packets_accounted--;
+	accounting.packet_counts.seen--; accounting.packets_accounted--;
 	assert_reconciled();
 }
 
@@ -401,26 +401,26 @@ main(void)
 	static const char *const expected[] = {"reserved", "symmetric-active",
 	    "symmetric-passive", "client", "server", "broadcast", "control", "private"};
 	strlcpy(options.asn_mode, "off", sizeof(options.asn_mode));
-	mem_minute = now_minute();
+	accounting.mem_minute = now_minute();
 	for (int i = 0; i < 8; i++) assert(strcmp(ui_protocol_mode_label(i), expected[i]) == 0);
 	assert(strcmp(ui_protocol_stratum_label(0), "unspecified/KoD") == 0);
 	assert(strcmp(ui_protocol_stratum_label(1), "primary") == 0);
 	assert(strcmp(ui_protocol_stratum_label(2), "secondary") == 0);
 	assert(strcmp(ui_protocol_stratum_label(16), "unsynchronized") == 0);
-	assert(counter_gap(7, 10) == 3 && counter_gap(10, 7) == 3);
+	assert(accounting_counter_gap(7, 10) == 3 && accounting_counter_gap(10, 7) == 3);
 	capture_start_ns = monotonic_ns() - 2000000000ULL;
 	assert(capture_uptime() >= 2.0 && capture_uptime() < 3.0);
 	test_headers();
 	test_bounds();
 	test_accounting();
 	printf("ntpgeo parser/accounting tests passed: %u callback fixtures; seen=%llu reject=%llu ignored=%llu pre-truncated=%llu UDP123=%llu data=%llu control=%llu private=%llu invalid=%llu truncated=%llu accounted=%llu failed=%llu requests(m3)=%llu; sizeof(live_source)=%llu\n",
-	    fixture_count, (unsigned long long)packet_counts.seen, (unsigned long long)packet_counts.rejected,
-	    (unsigned long long)packet_counts.ignored, (unsigned long long)packet_counts.capture_truncated,
-	    (unsigned long long)packet_counts.recognized, (unsigned long long)packet_counts.data,
-	    (unsigned long long)packet_counts.control, (unsigned long long)packet_counts.private_msgs,
-	    (unsigned long long)packet_counts.invalid, (unsigned long long)packet_counts.truncated,
-	    (unsigned long long)packets_accounted, (unsigned long long)packets_accounting_failed,
-	    (unsigned long long)packet_counts.requests, (unsigned long long)sizeof(struct live_source));
+	    fixture_count, (unsigned long long)accounting.packet_counts.seen, (unsigned long long)accounting.packet_counts.rejected,
+	    (unsigned long long)accounting.packet_counts.ignored, (unsigned long long)accounting.packet_counts.capture_truncated,
+	    (unsigned long long)accounting.packet_counts.recognized, (unsigned long long)accounting.packet_counts.data,
+	    (unsigned long long)accounting.packet_counts.control, (unsigned long long)accounting.packet_counts.private_msgs,
+	    (unsigned long long)accounting.packet_counts.invalid, (unsigned long long)accounting.packet_counts.truncated,
+	    (unsigned long long)accounting.packets_accounted, (unsigned long long)accounting.packets_accounting_failed,
+	    (unsigned long long)accounting.packet_counts.requests, (unsigned long long)sizeof(struct live_source));
 	live_source_dispose();
 	return 0;
 }

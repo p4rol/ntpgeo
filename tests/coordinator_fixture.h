@@ -99,12 +99,12 @@ packet_apply(const struct pcap_pkthdr *h, const u_char *p)
 {
 	struct packet_parse r;
 	if (h == NULL || p == NULL || !capture_io_is_open(&capture_io)) {
-		packet_counts.link++;
+		accounting.packet_counts.link++;
 		return PACKET_REJECT;
 	}
-	packet_timestamp = (double)h->ts.tv_sec + (double)h->ts.tv_usec / 1000000.0;
+	accounting.packet_timestamp = (double)h->ts.tv_sec + (double)h->ts.tv_usec / 1000000.0;
 	(void)packet_parse(capture_io_datalink(&capture_io), p, h->caplen, h->len, &r);
-	return packet_apply_result(&r);
+	return accounting_apply(&accounting, &r);
 }
 
 static void __attribute__((unused))
@@ -119,7 +119,7 @@ packet_cb(u_char *user, const struct pcap_pkthdr *h, const u_char *p)
 		packet_poll_late = 0;
 	owned_lock_acquire(&state_lock);
 	packet_begin(h != NULL && h->caplen < h->len);
-	packet_finish(packet_apply(h, p));
+	accounting_finish_packet(&accounting, packet_apply(h, p));
 	owned_lock_release(&state_lock);
 }
 
@@ -167,25 +167,26 @@ locked_history_record(const char *country, uint32_t asn, int family, enum packet
 }
 
 static void __attribute__((unused))
-locked_phase4_copy(struct phase4_stats *copy)
+locked_phase4_copy(struct accounting *a, struct phase4_stats *copy)
 {
 	owned_lock_acquire(&state_lock);
-	(phase4_copy_locked)(copy);
+	(accounting_phase4_copy)(a, copy);
 	owned_lock_release(&state_lock);
 }
 
 static void __attribute__((unused))
-locked_track_source(const struct sockaddr *sa, const char *country, time_t seen, int request, unsigned int version)
+locked_track_source(struct accounting *a, const struct sockaddr *sa, const char *country, time_t seen,
+    int request, unsigned int version)
 {
 	owned_lock_acquire(&state_lock);
-	(track_source)(sa, country, seen, request, version);
+	(accounting_track_source)(a, sa, country, seen, request, version);
 	owned_lock_release(&state_lock);
 }
 
 #define enqueue_flush(...) locked_enqueue_flush(__VA_ARGS__)
 #define flush_counters(...) locked_flush_counters(__VA_ARGS__)
 #define history_record(...) locked_history_record(__VA_ARGS__)
-#define phase4_copy_locked(...) locked_phase4_copy(__VA_ARGS__)
-#define track_source(...) locked_track_source(__VA_ARGS__)
+#define accounting_phase4_copy(...) locked_phase4_copy(__VA_ARGS__)
+#define accounting_track_source(...) locked_track_source(__VA_ARGS__)
 
 #endif

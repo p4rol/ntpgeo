@@ -37,8 +37,16 @@ slow_commit(void *context)
 	struct timespec delay = {0, COMMIT_DELAY_NS};
 	(void)context;
 	atomic_fetch_add(&commit_generation, 1);
+	unsigned long target = atomic_load(&reads_during_commit) + 1;
 	atomic_store(&sleeping, 1);
 	while (nanosleep(&delay, &delay) == -1) {}
+	/* Hold the commit (at most 2 s) until a reader has finished a whole read
+	 * inside it, so a loaded machine cannot starve the readers of the window.
+	 * Readers that block on the writer never get there and the test fails. */
+	for (int i = 0; i < 200 && atomic_load(&reads_during_commit) < target; i++) {
+		struct timespec wait = {0, 10000000L};
+		while (nanosleep(&wait, &wait) == -1) {}
+	}
 	/* Cleared before returning: the commit is not visible while this is set. */
 	atomic_store(&sleeping, 0);
 	return 0;

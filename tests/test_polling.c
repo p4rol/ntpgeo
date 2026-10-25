@@ -4,16 +4,16 @@
  * pcap stats are explicit stubs. Dead pcap and in-memory SQLite only. */
 #define main ntpgeo_cli_main
 #define clock_gettime polling_test_clock
-#define MMDB_lookup_sockaddr polling_test_country_lookup
-#define MMDB_get_value polling_test_country_value
 #define pcap_stats polling_test_pcap_stats
 #include "../ntpgeo.c"
 #include "coordinator_fixture.h"
 #undef pcap_stats
-#undef MMDB_get_value
-#undef MMDB_lookup_sockaddr
 #undef clock_gettime
 #undef main
+
+/* geoip.o is linked, not included: these replace its MaxMind calls (--wrap). */
+MMDB_lookup_result_s __wrap_MMDB_lookup_sockaddr(const MMDB_s *, const struct sockaddr *, int *);
+int __wrap_MMDB_get_value(MMDB_entry_s *, MMDB_entry_data_s *, ...);
 #include "ui_application_fixture.h"
 
 static uint64_t mono_ns = 1000000000000ULL;
@@ -40,16 +40,16 @@ polling_test_pcap_stats(pcap_t *handle, struct pcap_stat *stats)
 }
 
 MMDB_lookup_result_s
-polling_test_country_lookup(const MMDB_s *database, const struct sockaddr *sa, int *error)
+__wrap_MMDB_lookup_sockaddr(const MMDB_s *database, const struct sockaddr *sa, int *error)
 {
 	MMDB_lookup_result_s result = {0};
-	assert(database == &mmdb && sa->sa_family == AF_INET);
+	assert(database == &geoip.mmdb && sa->sa_family == AF_INET);
 	*error = MMDB_SUCCESS; result.found_entry = 1;
 	return result;
 }
 
 int
-polling_test_country_value(MMDB_entry_s *entry, MMDB_entry_data_s *data, ...)
+__wrap_MMDB_get_value(MMDB_entry_s *entry, MMDB_entry_data_s *data, ...)
 {
 	(void)entry;
 	memset(data, 0, sizeof(*data));
@@ -63,25 +63,25 @@ reset_case(void)
 {
 	live_source_dispose();
 	while (db_queue_count != 0) { struct flush_job job; assert(db_writer_queue_take(&db_writer_queue, &job) == 0); db_writer_job_destroy(&job); }
-	memset(mem, 0, sizeof(mem)); memset(live_mem, 0, sizeof(live_mem));
-	memset(mem_country_index, 0, sizeof(mem_country_index));
-	memset(live_country_index, 0, sizeof(live_country_index));
-	memset(live_country_stats, 0, sizeof(live_country_stats));
-	memset(&live_observation, 0, sizeof(live_observation));
-	memset(&live_phase4, 0, sizeof(live_phase4));
+	memset(accounting.mem, 0, sizeof(accounting.mem)); memset(accounting.live_mem, 0, sizeof(accounting.live_mem));
+	memset(accounting.mem_country_index, 0, sizeof(accounting.mem_country_index));
+	memset(accounting.live_country_index, 0, sizeof(accounting.live_country_index));
+	memset(accounting.live_country_stats, 0, sizeof(accounting.live_country_stats));
+	memset(&accounting.live_observation, 0, sizeof(accounting.live_observation));
+	memset(&accounting.live_phase4, 0, sizeof(accounting.live_phase4));
 	memset(&live_polling, 0, sizeof(live_polling));
-	memset(live_request_buckets, 0, sizeof(live_request_buckets));
-	memset(live_bucket_requests, 0, sizeof(live_bucket_requests));
-	memset(live_bucket_packets, 0, sizeof(live_bucket_packets));
-	memset(live_lifetime, 0, sizeof(live_lifetime));
+	memset(accounting.live_request_buckets, 0, sizeof(accounting.live_request_buckets));
+	memset(accounting.live_bucket_requests, 0, sizeof(accounting.live_bucket_requests));
+	memset(accounting.live_bucket_packets, 0, sizeof(accounting.live_bucket_packets));
+	memset(accounting.live_lifetime, 0, sizeof(accounting.live_lifetime));
 	memset(live_interval_hist, 0, sizeof(live_interval_hist));
-	live_interval_count = live_tracked_packets = 0; live_interval_sum = 0;
-	packet_counts.requests = packets_accounted = packets_accounting_failed = 0;
-	packet_counts.seen = packet_counts.recognized = packets_ipv4 = packets_ipv6 = packet_counts.data = 0;
+	live_interval_count = accounting.live_tracked_packets = 0; live_interval_sum = 0;
+	accounting.packet_counts.requests = accounting.packets_accounted = accounting.packets_accounting_failed = 0;
+	accounting.packet_counts.seen = accounting.packet_counts.recognized = accounting.packets_ipv4 = accounting.packets_ipv6 = accounting.packet_counts.data = 0;
 	poll_queue_head = poll_queue_tail = poll_queue_count = 0;
 	poll_scan_cursor = poll_scan_capacity = 0;
 	poll_last_drop = poll_last_ifdrop = test_drops = 0; poll_last_capture_check = 0;
-	mem_minute = now_minute(); mono_ns = 1000000000000ULL;
+	accounting.mem_minute = now_minute(); mono_ns = 1000000000000ULL;
 	capture_start_ns = mono_ns; scenarios++;
 }
 
@@ -89,7 +89,7 @@ static struct live_source *
 source(uint32_t id)
 {
 	struct in_addr address = {htonl(0xc0000000U + id)};
-	return live_source_lookup(AF_INET, &address, sizeof(address), live_source_hash(AF_INET, &address, sizeof(address)));
+	return accounting_find_source(&accounting, AF_INET, &address, sizeof(address));
 }
 
 static void
@@ -110,7 +110,7 @@ emit(uint32_t id, unsigned int mode, double timestamp, unsigned int advance, dou
 	mono_ns += (uint64_t)advance * 1000000000ULL;
 	realtime_seconds = timestamp + lag;
 	packet_cb(NULL, &h, bytes); callbacks++;
-	assert(packets_accounting_failed == 0);
+	assert(accounting.packets_accounting_failed == 0);
 	assert(live_polling.observations == live_interval_count + live_polling.first +
 	    live_polling.reversed + live_polling.late + live_polling.gap + live_polling.overlong);
 }
@@ -125,7 +125,7 @@ drain(void)
 	/* Shared model deltas must match current membership, not all traffic. */
 	for (int c = 0; c < POLL_COHORTS; c++) {
 		uint64_t requests = 0, intervals = 0;
-		struct source_cursor cursor = source_store_cursor(&live_source_store);
+		struct source_cursor cursor = source_store_cursor(&accounting.live_source_store);
 		const struct live_source *src;
 		while ((src = source_census_next(&cursor)) != NULL) {
 			if (src->used && (src->poll.vote_mask & (1U << c))) {
@@ -187,7 +187,7 @@ test_periodic_and_rollover(void)
 		assert(live_polling.common[0][p == 0 ? 2 : p == 1 ? 3 : 6] == 1);
 		uint64_t old_count = live_interval_count;
 		double old_sum = live_interval_sum;
-		source(1)->minute = mem_minute - 1;
+		source(1)->minute = accounting.mem_minute - 1;
 		emit(1, 3, 10.0 * periods[p], periods[p], 0);
 		assert(source(1)->interval_count == 1 && source(1)->poll.count == 10);
 		assert(live_interval_count == old_count + 1 && live_interval_sum == old_sum + periods[p]);
@@ -251,9 +251,9 @@ test_weights_and_stale_copy(void)
 	size_t count = poll_take_work(work); assert(count == 1);
 	assert(pthread_mutex_trylock(&state_lock.mutex) == 0); pthread_mutex_unlock(&state_lock.mutex);
 	work[0].vote = poll_infer(&work[0].input);
-	size_t old_capacity = live_source_capacity;
+	size_t old_capacity = accounting.live_source_store.capacity;
 	for (uint32_t id = 2; id <= 1025; id++) emit(id, 3, 0, 1, 0);
-	assert(live_source_capacity > old_capacity); /* copied work must survive rehash */
+	assert(accounting.live_source_store.capacity > old_capacity); /* copied work must survive rehash */
 	emit(1, 3, 320, 64, 0);
 	poll_apply_work(work, count);
 	assert(live_polling.pending == 1025 && votes(0) == 1 && votes(1) == 0);
@@ -333,9 +333,9 @@ model_snapshot(struct analysis_result *r)
 	owned_lock_acquire(&state_lock);
 	r->asof_ns = monotonic_ns(); r->start_ns = capture_start_ns;
 	r->polling = live_polling; r->polling.observed_asof_ns = r->asof_ns;
-	r->requests = packets_accounted; r->mode3_requests = packet_counts.requests;
-	r->source_tracking_alloc_failures = source_tracking_alloc_failures;
-	r->source_limit_rejections = source_capacity.limit_rejections;
+	r->requests = accounting.packets_accounted; r->mode3_requests = accounting.packet_counts.requests;
+	r->source_tracking_alloc_failures = accounting.source_tracking_alloc_failures;
+	r->source_limit_rejections = accounting.source_capacity.limit_rejections;
 	owned_lock_release(&state_lock);
 }
 

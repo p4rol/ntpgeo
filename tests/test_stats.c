@@ -4,14 +4,14 @@
  * lookup and monotonic clock stubbed. No DB, live capture, or internet. */
 #define main ntpgeo_cli_main
 #define clock_gettime stats_test_clock
-#define MMDB_lookup_sockaddr stats_test_country_lookup
-#define MMDB_get_value stats_test_country_value
 #include "../ntpgeo.c"
 #include "coordinator_fixture.h"
-#undef MMDB_get_value
-#undef MMDB_lookup_sockaddr
 #undef clock_gettime
 #undef main
+
+/* geoip.o is linked, not included: these replace its MaxMind calls (--wrap). */
+MMDB_lookup_result_s __wrap_MMDB_lookup_sockaddr(const MMDB_s *, const struct sockaddr *, int *);
+int __wrap_MMDB_get_value(MMDB_entry_s *, MMDB_entry_data_s *, ...);
 #include "ui_application_fixture.h"
 
 #include <sys/wait.h>
@@ -30,10 +30,10 @@ stats_test_clock(clockid_t clock, struct timespec *ts)
 }
 
 MMDB_lookup_result_s
-stats_test_country_lookup(const MMDB_s *database, const struct sockaddr *sa, int *error)
+__wrap_MMDB_lookup_sockaddr(const MMDB_s *database, const struct sockaddr *sa, int *error)
 {
 	MMDB_lookup_result_s result = {0};
-	assert(database == &mmdb && sa->sa_family == AF_INET);
+	assert(database == &geoip.mmdb && sa->sa_family == AF_INET);
 	uint32_t address = ntohl(((const struct sockaddr_in *)sa)->sin_addr.s_addr);
 	test_country = address & 1 ? "GB" : "US";
 	*error = MMDB_SUCCESS;
@@ -42,7 +42,7 @@ stats_test_country_lookup(const MMDB_s *database, const struct sockaddr *sa, int
 }
 
 int
-stats_test_country_value(MMDB_entry_s *entry, MMDB_entry_data_s *data, ...)
+__wrap_MMDB_get_value(MMDB_entry_s *entry, MMDB_entry_data_s *data, ...)
 {
 	(void)entry;
 	memset(data, 0, sizeof(*data));
@@ -75,8 +75,7 @@ static struct live_source *
 source(uint32_t id)
 {
 	struct in_addr address = {htonl(0xc0000000U + id)};
-	return live_source_lookup(AF_INET, &address, sizeof(address),
-	    live_source_hash(AF_INET, &address, sizeof(address)));
+	return accounting_find_source(&accounting, AF_INET, &address, sizeof(address));
 }
 
 static struct analysis_result *
@@ -89,26 +88,26 @@ snapshot(uint64_t tick)
 	/* Same critical-section ownership and copies as the production worker. */
 	owned_lock_acquire(&state_lock);
 	r->asof_ns = monotonic_ns(); r->start_ns = capture_start_ns;
-	r->mode3_requests = packet_counts.requests; r->requests = packets_accounted;
-	r->source_total = live_source_count; r->source_count = live_top_heap_count;
-	r->asn_count = r->asn_total = live_asn_count;
-	r->source_tracking_alloc_failures = source_tracking_alloc_failures;
-	r->source_limit_rejections = source_capacity.limit_rejections;
-	(phase4_copy_locked)(&r->phase4); /* caller already holds state_lock */
-	memcpy(copy, &live_observation, sizeof(*copy));
-	memcpy(r->countries, live_mem, sizeof(r->countries));
-	memcpy(r->country_stats, live_country_stats, sizeof(r->country_stats));
-	memcpy(r->request_buckets, live_request_buckets, sizeof(r->request_buckets));
-	memcpy(r->bucket_requests, live_bucket_requests, sizeof(r->bucket_requests));
-	memcpy(r->bucket_packets, live_bucket_packets, sizeof(r->bucket_packets));
-	memcpy(r->lifetime, live_lifetime, sizeof(r->lifetime));
+	r->mode3_requests = accounting.packet_counts.requests; r->requests = accounting.packets_accounted;
+	r->source_total = accounting.live_source_store.count; r->source_count = accounting.live_top_heap_count;
+	r->asn_count = r->asn_total = accounting.live_asn_count;
+	r->source_tracking_alloc_failures = accounting.source_tracking_alloc_failures;
+	r->source_limit_rejections = accounting.source_capacity.limit_rejections;
+	(accounting_phase4_copy)(&accounting, &r->phase4); /* caller already holds state_lock */
+	memcpy(copy, &accounting.live_observation, sizeof(*copy));
+	memcpy(r->countries, accounting.live_mem, sizeof(r->countries));
+	memcpy(r->country_stats, accounting.live_country_stats, sizeof(r->country_stats));
+	memcpy(r->request_buckets, accounting.live_request_buckets, sizeof(r->request_buckets));
+	memcpy(r->bucket_requests, accounting.live_bucket_requests, sizeof(r->bucket_requests));
+	memcpy(r->bucket_packets, accounting.live_bucket_packets, sizeof(r->bucket_packets));
+	memcpy(r->lifetime, accounting.live_lifetime, sizeof(r->lifetime));
 	r->sources = calloc(r->source_count, sizeof(*r->sources));
 	r->asns = calloc(r->asn_count, sizeof(*r->asns));
 	assert(r->sources != NULL && r->asns != NULL);
-	for (size_t i = 0; i < r->source_count; i++) r->sources[i] = *live_top_heap[i];
+	for (size_t i = 0; i < r->source_count; i++) r->sources[i] = *accounting.live_top_heap[i];
 	for (size_t i = 0; i < r->asn_count; i++) {
-		r->asns[i] = live_asns[i];
-		r->asns[i].active5 = obs_bin_sum(live_asns[i].activity, OBS_ASN_SLOTS, tick, 300);
+		r->asns[i] = accounting.live_asns[i];
+		r->asns[i].active5 = obs_bin_sum(accounting.live_asns[i].activity, OBS_ASN_SLOTS, tick, 300);
 		r->asns[i].activity = NULL;
 	}
 	owned_lock_release(&state_lock);
@@ -120,8 +119,8 @@ snapshot(uint64_t tick)
 	for (int i = 0; i < OBS_REQUEST_BUCKETS; i++) {
 		requests += r->bucket_requests[i]; packets += r->bucket_packets[i];
 	}
-	assert(lifetimes == r->source_total && requests <= packet_counts.requests && packets <= packets_accounted);
-	if (analysis_sources_complete(r)) assert(requests == packet_counts.requests);
+	assert(lifetimes == r->source_total && requests <= accounting.packet_counts.requests && packets <= accounting.packets_accounted);
+	if (analysis_sources_complete(r)) assert(requests == accounting.packet_counts.requests);
 	return r;
 }
 
@@ -225,19 +224,19 @@ test_capacity_quality(int limited)
 	pid_t child = fork();
 	assert(child >= 0);
 	if (child == 0) {
-		source_capacity.record_limit = limited ? 2 : 0;
+		accounting.source_capacity.record_limit = limited ? 2 : 0;
 		emit(1, 3); emit(2, 3);
 		struct analysis_result *before = snapshot(101);
 		emit(3, 3); emit(3, 3); emit(1, 3);
 		assert(before->source_limit_rejections == 0 && before->requests == 2 && analysis_sources_complete(before));
 		analysis_result_free(before);
-		assert(packets_accounted == 5 && packet_counts.requests == 5 && packets_accounting_failed == 0);
-		assert(live_source_count == (limited ? 2U : 3U));
+		assert(accounting.packets_accounted == 5 && accounting.packet_counts.requests == 5 && accounting.packets_accounting_failed == 0);
+		assert(accounting.live_source_store.count == (limited ? 2U : 3U));
 		assert(source(1)->packets == 2 && source(2)->packets == 1);
 		assert((source(3) == NULL) == limited);
-		assert(source_capacity.limit_rejections == (limited ? 2U : 0U));
+		assert(accounting.source_capacity.limit_rejections == (limited ? 2U : 0U));
 		uint64_t country_packets = 0;
-		for (size_t i = 0; i < NCOUNTRY; i++) country_packets += live_mem[i].total;
+		for (size_t i = 0; i < NCOUNTRY; i++) country_packets += accounting.live_mem[i].total;
 		assert(country_packets == 5);
 		struct analysis_result *r = snapshot(102);
 		assert(analysis_sources_complete(r) == !limited);
@@ -294,8 +293,8 @@ test_capacity_quality(int limited)
 			assert(strstr(frame.data, "source tracking incomplete") != NULL);
 			free(frame.data);
 			/* Retrying after removing the cap cannot repair a session's missing history. */
-			source_capacity.record_limit = 0; emit(3, 3);
-			assert(source(3) != NULL && packets_accounted == 6 && source_capacity.limit_rejections == 2);
+			accounting.source_capacity.record_limit = 0; emit(3, 3);
+			assert(source(3) != NULL && accounting.packets_accounted == 6 && accounting.source_capacity.limit_rejections == 2);
 		}
 		analysis_result_free(r);
 		_exit(0);
@@ -308,7 +307,7 @@ int
 main(void)
 {
 	capture_start_ns = test_mono_ns;
-	mem_minute = now_minute();
+	accounting.mem_minute = now_minute();
 	strlcpy(options.asn_mode, "test-local", sizeof(options.asn_mode));
 	asn_table.count = 16;
 	asn_table.ranges = calloc(asn_table.count, sizeof(*asn_table.ranges));
@@ -350,7 +349,7 @@ main(void)
 	assert(r->lifetime[5] == 1);
 	uint64_t active = 0;
 	for (size_t i = 0; i < r->asn_count; i++) active += r->asns[i].active5;
-	assert(active == 2 && r->asn_concentration[2] == packets_accounted);
+	assert(active == 2 && r->asn_concentration[2] == accounting.packets_accounted);
 	analysis_result_free(r);
 	r = snapshot(4002);
 	assert(r->active_windows[1] == 0); /* entire population expires, not a 4096-source slice */
@@ -359,7 +358,7 @@ main(void)
 	analysis_result_free(r);
 	test_mono_ns = 4100000000000ULL;
 	for (int i = 0; i < 10001; i++) emit(50000, 3);
-	assert(source(50000)->requests_mode3 == 10001 && live_request_buckets[6] == 1);
+	assert(source(50000)->requests_mode3 == 10001 && accounting.live_request_buckets[6] == 1);
 	emit(60000, 4);
 	uint64_t first = source(60000)->first_tick;
 	for (int i = 1; i < OBS_LIFETIME_BUCKETS; i++) {
@@ -369,7 +368,7 @@ main(void)
 	}
 	r = snapshot(first + 86402);
 	assert(r->lifetime[8] == 1 && r->request_buckets[6] == 1);
-	assert(r->country_stats[live_country_index[country_key("US")] - 1].sources == 10003);
+	assert(r->country_stats[accounting.live_country_index[accounting_country_key("US")] - 1].sources == 10003);
 	check_ui(r, 1);
 	analysis_result_free(r);
 	struct live_asn a = {.asn=1, .sources=2, .packets=100, .active5=1};
@@ -386,13 +385,13 @@ main(void)
 	live_terminal_key(&terminal, 'S'); assert(ui_context.sort_mode == ASN_SORT_SHARE);
 	test_complete_concentration();
 	printf("ntpgeo stats integration tests passed: %u callbacks, %llu retained sources; sizeof(source)=%llu ASN=%llu ASN-ring=%llu global-rings=%llu country-stats=%llu snapshot=%llu; ASN rings allocated=%llu bytes\n",
-	    callbacks, (unsigned long long)live_source_count, (unsigned long long)sizeof(struct live_source),
+	    callbacks, (unsigned long long)accounting.live_source_store.count, (unsigned long long)sizeof(struct live_source),
 	    (unsigned long long)sizeof(struct live_asn), (unsigned long long)(OBS_ASN_SLOTS * sizeof(struct obs_bin)),
-	    (unsigned long long)sizeof(live_observation), (unsigned long long)sizeof(live_country_stats),
-	    (unsigned long long)sizeof(struct analysis_result), (unsigned long long)(live_asn_count * OBS_ASN_SLOTS * sizeof(struct obs_bin)));
+	    (unsigned long long)sizeof(accounting.live_observation), (unsigned long long)sizeof(accounting.live_country_stats),
+	    (unsigned long long)sizeof(struct analysis_result), (unsigned long long)(accounting.live_asn_count * OBS_ASN_SLOTS * sizeof(struct obs_bin)));
 	pcap_close(capture_io.handle); capture_io.handle = NULL;
-	live_source_dispose(); free(asn_table.ranges); free(live_asn_index);
-	for (size_t i = 0; i < live_asn_count; i++) free(live_asns[i].activity);
-	free(live_asns);
+	live_source_dispose(); free(asn_table.ranges); free(accounting.live_asn_index);
+	for (size_t i = 0; i < accounting.live_asn_count; i++) free(accounting.live_asns[i].activity);
+	free(accounting.live_asns);
 	return 0;
 }

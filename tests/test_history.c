@@ -35,10 +35,10 @@ reset_db(void)
 	db_queue_bytes=db_active_bytes=db_payload_highwater=0;
 	db_jobs_dropped=db_packets_lost=db_write_failures=db_queue_rejections=0;
 	db_payload_rejections=0;
-	memset(&source_capacity, 0, sizeof(source_capacity));
-	source_tracking_alloc_failures = asn_tracking_alloc_failures = 0;
+	memset(&accounting.source_capacity, 0, sizeof(accounting.source_capacity));
+	accounting.source_tracking_alloc_failures = accounting.asn_tracking_alloc_failures = 0;
 	flush_successes=flush_failures=0; session_history.active=session_history.closing=session_history.shutdown=0;
-	memset(mem,0,sizeof(mem)); memset(mem_country_index,0,sizeof(mem_country_index));
+	memset(accounting.mem,0,sizeof(accounting.mem)); memset(accounting.mem_country_index,0,sizeof(accounting.mem_country_index));
 	checks++;
 }
 
@@ -126,20 +126,20 @@ test_live_deltas(void)
 	reset_db();
 	history_begin(realtime_us(),monotonic_ns());
 	for(int step=0;step<2;step++) {
-		strlcpy(mem[0].code,"US",CODELEN); mem[0].total=mem[0].v4=1;
-		packet_counts.seen++; packets_accounted++; packet_counts.requests++; packet_counts.data++;
+		strlcpy(accounting.mem[0].code,"US",CODELEN); accounting.mem[0].total=accounting.mem[0].v4=1;
+		accounting.packet_counts.seen++; accounting.packets_accounted++; accounting.packet_counts.requests++; accounting.packet_counts.data++;
 		assert(history_record("US",100,AF_INET,PACKET_DATA,4,3)==0);
-		assert(enqueue_flush(0)==0 && mem[0].total==0 && session_history.group_count==0);
+		assert(enqueue_flush(0)==0 && accounting.mem[0].total==0 && session_history.group_count==0);
 		struct flush_job job; assert(db_writer_queue_take(&db_writer_queue, &job) == 0);
 		assert(job.history.protocol.requests==1 && job.history.totals.accounted==1 && job.group_count==1);
 		assert(db_write_job(&job)==0); release_job(&job);
 	}
 	assert(scalar("SELECT requests FROM capture_minute")==2 && scalar("SELECT requests FROM capture_dimension")==2);
 	assert(scalar("SELECT complete FROM capture_minute")==0);
-	strlcpy(mem[0].code,"US",CODELEN); mem[0].total=mem[0].v4=3;
+	strlcpy(accounting.mem[0].code,"US",CODELEN); accounting.mem[0].total=accounting.mem[0].v4=3;
 	history_record("US",100,AF_INET,PACKET_DATA,4,3);
 	db_queue_count=DB_QUEUE_CAPACITY;
-	assert(enqueue_flush(0)==-1 && mem[0].total==3 && session_history.delta.requests==1 && session_history.group_count==1);
+	assert(enqueue_flush(0)==-1 && accounting.mem[0].total==3 && session_history.delta.requests==1 && session_history.group_count==1);
 	db_queue_count=0; session_history.shutdown=1;
 	assert(enqueue_flush(1)==0);
 	struct flush_job final; assert(db_writer_queue_take(&db_writer_queue, &final) == 0);
@@ -267,8 +267,8 @@ test_source_tracking_taint(void)
 	for (int allocation_loss = 0; allocation_loss < 2; allocation_loss++) {
 		reset_db();
 		history_begin(realtime_us(), monotonic_ns());
-		if (allocation_loss) source_tracking_alloc_failures = 1;
-		else source_capacity.limit_rejections = 1;
+		if (allocation_loss) accounting.source_tracking_alloc_failures = 1;
+		else accounting.source_capacity.limit_rejections = 1;
 		for (int periodic = 0; periodic < 2; periodic++) {
 			assert(enqueue_flush(periodic) == 0);
 			struct flush_job job; assert(db_writer_queue_take(&db_writer_queue, &job) == 0);
@@ -297,14 +297,14 @@ static void
 test_queue_and_shutdown(void)
 {
 	reset_db();
-	mem_minute=now_minute(); strlcpy(mem[0].code,"US",CODELEN); mem[0].total=mem[0].v4=9;
+	accounting.mem_minute=now_minute(); strlcpy(accounting.mem[0].code,"US",CODELEN); accounting.mem[0].total=accounting.mem[0].v4=9;
 	db_queue_count=DB_QUEUE_CAPACITY;
-	assert(enqueue_flush(0)==-1 && mem[0].total==9 && db_queue_rejections==1);
+	assert(enqueue_flush(0)==-1 && accounting.mem[0].total==9 && db_queue_rejections==1);
 	db_queue_count=0;
 	db_queue_bytes=DB_PAYLOAD_BYTE_LIMIT;
-	assert(enqueue_flush(0)==-1 && mem[0].total==9 && db_payload_rejections==1);
+	assert(enqueue_flush(0)==-1 && accounting.mem[0].total==9 && db_payload_rejections==1);
 	db_queue_bytes=0;
-	assert(enqueue_flush(0)==0 && mem[0].total==0);
+	assert(enqueue_flush(0)==0 && accounting.mem[0].total==0);
 	start_worker(); assert(db_shutdown(1000)==0);
 	assert(flush_successes==1 && db_queue_count==0 && scalar("SELECT SUM(packets) FROM traffic")==9);
 	reset_db();
