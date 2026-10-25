@@ -1,0 +1,66 @@
+# Changelog
+
+What changed for people who run ntpgeo. Each release adds an entry here;
+`make test` checks that the current version has one.
+
+## 3.7.0
+
+- The README is short and practical: what ntpgeo is, a sample screen generated
+  from the code, install, a quick start and where to read more.
+- This changelog, and an index of the developer documents in `docs/`.
+- `docs/design.md` describes the current six-page display.
+
+## 3.6.0
+
+- The manual (`man ntpgeo`) is rewritten around using ntpgeo: getting started,
+  every command, the live display and its keys, reading the reports, measured
+  database growth, troubleshooting and examples. It is about half the length.
+- `ntpgeo country DE -s 24` works; the code no longer has to come last.
+- Reports that cannot open the database now say why instead of exiting silently.
+- `make install` installs to `/usr/local/sbin`, matching the rc.d script.
+
+## 3.5.0
+
+- One set of words on every screen: Packets, Addresses, Requests, Pkts/addr,
+  Reqs/addr, Share, Packets 5m, Old ver%, Network. Page titles are in sentence
+  case, and `?` help has a short glossary.
+- The usage text lists commands in task order with all their options.
+- `ntpgeo.rc` works with `rcctl start`: capture runs in the background, its
+  messages go to syslog, and reload is disabled.
+
+## 3.4.0
+
+- The NTP versions views (`v` on Country and Networks) are one ranked table:
+  addresses using each version, Old ver% and, when wide, packets per address.
+- Country and network detail (`d`) show a per-version table.
+- On Country, `d` opens the selected row instead of always the first.
+
+## 3.3.0
+
+- NTPv1 to NTPv4 packet columns, in version order, on Country and Networks.
+
+## 3.2.0
+
+- NTPv4 and NTPv3 packet columns on Country and Networks.
+
+## 3.1.0
+
+- Six named live pages: Country, Networks, Sources, Protocol, Population,
+  Health. Country and Sources use the full width; Sources has search,
+  scrolling and detail.
+- Every page header shows the request count and rate, and a capture-loss
+  warning when Health has one.
+- The rates view moved to Health (`r`).
+
+## 3.0.0
+
+- Internal restructuring: the coordinator is split into modules, and locking is
+  checked at compile time. No change in behaviour.
+
+## 1.0.0 to 2.9.0
+
+- 1.1: capture is privilege separated; packets are parsed in an unprivileged,
+  chrooted process.
+- 1.2: the IPtoASN download runs in its own restricted process.
+- 1.3 to 2.9: hardening, fuzzing, end-to-end report tests, and the module
+  split completed in 3.0.0.

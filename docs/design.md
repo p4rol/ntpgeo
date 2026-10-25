@@ -59,7 +59,7 @@ semantics in the same reporting window.
 ## Phase 2 Session Observability
 
 Live metrics use callback-delivery monotonic time, not packet timestamps or wall
-clock. Page 5 shows separate lanes for valid mode-3 client requests (before
+clock. The Health page rates view (`r`) shows separate lanes for valid mode-3 client requests (before
 accounting) and successfully accounted data packets (modes 1-5). Each lane has
 1/5/15-minute rolling counts and rates, session totals/rate, and an observed
 peak trailing-minute count/rate with its monotonic session-relative ending time.
@@ -225,7 +225,7 @@ explicit clock/country/capture-stat stubs, dead pcap, and in-memory SQLite.
 
 ## Phase 4 Version And Validation Tables
 
-On NTP page 3, `v` cycles the original vertical version/mode/stratum summary,
+On the Protocol page (4), `v` cycles the original vertical version/mode/stratum summary,
 version x mode, stratum x mode, and stratum x version views. The cross-tabs are
 fixed `uint64_t` arrays of 5x8, 17x8 and 17x5 cells. They count **structurally
 admitted data modes 1-5 before accounting**. Reserved version 0 and mode 0, and
@@ -242,9 +242,11 @@ exclusive partition of retained sources; distinct-per-version counts overlap.
 An address becoming mixed is not evidence of multiple or changing physical
 devices: NAT, spoofing, software changes and observation history are caveats.
 
-On country page 1 and ASN page 2, `v` cycles primary, version-distribution and
-validation-detail views. Page 1 `r` toggles rate/activity detail, including the
-completed-second mode-3 rate and rolling/session/peak and activity windows.
+On the Country (1) and Networks (2) pages, `v` cycles the primary table, the
+NTP versions table (one row per country or network: addresses per version, Old
+ver% and, when wide, packets per address) and validation detail. The Health
+page's `r` view shows the completed-second request rate and the
+rolling/session/peak and activity windows.
 ASN `s/P/S/a/r` still orders all views by its selected
 primary source/data/share/active5/data-packets-per-source metric. Country order
 remains the primary accounted-data ranking. Version distributions show packets,
@@ -757,3 +759,61 @@ by default; `-a off` disables them. Automatic provisioning uses libcurl and zlib
 - `-b size`: the libpcap/BPF buffer is set before activation; dispatch is bounded
   so periodic accounting stays responsive.
 - `/var/db/GeoIP/.ip2asn.lock` serializes automatic ASN updates.
+
+## Reference details moved from the README (3.7.0)
+
+### PPPoE decoding
+
+The PPP_ETHER decoder expects the OpenBSD 7.9 layout observed on pppoe0:
+
+```text
+0..1   PPPoE version/type + code
+2..3   session ID
+4..5   payload length
+6..7   PPP protocol
+8..    IP packet
+```
+
+The kernel BPF filter is `udp dst port 123`.
+
+### Startup and live data refresh
+
+Capture and live report each preparation stage on stderr, then print
+`startup complete; starting capture in 1 second` before the capture loop. Top
+source rows are cached and refreshed less often than scalar counters; network
+rows are refreshed on every Networks render. An ASN is marked MIXED when the TSV
+range countries of its observed sources differ; that is range metadata,
+separate from GeoIP source country.
+
+### ASN downloads
+
+Updates use HTTPS verification, bounded time, decompression and output sizes,
+and an exclusive lock; a failed update leaves an existing valid file untouched.
+Lookups use sorted in-memory IPv4/IPv6 ranges and perform no DNS or
+worker-thread I/O.
+
+### Sandbox notes
+
+Writable capture promises `fattr` because SQLite may call `fchown`/`fchmod` for
+WAL/shared-memory sidecars after startup; read-only reports do not. Every report
+command opens the database and then sandboxes itself before reading any rows,
+because stored rows are untrusted input. Reports promise only
+`stdio rpath flock`; no mode promises `unix` or `inet`, because ASN downloads
+and GeoIP setup finish before the sandbox.
+
+### Live redraw benchmark (pre-3.1 five-page layout)
+
+In an isolated OpenBSD comparison against `ae2abd2`, sampled primary-page
+mean/p95/maximum redraw times were:
+
+| Page | Baseline (ms) | Redesigned (ms) |
+|---|---:|---:|
+| Traffic | 0.193 / 0.421 / 0.487 | 1.516 / 1.751 / 2.105 |
+| Networks | 0.928 / 1.090 / 1.491 | 2.490 / 2.738 / 2.969 |
+| Protocol | 0.114 / 0.157 / 0.168 | 0.305 / 0.468 / 0.523 |
+| Health | 0.116 / 0.169 / 0.171 | 0.143 / 0.153 / 0.274 |
+| Population | 0.094 / 0.121 / 0.150 | 0.129 / 0.179 / 0.212 |
+
+The comparison used identical fixture values and harness files, including the
+real copy and sort of 1,000 ASNs. Small samples and a mock sink do not establish
+terminal or network tail latency or live BPF loss.

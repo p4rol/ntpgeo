@@ -638,7 +638,7 @@ CLEANFILES+= tests/test_reports
 test: test-reports
 .PHONY: test-reports
 
-test-cli: ${PROG} README.md tests/test_characterization
+test-cli: ${PROG} README.md CHANGELOG.md tests/test_characterization
 	@sh tests/test_cli.sh ./${PROG} ./tests/test_characterization
 
 # The man page lints clean and matches options, commands, keys and defaults.
@@ -646,6 +646,14 @@ test-man: ${PROG} ${MAN} tests/test_characterization tests/test_man.sh
 	@sh tests/test_man.sh ./${PROG} ./tests/test_characterization
 test: test-man
 .PHONY: test-man
+
+# The README's sample screen is generated from the UI fixture.
+readme-screen: tests/bench_ui tests/readme_screen.sh
+	@sh tests/readme_screen.sh ./tests/bench_ui update
+test-readme: tests/bench_ui tests/readme_screen.sh README.md
+	@sh tests/readme_screen.sh ./tests/bench_ui check
+test: test-readme
+.PHONY: readme-screen test-readme
 
 test: ${PROG} test-cli test-headers test-dependencies test-stress-validation test-lifecycle test-source-capacity test-ui-output test-ui-output-pty test-diagnostics test-capture-io test-db-writer-context test-history-query test-history-status test-history-stats test-history-rank test-db-sql-context test-snapshot-store test-analysis-service test-ui-pages test-ui-format test-ui-layout test-ui-bench test-schedule test-health test-parser test-stats test-polling test-versions test-model test-history test-shutdown test-shutdown-report test-source-history test-source-growth test-replay test-sandbox
 

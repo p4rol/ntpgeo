@@ -14,7 +14,7 @@ db=$(mktemp "${TMPDIR:-/tmp}/ntpgeo-test.XXXXXX")
 asn=$(mktemp "${TMPDIR:-/tmp}/ntpgeo-asn.XXXXXX")
 trap 'rm -f "$db" "$db-wal" "$db-shm" "$asn"' EXIT HUP INT TERM
 
-test "$("$prog" -V 2>/dev/null)" = "ntpgeo 3.6.0"
+test "$("$prog" -V 2>/dev/null)" = "ntpgeo 3.7.0"
 # Usage names every command once, in the man page's order, with no tabs, and
 # lists the capture-only options on the capture lines.
 usage=$("$prog" -h 2>&1 || true)
@@ -27,6 +27,13 @@ fi
 for flag in '-b size' '-o mode' '-U' '-u url'; do
 	printf '%s\n' "$usage" | grep -qF -- "$flag" || { echo "usage lacks $flag" >&2; exit 1; }
 done
+# Every release has a changelog entry, and the README uses the glossary terms.
+version=$("$prog" -V | awk '{print $2}')
+grep -qxF "## $version" CHANGELOG.md || { echo "CHANGELOG.md has no entry for $version" >&2; exit 1; }
+if grep -nE 'DataPkts|Data pkts|Pkt/src|Pkts/src|M3/src|Data%|Src%|ACTIVE5|SOURCES \(retained\)|Phase [0-9]' README.md; then
+	echo "README.md uses retired labels or development phases" >&2
+	exit 1
+fi
 # The rc.d script backgrounds the foreground capture and never sends SIGHUP.
 ksh -n ntpgeo.rc
 grep -qx 'rc_bg=YES' ntpgeo.rc && grep -qx 'rc_reload=NO' ntpgeo.rc ||

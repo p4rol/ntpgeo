@@ -1,0 +1,12 @@
+# ntpgeo developer documents
+
+These describe how ntpgeo works inside. To install, run and read ntpgeo, use
+the manual: `man ntpgeo` (source: `ntpgeo.1`).
+
+| Document | What it is for |
+|---|---|
+| [design.md](design.md) | How packets are admitted, counted, analysed and stored, the module and lock maps, and reference details and measurements moved out of the manual and README. |
+| [privilege-separation.md](privilege-separation.md) | The capture and download processes, their sandboxes, and the IPC between them. |
+| [release-and-rollback.md](release-and-rollback.md) | Verifying a release candidate, promoting it and rolling back. |
+
+The user-facing record of changes is [../CHANGELOG.md](../CHANGELOG.md).
