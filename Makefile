@@ -359,6 +359,29 @@ CLEANFILES+= tests/test_asn_fetch
 test: test-asn-fetch
 .PHONY: test-asn-fetch
 
+# libFuzzer entry points (tests/fuzz). Linux CI builds them with libFuzzer
+# and AddressSanitizer; here a deterministic driver runs the same entry
+# points over generated seeds under UBSan trap mode.
+FUZZ_TARGET_SOURCES= tests/fuzz/fuzz_targets.c tests/fuzz/driver.c packet_parse.c capture_channel.c asn_table.c
+tests/fuzz_seeds: tests/fuzz/make_seeds.c packet_parse.c capture_channel.c packet_parse.h capture_channel.h
+	${CC} ${CFLAGS} ${CPPFLAGS} -o ${.TARGET} tests/fuzz/make_seeds.c packet_parse.c capture_channel.c
+.for target in packet asn channel
+tests/fuzz_driver_${target}: ${FUZZ_TARGET_SOURCES} packet_parse.h capture_channel.h asn_table.h
+	${CC} ${CFLAGS} ${CPPFLAGS} ${FUZZ_CFLAGS} -DFUZZ_TARGET_${target:U} -o ${.TARGET} ${FUZZ_TARGET_SOURCES}
+.endfor
+
+test-fuzz-drivers: tests/fuzz_seeds tests/fuzz_driver_packet tests/fuzz_driver_asn tests/fuzz_driver_channel
+	@seeds=$$(mktemp -d $${TMPDIR:-/tmp}/ntpgeo-fuzz-seeds.XXXXXXXX) && \
+	./tests/fuzz_seeds "$$seeds" >/dev/null && \
+	MALLOC_OPTIONS=CFGJS timeout -s KILL 600 ./tests/fuzz_driver_packet -runs 20000 "$$seeds"/packet/* && \
+	MALLOC_OPTIONS=CFGJS timeout -s KILL 600 ./tests/fuzz_driver_asn -runs 5000 "$$seeds"/asn/* && \
+	MALLOC_OPTIONS=CFGJS timeout -s KILL 600 ./tests/fuzz_driver_channel -runs 20000 "$$seeds"/channel/* && \
+	rm -rf "$$seeds"
+
+CLEANFILES+= tests/fuzz_seeds tests/fuzz_driver_packet tests/fuzz_driver_asn tests/fuzz_driver_channel
+test: test-fuzz-drivers
+.PHONY: test-fuzz-drivers
+
 test-ownership: ${PROG} tests/test_ownership.sh
 	@sh tests/test_ownership.sh
 

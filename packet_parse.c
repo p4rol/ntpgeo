@@ -2,7 +2,11 @@
 
 #include <sys/types.h>
 #include <arpa/inet.h>
+#if defined(__OpenBSD__)
 #include <net/bpf.h>
+#else
+#include <pcap/dlt.h>       /* DLT_* constants on other systems (libpcap) */
+#endif
 #include <netinet/ip.h>
 #include <netinet/ip6.h>
 #include <netinet/udp.h>

@@ -1,0 +1,52 @@
+name: Fuzzing (libFuzzer + AddressSanitizer)
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  schedule:
+    - cron: '17 3 * * 0'
+
+permissions:
+  contents: read
+
+jobs:
+  fuzz:
+    runs-on: ubuntu-latest
+    name: ${{ matrix.target }}
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [packet, asn, channel]
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Install clang and libpcap headers
+        run: sudo apt-get update && sudo apt-get install -y clang libpcap-dev
+
+      - name: Generate seed corpus
+        run: |
+          clang -O1 -o make_seeds tests/fuzz/make_seeds.c packet_parse.c capture_channel.c
+          ./make_seeds corpus
+
+      - name: Build fuzzer
+        run: |
+          target_macro=FUZZ_TARGET_$(echo "${{ matrix.target }}" | tr a-z A-Z)
+          clang -g -O1 -fsanitize=fuzzer,address,undefined -fno-sanitize-recover=all \
+            -D"$target_macro" -o fuzz_${{ matrix.target }} \
+            tests/fuzz/fuzz_targets.c packet_parse.c capture_channel.c asn_table.c
+
+      - name: Fuzz for five minutes
+        run: |
+          mkdir -p findings
+          ./fuzz_${{ matrix.target }} -max_total_time=300 -artifact_prefix=findings/ \
+            -print_final_stats=1 corpus/${{ matrix.target }}
+
+      - name: Keep crash inputs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: fuzz-findings-${{ matrix.target }}
+          path: findings/
