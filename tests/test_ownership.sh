@@ -35,6 +35,12 @@ if [ -f ntpgeo.o ]; then
 		printf 'ownership guard failed: ntpgeo.o imports SQL execution symbols\n' >&2
 		fail=1
 	fi
+	# Privilege separation: untrusted packets are read and parsed only in the
+	# capture process; the main process consumes validated records.
+	if nm -u ntpgeo.o | grep -E '(pcap_(dispatch|loop|next|next_ex)|packet_parse(_ntp)?)$'; then
+		printf 'ownership guard failed: ntpgeo.o reads or parses packets itself\n' >&2
+		fail=1
+	fi
 else
 	printf 'ownership guard failed: ntpgeo.o is missing; build before testing\n' >&2
 	fail=1

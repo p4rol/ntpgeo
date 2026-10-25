@@ -24,13 +24,13 @@ static double cpu_seconds(const struct timeval *);
 #define pcap_stats replay_pcap_stats
 #define SOURCE_STORE_MUNMAP replay_unmap
 #include "../ntpgeo.c"
+#include "coordinator_fixture.h"
 #undef pcap_stats
 #undef MMDB_get_value
 #undef MMDB_lookup_sockaddr
 #undef time
 #undef clock_gettime
 #undef main
-#include "coordinator_fixture.h"
 #undef SOURCE_STORE_MUNMAP
 
 #define GROUPS 32

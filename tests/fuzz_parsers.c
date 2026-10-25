@@ -8,6 +8,7 @@
 #define MMDB_lookup_sockaddr fuzz_country_lookup
 #define MMDB_get_value fuzz_country_value
 #include "../ntpgeo.c"
+#include "coordinator_fixture.h"
 #undef MMDB_get_value
 #undef MMDB_lookup_sockaddr
 #undef main

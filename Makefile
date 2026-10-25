@@ -17,11 +17,11 @@ UI_OBJECTS= ui_page_dispatch.o ui_page_traffic.o ui_page_networks.o ui_page_prot
 UI_HEADERS= ui_view_input.h ui_context.h ui_frame.h ui_help.h ui_render.h ui_row.h ui_format.h ui_presentation.h ui_catalog.h analysis_snapshot.h analysis_types.h db_value_types.h observability_stats.h polling_stats.h association_model.h
 STANDALONE_HEADERS= capture_schedule.h observability_stats.h polling_stats.h association_model.h historical_stats.h source_capacity.h analysis_types.h analysis_snapshot.h snapshot_store.h analysis_service.h analysis_worker.h db_writer_sql.h ui_view_input.h shutdown_result.h shutdown_report.h history_query.h ui_format.h ui_presentation.h ui_catalog.h
 
-SRCS+= database.c analysis.c packet_parse.c
-APPLICATION_HEADERS+= database.h source_persist_types.h analysis.h packet_parse.h
+SRCS+= database.c analysis.c packet_parse.c capture_channel.c capture_child.c
+APPLICATION_HEADERS+= database.h source_persist_types.h analysis.h packet_parse.h capture_channel.h capture_child.h
 APPLICATION_HEADERS+= tests/ui_application_fixture.h
-APPLICATION_OBJECTS+= database.o analysis.o packet_parse.o
-STANDALONE_HEADERS+= database.h source_persist_types.h analysis.h packet_parse.h
+APPLICATION_OBJECTS+= database.o analysis.o packet_parse.o capture_channel.o capture_child.o
+STANDALONE_HEADERS+= database.h source_persist_types.h analysis.h packet_parse.h capture_channel.h capture_child.h
 
 ntpgeo.o ${APPLICATION_TESTS}: ${APPLICATION_HEADERS}
 ${APPLICATION_TESTS}: ntpgeo.c ${APPLICATION_OBJECTS}
@@ -320,6 +320,27 @@ test-release: tests/test_release.sh tests/test_release_fixture.c release.sh
 test: test-release
 .PHONY: test-release
 
+capture_channel.o: capture_channel.c capture_channel.h packet_parse.h
+capture_child.o: capture_child.c capture_child.h capture_channel.h capture_io.h packet_parse.h
+
+# Privilege-separated capture: channel validation and a real capture process
+# reading a generated capture file. Needs no root and no capture device.
+tests/test_capture_channel: tests/test_capture_channel.c capture_channel.o capture_child.o capture_io.o packet_parse.o
+	${CC} ${CFLAGS} ${CPPFLAGS} -o ${.TARGET} tests/test_capture_channel.c capture_channel.o capture_child.o capture_io.o packet_parse.o -lpcap
+
+test-capture-channel: tests/test_capture_channel
+	@./tests/test_capture_channel
+
+CLEANFILES+= tests/test_capture_channel
+test: test-capture-channel
+.PHONY: test-capture-channel
+
+test-capture-e2e: ${PROG} tests/test_capture_channel tests/test_capture_e2e.sh
+	@sh tests/test_capture_e2e.sh ./${PROG} ./tests/test_capture_channel
+
+test: test-capture-e2e
+.PHONY: test-capture-e2e
+
 test-ownership: ${PROG} tests/test_ownership.sh
 	@sh tests/test_ownership.sh
 
@@ -453,8 +474,8 @@ tests/test_sandbox: tests/test_sandbox.c
 test-sandbox: tests/test_sandbox
 	@./tests/test_sandbox
 
-test-cli: ${PROG} README.md
-	@sh tests/test_cli.sh ./${PROG}
+test-cli: ${PROG} README.md tests/test_characterization
+	@sh tests/test_cli.sh ./${PROG} ./tests/test_characterization
 
 test: ${PROG} test-cli test-headers test-dependencies test-stress-validation test-lifecycle test-source-capacity test-ui-output test-ui-output-pty test-diagnostics test-capture-io test-db-writer-context test-history-query test-history-status test-history-stats test-history-rank test-db-sql-context test-snapshot-store test-analysis-service test-ui-pages test-ui-format test-ui-layout test-ui-bench test-schedule test-health test-parser test-stats test-polling test-versions test-model test-history test-shutdown test-shutdown-report test-source-history test-source-growth test-replay test-sandbox
 

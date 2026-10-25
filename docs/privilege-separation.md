@@ -1,7 +1,27 @@
 # Privilege Separation Design
 
-Status: designed, not deployed. ntpgeo remains a single process until the
-IPC and shutdown tests described here exist and pass (plan Phase 7, step 8).
+Status: the capture/parse split is implemented (1.1.0). The ASN download
+child is the next step (post-1.0 plan, step 2). A separate writer process
+was considered and rejected; see "Process boundaries".
+
+## Implemented in 1.1.0
+
+- `capture_channel.c`: fixed 64-byte records and HELLO, RECORDS, STATS,
+  END, ERROR, START and STATS_REQUEST messages over `SOCK_SEQPACKET`.
+  Every message and field is validated; a malformed message is fatal.
+- `capture_child.c`: the capture process. It keeps only the capture
+  descriptor, the socket and stderr, chroots to `/var/empty` and becomes
+  `_ntpgeo` (or `nobody`) when started as root, pledges `stdio bpf`, and
+  starts reading only after the parent sends START.
+- The main process opens the capture as root, forks the child, drops to the
+  database directory owner, and only then opens the database, GeoIP and ASN
+  data. It pledges without `bpf`.
+- `capture -F file` replays a capture file through the same child, and
+  `make test-capture-e2e` uses it to test the full pipeline without root.
+- Verified as root on loopback with `fstat(1)`: the child, running as
+  `nobody` and chrooted, held only `/dev/null`, stderr, `bpf0` and the socket;
+  the main process held the database and the socket and no BPF device.
+
 
 ## Current state (0.29.0)
 

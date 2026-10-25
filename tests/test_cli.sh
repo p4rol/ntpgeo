@@ -3,6 +3,9 @@
 set -eu
 unset NTPGEO_SOURCE_LIMIT
 prog=$1
+# The characterization fixture creates disposable databases without capture.
+fixture=${2:?usage: test_cli.sh PROGRAM FIXTURE}
+case $fixture in /*) ;; *) fixture=$PWD/$fixture ;; esac
 if [ ! -f README.md ]; then
 	echo "CLI tests require tracked README.md" >&2
 	exit 2
@@ -11,7 +14,7 @@ db=$(mktemp "${TMPDIR:-/tmp}/ntpgeo-test.XXXXXX")
 asn=$(mktemp "${TMPDIR:-/tmp}/ntpgeo-asn.XXXXXX")
 trap 'rm -f "$db" "$db-wal" "$db-shm" "$asn"' EXIT HUP INT TERM
 
-test "$("$prog" -V 2>/dev/null)" = "ntpgeo 1.0.0"
+test "$("$prog" -V 2>/dev/null)" = "ntpgeo 1.1.0"
 if "$prog" rate -s nope >/dev/null 2>&1; then
 	echo "invalid hours accepted" >&2
 	exit 1
@@ -54,6 +57,31 @@ if "$prog" live -d "$db" -g /no/such/ntpgeo-test.mmdb -a "$asn" >/dev/null 2>&1;
 	echo "unavailable capture accepted" >&2
 	exit 1
 fi
+# Capture opens first, so a failed start never creates or migrates a database.
+if [ -s "$db" ]; then
+	echo "failed capture start wrote the database" >&2
+	exit 1
+fi
+if "$prog" capture -F /no/such/capture.pcap -d "$db" -g /no/such/ntpgeo-test.mmdb -a off >/dev/null 2>&1; then
+	echo "missing capture file accepted" >&2
+	exit 1
+fi
+if [ -s "$db" ]; then
+	echo "failed capture-file start wrote the database" >&2
+	exit 1
+fi
+if "$prog" top -F /tmp/capture.pcap >/dev/null 2>&1; then
+	echo "capture file option accepted for report mode" >&2
+	exit 1
+fi
+if "$prog" capture -F /tmp/capture.pcap -i em0 >/dev/null 2>&1; then
+	echo "capture file combined with interface" >&2
+	exit 1
+fi
+fixture_dir=$(mktemp -d "${TMPDIR:-/tmp}/ntpgeo-cli-fixture.XXXXXX")
+(cd "$fixture_dir" && "$fixture" empty >/dev/null)
+cp "$fixture_dir/fixture.db" "$db"
+rm -rf "$fixture_dir"
 if "$prog" status -d '' >/dev/null 2>&1; then
 	echo "empty database path accepted" >&2
 	exit 1

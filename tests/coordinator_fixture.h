@@ -83,6 +83,37 @@ sandboxed_report(int hours, int limit, int (*report)(int, int))
 	return WIFEXITED(status) ? WEXITSTATUS(status) : 128 + WTERMSIG(status);
 }
 
+/* In-process packet path for fixtures that feed raw frames: parse here and
+ * apply through the same accounting the capture process records use. */
+static enum packet_outcome __attribute__((unused))
+packet_apply(const struct pcap_pkthdr *h, const u_char *p)
+{
+	struct packet_parse r;
+	if (h == NULL || p == NULL || !capture_io_is_open(&capture_io)) {
+		malformed_link++;
+		return PACKET_REJECT;
+	}
+	packet_timestamp = (double)h->ts.tv_sec + (double)h->ts.tv_usec / 1000000.0;
+	(void)packet_parse(capture_io_datalink(&capture_io), p, h->caplen, h->len, &r);
+	return packet_apply_result(&r);
+}
+
+static void __attribute__((unused))
+packet_cb(u_char *user, const struct pcap_pkthdr *h, const u_char *p)
+{
+	struct timespec delivered;
+	(void)user;
+	if (h != NULL && clock_gettime(CLOCK_REALTIME, &delivered) == 0)
+		packet_lag((double)delivered.tv_sec + (double)delivered.tv_nsec / 1000000000.0,
+		    (double)h->ts.tv_sec + (double)h->ts.tv_usec / 1000000.0);
+	else
+		packet_poll_late = 0;
+	pthread_mutex_lock(&state_lock);
+	packet_begin(h != NULL && h->caplen < h->len);
+	packet_finish(packet_apply(h, p));
+	pthread_mutex_unlock(&state_lock);
+}
+
 /* One production analysis iteration on a fixture-owned thread. */
 static pthread_t analysis_thread __attribute__((unused));
 

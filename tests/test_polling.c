@@ -8,12 +8,12 @@
 #define MMDB_get_value polling_test_country_value
 #define pcap_stats polling_test_pcap_stats
 #include "../ntpgeo.c"
+#include "coordinator_fixture.h"
 #undef pcap_stats
 #undef MMDB_get_value
 #undef MMDB_lookup_sockaddr
 #undef clock_gettime
 #undef main
-#include "coordinator_fixture.h"
 #include "ui_application_fixture.h"
 
 static uint64_t mono_ns = 1000000000000ULL;

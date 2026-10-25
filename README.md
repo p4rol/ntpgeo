@@ -923,8 +923,12 @@ Every report command, including `population`, opens the database and then
 sandboxes itself before reading any rows, because stored rows are untrusted
 input. Reports promise only `stdio rpath flock`; no mode promises `unix` or
 `inet`, because ASN downloads and GeoIP setup finish before the sandbox.
-Process separation is designed but deliberately not deployed; see
-`docs/privilege-separation.md`.
+Capture is privilege separated. An unprivileged capture process, chrooted to
+`/var/empty` when started as root, holds only the BPF device and parses
+packets; the main process receives validated fixed-size records over a
+`socketpair(2)` and drops to the owner of the database directory. See
+`docs/privilege-separation.md`. `capture -F file.pcap` replays a capture file
+through the same path, which needs no root.
 `make test-sandbox` exercises real post-pledge file attributes and SQLite writes
 on isolated databases without opening a BPF device.
 The database directory must be writable by the capture account; historical

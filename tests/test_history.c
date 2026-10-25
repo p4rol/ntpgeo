@@ -4,8 +4,8 @@
  * In-memory or freshly created /tmp SQLite only; no capture or internet. */
 #define main ntpgeo_cli_main
 #include "../ntpgeo.c"
-#undef main
 #include "coordinator_fixture.h"
+#undef main
 
 static unsigned int checks;
 

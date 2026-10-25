@@ -7,7 +7,7 @@
 .Sh SYNOPSIS
 .Nm
 .Cm capture
-.Op Fl i Ar interface
+.Op Fl i Ar interface | Fl F Ar file
 .Op Fl d Ar database
 .Op Fl g Ar geoip
 .Op Fl a Ar mode
@@ -15,7 +15,7 @@
 .Op Fl v
 .Nm
 .Cm live
-.Op Fl i Ar interface
+.Op Fl i Ar interface | Fl F Ar file
 .Op Fl r Ar seconds
 .Op Fl d Ar database
 .Op Fl g Ar geoip
@@ -318,6 +318,17 @@ Packet dispatch is bounded so periodic accounting remains responsive.
 .It Fl u Ar url
 Use a different URL for automatic updates of the default ASN database. HTTPS
 certificate and host verification are enabled.
+.It Fl F Ar file
+Read packets from a capture
+.Pq pcap
+.Ar file
+instead of an interface, through the same capture process, and stop
+normally at the end of the file.
+Useful for replaying recorded traffic and for testing without root.
+Cannot be combined with
+.Fl i
+or
+.Fl b .
 .It Fl i Ar interface
 Capture from
 .Ar interface
@@ -1002,6 +1013,28 @@ Indexes, ASN state, snapshots, queued database jobs, reference data, and SQLite
 also consume memory.
 .El
 .Sh OPENBSD
+Capture runs as two processes.
+The capture process holds only the BPF device (or capture file) and a
+.Xr socketpair 2
+to the main process.
+When started as root it chroots to
+.Pa /var/empty ,
+becomes the unprivileged user
+.Dq _ntpgeo
+.Po or
+.Dq nobody
+if that user does not exist
+.Pc ,
+and promises only
+.Dq stdio bpf .
+It parses packets and sends fixed-size records that the main process
+validates field by field before use.
+The main process never reads or parses packets; once the capture process
+is running it drops to the owner of the database directory and promises no
+.Dq bpf .
+If that directory, the database, or its sidecar files are owned by root,
+the main process keeps root and prints a warning.
+.Pp
 .Ox , after initialization capture and reporting modes restrict their
 filesystem view with
 .Xr unveil 2

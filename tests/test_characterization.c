@@ -7,8 +7,8 @@
  * One process per case, in a disposable directory supplied by the shell test. */
 #define main ntpgeo_cli_main
 #include "../ntpgeo.c"
-#undef main
 #include "coordinator_fixture.h"
+#undef main
 
 #define FIXTURE_MINUTE 28000020ULL
 static const char fixture_session[] = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";

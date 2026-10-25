@@ -78,7 +78,7 @@
 #define DLT_EN10MB 1
 #endif
 
-#define VERSION "1.0.0"
+#define VERSION "1.1.0"
 #define CODELEN 3
 #define NCOUNTRY 256
 #define DEFAULT_DB "/var/db/ntpgeo/ntpgeo.db"
@@ -120,6 +120,8 @@ enum output_mode { OUTPUT_AUTO, OUTPUT_COMPACT, OUTPUT_FULL, OUTPUT_PLAIN };
 #include "ui_output.h"
 #include "diagnostics.h"
 #include "capture_io.h"
+#include "capture_channel.h"
+#include "capture_child.h"
 #include "ui_context.h"
 #include "db_writer.h"
 #include "db_sql_context.h"
@@ -151,6 +153,10 @@ struct asn_range {
 static volatile sig_atomic_t stop_requested;
 static volatile sig_atomic_t resize_requested;
 static struct capture_io capture_io;
+/* The capture process and its channel; the parent never holds BPF. */
+static struct capture_channel capture_channel = {.fd = -1};
+static pid_t capture_child_pid = -1;
+static char capture_file[PATH_MAX];
 static struct capture_schedule capture_schedule;
 static uint64_t capture_dispatches, capture_full_batches;
 static uint64_t capture_last_dispatch_ns, capture_max_gap_ns;
@@ -587,9 +593,9 @@ apply_sandbox(int capture, int terminal_needed)
 		return -1;
 	}
 	if (capture && terminal_needed)
-		promises = "stdio rpath wpath cpath fattr bpf flock tty";
+		promises = "stdio rpath wpath cpath fattr flock tty";
 	else if (capture)
-		promises = "stdio rpath wpath cpath fattr bpf flock";
+		promises = "stdio rpath wpath cpath fattr flock";
 	else
 		promises = "stdio rpath flock";
 	if (pledge(promises, NULL) == -1) {
@@ -615,7 +621,7 @@ usage(FILE *f)
 {
 	fprintf(f,
 	    "Usage:\n"
-	    "  ntpgeo capture [-i interface] [-d database] [-g geoip] [-a mode]\n"
+	    "  ntpgeo capture [-i interface | -F file] [-d database] [-g geoip] [-a mode]\n"
 	    "  ntpgeo top [-s hours] [-n count] [-d database]\n\tntpgeo rate [-s hours] [-d database]\n"
 	    "  ntpgeo population [-s hours] [-c country] [-A asn] [-f 4|6] [-R session-id] [-n count] [-d database]\n"
 	    "  ntpgeo countries [-s hours] [-d database]\n"
@@ -623,10 +629,11 @@ usage(FILE *f)
 	    "  ntpgeo status [-d database]\n"
 	    "  ntpgeo stats WINDOW [-c country] [-A asn] [-f 4|6] [-d database]\n"
 	    "    WINDOW: 5m, 1h, 6h, 24h, 72h, 7d (new-format summaries only)\n"
-	    "  ntpgeo live [-i interface] [-r seconds] [-d database] [-g geoip] [-a mode]\n"
+	    "  ntpgeo live [-i interface | -F file] [-r seconds] [-d database] [-g geoip] [-a mode]\n"
 	    "\n"
 	    "Options:\n"
 	    "  -i IFACE   capture interface (default: %s)\n"
+	    "  -F FILE    read packets from a capture file instead of an interface\n"
 	    "  -b SIZE    BPF buffer size, bytes or K/M/G (default: 16M)\n"
 	    "  -o MODE    live layout: auto, compact, full, or plain (default: auto)\n"
 	    "  -r SECONDS live display refresh interval (default: 2)\n"
@@ -2230,21 +2237,14 @@ return 0;
 
 
 
-/* Counters and attribution for one decoded packet; the parser itself is pure. */
+/* Counters and attribution for one decoded packet. Decoding happens in the
+ * capture process (or packet_parse in-process for fixtures); this side only
+ * applies a validated result. Caller holds state_lock. */
 static enum packet_outcome
-packet_apply(const struct pcap_pkthdr *h, const u_char *p)
+packet_apply_result(const struct packet_parse *r)
 {
-	struct packet_parse r;
-	enum packet_outcome outcome;
-	unsigned int reasons;
-
-	if (h == NULL || p == NULL || !capture_io_is_open(&capture_io)) {
-		malformed_link++;
-		return PACKET_REJECT;
-	}
-	packet_timestamp = (double)h->ts.tv_sec + (double)h->ts.tv_usec / 1000000.0;
-	outcome = packet_parse(capture_io_datalink(&capture_io), p, h->caplen, h->len, &r);
-	reasons = r.reasons;
+	enum packet_outcome outcome = r->outcome;
+	unsigned int reasons = r->reasons;
 	malformed_link += (reasons & PACKET_REASON_LINK) != 0;
 	malformed_dlt += (reasons & PACKET_REASON_DLT) != 0;
 	malformed_ipv4_header += (reasons & PACKET_REASON_IPV4_HEADER) != 0;
@@ -2260,56 +2260,63 @@ packet_apply(const struct pcap_pkthdr *h, const u_char *p)
 	ntp_invalid_mode += (reasons & PACKET_REASON_NTP_MODE) != 0;
 	ntp_invalid_stratum += (reasons & PACKET_REASON_NTP_STRATUM) != 0;
 	ntp_invalid_format += (reasons & PACKET_REASON_NTP_FORMAT) != 0;
-	if (!r.recognized)
+	if (!r->recognized)
 		return outcome;
 	packets_ntp++;
 	last_parsed_packet = time(NULL);
 	last_parsed_minute = now_minute();
 	if (outcome == PACKET_DATA || outcome == PACKET_CONTROL || outcome == PACKET_PRIVATE) {
-		ntp_versions[r.version]++;
-		ntp_modes[r.mode]++;
+		ntp_versions[r->version]++;
+		ntp_modes[r->mode]++;
 	}
 	if (outcome == PACKET_DATA) {
-		ntp_strata[r.stratum]++;
-		live_phase4.cross.version_mode[r.version][r.mode]++;
-		live_phase4.cross.stratum_mode[r.stratum][r.mode]++;
-		live_phase4.cross.stratum_version[r.stratum][r.version]++;
-		if (r.mode == 3) {
+		ntp_strata[r->stratum]++;
+		live_phase4.cross.version_mode[r->version][r->mode]++;
+		live_phase4.cross.stratum_mode[r->stratum][r->mode]++;
+		live_phase4.cross.stratum_version[r->stratum][r->version]++;
+		if (r->mode == 3) {
 			ntp_requests++;
 			obs_rate_add(&live_observation.rates[0], packet_mono_tick, 1);
 		}
-		if (account_packet(&r.source.sa, r.mode == 3, r.version, r.mode) == 0) {
-			if (r.source.sa.sa_family == AF_INET) packets_ipv4++;
+		if (account_packet(&r->source.sa, r->mode == 3, r->version, r->mode) == 0) {
+			if (r->source.sa.sa_family == AF_INET) packets_ipv4++;
 			else packets_ipv6++;
 		}
 	} else {
 		int header = outcome == PACKET_CONTROL || outcome == PACKET_PRIVATE;
-		attribute_nondata(&r.source.sa, outcome, header ? r.version : 0, header ? r.mode : 0);
+		attribute_nondata(&r->source.sa, outcome, header ? r->version : 0, header ? r->mode : 0);
 	}
 	return outcome;
 }
 
+
+/* Shared per-packet bookkeeping around the outcome; delivered and captured
+ * are wall-clock seconds (delivered <= 0 when unknown). */
 static void
-packet_cb(u_char *user, const struct pcap_pkthdr *h, const u_char *p)
+packet_lag(double delivered, double captured)
 {
-	struct timespec delivered;
-	(void)user;
 	packet_poll_late = 0;
-	if (h != NULL && clock_gettime(CLOCK_REALTIME, &delivered) == 0) {
-		capture_lag_ms = capture_delivery_lag_ms((double)delivered.tv_sec +
-		    (double)delivered.tv_nsec / 1000000000.0,
-		    (double)h->ts.tv_sec + (double)h->ts.tv_usec / 1000000.0);
-		if (capture_lag_ms > capture_max_lag_ms)
-			capture_max_lag_ms = capture_lag_ms;
-		packet_poll_late = capture_lag_ms > POLL_LATE_SECONDS * 1000.0;
-	}
-	pthread_mutex_lock(&state_lock);
+	if (delivered <= 0.0) return;
+	capture_lag_ms = capture_delivery_lag_ms(delivered, captured);
+	if (capture_lag_ms > capture_max_lag_ms)
+		capture_max_lag_ms = capture_lag_ms;
+	packet_poll_late = capture_lag_ms > POLL_LATE_SECONDS * 1000.0;
+}
+
+static void
+packet_begin(int short_capture)
+{
 	if(history_active) history_advance(realtime_us(), monotonic_ns());
 	packets_seen++;
 	packet_mono_tick = monotonic_ns() / 1000000000ULL;
-	if (h != NULL && h->caplen < h->len)
+	if (short_capture)
 		capture_short++;
-	switch (packet_apply(h, p)) {
+}
+
+static void
+packet_finish(enum packet_outcome outcome)
+{
+	switch (outcome) {
 	case PACKET_REJECT: packets_parse_rejected++; break;
 	case PACKET_IGNORED: packets_ignored++; break;
 	case PACKET_CAPTURE_TRUNCATED: parse_capture_truncated++; break;
@@ -2319,6 +2326,23 @@ packet_cb(u_char *user, const struct pcap_pkthdr *h, const u_char *p)
 	case PACKET_CONTROL: ntp_control++; break;
 	case PACKET_PRIVATE: ntp_private++; break;
 	}
+}
+
+
+/* Production path: one record from the capture process, already validated
+ * by capture_channel. */
+static void
+packet_record(void *context, const struct capture_record *record)
+{
+	struct packet_parse r;
+	(void)context;
+	capture_record_to_parse(record, &r);
+	packet_lag(record->delivered_usec > 0 ? (double)record->delivered_usec / 1000000.0 : 0.0,
+	    (double)record->ts_sec + (double)record->ts_usec / 1000000.0);
+	pthread_mutex_lock(&state_lock);
+	packet_begin(record->caplen < record->wirelen);
+	packet_timestamp = (double)record->ts_sec + (double)record->ts_usec / 1000000.0;
+	packet_finish(packet_apply_result(&r));
 	pthread_mutex_unlock(&state_lock);
 }
 
@@ -2348,6 +2372,7 @@ capture_open(void)
 {
 	struct capture_io_config config = {
 		.interface_name = iface_name,
+		.savefile = capture_file[0] ? capture_file : NULL,
 		.buffer_size = bpf_buffer_size,
 		.buffer_option_seen = bpf_option_seen
 	};
@@ -2440,15 +2465,141 @@ poll_capture_check(uint64_t now)
 	poll_last_ifdrop = ps.ps_ifdrop;
 }
 
+/* Fork the capture process for the open capture and wait for its HELLO.
+ * Afterwards this process holds no capture descriptor. */
+static int
+capture_separate(void)
+{
+	struct pollfd pfd;
+	pid_t pid;
+	int fd;
+	if (capture_child_spawn(&capture_io, capture_file[0] != '\0', &pid, &fd) == -1)
+		return -1;
+	capture_child_pid = pid;
+	capture_channel_init(&capture_channel, fd);
+	capture_io_release_handle(&capture_io);
+	pfd = (struct pollfd){fd, POLLIN, 0};
+	while (!capture_channel.hello_received) {
+		int r = poll(&pfd, 1, 5000);
+		if (r == -1 && errno == EINTR) continue;
+		if (r <= 0) {
+			fprintf(stderr, "ntpgeo: capture process did not start\n");
+			return -1;
+		}
+		if (capture_channel_dispatch(&capture_channel, packet_record, NULL) < 0) {
+			fprintf(stderr, "ntpgeo: %s\n", capture_channel.error);
+			return -1;
+		}
+	}
+	capture_io_attach_remote(&capture_io, fd, capture_channel.hello.dlt,
+	    capture_channel.hello.wait_timeout_ms, capture_channel.hello.effective_buffer,
+	    (int)capture_channel.hello.filter_installed);
+	return 0;
+}
+
+static void
+capture_sync_stats(void)
+{
+	struct pcap_stat ps = {0};
+	ps.ps_recv = capture_channel.stats.received;
+	ps.ps_drop = capture_channel.stats.dropped;
+	ps.ps_ifdrop = capture_channel.stats.interface_dropped;
+	capture_io_set_remote_stats(&capture_io, &ps, capture_channel.stats.valid != 0);
+}
+
+static void
+capture_ignore_record(void *context, const struct capture_record *record)
+{
+	(void)context; (void)record;
+}
+
+/* Ask the capture process for current BPF counters before reporting them. */
+static void
+capture_final_stats(void)
+{
+	struct pollfd pfd = {capture_channel.fd, POLLIN, 0};
+	unsigned int seen = capture_channel.stats_messages;
+	if (capture_channel.fd < 0 || !capture_channel.hello_received ||
+	    capture_channel_request_stats(&capture_channel) == -1) return;
+	for (int i = 0; i < 30 && capture_channel.stats_messages == seen; i++) {
+		if (poll(&pfd, 1, 10) <= 0) continue;
+		if (capture_channel_dispatch(&capture_channel, capture_ignore_record, NULL) < 0) break;
+	}
+	capture_sync_stats();
+}
+
+static void
+capture_end_child(void)
+{
+	int status;
+	capture_channel_close(&capture_channel);
+	if (capture_child_pid <= 0) return;
+	/* Closing the channel is the shutdown signal; no kill(2) is needed. */
+	status = capture_child_reap(capture_child_pid, 2000);
+	if (status == -2)
+		fprintf(stderr, "ntpgeo: warning: capture process %ld did not exit\n", (long)capture_child_pid);
+	else if (status != 0)
+		fprintf(stderr, "ntpgeo: capture process exited with status %d\n", status);
+	capture_child_pid = -1;
+}
+
+/* Once the capture process holds BPF, nothing here needs root: become the
+ * owner of the database directory. A root-owned database keeps root, with a
+ * warning, so existing installations keep working unchanged. */
+static int
+drop_main_privileges(void)
+{
+	char dir[PATH_MAX], path[PATH_MAX + 8];
+	static const char *const suffixes[] = {"", "-wal", "-shm"};
+	struct stat directory, file;
+	char *slash;
+	struct passwd *owner;
+	gid_t gid;
+	if (geteuid() != 0) return 0;
+	if (strlcpy(dir, db_path, sizeof(dir)) >= sizeof(dir)) return -1;
+	slash = strrchr(dir, '/');
+	if (slash != NULL && slash != dir) *slash = '\0';
+	else if (slash == dir) dir[1] = '\0';
+	else strlcpy(dir, ".", sizeof(dir));
+	if (stat(dir, &directory) == -1) {
+		fprintf(stderr, "ntpgeo: database directory %s: %s\n", dir, strerror(errno));
+		return -1;
+	}
+	if (directory.st_uid == 0) {
+		fprintf(stderr, "ntpgeo: warning: database directory %s is owned by root; the main process keeps root privileges (chown it to an unprivileged user to drop them)\n", dir);
+		return 0;
+	}
+	for (size_t i = 0; i < sizeof(suffixes) / sizeof(suffixes[0]); i++) {
+		(void)snprintf(path, sizeof(path), "%s%s", db_path, suffixes[i]);
+		if (stat(path, &file) == 0 && file.st_uid != directory.st_uid) {
+			fprintf(stderr, "ntpgeo: warning: %s is not owned by the database directory owner; the main process keeps root privileges\n", path);
+			return 0;
+		}
+	}
+	/* The owner's primary group, not the directory's (often wheel in /tmp). */
+	owner = getpwuid(directory.st_uid);
+	gid = owner != NULL ? owner->pw_gid : directory.st_gid;
+	if (setgroups(1, &gid) == -1 || setresgid(gid, gid, gid) == -1 ||
+	    setresuid(directory.st_uid, directory.st_uid, directory.st_uid) == -1) {
+		fprintf(stderr, "ntpgeo: cannot drop privileges: %s\n", strerror(errno));
+		return -1;
+	}
+	fprintf(stderr, "ntpgeo: main process dropped privileges to uid=%u gid=%u (database directory owner)\n",
+	    (unsigned int)directory.st_uid, (unsigned int)gid);
+	return 0;
+}
+
 static void
 capture_close(void)
 {
 	/* Workers have joined; manual fixture iterations also own reusable scratch. */
 	analysis_runtime_destroy(&analysis_runtime_state);
 	if (capture_io_is_open(&capture_io)) {
+		capture_final_stats();
 		capture_stats("shutdown");
 		capture_io_close(&capture_io);
 	}
+	capture_end_child();
 	live_source_dispose();
 	memset(&live_observation, 0, sizeof(live_observation));
 	memset(live_country_stats, 0, sizeof(live_country_stats));
@@ -2622,11 +2773,21 @@ run_capture(int live)
 		/* isatty may issue terminal ioctls; cache both probes before pledge. */
 		live_stdin_tty = isatty(STDIN_FILENO);
 		live_stdout_tty = isatty(STDOUT_FILENO);
-		fprintf(stderr, "ntpgeo: opening SQLite database\n");
-		if (db_open() == -1)
+		fprintf(stderr, "ntpgeo: opening packet capture\n");
+		if (capture_open() == -1)
 			return 1;
+		if (capture_separate() == -1 || drop_main_privileges() == -1) {
+			capture_close();
+			return 1;
+		}
+		fprintf(stderr, "ntpgeo: opening SQLite database\n");
+		if (db_open() == -1) {
+			capture_close();
+			return 1;
+		}
 		fprintf(stderr, "ntpgeo: opening GeoIP database\n");
 		if (geoip_open() == -1) {
+			capture_close();
 			db_close();
 			return 1;
 		}
@@ -2634,13 +2795,7 @@ run_capture(int live)
 		(void)asn_provision();
 		fprintf(stderr, "ntpgeo: loading ASN ranges\n");
 		if (asn_load() == -1) {
-			geoip_close(); db_close(); return 1;
-		}
-		fprintf(stderr, "ntpgeo: opening packet capture\n");
-		if (capture_open() == -1) {
-			geoip_close();
-			db_close();
-			return 1;
+			capture_close(); geoip_close(); db_close(); return 1;
 		}
 		last_flush = (uint64_t)time(NULL);
 		mem_minute = now_minute();
@@ -2700,6 +2855,11 @@ run_capture(int live)
 		capture_start_ns = monotonic_ns();
 		history_begin(realtime_us(), capture_start_ns);
 		pthread_mutex_unlock(&state_lock);
+		if (capture_child_start(capture_channel.fd) == -1) {
+			fprintf(stderr, "ntpgeo: cannot start capture process\n");
+			fatal = 1;
+			stop_requested = 1;
+		}
 
 		while (!stop_requested) {
 		int ready, rc;
@@ -2721,7 +2881,14 @@ run_capture(int live)
 					capture_max_gap_ns = batch_start - capture_last_dispatch_ns;
 				capture_last_dispatch_ns = batch_start;
 				if(capture_max_gap_ns>1000000000ULL) history_errors |= 64;
-				rc = capture_io_dispatch(&capture_io, CAPTURE_BATCH, packet_cb, NULL);
+				rc = capture_channel_dispatch(&capture_channel, packet_record, NULL);
+				capture_sync_stats();
+				if (rc == CAPTURE_CHANNEL_END) {
+					/* A capture file was read to the end: shut down normally. */
+					fprintf(stderr, "ntpgeo: capture file complete\n");
+					stop_requested = 1;
+					break;
+				}
 				batch_end = monotonic_ns();
 				capture_batch_ms = (batch_end - batch_start) / 1000000ULL;
 				if (batch_end - batch_start > capture_max_duration_ns)
@@ -2732,19 +2899,15 @@ run_capture(int live)
 					capture_full_batches++;
 				capture_schedule_result(&capture_schedule, rc);
 				if (rc < 0) {
-					if (rc != PCAP_ERROR_BREAK) {
-						fprintf(stderr, "ntpgeo: pcap_dispatch: %s\n",
-						    capture_io_error(&capture_io));
-						pthread_mutex_lock(&state_lock);
-						live_polling.gap_epoch++;
-						pthread_mutex_unlock(&state_lock);
-						fatal = 1;
-					} else
-						stop_requested = 1;
+					fprintf(stderr, "ntpgeo: %s\n", capture_channel.error);
+					pthread_mutex_lock(&state_lock);
+					live_polling.gap_epoch++;
+					pthread_mutex_unlock(&state_lock);
+					fatal = 1;
 					break;
 				}
 				if (verbose)
-					fprintf(stderr, "ntpgeo: pcap_dispatch returned %d\n", rc);
+					fprintf(stderr, "ntpgeo: capture batch of %d records\n", rc);
 			} while (!stop_requested && capture_schedule_continue(&capture_schedule,
 			    batches, work_start, monotonic_ns()));
 		}
@@ -3924,7 +4087,7 @@ main(int argc, char **argv)
 
 	optind = 2;
 	if(strcmp(cmd,"stats")==0 && argc>2 && argv[2][0]!='-') { stats_window=argv[2]; optind=3; }
-	while ((ch = getopt(argc, argv, "i:r:d:g:a:u:b:o:Us:n:c:A:f:R:vV")) != -1) {
+	while ((ch = getopt(argc, argv, "i:r:d:g:a:u:b:o:F:Us:n:c:A:f:R:vV")) != -1) {
 		switch (ch) {
 		case 'i':
 			iface_option_seen = 1;
@@ -3978,6 +4141,13 @@ main(int argc, char **argv)
 			}
 			if (strcmp(optarg, "off") == 0)
 				strlcpy(asn_mode, optarg, sizeof(asn_mode));
+			break;
+		case 'F':
+			if (validate_path(optarg, "capture file") == -1 ||
+			    strlcpy(capture_file, optarg, sizeof(capture_file)) >= sizeof(capture_file)) {
+				fprintf(stderr, "ntpgeo: capture file path too long\n");
+				return 1;
+			}
 			break;
 		case 'U':
 			asn_force_update = 1;
@@ -4043,12 +4213,20 @@ main(int argc, char **argv)
 			fprintf(stderr, "ntpgeo: -o applies only to live\n");
 			return 1;
 		}
+		if (capture_file[0] && (iface_option_seen || bpf_option_seen)) {
+			fprintf(stderr, "ntpgeo: -F reads a capture file; it cannot be combined with -i or -b\n");
+			return 1;
+		}
 		if (optind != argc) {
 			usage(stderr);
 			return 1;
 		}
 		capture_signals_setup();
 		return run_capture(strcmp(cmd, "live") == 0);
+	}
+	if (capture_file[0]) {
+		fprintf(stderr, "ntpgeo: -F applies only to capture and live\n");
+		return 1;
 	}
 	if (asn_option_seen || asn_update_option_seen) {
 		fprintf(stderr, "ntpgeo: -a applies only to capture and live\n");

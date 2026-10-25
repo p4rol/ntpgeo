@@ -1,6 +1,7 @@
 #include "capture_io.h"
 
 #include <errno.h>
+#include <fcntl.h>
 #include <net/if.h>
 #include <stdio.h>
 #include <string.h>
@@ -23,6 +24,24 @@ capture_io_init(struct capture_io *io)
 	io->wait_timeout_ms = -1;
 }
 
+static int
+capture_io_open_file(struct capture_io *io, const char *path)
+{
+	char errbuf[PCAP_ERRBUF_SIZE];
+	struct bpf_program filter;
+	io->handle = pcap_open_offline(path, errbuf);
+	if (io->handle == NULL) { fprintf(stderr, "ntpgeo: cannot read capture file %s: %s\n", path, errbuf); return -1; }
+	io->dlt = pcap_datalink(io->handle);
+	if (pcap_compile(io->handle, &filter, "udp dst port 123", 1, PCAP_NETMASK_UNKNOWN) == -1 ||
+	    pcap_setfilter(io->handle, &filter) == -1) {
+		fprintf(stderr, "ntpgeo: capture file filter: %s\n", pcap_geterr(io->handle));
+		capture_io_close(io); return -1;
+	}
+	pcap_freecode(&filter); io->filter_installed = 1; active_capture = io;
+	fprintf(stderr, "ntpgeo: reading capture file %s, DLT=%d (%s)\n", path, io->dlt, pcap_datalink_val_to_name(io->dlt));
+	return 0;
+}
+
 int
 capture_io_open(struct capture_io *io, const struct capture_io_config *config)
 {
@@ -30,6 +49,7 @@ capture_io_open(struct capture_io *io, const struct capture_io_config *config)
 	struct bpf_program filter;
 	int nonblock;
 	capture_io_init(io);
+	if (config->savefile != NULL) return capture_io_open_file(io, config->savefile);
 	if (if_nametoindex(config->interface_name) == 0) {
 		fprintf(stderr, "ntpgeo: interface %s not found\n", config->interface_name);
 		return -1;
@@ -73,14 +93,52 @@ capture_io_open(struct capture_io *io, const struct capture_io_config *config)
 }
 
 void capture_io_close(struct capture_io *io) { if (active_capture == io) active_capture = NULL; if (io->handle != NULL) pcap_close(io->handle); capture_io_init(io); }
-int capture_io_is_open(const struct capture_io *io) { return io->handle != NULL; }
+
+/* After fork the parent gives up its copy of the capture descriptor. */
+void
+capture_io_release_handle(struct capture_io *io)
+{
+	if (active_capture == io) active_capture = NULL;
+	if (io->handle == NULL) return;
+	/* A capture file's descriptor shares its offset with the capture process;
+	 * fclose would rewind it to this side's buffer position. Close /dev/null
+	 * in its place so the child's reading is undisturbed. */
+	if (pcap_file(io->handle) != NULL) {
+		int null = open("/dev/null", O_RDONLY);
+		if (null != -1) {
+			(void)dup2(null, fileno(pcap_file(io->handle)));
+			(void)close(null);
+		}
+	}
+	pcap_close(io->handle);
+	io->handle = NULL;
+}
+
+void
+capture_io_attach_remote(struct capture_io *io, int fd, int dlt, int wait_timeout_ms,
+    unsigned int effective_buffer, int filter_installed)
+{
+	capture_io_release_handle(io);
+	capture_io_init(io);
+	io->remote = 1; io->selectable_fd = fd; io->dlt = dlt; io->wait_timeout_ms = wait_timeout_ms;
+	io->effective_buffer = effective_buffer; io->filter_installed = filter_installed;
+}
+
+void
+capture_io_set_remote_stats(struct capture_io *io, const struct pcap_stat *stats, int valid)
+{
+	if (!io->remote) return;
+	if (valid) io->remote_stats = *stats;
+	io->remote_stats_valid = valid;
+}
+int capture_io_is_open(const struct capture_io *io) { return io->handle != NULL || io->remote; }
 int capture_io_fd(const struct capture_io *io) { return io->selectable_fd; }
 int capture_io_datalink(const struct capture_io *io) { return io->dlt; }
 int capture_io_filter_installed(const struct capture_io *io) { return io->filter_installed; }
 unsigned int capture_io_effective_buffer(const struct capture_io *io) { return io->effective_buffer; }
 int capture_io_wait_timeout_ms(const struct capture_io *io) { return io->wait_timeout_ms; }
 int capture_io_dispatch(struct capture_io *io, int count, pcap_handler callback, u_char *user) { return pcap_dispatch(io->handle, count, callback, user); }
-int capture_io_stats(struct capture_io *io, struct pcap_stat *stats) { return io->handle == NULL ? -1 : io->stats_override != NULL ? io->stats_override(io->handle, stats) : pcap_stats(io->handle, stats); }
-const char *capture_io_error(const struct capture_io *io) { return io->handle == NULL ? "capture is closed" : pcap_geterr(io->handle); }
+int capture_io_stats(struct capture_io *io, struct pcap_stat *stats) { if (io->remote) { if (!io->remote_stats_valid) return -1; *stats = io->remote_stats; return 0; } return io->handle == NULL ? -1 : io->stats_override != NULL ? io->stats_override(io->handle, stats) : pcap_stats(io->handle, stats); }
+const char *capture_io_error(const struct capture_io *io) { return io->remote ? "capture process failed" : io->handle == NULL ? "capture is closed" : pcap_geterr(io->handle); }
 void capture_io_break(struct capture_io *io) { if (io->handle != NULL) pcap_breakloop(io->handle); }
 void capture_io_break_active(void) { if (active_capture != NULL) capture_io_break(active_capture); }

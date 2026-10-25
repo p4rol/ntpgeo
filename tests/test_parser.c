@@ -6,6 +6,7 @@
 #define MMDB_lookup_sockaddr parser_test_country_lookup
 #define MMDB_get_value parser_test_country_value
 #include "../ntpgeo.c"
+#include "coordinator_fixture.h"
 #undef MMDB_get_value
 #undef MMDB_lookup_sockaddr
 #undef main

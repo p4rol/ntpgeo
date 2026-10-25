@@ -7,11 +7,11 @@
 #define MMDB_lookup_sockaddr versions_test_lookup
 #define MMDB_get_value versions_test_value
 #include "../ntpgeo.c"
+#include "coordinator_fixture.h"
 #undef MMDB_get_value
 #undef MMDB_lookup_sockaddr
 #undef clock_gettime
 #undef main
-#include "coordinator_fixture.h"
 #include "ui_application_fixture.h"
 
 static unsigned int lookup_calls, callbacks;

@@ -7,6 +7,7 @@
 
 struct capture_io_config {
 	const char *interface_name;
+	const char *savefile;          /* read packets from a capture file instead */
 	uint32_t buffer_size;
 	int buffer_option_seen;
 };
@@ -19,6 +20,10 @@ struct capture_io {
 	unsigned int effective_buffer;
 	int wait_timeout_ms;
 	int (*stats_override)(pcap_t *, struct pcap_stat *);
+	/* Remote mode: a capture process owns the handle; this side keeps its
+	 * parameters and the latest counters it reported. */
+	int remote, remote_stats_valid;
+	struct pcap_stat remote_stats;
 };
 
 void capture_io_init(struct capture_io *);
@@ -35,5 +40,9 @@ int capture_io_stats(struct capture_io *, struct pcap_stat *);
 const char *capture_io_error(const struct capture_io *);
 void capture_io_break(struct capture_io *);
 void capture_io_break_active(void);
+void capture_io_attach_remote(struct capture_io *, int fd, int dlt, int wait_timeout_ms,
+    unsigned int effective_buffer, int filter_installed);
+void capture_io_set_remote_stats(struct capture_io *, const struct pcap_stat *, int valid);
+void capture_io_release_handle(struct capture_io *);
 
 #endif

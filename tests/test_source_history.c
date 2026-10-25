@@ -1,8 +1,8 @@
 #include <assert.h>
 #define main ntpgeo_cli_main
 #include "../ntpgeo.c"
-#undef main
 #include "coordinator_fixture.h"
+#undef main
 
 static sqlite3_int64
 value(const char *sql)

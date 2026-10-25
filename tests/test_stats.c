@@ -7,11 +7,11 @@
 #define MMDB_lookup_sockaddr stats_test_country_lookup
 #define MMDB_get_value stats_test_country_value
 #include "../ntpgeo.c"
+#include "coordinator_fixture.h"
 #undef MMDB_get_value
 #undef MMDB_lookup_sockaddr
 #undef clock_gettime
 #undef main
-#include "coordinator_fixture.h"
 #include "ui_application_fixture.h"
 
 #include <sys/wait.h>
