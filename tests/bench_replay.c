@@ -95,7 +95,7 @@ replay_time(time_t *out)
 int
 replay_pcap_stats(pcap_t *handle, struct pcap_stat *stats)
 {
-	assert(handle == capture_io.handle);
+	assert(handle == capture_state.io.handle);
 	memset(stats, 0, sizeof(*stats));
 	stats->ps_drop = stub_drops;
 	/* Deliberately no ps_recv: replay callbacks are not measured BPF receive. */
@@ -472,8 +472,8 @@ take_snapshot(const struct reference *ref, const char *label, int drained)
 	clock_anchor = began; atomic_store(&clock_runs, 1); workers_stop = 0;
 	assert(pthread_create(&analysis_thread, NULL, analysis_once, NULL) == 0);
 	for (;;) {
-		ts_mutex_lock(&analysis_lock);
-		const struct analysis_result *r = published_analysis;
+		ts_mutex_lock(&analysis_state.analysis_lock);
+		const struct analysis_result *r = analysis_state.published_analysis;
 		if (r != NULL) {
 			assert(r->requests == ref->data && r->mode3_requests == ref->requests && r->source_total == ref->population);
 			assert(r->rates[0].total == ref->requests && r->rates[1].total == ref->data);
@@ -522,17 +522,17 @@ take_snapshot(const struct reference *ref, const char *label, int drained)
 			    label, (double)(wall_ns() - began) / 1000000.0, r->duration_ms, r->source_count,
 			    U64(r->source_total), r->source_count < r->source_total, r->polling.pending != 0 || r->polling.rescan,
 			    U64(r->polling.pending), association_reasons[model.status]);
-			ts_mutex_unlock(&analysis_lock); break;
+			ts_mutex_unlock(&analysis_state.analysis_lock); break;
 		}
-		ts_mutex_unlock(&analysis_lock);
+		ts_mutex_unlock(&analysis_state.analysis_lock);
 		assert(wall_ns() - began < 10 * NS_SECOND);
 		struct timespec pause = {0, 1000000}; nanosleep(&pause, NULL);
 	}
 	workers_stop = 1; assert(pthread_join(analysis_thread, NULL) == 0);
 	atomic_store(&clock_runs, 0);
-	ts_mutex_lock(&analysis_lock);
-	analysis_result_free(published_analysis); published_analysis = NULL;
-	ts_mutex_unlock(&analysis_lock);
+	ts_mutex_lock(&analysis_state.analysis_lock);
+	analysis_result_free(analysis_state.published_analysis); analysis_state.published_analysis = NULL;
+	ts_mutex_unlock(&analysis_state.analysis_lock);
 }
 
 static uint64_t
@@ -756,7 +756,7 @@ main(int argc, char **argv)
 	if (reference_count / GROUPS >= 0x80000U || !memory_safe(&opt, reference_count)) return 2;
 	struct reference ref = {0};
 	ref.capacity = reference_count; ref.sources = calloc(reference_count, sizeof(*ref.sources)); assert(ref.sources != NULL);
-	capture_io.handle = pcap_open_dead(DLT_EN10MB, 512); assert(capture_io.handle != NULL); capture_io.dlt = DLT_EN10MB;
+	capture_state.io.handle = pcap_open_dead(DLT_EN10MB, 512); assert(capture_state.io.handle != NULL); capture_state.io.dlt = DLT_EN10MB;
 	init_ranges();
 	measure_unmaps = 1;
 	/* All replay modes intentionally stay inside one synthetic UTC minute.
@@ -976,7 +976,7 @@ main(int argc, char **argv)
 		free(accounting.live_asns[i].activity);
 #endif
 	}
-	pcap_close(capture_io.handle);
+	pcap_close(capture_state.io.handle);
 	measure_unmaps = 0;
 #ifdef SOURCE_STORE_H
 	live_source_dispose();

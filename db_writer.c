@@ -108,15 +108,23 @@ db_writer_stop_and_reset(struct db_writer_queue *queue, unsigned int timeout_ms)
 		queue->worker_busy = 0;
 		return db_writer_reset(queue);
 	}
+	/* Under the lock: the worker checks stop_requested and waits atomically,
+	 * so an unlocked wakeup could arrive between the two and be lost. */
+	ts_mutex_lock(&queue->lock);
 	atomic_store(&queue->stop_requested, 1);
 	queue->lifecycle = atomic_load(&queue->cancel_requested) ? DB_WRITER_CANCEL_REQUESTED : DB_WRITER_STOP_REQUESTED;
 	pthread_cond_broadcast(&queue->condition);
-	while (!queue->worker_exited) {
+	int exited = queue->worker_exited;
+	ts_mutex_unlock(&queue->lock);
+	while (!exited) {
 		clock_gettime(CLOCK_MONOTONIC, &now);
 		if (now.tv_sec > deadline.tv_sec || (now.tv_sec == deadline.tv_sec && now.tv_nsec >= deadline.tv_nsec)) break;
 		struct timespec pause = {0, 1000000L}; nanosleep(&pause, NULL);
+		ts_mutex_lock(&queue->lock);
+		exited = queue->worker_exited;
+		ts_mutex_unlock(&queue->lock);
 	}
-	if (!queue->worker_exited) return -1;
+	if (!exited) return -1;
 	if (db_writer_join(queue) == -1) return -1;
 	return db_writer_reset(queue);
 }

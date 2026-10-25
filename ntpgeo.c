@@ -64,6 +64,9 @@
 #include "geoip.h"
 #include "poll_scheduler.h"
 #include "session_flush.h"
+#include "asn_source.h"
+#include "capture_session.h"
+#include "analysis_bridge.h"
 
 #ifndef ETHERTYPE_IP
 #define ETHERTYPE_IP 0x0800
@@ -84,12 +87,9 @@
 #define DLT_EN10MB 1
 #endif
 
-#define VERSION "2.7.0"
+#define VERSION "2.8.0"
 #define CODELEN 3
 #define NCOUNTRY 256
-#define ASN_REFRESH_SECONDS (24 * 60 * 60)
-#define ASN_MAX_DOWNLOAD (64ULL * 1024ULL * 1024ULL)
-#define ASN_MAX_OUTPUT (512ULL * 1024ULL * 1024ULL)
 #define FLUSH_INTERVAL 10
 #define RETENTION_MINUTES (7 * 24 * 60)
 #define MAX_SQL 512
@@ -135,15 +135,9 @@
 #include "snapshot_store.h"
 
 static volatile sig_atomic_t stop_requested;
-static struct capture_io capture_io;
-/* The capture process and its channel; the parent never holds BPF. */
-static struct capture_channel capture_channel = {.fd = -1};
-static pid_t capture_child_pid = -1;
+/* Capture: the parent never holds BPF once the capture process runs. */
+static struct capture_session capture_state = CAPTURE_SESSION_INITIALIZER;
 static struct capture_schedule capture_schedule;
-static uint64_t capture_dispatches, capture_full_batches;
-static uint64_t capture_last_dispatch_ns, capture_max_gap_ns;
-static uint64_t capture_max_duration_ns;
-static double capture_lag_ms, capture_max_lag_ms;
 /* Live accounting. The hooks connect it to GeoIP, the ASN table, the clocks,
  * session history, minute rollover and poll evidence. */
 static int accounting_country_hook(void *, const struct sockaddr *, char[CODELEN]);
@@ -165,10 +159,6 @@ static struct accounting accounting = {.hooks = {
 }};
 static uint64_t monotonic_ns(void);
 static struct poll_scheduler polls = {.monotonic_ns = monotonic_ns};
-static uint32_t poll_last_drop, poll_last_ifdrop;
-static uint64_t poll_last_capture_check;
-static uint64_t asn_malformed_rows;
-static uint64_t asn_unrouted_rows;
 static uint64_t capture_start_ns;
 
 
@@ -180,8 +170,6 @@ static struct geoip geoip;
 static struct asn_table asn_table;
 static int live_mode;
 
-static uint32_t stats_last_bpf_drop;
-static time_t stats_last_bpf_time;
 static struct ui_context ui_context = {.page = 1, .aliases_enabled = 1, .sort_mode = ASN_SORT_SHARE};
 static enum shutdown_report_style capture_report_style;
 static struct diagnostic_sink diagnostic_events;
@@ -223,17 +211,22 @@ static struct live_terminal terminal = {
 
 
 
-/* Capture owns live state; workers only receive copies and publish snapshots. */
-static struct ts_mutex analysis_lock = TS_MUTEX_INITIALIZER;
-static struct analysis_worker analysis_worker_state;
-static struct analysis_runtime analysis_runtime_state;
-static unsigned int analysis_reported_errors;
-static int analysis_runtime_prepare(void);
 
 /* Functions that run with state_lock held. */
 static void packet_begin(int) REQUIRES(state_lock);
 
 static atomic_int workers_stop;
+
+/* The analysis worker and the snapshot it publishes for the live view. */
+static int analysis_monotonic(struct timespec *);
+static time_t wall_clock(void);
+static struct analysis_bridge analysis_state = {
+	.accounting = &accounting, .polls = &polls, .asn = &asn_table,
+	.capture_start_ns = &capture_start_ns, .workers_stop = &workers_stop,
+	.diagnostics = &diagnostic_events, .monotonic = analysis_monotonic, .wall = wall_clock,
+	.analysis_lock = TS_MUTEX_INITIALIZER,
+	.analysis_publication = ANALYSIS_BRIDGE_PUBLICATION(analysis_state)
+};
 /* Coordinator shorthands for the session's database state (white-box tests
  * use them too); defined after the session itself. */
 #define database_state history_session.database_state
@@ -257,27 +250,9 @@ static atomic_int workers_stop;
 #define db_stop_requested db_writer_queue.stop_requested
 #define db_queue_bytes db_writer_queue.queued_bytes
 #define db_active_bytes db_writer_queue.active_bytes
-static struct analysis_result *published_analysis;
-static struct analysis_publication analysis_publication = {
-	&analysis_lock, &published_analysis, 0
-};
 
-static struct analysis_result *
-analysis_result_acquire(void)
-{
-	return analysis_snapshot_acquire(&analysis_publication);
-}
 
-static void
-analysis_result_release(struct analysis_result *result)
-{
-	analysis_snapshot_release(result);
-}
-static time_t analysis_last_completed;
-static double analysis_last_ms;
-static double analysis_highwater_ms, analysis_age_highwater;
-static int analysis_updating;
-static uint64_t capture_batch_ms;
+static double analysis_age_highwater;
 
 
 
@@ -357,6 +332,13 @@ capture_signals_setup(void)
 	sigaction(SIGPIPE, &action, NULL);
 }
 
+/* The analysis clock stays here so white-box tests can fake it. */
+static int
+analysis_monotonic(struct timespec *value)
+{
+	return clock_gettime(CLOCK_MONOTONIC, value);
+}
+
 static time_t
 wall_clock(void)
 {
@@ -411,105 +393,18 @@ db_shutdown(unsigned int timeout_ms)
 
 
 
-static int asn_load(void);
 
-static void
-asn_clear(void)
-{
-	asn_table_clear(&asn_table);
-}
 
-static int
-asn_load_path(const char *path, int report)
-{
-	FILE *f = fopen(path, "r");
-	int rc;
-	if (f == NULL) {
-		fprintf(stderr, "ntpgeo: unable to open ASN database %s: %s\n", path, strerror(errno));
-		return -1;
-	}
-	rc = asn_table_parse(&asn_table, f);
-	fclose(f);
-	asn_malformed_rows = asn_table.malformed;
-	asn_unrouted_rows = asn_table.unrouted;
-	if (rc == ASN_TABLE_NO_MEMORY) {
-		fprintf(stderr, "ntpgeo: unable to allocate ASN database\n");
-		return -1;
-	}
-	if (rc == ASN_TABLE_EMPTY) {
-		fprintf(stderr,
-		    "ntpgeo: ASN database %s contains no valid ranges "
-		    "(empty or malformed-only)\n", path);
-		return -1;
-	}
-	if (report)
-		fprintf(stderr, "ntpgeo: loaded ASN database %s ranges=%llu unrouted=%llu malformed=%llu\n",
-		    path, (unsigned long long)asn_table.count,
-		    (unsigned long long)asn_table.unrouted,
-		    (unsigned long long)asn_table.malformed);
-	return 0;
-}
 
-/* Refresh the default ASN database. The download and gzip decompression run
- * in an unprivileged child (asn_fetch.c); this side only writes the
- * decompressed text to a temporary file, validates it with the same parser
- * used at load time, and renames it into place. */
+
+
+/* The default ASN table refreshes itself daily; explicit paths never do. */
 static int
 asn_provision(void)
 {
-	struct stat st;
-	struct asn_fetch_limits limits = {ASN_MAX_DOWNLOAD, ASN_MAX_OUTPUT, 15, 120};
-	char dir[PATH_MAX], tmppath[PATH_MAX], lockpath[PATH_MAX];
-	char *slash;
-	int lockfd = -1, out = -1, pipefd = -1, rc = -1, child_status;
-	pid_t pid = -1;
-	unsigned char buf[32768];
-
-	if (strcmp(options.asn_mode, "off") == 0 ||
-	    strcmp(options.asn_mode, DEFAULT_ASN_MODE) != 0)
+	if (strcmp(options.asn_mode, "off") == 0 || strcmp(options.asn_mode, DEFAULT_ASN_MODE) != 0)
 		return 0;
-	if (!options.asn_force_update && stat(options.asn_mode, &st) == 0 &&
-	    st.st_mtime > time(NULL) - ASN_REFRESH_SECONDS)
-		return 0;
-	if (strlcpy(dir, options.asn_mode, sizeof(dir)) >= sizeof(dir)) return -1;
-	slash = strrchr(dir, '/');
-	if (slash == NULL) strlcpy(dir, ".", sizeof(dir));
-	else if (slash == dir) slash[1] = '\0';
-	else *slash = '\0';
-	if (snprintf(lockpath, sizeof(lockpath), "%s/.ip2asn.lock", dir) >= (int)sizeof(lockpath) ||
-	    snprintf(tmppath, sizeof(tmppath), "%s/.ip2asn.%ld.tsv", dir, (long)getpid()) >= (int)sizeof(tmppath))
-		return -1;
-	lockfd = open(lockpath, O_CREAT | O_RDWR, 0600);
-	if (lockfd == -1 || flock(lockfd, LOCK_EX) == -1) goto done;
-	if (!options.asn_force_update && stat(options.asn_mode, &st) == 0 &&
-	    st.st_mtime > time(NULL) - ASN_REFRESH_SECONDS) { rc = 0; goto done; }
-	out = open(tmppath, O_CREAT | O_TRUNC | O_WRONLY, 0644);
-	if (out == -1) goto done;
-	if (asn_fetch_spawn(options.asn_url, &limits, &pid, &pipefd) == -1) goto done;
-	for (;;) {
-		ssize_t n = read(pipefd, buf, sizeof(buf));
-		if (n == -1 && errno == EINTR) continue;
-		if (n < 0) goto done;
-		if (n == 0) break;
-		if (write(out, buf, (size_t)n) != n) goto done;
-	}
-	child_status = capture_child_reap(pid, 5000);
-	pid = -1;
-	if (child_status != 0) goto done;
-	if (close(out) == -1) { out = -1; goto done; }
-	out = -1;
-	/* Reuse the production parser to reject malformed downloads before commit. */
-	if (asn_load_path(tmppath, 0) == -1) { asn_clear(); goto done; }
-	asn_clear();
-	if (rename(tmppath, options.asn_mode) == -1) goto done;
-	rc = 0;
-done:
-	if (pipefd != -1) close(pipefd);
-	if (pid != -1) (void)capture_child_reap(pid, 5000);
-	if (out != -1) close(out);
-	if (rc != 0) { unlink(tmppath); fprintf(stderr, "ntpgeo: ASN update failed; using existing database if available\n"); }
-	if (lockfd != -1) { flock(lockfd, LOCK_UN); close(lockfd); }
-	return rc;
+	return asn_source_refresh(&asn_table, options.asn_mode, options.asn_url, options.asn_force_update);
 }
 
 static int
@@ -517,7 +412,7 @@ asn_load(void)
 {
 	if (strcmp(options.asn_mode, "off") == 0)
 		return 0;
-	return asn_load_path(options.asn_mode, 1);
+	return asn_source_load(&asn_table, options.asn_mode, 1);
 }
 
 static const struct asn_range *
@@ -570,7 +465,7 @@ static int
 accounting_tracking_hook(void *context)
 {
 	(void)context;
-	return capture_io_is_open(&capture_io);
+	return capture_io_is_open(&capture_state.io);
 }
 
 static time_t
@@ -637,17 +532,6 @@ live_source_dispose(void)
 
 
 
-/* Shared per-packet bookkeeping around the outcome; delivered and captured
- * are wall-clock seconds (delivered <= 0 when unknown). */
-static int
-packet_lag(double delivered, double captured)
-{
-	if (delivered <= 0.0) return 0;
-	capture_lag_ms = capture_delivery_lag_ms(delivered, captured);
-	if (capture_lag_ms > capture_max_lag_ms)
-		capture_max_lag_ms = capture_lag_ms;
-	return capture_lag_ms > POLL_LATE_SECONDS * 1000.0;
-}
 
 static void
 packet_begin(int short_capture)
@@ -660,14 +544,14 @@ packet_begin(int short_capture)
 
 
 /* Production path: one record from the capture process, already validated
- * by capture_channel. */
+ * by capture_state.channel. */
 static void
 packet_record(void *context, const struct capture_record *record)
 {
 	struct packet_parse r;
 	(void)context;
 	capture_record_to_parse(record, &r);
-	int late = packet_lag(record->delivered_usec > 0 ? (double)record->delivered_usec / 1000000.0 : 0.0,
+	int late = capture_session_lag(&capture_state, record->delivered_usec > 0 ? (double)record->delivered_usec / 1000000.0 : 0.0,
 	    (double)record->ts_sec + (double)record->ts_usec / 1000000.0);
 	owned_lock_acquire(&state_lock);
 	polls.packet_poll_late = late;
@@ -688,239 +572,54 @@ capture_open(void)
 		.buffer_size = options.bpf_buffer_size,
 		.buffer_option_seen = options.bpf_buffer_set
 	};
-	return capture_io_open(&capture_io, &config);
+	return capture_io_open(&capture_state.io, &config);
 }
 
-static void
-capture_report_section(const char *label, const struct shutdown_report_row *rows, size_t count)
-{
-	fprintf(stderr, "  %s\n", label);
-	(void)shutdown_report_table(stderr, rows, count,
-	    options.output_mode == OUTPUT_PLAIN || ui_context.monochrome ? SHUTDOWN_STYLE_PLAIN : capture_report_style);
-}
+
+
+
+
+
+
+
+
 
 static void
 capture_stats(const char *reason)
 {
-	struct pcap_stat ps;
-	uint32_t interval_drop = 0;
-
-	struct packet_counters counts;
-	uint64_t accounted, failed, minute;
-
-	if (!capture_io_is_open(&capture_io))
-		return;
-	fprintf(stderr, "\nntpgeo: %s report\n", reason);
+	struct capture_report_counts report = {.requested_buffer = options.bpf_buffer_size};
 	owned_lock_acquire(&state_lock);
-	counts = accounting.packet_counts;
-	accounted = accounting.packets_accounted;
-	failed = accounting.packets_accounting_failed;
-	minute = accounting.mem_minute;
+	report.counts = accounting.packet_counts;
+	report.accounted = accounting.packets_accounted;
+	report.failed = accounting.packets_accounting_failed;
+	report.minute = accounting.mem_minute;
 	owned_lock_release(&state_lock);
-	struct shutdown_report_row admission[] = {
-		shutdown_count("Seen", counts.seen, "Packets received by the parser"),
-		shutdown_count("UDP123", counts.recognized, "Packets addressed to NTP port 123"),
-		shutdown_count("Ignored", counts.ignored, "Valid packets not used for NTP accounting"),
-		shutdown_count("Rejected", counts.rejected, "Packets rejected during parsing"),
-		shutdown_count("Truncated", counts.truncated, "Packets cut short by capture or protocol limits")
-	};
-	capture_report_section("Capture admission", admission, sizeof(admission) / sizeof(admission[0]));
-	struct shutdown_report_row accounting_rows[] = {
-		shutdown_count("Data", counts.data, "NTP data packets"),
-		shutdown_count("Control", counts.control, "NTP control packets"),
-		shutdown_count("Private", counts.private_msgs, "NTP private packets"),
-		shutdown_count("Invalid", counts.invalid, "Structurally invalid packets"),
-		shutdown_count("Accounted", accounted, "Packets included in totals"),
-		shutdown_count("Failures", failed, "Packets that could not be accounted")
-	};
-	capture_report_section("Accounting", accounting_rows, sizeof(accounting_rows) / sizeof(accounting_rows[0]));
-	struct shutdown_report_row timing[] = {
-		shutdown_count("Dispatches", capture_dispatches, "Capture-loop dispatch count"),
-		shutdown_count("Full batches", capture_full_batches, "Dispatches that filled a batch"),
-		shutdown_milliseconds("Max gap", (double)capture_max_gap_ns / 1000000.0, "Longest capture polling gap"),
-		shutdown_milliseconds("Max dispatch", (double)capture_max_duration_ns / 1000000.0, "Longest packet-processing dispatch"),
-		shutdown_milliseconds("Max lag", capture_max_lag_ms, "Worst capture processing lag")
-	};
-	capture_report_section("Capture timing", timing, sizeof(timing) / sizeof(timing[0]));
-	char timeout[32];
-	snprintf(timeout, sizeof(timeout), "%d ms", capture_io_wait_timeout_ms(&capture_io));
-	struct shutdown_report_row buffer[] = {
-		shutdown_count("Requested", options.bpf_buffer_size, "Requested kernel capture buffer bytes"),
-		shutdown_count("Effective", capture_io_effective_buffer(&capture_io), "Buffer bytes actually provided by kernel"),
-		shutdown_text("Wait timeout", timeout, "Poll wait timeout")
-	};
-	capture_report_section("Capture buffer", buffer, sizeof(buffer) / sizeof(buffer[0]));
-	if (capture_io_stats(&capture_io, &ps) != 0)
-		return;
-	if (stats_last_bpf_time != 0 && ps.ps_drop >= stats_last_bpf_drop)
-		interval_drop = ps.ps_drop - stats_last_bpf_drop;
-	stats_last_bpf_drop = ps.ps_drop;
-	stats_last_bpf_time = time(NULL);
-	struct shutdown_report_row kernel[] = {
-		shutdown_count("Received", ps.ps_recv, "Packets reported by the capture driver"),
-		shutdown_count("Dropped", ps.ps_drop, "Packets dropped by the capture driver"),
-		shutdown_count("New drops", interval_drop, "Drops since the previous report")
-	};
-	capture_report_section("Kernel packet capture", kernel, sizeof(kernel) / sizeof(kernel[0]));
-	struct shutdown_report_row totals[] = {
-		shutdown_count("UDP123", counts.recognized, "Parsed NTP packets"),
-		shutdown_count("Accounted", accounted, "Packets included in data totals"),
-		shutdown_count("Current minute", minute, "Current UTC minute index")
-	};
-	capture_report_section("Packet totals", totals, sizeof(totals) / sizeof(totals[0]));
+	capture_session_report(&capture_state, reason, &report,
+	    options.output_mode == OUTPUT_PLAIN || ui_context.monochrome ? SHUTDOWN_STYLE_PLAIN : capture_report_style);
 }
 
+/* Kernel drops open a gap: intervals across it are not polling evidence. */
 static void
 poll_capture_check(uint64_t now)
 {
-	struct pcap_stat ps;
-	if (now - poll_last_capture_check < 1000000000ULL) return;
-	poll_last_capture_check = now;
-	if (!capture_io_is_open(&capture_io) || capture_io_stats(&capture_io, &ps) != 0) return;
-	if (ps.ps_drop != poll_last_drop || ps.ps_ifdrop != poll_last_ifdrop) {
+	if (capture_session_drops_changed(&capture_state, now)) {
 		owned_lock_acquire(&state_lock);
 		polls.live_polling.gap_epoch++;
 		owned_lock_release(&state_lock);
 	}
-	poll_last_drop = ps.ps_drop;
-	poll_last_ifdrop = ps.ps_ifdrop;
-}
-
-/* Fork the capture process for the open capture and wait for its HELLO.
- * Afterwards this process holds no capture descriptor. */
-static int
-capture_separate(void)
-{
-	struct pollfd pfd;
-	pid_t pid;
-	int fd;
-	if (capture_child_spawn(&capture_io, options.capture_file[0] != '\0', &pid, &fd) == -1)
-		return -1;
-	capture_child_pid = pid;
-	capture_channel_init(&capture_channel, fd);
-	capture_io_release_handle(&capture_io);
-	pfd = (struct pollfd){fd, POLLIN, 0};
-	while (!capture_channel.hello_received) {
-		int r = poll(&pfd, 1, 5000);
-		if (r == -1 && errno == EINTR) continue;
-		if (r <= 0) {
-			fprintf(stderr, "ntpgeo: capture process did not start\n");
-			return -1;
-		}
-		if (capture_channel_dispatch(&capture_channel, packet_record, NULL) < 0) {
-			fprintf(stderr, "ntpgeo: %s\n", capture_channel.error);
-			return -1;
-		}
-	}
-	capture_io_attach_remote(&capture_io, fd, capture_channel.hello.dlt,
-	    capture_channel.hello.wait_timeout_ms, capture_channel.hello.effective_buffer,
-	    (int)capture_channel.hello.filter_installed);
-	return 0;
-}
-
-static void
-capture_sync_stats(void)
-{
-	struct pcap_stat ps = {0};
-	ps.ps_recv = capture_channel.stats.received;
-	ps.ps_drop = capture_channel.stats.dropped;
-	ps.ps_ifdrop = capture_channel.stats.interface_dropped;
-	capture_io_set_remote_stats(&capture_io, &ps, capture_channel.stats.valid != 0);
-}
-
-static void
-capture_ignore_record(void *context, const struct capture_record *record)
-{
-	(void)context; (void)record;
-}
-
-/* Ask the capture process for current BPF counters before reporting them. */
-static void
-capture_final_stats(void)
-{
-	struct pollfd pfd = {capture_channel.fd, POLLIN, 0};
-	unsigned int seen = capture_channel.stats_messages;
-	if (capture_channel.fd < 0 || !capture_channel.hello_received ||
-	    capture_channel_request_stats(&capture_channel) == -1) return;
-	for (int i = 0; i < 30 && capture_channel.stats_messages == seen; i++) {
-		if (poll(&pfd, 1, 10) <= 0) continue;
-		if (capture_channel_dispatch(&capture_channel, capture_ignore_record, NULL) < 0) break;
-	}
-	capture_sync_stats();
-}
-
-static void
-capture_end_child(void)
-{
-	int status;
-	capture_channel_close(&capture_channel);
-	if (capture_child_pid <= 0) return;
-	/* Closing the channel is the shutdown signal; no kill(2) is needed. */
-	status = capture_child_reap(capture_child_pid, 2000);
-	if (status == -2)
-		fprintf(stderr, "ntpgeo: warning: capture process %ld did not exit\n", (long)capture_child_pid);
-	else if (status != 0)
-		fprintf(stderr, "ntpgeo: capture process exited with status %d\n", status);
-	capture_child_pid = -1;
-}
-
-/* Once the capture process holds BPF, nothing here needs root: become the
- * owner of the database directory. A root-owned database keeps root, with a
- * warning, so existing installations keep working unchanged. */
-static int
-drop_main_privileges(void)
-{
-	char dir[PATH_MAX], path[PATH_MAX + 8];
-	static const char *const suffixes[] = {"", "-wal", "-shm"};
-	struct stat directory, file;
-	char *slash;
-	struct passwd *owner;
-	gid_t gid;
-	if (geteuid() != 0) return 0;
-	if (strlcpy(dir, options.db_path, sizeof(dir)) >= sizeof(dir)) return -1;
-	slash = strrchr(dir, '/');
-	if (slash != NULL && slash != dir) *slash = '\0';
-	else if (slash == dir) dir[1] = '\0';
-	else strlcpy(dir, ".", sizeof(dir));
-	if (stat(dir, &directory) == -1) {
-		fprintf(stderr, "ntpgeo: database directory %s: %s\n", dir, strerror(errno));
-		return -1;
-	}
-	if (directory.st_uid == 0) {
-		fprintf(stderr, "ntpgeo: warning: database directory %s is owned by root; the main process keeps root privileges (chown it to an unprivileged user to drop them)\n", dir);
-		return 0;
-	}
-	for (size_t i = 0; i < sizeof(suffixes) / sizeof(suffixes[0]); i++) {
-		(void)snprintf(path, sizeof(path), "%s%s", options.db_path, suffixes[i]);
-		if (stat(path, &file) == 0 && file.st_uid != directory.st_uid) {
-			fprintf(stderr, "ntpgeo: warning: %s is not owned by the database directory owner; the main process keeps root privileges\n", path);
-			return 0;
-		}
-	}
-	/* The owner's primary group, not the directory's (often wheel in /tmp). */
-	owner = getpwuid(directory.st_uid);
-	gid = owner != NULL ? owner->pw_gid : directory.st_gid;
-	if (setgroups(1, &gid) == -1 || setresgid(gid, gid, gid) == -1 ||
-	    setresuid(directory.st_uid, directory.st_uid, directory.st_uid) == -1) {
-		fprintf(stderr, "ntpgeo: cannot drop privileges: %s\n", strerror(errno));
-		return -1;
-	}
-	fprintf(stderr, "ntpgeo: main process dropped privileges to uid=%u gid=%u (database directory owner)\n",
-	    (unsigned int)directory.st_uid, (unsigned int)gid);
-	return 0;
 }
 
 static void
 capture_close(void)
 {
 	/* Workers have joined; manual fixture iterations also own reusable scratch. */
-	analysis_runtime_destroy(&analysis_runtime_state);
-	if (capture_io_is_open(&capture_io)) {
-		capture_final_stats();
+	analysis_runtime_destroy(&analysis_state.analysis_runtime_state);
+	if (capture_io_is_open(&capture_state.io)) {
+		capture_session_final_stats(&capture_state);
 		capture_stats("shutdown");
-		capture_io_close(&capture_io);
+		capture_io_close(&capture_state.io);
 	}
-	capture_end_child();
+	capture_session_end_child(&capture_state);
 	live_source_dispose();
 	owned_lock_acquire(&state_lock);
 	accounting_reset(&accounting);
@@ -928,16 +627,16 @@ capture_close(void)
 	owned_lock_acquire(&state_lock);
 	poll_scheduler_reset(&polls);
 	owned_lock_release(&state_lock);
-	poll_last_drop = poll_last_ifdrop = 0;
-	poll_last_capture_check = 0;
+	capture_state.poll_last_drop = capture_state.poll_last_ifdrop = 0;
+	capture_state.poll_last_capture_check = 0;
 	free(ui_context.sort_cache);
 	ui_context.sort_cache = NULL;
 	ui_context.sort_cache_capacity = 0;
 	ui_context.sort_cache_count = 0;
-	ts_mutex_lock(&analysis_lock);
-	analysis_updating = 0;
-	ts_mutex_unlock(&analysis_lock);
-	(void)analysis_snapshot_publish(&analysis_publication, NULL);
+	ts_mutex_lock(&analysis_state.analysis_lock);
+	analysis_state.analysis_updating = 0;
+	ts_mutex_unlock(&analysis_state.analysis_lock);
+	(void)analysis_snapshot_publish(&analysis_state.analysis_publication, NULL);
 	asn_table_clear(&asn_table);
 }
 
@@ -955,9 +654,9 @@ capture_poll_ready(int live)
 		stdin_index = (int)poll_count;
 		pollfds[poll_count++] = (struct pollfd){STDIN_FILENO, POLLIN, 0};
 	}
-	if (capture_io_fd(&capture_io) != -1) {
+	if (capture_io_fd(&capture_state.io) != -1) {
 		pcap_index = (int)poll_count;
-		pollfds[poll_count++] = (struct pollfd){capture_io_fd(&capture_io), POLLIN, 0};
+		pollfds[poll_count++] = (struct pollfd){capture_io_fd(&capture_state.io), POLLIN, 0};
 	}
 	/* A partial frame must resume on writability, not the next redraw. */
 	if (live && live_terminal_output_pollfd(&terminal, &pollfds[poll_count])) {
@@ -1028,11 +727,11 @@ finish_capture_state(int capture_failed, unsigned int timeout_ms)
 		owned_lock_release(&state_lock);
 	}
 	int drain_result = db_shutdown(timeout_ms);
-	if (analysis_worker_state.service.initialized) {
-		(void)analysis_worker_stop(&analysis_worker_state);
-		analysis_worker_destroy(&analysis_worker_state);
+	if (analysis_state.analysis_worker_state.service.initialized) {
+		(void)analysis_worker_stop(&analysis_state.analysis_worker_state);
+		analysis_worker_destroy(&analysis_state.analysis_worker_state);
 	}
-	analysis_runtime_destroy(&analysis_runtime_state);
+	analysis_runtime_destroy(&analysis_state.analysis_runtime_state);
 	/* The writer has joined; no worker can change this result after collection. */
 	result.final_flush_submitted = final_flush == 0;
 	struct db_writer_result writer_result = db_writer_queue.result;
@@ -1079,7 +778,7 @@ run_capture(int live)
 		fprintf(stderr, "ntpgeo: opening packet capture\n");
 		if (capture_open() == -1)
 			return 1;
-		if (capture_separate() == -1 || drop_main_privileges() == -1) {
+		if (capture_session_separate(&capture_state, options.capture_file[0] != '\0', packet_record, NULL) == -1 || capture_session_drop_privileges(options.db_path) == -1) {
 			capture_close();
 			return 1;
 		}
@@ -1138,17 +837,17 @@ run_capture(int live)
 			return 1;
 		}
 		db_thread_started = 1;
-		int analysis_start = analysis_runtime_prepare();
+		int analysis_start = analysis_bridge_prepare(&analysis_state);
 		if (analysis_start == 0)
-			analysis_start = analysis_worker_init_loop(&analysis_worker_state,
-			    analysis_runtime_iteration, &analysis_runtime_state, ANALYSIS_INTERVAL);
+			analysis_start = analysis_worker_init_loop(&analysis_state.analysis_worker_state,
+			    analysis_runtime_iteration, &analysis_state.analysis_runtime_state, ANALYSIS_INTERVAL);
 		if (analysis_start == 0)
-			analysis_start = analysis_worker_start(&analysis_worker_state);
+			analysis_start = analysis_worker_start(&analysis_state.analysis_worker_state);
 		if (analysis_start != 0) {
 			fprintf(stderr, "ntpgeo: unable to start analysis worker\n");
-			if (analysis_worker_state.service.initialized)
-				analysis_worker_destroy(&analysis_worker_state);
-			analysis_runtime_destroy(&analysis_runtime_state);
+			if (analysis_state.analysis_worker_state.service.initialized)
+				analysis_worker_destroy(&analysis_state.analysis_worker_state);
+			analysis_runtime_destroy(&analysis_state.analysis_runtime_state);
 			(void)db_shutdown(DB_DRAIN_TIMEOUT_MS);
 			live_terminal_restore(&terminal); capture_close(); geoip_close(&geoip); db_close();
 			return 1;
@@ -1160,7 +859,7 @@ run_capture(int live)
 		capture_start_ns = monotonic_ns();
 		session_flush_begin(&history_session, realtime_us(), capture_start_ns);
 		owned_lock_release(&state_lock);
-		if (capture_child_start(capture_channel.fd) == -1) {
+		if (capture_child_start(capture_state.channel.fd) == -1) {
 			fprintf(stderr, "ntpgeo: cannot start capture process\n");
 			fatal = 1;
 			stop_requested = 1;
@@ -1181,17 +880,17 @@ run_capture(int live)
 			capture_schedule_begin(&capture_schedule, mono_now);
 			do {
 				batch_start = monotonic_ns();
-				if (capture_last_dispatch_ns != 0 &&
-				    batch_start - capture_last_dispatch_ns > capture_max_gap_ns)
-					capture_max_gap_ns = batch_start - capture_last_dispatch_ns;
-				capture_last_dispatch_ns = batch_start;
-				if (capture_max_gap_ns > 1000000000ULL) {
+				if (capture_state.last_dispatch_ns != 0 &&
+				    batch_start - capture_state.last_dispatch_ns > capture_state.max_gap_ns)
+					capture_state.max_gap_ns = batch_start - capture_state.last_dispatch_ns;
+				capture_state.last_dispatch_ns = batch_start;
+				if (capture_state.max_gap_ns > 1000000000ULL) {
 					owned_lock_acquire(&state_lock);
 					history_session.session_history.errors |= 64;
 					owned_lock_release(&state_lock);
 				}
-				rc = capture_channel_dispatch(&capture_channel, packet_record, NULL);
-				capture_sync_stats();
+				rc = capture_channel_dispatch(&capture_state.channel, packet_record, NULL);
+				capture_session_sync_stats(&capture_state);
 				if (rc == CAPTURE_CHANNEL_END) {
 					/* A capture file was read to the end: shut down normally. */
 					fprintf(stderr, "ntpgeo: capture file complete\n");
@@ -1199,16 +898,16 @@ run_capture(int live)
 					break;
 				}
 				batch_end = monotonic_ns();
-				capture_batch_ms = (batch_end - batch_start) / 1000000ULL;
-				if (batch_end - batch_start > capture_max_duration_ns)
-					capture_max_duration_ns = batch_end - batch_start;
-				capture_dispatches++;
+				capture_state.batch_ms = (batch_end - batch_start) / 1000000ULL;
+				if (batch_end - batch_start > capture_state.max_duration_ns)
+					capture_state.max_duration_ns = batch_end - batch_start;
+				capture_state.dispatches++;
 				batches++;
 				if (rc == CAPTURE_BATCH)
-					capture_full_batches++;
+					capture_state.full_batches++;
 				capture_schedule_result(&capture_schedule, rc);
 				if (rc < 0) {
-					fprintf(stderr, "ntpgeo: %s\n", capture_channel.error);
+					fprintf(stderr, "ntpgeo: %s\n", capture_state.channel.error);
 					owned_lock_acquire(&state_lock);
 					polls.live_polling.gap_epoch++;
 					owned_lock_release(&state_lock);
@@ -1299,147 +998,12 @@ run_capture(int live)
 
 
 
-static int
-analysis_stopped_adapter(void *context)
-{
-	(void)context;
-	return atomic_load(&workers_stop) ||
-	    (analysis_worker_state.service.initialized &&
-	    atomic_load(&analysis_worker_state.service.stop_requested));
-}
 
-static int
-analysis_poll_adapter(void *context, void *scratch, size_t size)
-{
-	(void)context;
-	if (size != POLL_WORK_BATCH * sizeof(struct poll_work)) return -1;
-	poll_scheduler_analyze(&polls, &accounting, scratch);
-	return 0;
-}
 
-static int
-analysis_capacity_adapter(void *context, size_t *source_count, size_t *asn_count)
-{
-	(void)context;
-	owned_lock_acquire(&state_lock);
-	*source_count = accounting.live_top_heap_count;
-	*asn_count = accounting.live_asn_count;
-	owned_lock_release(&state_lock);
-	return 0;
-}
 
-/* Keep both clocks in this translation unit for white-box fake-clock hooks. */
-static int
-analysis_clock_adapter(void *context, enum analysis_clock clock, struct timespec *value)
-{
-	(void)context;
-	if (clock == ANALYSIS_MONOTONIC) return clock_gettime(CLOCK_MONOTONIC, value);
-	value->tv_sec = time(NULL);
-	value->tv_nsec = 0;
-	return value->tv_sec == (time_t)-1 ? -1 : 0;
-}
 
-static int
-analysis_copy_adapter(void *context, struct analysis_result *r,
-    struct obs_observation *observation, size_t source_buffer_capacity, size_t asn_capacity)
-{
-	struct timespec asof;
-	(void)context;
-	owned_lock_acquire(&state_lock);
-	if (accounting.live_top_heap_count > source_buffer_capacity || accounting.live_asn_count > asn_capacity) {
-		owned_lock_release(&state_lock);
-		return ANALYSIS_COPY_RETRY;
-	}
-	if (analysis_clock_adapter(NULL, ANALYSIS_MONOTONIC, &asof) != 0) {
-		owned_lock_release(&state_lock);
-		return ANALYSIS_COPY_CLOCK_ERROR;
-	}
-	r->asof_ns = (uint64_t)asof.tv_sec * 1000000000ULL + (uint64_t)asof.tv_nsec;
-	r->start_ns = capture_start_ns;
-	r->mode3_requests = accounting.packet_counts.requests;
-	memcpy(observation, &accounting.live_observation, sizeof(*observation));
-	memcpy(r->countries, accounting.live_mem, sizeof(r->countries));
-	memcpy(r->country_stats, accounting.live_country_stats, sizeof(r->country_stats));
-	accounting_phase4_copy(&accounting, &r->phase4);
-	r->requests = accounting.packets_accounted;
-	r->source_total = accounting.live_source_store.count;
-	r->live_v4 = accounting.packets_ipv4;
-	r->live_v6 = accounting.packets_ipv6;
-	r->live_unknown = accounting.live_unknown;
-	r->source_tracking_alloc_failures = accounting.source_tracking_alloc_failures;
-	r->source_limit_rejections = accounting.source_capacity.limit_rejections;
-	r->asn_unknown = accounting.asn_unknown;
-	r->asn_tracking_alloc_failures = accounting.asn_tracking_alloc_failures;
-	r->asn_malformed_rows = asn_malformed_rows;
-	r->asn_unrouted_rows = asn_unrouted_rows;
-	memcpy(r->request_buckets, accounting.live_request_buckets, sizeof(r->request_buckets));
-	memcpy(r->bucket_requests, accounting.live_bucket_requests, sizeof(r->bucket_requests));
-	memcpy(r->bucket_packets, accounting.live_bucket_packets, sizeof(r->bucket_packets));
-	memcpy(r->lifetime, accounting.live_lifetime, sizeof(r->lifetime));
-	r->intervals = polls.live_interval_count;
-	r->interval_sum = polls.live_interval_sum;
-	memcpy(r->hist, polls.live_interval_hist, sizeof(r->hist));
-	r->polling = polls.live_polling;
-	r->polling.observed_asof_ns = r->asof_ns;
-	r->source_count = r->sources == NULL ? 0 : accounting.live_top_heap_count;
-	for (size_t i = 0; i < r->source_count; i++) r->sources[i] = *accounting.live_top_heap[i];
-	r->asn_total = accounting.live_asn_count;
-	r->asn_count = r->asns == NULL ? 0 : accounting.live_asn_count;
-	for (size_t i = 0; i < r->asn_count; i++) {
-		r->asns[i] = accounting.live_asns[i];
-		r->asns[i].active5 = obs_bin_sum(accounting.live_asns[i].activity, OBS_ASN_SLOTS,
-		    r->asof_ns / 1000000000ULL, 300);
-		r->asns[i].activity = NULL;
-	}
-	owned_lock_release(&state_lock);
-	return ANALYSIS_COPY_OK;
-}
 
-static void
-analysis_status_adapter(void *context, const struct analysis_status *status)
-{
-	unsigned int errors = 0;
-	(void)context;
-	ts_mutex_lock(&analysis_lock);
-	analysis_updating = status->updating;
-	if (status->phase == ANALYSIS_PUBLISHED) {
-		analysis_last_completed = status->completed_at;
-		analysis_last_ms = status->duration_ms;
-		if (status->duration_ms > analysis_highwater_ms) analysis_highwater_ms = status->duration_ms;
-	} else if (status->phase == ANALYSIS_FAILED) {
-		errors = status->errors & ~analysis_reported_errors;
-		analysis_reported_errors |= errors;
-	}
-	ts_mutex_unlock(&analysis_lock);
-	if (errors & ANALYSIS_ERROR_SCRATCH)
-		diagnostic_emit(&diagnostic_events, "ntpgeo: analysis scratch allocation failed; polling inference unavailable");
-	else if (errors & ANALYSIS_ERROR_RESULT)
-		diagnostic_emit(&diagnostic_events, "ntpgeo: analysis result allocation failed; analysis worker stopped");
-	else if (errors & ANALYSIS_ERROR_CLOCK)
-		diagnostic_emit(&diagnostic_events, "ntpgeo: analysis clock failed; analysis worker stopped");
-	else if (errors != 0)
-		diagnostic_emit(&diagnostic_events, "ntpgeo: analysis runtime failed; analysis worker stopped (errors=0x%x)", errors);
-}
 
-static int
-analysis_runtime_prepare(void)
-{
-	if (analysis_runtime_state.initialized) return 0;
-	const struct analysis_runtime_config config = {
-		.polling_scratch_size = POLL_WORK_BATCH * sizeof(struct poll_work),
-		.source_prefix_capacity = ANALYSIS_SOURCE_PREFIX_CAPACITY
-	};
-	const struct analysis_runtime_hooks hooks = {
-		.stopped = analysis_stopped_adapter,
-		.polling_service = analysis_poll_adapter,
-		.probe_capacity = analysis_capacity_adapter,
-		.copy_input = analysis_copy_adapter,
-		.time = analysis_clock_adapter,
-		.status = analysis_status_adapter
-	};
-	analysis_reported_errors = 0;
-	return analysis_runtime_init(&analysis_runtime_state, &config, &hooks, &analysis_publication);
-}
 
 
 
@@ -1477,8 +1041,8 @@ collect_ui_health(struct ui_health_view *result)
 	uint64_t accounted, accounting_failed, ipv6_data, asn_unknown, asn_failures;
 	owned_lock_stats(&state_lock, &lock_stats);
 	time_t now = time(NULL);
-	time_t analysis_age = analysis_last_completed && now >= analysis_last_completed ?
-	    now - analysis_last_completed : 0;
+	time_t analysis_age = analysis_state.analysis_last_completed && now >= analysis_state.analysis_last_completed ?
+	    now - analysis_state.analysis_last_completed : 0;
 	ts_mutex_lock(&db_queue_lock);
 	backlog = db_queue_count;
 	flush_ms = history_session.db_last_flush_ms;
@@ -1510,7 +1074,7 @@ collect_ui_health(struct ui_health_view *result)
 	owned_lock_release(&state_lock);
 	valid = counts.data + counts.control + counts.private_msgs;
 	accounting_discrepancies(&accounting, gaps);
-	int bpf_available = capture_io_is_open(&capture_io) && capture_io_stats(&capture_io, &ps) == 0;
+	int bpf_available = capture_io_is_open(&capture_state.io) && capture_io_stats(&capture_state.io, &ps) == 0;
 	int degraded = accounting_failed != 0 || dropped != 0 ||
 	    commits_failed != 0 || !source_tracking_complete(source_failures, source_rejections) ||
 	    asn_failures != 0;
@@ -1519,13 +1083,13 @@ collect_ui_health(struct ui_health_view *result)
 	if (bpf_available && ps.ps_drop != 0) degraded = 1;
 	struct ui_health_view view = {
 		.health = degraded ? "LOSS/FAILURE" :
-		    bpf_available && analysis_last_completed ? "OK" : "WAITING/UNKNOWN",
-		.ipv6 = capture_io_datalink(&capture_io) == DLT_PPP_ETHER || capture_io_datalink(&capture_io) == DLT_PPP || capture_io_datalink(&capture_io) == DLT_LOOP ||
-		    capture_io_datalink(&capture_io) == DLT_EN10MB ? "enabled" : "unavailable",
-		.filter = capture_io_filter_installed(&capture_io) ? "udp dst 123" : "not installed",
-		.wait_mode = capture_io_fd(&capture_io) == -1 ? "timer" : "poll+timer",
-		.bpf_available = bpf_available, .analysis_available = analysis_last_completed != 0,
-		.dlt = capture_io_datalink(&capture_io), .wait_ms = capture_io_wait_timeout_ms(&capture_io), .uptime = uptime,
+		    bpf_available && analysis_state.analysis_last_completed ? "OK" : "WAITING/UNKNOWN",
+		.ipv6 = capture_io_datalink(&capture_state.io) == DLT_PPP_ETHER || capture_io_datalink(&capture_state.io) == DLT_PPP || capture_io_datalink(&capture_state.io) == DLT_LOOP ||
+		    capture_io_datalink(&capture_state.io) == DLT_EN10MB ? "enabled" : "unavailable",
+		.filter = capture_io_filter_installed(&capture_state.io) ? "udp dst 123" : "not installed",
+		.wait_mode = capture_io_fd(&capture_state.io) == -1 ? "timer" : "poll+timer",
+		.bpf_available = bpf_available, .analysis_available = analysis_state.analysis_last_completed != 0,
+		.dlt = capture_io_datalink(&capture_state.io), .wait_ms = capture_io_wait_timeout_ms(&capture_state.io), .uptime = uptime,
 		.retained_sources = retained_sources, .seen = counts.seen, .recognized = counts.recognized,
 		.valid = valid, .data = counts.data, .control = counts.control, .private_packets = counts.private_msgs,
 		.invalid = counts.invalid, .truncated = counts.truncated, .requests = counts.requests,
@@ -1537,20 +1101,20 @@ collect_ui_health(struct ui_health_view *result)
 		.commits_ok = commits_ok, .commits_failed = commits_failed,
 		.source_failures = source_failures, .source_limit = source_limit,
 		.source_rejections = source_rejections, .asn_unknown = asn_unknown,
-		.asn_failures = asn_failures, .asn_malformed = asn_malformed_rows, .asn_unrouted = asn_unrouted_rows,
+		.asn_failures = asn_failures, .asn_malformed = asn_table.malformed, .asn_unrouted = asn_table.unrouted,
 		.bpf_recv = bpf_available ? ps.ps_recv : 0, .bpf_drop = bpf_available ? ps.ps_drop : 0,
-		.bpf_delta = bpf_available && ps.ps_drop >= stats_last_bpf_drop ? ps.ps_drop - stats_last_bpf_drop : 0,
+		.bpf_delta = bpf_available && ps.ps_drop >= capture_state.stats_last_bpf_drop ? ps.ps_drop - capture_state.stats_last_bpf_drop : 0,
 		.blocks = source_blocks, .index_bytes = index_bytes, .retired_bytes = retired_bytes,
 		.growth_backlog = growth_backlog, .growth_units = growth_units, .callback_units = callback_units,
 		.growth_last_ns = growth_last, .growth_max_ns = growth_max, .release_last_ns = release_last, .release_max_ns = release_max,
 		.index_failures = index_failures, .release_failures = release_failures,
 		.lock_acquisitions = lock_stats.acquisitions, .lock_contended = lock_stats.contended,
 		.lock_wait_max_ns = lock_stats.wait_max_ns, .lock_hold_max_ns = lock_stats.hold_max_ns,
-		.dispatches = capture_dispatches, .full_batches = capture_full_batches, .gap_max_ns = capture_max_gap_ns,
-		.batch_ms = capture_batch_ms, .duration_max_ns = capture_max_duration_ns,
-		.buffer_req = options.bpf_buffer_size, .buffer_eff = capture_io_effective_buffer(&capture_io),
-		.lag_ms = capture_lag_ms, .lag_peak_ms = capture_max_lag_ms,
-		.analysis_ms = analysis_last_ms, .analysis_peak_ms = analysis_highwater_ms, .analysis_age = analysis_age,
+		.dispatches = capture_state.dispatches, .full_batches = capture_state.full_batches, .gap_max_ns = capture_state.max_gap_ns,
+		.batch_ms = capture_state.batch_ms, .duration_max_ns = capture_state.max_duration_ns,
+		.buffer_req = options.bpf_buffer_size, .buffer_eff = capture_io_effective_buffer(&capture_state.io),
+		.lag_ms = capture_state.lag_ms, .lag_peak_ms = capture_state.max_lag_ms,
+		.analysis_ms = analysis_state.analysis_last_ms, .analysis_peak_ms = analysis_state.analysis_highwater_ms, .analysis_age = analysis_age,
 		.protocol_reasons = {counts.ntp_version, counts.ntp_mode, counts.ntp_stratum, counts.ntp_short, counts.ntp_format, counts.capture_short},
 		.parser_reasons = {counts.dlt + counts.link, counts.ipv4_header, counts.ipv4_length, counts.ipv4_protocol,
 		    counts.ipv4_udp, counts.ipv6_header, counts.ipv6_extension, counts.ipv6_fragment, counts.ipv6_udp}
@@ -1588,8 +1152,8 @@ live_redraw(void)
 	sample->source_rejections = accounting.source_capacity.limit_rejections;
 	sample->asn_unknown = accounting.asn_unknown;
 	sample->asn_failures = accounting.asn_tracking_alloc_failures;
-	sample->asn_malformed = asn_malformed_rows;
-	sample->asn_unrouted = asn_unrouted_rows;
+	sample->asn_malformed = asn_table.malformed;
+	sample->asn_unrouted = asn_table.unrouted;
 	memcpy(sample->countries, accounting.live_mem, sizeof(sample->countries));
 	memcpy(sample->country_stats, accounting.live_country_stats, sizeof(sample->country_stats));
 	owned_lock_release(&state_lock);
@@ -1604,10 +1168,10 @@ live_redraw(void)
 		collect_ui_health(&health);
 	sample->monotonic_now = monotonic_ns();
 
-	/* Hold an immutable snapshot reference; rendering does not hold analysis_lock. */
-	snapshot = analysis_result_acquire();
+	/* Hold an immutable snapshot reference; rendering does not hold analysis_state.analysis_lock. */
+	snapshot = analysis_bridge_acquire(&analysis_state);
 	live_view_render(&terminal, sample, snapshot, show_health ? &health : NULL);
-	analysis_result_release((struct analysis_result *)snapshot);
+	analysis_bridge_release((struct analysis_result *)snapshot);
 }
 
 

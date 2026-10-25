@@ -33,7 +33,7 @@ polling_test_clock(clockid_t clock, struct timespec *ts)
 int
 polling_test_pcap_stats(pcap_t *handle, struct pcap_stat *stats)
 {
-	assert(handle == capture_io.handle);
+	assert(handle == capture_state.io.handle);
 	memset(stats, 0, sizeof(*stats));
 	stats->ps_drop = test_drops;
 	return 0;
@@ -80,7 +80,7 @@ reset_case(void)
 	accounting.packet_counts.seen = accounting.packet_counts.recognized = accounting.packets_ipv4 = accounting.packets_ipv6 = accounting.packet_counts.data = 0;
 	polls.poll_queue_head = polls.poll_queue_tail = polls.poll_queue_count = 0;
 	polls.poll_scan_cursor = polls.poll_scan_capacity = 0;
-	poll_last_drop = poll_last_ifdrop = test_drops = 0; poll_last_capture_check = 0;
+	capture_state.poll_last_drop = capture_state.poll_last_ifdrop = test_drops = 0; capture_state.poll_last_capture_check = 0;
 	accounting.mem_minute = now_minute(); mono_ns = 1000000000000ULL;
 	capture_start_ns = mono_ns; scenarios++;
 }
@@ -451,9 +451,9 @@ int
 main(int argc, char **argv)
 {
 	strlcpy(options.asn_mode, "off", sizeof(options.asn_mode));
-	capture_io.handle = pcap_open_dead(DLT_EN10MB, 512); assert(capture_io.handle != NULL); capture_io.dlt = DLT_EN10MB; capture_io.stats_override = polling_test_pcap_stats;
+	capture_state.io.handle = pcap_open_dead(DLT_EN10MB, 512); assert(capture_state.io.handle != NULL); capture_state.io.dlt = DLT_EN10MB; capture_state.io.stats_override = polling_test_pcap_stats;
 	if (argc == 2 && strcmp(argv[1], "--model") == 0) {
-		test_models(); reset_case(); pcap_close(capture_io.handle); capture_io.handle = NULL; return 0;
+		test_models(); reset_case(); pcap_close(capture_state.io.handle); capture_state.io.handle = NULL; return 0;
 	}
 	test_bins_and_cohorts(); test_periodic_and_rollover(); test_exclusions_and_modes();
 	test_weights_and_stale_copy(); test_pressure(); test_schema_and_ui();
@@ -463,6 +463,6 @@ main(int argc, char **argv)
 	    (unsigned long long)sizeof(struct poll_summary), (unsigned long long)sizeof(struct analysis_result),
 	    (unsigned long long)sizeof(polls.poll_dirty_queue), (unsigned long long)(POLL_WORK_BATCH * sizeof(struct poll_work)),
 	    (unsigned long long)votes(0), (unsigned long long)polls.live_polling.overflows);
-	reset_case(); pcap_close(capture_io.handle); capture_io.handle = NULL;
+	reset_case(); pcap_close(capture_state.io.handle); capture_state.io.handle = NULL;
 	return 0;
 }

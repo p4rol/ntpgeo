@@ -46,6 +46,16 @@ guard 'session history and the database flush belong to session_flush.c' \
     '^(history_record|history_begin|history_advance|history_discard_current|history_totals_current|enqueue_flush|flush_counters|db_writer_process_adapter|db_writer_ensure_prepared|db_loss_snapshot)\(' ntpgeo.c
 guard 'session_flush.c reaches live state only through its wiring' \
     'options\.|capture_io\b|terminal\.|\baccounting\.|\bpolls\.|history_session' session_flush.c
+guard 'the capture process, its channel and the privilege drop belong to capture_session.c' \
+    '^(capture_separate|capture_sync_stats|capture_final_stats|capture_end_child|drop_main_privileges|packet_lag)\(|capture_child_spawn|setresuid|capture_channel_request_stats' ntpgeo.c
+guard 'capture_session.c works on the capture alone' \
+    'options\.|\baccounting\.|\bpolls\.|state_lock|history_session|ui_context' capture_session.c
+guard 'the analysis worker adapters belong to analysis_bridge.c' \
+    '^analysis_[a-z_]+_adapter\(|analysis_runtime_init\(' ntpgeo.c
+guard 'analysis_bridge.c reaches live state only through its wiring' \
+    'options\.|capture_state|terminal\.|history_session|analysis_state' analysis_bridge.c
+guard 'ASN downloads and table files belong to asn_source.c' \
+    'asn_fetch_spawn|asn_table_parse|ip2asn\.lock' ntpgeo.c
 guard 'GeoIP lookups belong to geoip.c' \
     '\bMMDB_[a-z_]+\(' ntpgeo.c accounting.c
 guard 'terminal control belongs to live_terminal.c' \

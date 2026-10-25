@@ -1,0 +1,247 @@
+#include "capture_session.h"
+
+#include <sys/stat.h>
+#include <errno.h>
+#include <grp.h>
+#include <limits.h>
+#include <poll.h>
+#include <pwd.h>
+#include <stdio.h>
+#include <string.h>
+#include <unistd.h>
+
+#include "capture_child.h"
+#include "capture_schedule.h"
+#include "polling_stats.h"
+
+/* Shared per-packet bookkeeping around the outcome; delivered and captured
+ * are wall-clock seconds (delivered <= 0 when unknown). */
+int
+capture_session_lag(struct capture_session *cs, double delivered, double captured)
+{
+	if (delivered <= 0.0) return 0;
+	cs->lag_ms = capture_delivery_lag_ms(delivered, captured);
+	if (cs->lag_ms > cs->max_lag_ms)
+		cs->max_lag_ms = cs->lag_ms;
+	return cs->lag_ms > POLL_LATE_SECONDS * 1000.0;
+}
+
+static void
+report_section(const char *label, const struct shutdown_report_row *rows, size_t count,
+    enum shutdown_report_style style)
+{
+	fprintf(stderr, "  %s\n", label);
+	(void)shutdown_report_table(stderr, rows, count,
+	    style);
+}
+
+void
+capture_session_report(struct capture_session *cs, const char *reason,
+    const struct capture_report_counts *report, enum shutdown_report_style style)
+{
+	struct pcap_stat ps;
+	uint32_t interval_drop = 0;
+
+	struct packet_counters counts;
+	uint64_t accounted, failed, minute;
+
+	if (!capture_io_is_open(&cs->io))
+		return;
+	fprintf(stderr, "\nntpgeo: %s report\n", reason);
+	counts = report->counts;
+	accounted = report->accounted;
+	failed = report->failed;
+	minute = report->minute;
+	struct shutdown_report_row admission[] = {
+		shutdown_count("Seen", counts.seen, "Packets received by the parser"),
+		shutdown_count("UDP123", counts.recognized, "Packets addressed to NTP port 123"),
+		shutdown_count("Ignored", counts.ignored, "Valid packets not used for NTP accounting"),
+		shutdown_count("Rejected", counts.rejected, "Packets rejected during parsing"),
+		shutdown_count("Truncated", counts.truncated, "Packets cut short by capture or protocol limits")
+	};
+	report_section("Capture admission", admission, sizeof(admission) / sizeof(admission[0]), style);
+	struct shutdown_report_row accounting_rows[] = {
+		shutdown_count("Data", counts.data, "NTP data packets"),
+		shutdown_count("Control", counts.control, "NTP control packets"),
+		shutdown_count("Private", counts.private_msgs, "NTP private packets"),
+		shutdown_count("Invalid", counts.invalid, "Structurally invalid packets"),
+		shutdown_count("Accounted", accounted, "Packets included in totals"),
+		shutdown_count("Failures", failed, "Packets that could not be accounted")
+	};
+	report_section("Accounting", accounting_rows, sizeof(accounting_rows) / sizeof(accounting_rows[0]), style);
+	struct shutdown_report_row timing[] = {
+		shutdown_count("Dispatches", cs->dispatches, "Capture-loop dispatch count"),
+		shutdown_count("Full batches", cs->full_batches, "Dispatches that filled a batch"),
+		shutdown_milliseconds("Max gap", (double)cs->max_gap_ns / 1000000.0, "Longest capture polling gap"),
+		shutdown_milliseconds("Max dispatch", (double)cs->max_duration_ns / 1000000.0, "Longest packet-processing dispatch"),
+		shutdown_milliseconds("Max lag", cs->max_lag_ms, "Worst capture processing lag")
+	};
+	report_section("Capture timing", timing, sizeof(timing) / sizeof(timing[0]), style);
+	char timeout[32];
+	snprintf(timeout, sizeof(timeout), "%d ms", capture_io_wait_timeout_ms(&cs->io));
+	struct shutdown_report_row buffer[] = {
+		shutdown_count("Requested", report->requested_buffer, "Requested kernel capture buffer bytes"),
+		shutdown_count("Effective", capture_io_effective_buffer(&cs->io), "Buffer bytes actually provided by kernel"),
+		shutdown_text("Wait timeout", timeout, "Poll wait timeout")
+	};
+	report_section("Capture buffer", buffer, sizeof(buffer) / sizeof(buffer[0]), style);
+	if (capture_io_stats(&cs->io, &ps) != 0)
+		return;
+	if (cs->stats_last_bpf_time != 0 && ps.ps_drop >= cs->stats_last_bpf_drop)
+		interval_drop = ps.ps_drop - cs->stats_last_bpf_drop;
+	cs->stats_last_bpf_drop = ps.ps_drop;
+	cs->stats_last_bpf_time = time(NULL);
+	struct shutdown_report_row kernel[] = {
+		shutdown_count("Received", ps.ps_recv, "Packets reported by the capture driver"),
+		shutdown_count("Dropped", ps.ps_drop, "Packets dropped by the capture driver"),
+		shutdown_count("New drops", interval_drop, "Drops since the previous report")
+	};
+	report_section("Kernel packet capture", kernel, sizeof(kernel) / sizeof(kernel[0]), style);
+	struct shutdown_report_row totals[] = {
+		shutdown_count("UDP123", counts.recognized, "Parsed NTP packets"),
+		shutdown_count("Accounted", accounted, "Packets included in data totals"),
+		shutdown_count("Current minute", minute, "Current UTC minute index")
+	};
+	report_section("Packet totals", totals, sizeof(totals) / sizeof(totals[0]), style);
+}
+
+int
+capture_session_drops_changed(struct capture_session *cs, uint64_t now)
+{
+	struct pcap_stat ps;
+	int changed = 0;
+	if (now - cs->poll_last_capture_check < 1000000000ULL) return 0;
+	cs->poll_last_capture_check = now;
+	if (!capture_io_is_open(&cs->io) || capture_io_stats(&cs->io, &ps) != 0) return 0;
+	if (ps.ps_drop != cs->poll_last_drop || ps.ps_ifdrop != cs->poll_last_ifdrop) {
+		changed = 1;
+	}
+	cs->poll_last_drop = ps.ps_drop;
+	cs->poll_last_ifdrop = ps.ps_ifdrop;
+	return changed;
+}
+
+/* Fork the capture process for the open capture and wait for its HELLO.
+ * Afterwards this process holds no capture descriptor. */
+int
+capture_session_separate(struct capture_session *cs, int offline,
+    void (*record)(void *, const struct capture_record *), void *context)
+{
+	struct pollfd pfd;
+	pid_t pid;
+	int fd;
+	if (capture_child_spawn(&cs->io, offline, &pid, &fd) == -1)
+		return -1;
+	cs->child_pid = pid;
+	capture_channel_init(&cs->channel, fd);
+	capture_io_release_handle(&cs->io);
+	pfd = (struct pollfd){fd, POLLIN, 0};
+	while (!cs->channel.hello_received) {
+		int r = poll(&pfd, 1, 5000);
+		if (r == -1 && errno == EINTR) continue;
+		if (r <= 0) {
+			fprintf(stderr, "ntpgeo: capture process did not start\n");
+			return -1;
+		}
+		if (capture_channel_dispatch(&cs->channel, record, context) < 0) {
+			fprintf(stderr, "ntpgeo: %s\n", cs->channel.error);
+			return -1;
+		}
+	}
+	capture_io_attach_remote(&cs->io, fd, cs->channel.hello.dlt,
+	    cs->channel.hello.wait_timeout_ms, cs->channel.hello.effective_buffer,
+	    (int)cs->channel.hello.filter_installed);
+	return 0;
+}
+
+void
+capture_session_sync_stats(struct capture_session *cs)
+{
+	struct pcap_stat ps = {0};
+	ps.ps_recv = cs->channel.stats.received;
+	ps.ps_drop = cs->channel.stats.dropped;
+	ps.ps_ifdrop = cs->channel.stats.interface_dropped;
+	capture_io_set_remote_stats(&cs->io, &ps, cs->channel.stats.valid != 0);
+}
+
+static void
+ignore_record(void *context, const struct capture_record *record)
+{
+	(void)context; (void)record;
+}
+
+/* Ask the capture process for current BPF counters before reporting them. */
+void
+capture_session_final_stats(struct capture_session *cs)
+{
+	struct pollfd pfd = {cs->channel.fd, POLLIN, 0};
+	unsigned int seen = cs->channel.stats_messages;
+	if (cs->channel.fd < 0 || !cs->channel.hello_received ||
+	    capture_channel_request_stats(&cs->channel) == -1) return;
+	for (int i = 0; i < 30 && cs->channel.stats_messages == seen; i++) {
+		if (poll(&pfd, 1, 10) <= 0) continue;
+		if (capture_channel_dispatch(&cs->channel, ignore_record, NULL) < 0) break;
+	}
+	capture_session_sync_stats(cs);
+}
+
+void
+capture_session_end_child(struct capture_session *cs)
+{
+	int status;
+	capture_channel_close(&cs->channel);
+	if (cs->child_pid <= 0) return;
+	/* Closing the channel is the shutdown signal; no kill(2) is needed. */
+	status = capture_child_reap(cs->child_pid, 2000);
+	if (status == -2)
+		fprintf(stderr, "ntpgeo: warning: capture process %ld did not exit\n", (long)cs->child_pid);
+	else if (status != 0)
+		fprintf(stderr, "ntpgeo: capture process exited with status %d\n", status);
+	cs->child_pid = -1;
+}
+
+/* Once the capture process holds BPF, nothing here needs root: become the
+ * owner of the database directory. A root-owned database keeps root, with a
+ * warning, so existing installations keep working unchanged. */
+int
+capture_session_drop_privileges(const char *db_path)
+{
+	char dir[PATH_MAX], path[PATH_MAX + 8];
+	static const char *const suffixes[] = {"", "-wal", "-shm"};
+	struct stat directory, file;
+	char *slash;
+	struct passwd *owner;
+	gid_t gid;
+	if (geteuid() != 0) return 0;
+	if (strlcpy(dir, db_path, sizeof(dir)) >= sizeof(dir)) return -1;
+	slash = strrchr(dir, '/');
+	if (slash != NULL && slash != dir) *slash = '\0';
+	else if (slash == dir) dir[1] = '\0';
+	else strlcpy(dir, ".", sizeof(dir));
+	if (stat(dir, &directory) == -1) {
+		fprintf(stderr, "ntpgeo: database directory %s: %s\n", dir, strerror(errno));
+		return -1;
+	}
+	if (directory.st_uid == 0) {
+		fprintf(stderr, "ntpgeo: warning: database directory %s is owned by root; the main process keeps root privileges (chown it to an unprivileged user to drop them)\n", dir);
+		return 0;
+	}
+	for (size_t i = 0; i < sizeof(suffixes) / sizeof(suffixes[0]); i++) {
+		(void)snprintf(path, sizeof(path), "%s%s", db_path, suffixes[i]);
+		if (stat(path, &file) == 0 && file.st_uid != directory.st_uid) {
+			fprintf(stderr, "ntpgeo: warning: %s is not owned by the database directory owner; the main process keeps root privileges\n", path);
+			return 0;
+		}
+	}
+	/* The owner's primary group, not the directory's (often wheel in /tmp). */
+	owner = getpwuid(directory.st_uid);
+	gid = owner != NULL ? owner->pw_gid : directory.st_gid;
+	if (setgroups(1, &gid) == -1 || setresgid(gid, gid, gid) == -1 ||
+	    setresuid(directory.st_uid, directory.st_uid, directory.st_uid) == -1) {
+		fprintf(stderr, "ntpgeo: cannot drop privileges: %s\n", strerror(errno));
+		return -1;
+	}
+	fprintf(stderr, "ntpgeo: main process dropped privileges to uid=%u gid=%u (database directory owner)\n",
+	    (unsigned int)directory.st_uid, (unsigned int)gid);
+	return 0;
+}

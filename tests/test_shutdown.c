@@ -73,10 +73,10 @@ child_shutdown(enum shutdown_case scenario)
 	}
 	if (scenario == NORMAL) {
 		/* The production analysis service, started exactly as main() does. */
-		assert(analysis_runtime_prepare() == 0);
-		assert(analysis_worker_init_loop(&analysis_worker_state, analysis_runtime_iteration,
-		    &analysis_runtime_state, ANALYSIS_INTERVAL) == 0);
-		assert(analysis_worker_start(&analysis_worker_state) == 0);
+		assert(analysis_bridge_prepare(&analysis_state) == 0);
+		assert(analysis_worker_init_loop(&analysis_state.analysis_worker_state, analysis_runtime_iteration,
+		    &analysis_state.analysis_runtime_state, ANALYSIS_INTERVAL) == 0);
+		assert(analysis_worker_start(&analysis_state.analysis_worker_state) == 0);
 	}
 	if (scenario == INTERRUPTED || scenario == TERMINATED) {
 		int sig = scenario == INTERRUPTED ? SIGINT : SIGTERM;
@@ -89,7 +89,7 @@ child_shutdown(enum shutdown_case scenario)
 	uint64_t started = monotonic_ns();
 	struct shutdown_result result = finish_capture_state(scenario == CAPTURE_FAILURE,
 	    scenario == CANCELLED ? 20 : 1000);
-	assert(result.database_worker_stopped && !db_thread_started && !analysis_worker_state.service.initialized);
+	assert(result.database_worker_stopped && !db_thread_started && !analysis_state.analysis_worker_state.service.initialized);
 	assert(db_queue_count == 0 && !db_worker_busy);
 	assert(result.final_flush_submitted == (scenario != HANDOFF_REJECTED));
 	int expected_failure = scenario == WRITE_FAILURE || scenario == HANDOFF_REJECTED ||

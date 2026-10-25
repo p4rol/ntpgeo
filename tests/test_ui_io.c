@@ -32,7 +32,7 @@ ui_test_poll(struct pollfd *descriptors, nfds_t count, int timeout)
 			poll_stdout_seen++;
 			descriptors[i].revents = poll_output_events;
 		} else {
-			assert(descriptors[i].fd == capture_io.selectable_fd);
+			assert(descriptors[i].fd == capture_state.io.selectable_fd);
 			descriptors[i].revents = poll_capture_events;
 		}
 		if (descriptors[i].revents != 0) ready++;
@@ -82,13 +82,13 @@ test_capture_output_poll(void)
 {
 	struct live_frame frame = {.data = "\033[2J\033[HROW\nFOOTER\n"};
 	struct capture_schedule before;
-	int original_capture_fd = capture_io.selectable_fd;
+	int original_capture_fd = capture_state.io.selectable_fd;
 	frame.length = strlen(frame.data);
 	diagnostic_init(&diagnostic_events);
 	ui_output_destroy(&terminal.output); ui_output_init(&terminal.output);
 	terminal.output_disabled = terminal.tty_enabled = stop_requested = 0;
 	terminal.redraw_requested = terminal.resize_requested = 0;
-	capture_io.selectable_fd = 99;
+	capture_state.io.selectable_fd = 99;
 	capture_schedule_init(&capture_schedule, clock_ns, 0);
 	capture_schedule.service_deadline = clock_ns + CAPTURE_SERVICE_NS;
 	capture_schedule.redraw_deadline = clock_ns + RATE_SAMPLE_NS;
@@ -122,7 +122,7 @@ test_capture_output_poll(void)
 	assert(live_terminal_write_frame(&terminal, &frame) == -1);
 	assert(capture_poll_ready(1) == 0 && diagnostic_events.count == 1);
 	write_allowance = SIZE_MAX;
-	capture_io.selectable_fd = original_capture_fd;
+	capture_state.io.selectable_fd = original_capture_fd;
 	terminal.output_disabled = terminal.redraw_requested = terminal.resize_requested = 0;
 	diagnostic_destroy(&diagnostic_events);
 }

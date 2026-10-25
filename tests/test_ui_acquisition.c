@@ -60,7 +60,7 @@ health_test_write(int fd, const void *data, size_t length)
 int
 health_test_pcap_stats(pcap_t *handle, struct pcap_stat *stats)
 {
-	assert(handle == capture_io.handle);
+	assert(handle == capture_state.io.handle);
 	bpf_calls++;
 	if (bpf_unavailable) return -1;
 	memset(stats, 0, sizeof(*stats));
@@ -151,13 +151,13 @@ static void
 check_health_predicate_and_highwater(void)
 {
 	const int widths[] = {80,100,120,160,200}, heights[] = {24,30,40,45,60};
-	time_t saved_completed = analysis_last_completed;
+	time_t saved_completed = analysis_state.analysis_last_completed;
 	double saved_highwater = analysis_age_highwater;
-	analysis_last_completed = time(NULL) - 9;
+	analysis_state.analysis_last_completed = time(NULL) - 9;
 	analysis_age_highwater = 1000.0; /* Existing maximum must never drift down. */
 	for (int state = 0; state < 4; state++) {
 		bpf_unavailable = state == 0; bpf_drop = state == 2 ? 4 : 0;
-		stats_last_bpf_drop = state == 3 ? 10 : 0; /* Counter reset => baseline delta 0. */
+		capture_state.stats_last_bpf_drop = state == 3 ? 10 : 0; /* Counter reset => baseline delta 0. */
 		const char *expected = state == 0 ? "Health: WAITING/UNKNOWN" : state == 2 ? "Health: LOSS/FAILURE" : "Health: OK";
 		for (int size = 0; size < 5; size++) {
 			terminal.width = widths[size]; terminal.height = heights[size];
@@ -168,7 +168,7 @@ check_health_predicate_and_highwater(void)
 				uint64_t before[8], after[8]; accounting_discrepancies(&accounting, before);
 				unsigned int calls = bpf_calls;
 				ui_context.health_detail_visible = detail; ui_context.health_row_offset = 0; ui_context.page = 4; options.output_mode = OUTPUT_PLAIN; terminal.plain = options.output_mode == OUTPUT_PLAIN;
-						capture_io.handle = (pcap_t *)&frame; capture_io.stats_override = health_test_pcap_stats; test_render.frame = &frame; test_application_sync();
+						capture_state.io.handle = (pcap_t *)&frame; capture_state.io.stats_override = health_test_pcap_stats; test_render.frame = &frame; test_application_sync();
 				test_application_health(&test_render);
 				assert(bpf_calls == calls + 1 && analysis_age_highwater == 1000.0);
 				assert(strstr(frame.data, expected) != NULL);
@@ -176,22 +176,22 @@ check_health_predicate_and_highwater(void)
 				assert(memcmp(&accounting.live_phase4, &phase_before, sizeof(phase_before)) == 0);
 				assert(memcmp(&accounting.live_source_store, &store_before, sizeof(store_before)) == 0);
 				assert(memcmp(&capture_schedule, &schedule_before, sizeof(schedule_before)) == 0);
-						live_frame_finish(&test_render, &frame); test_render.frame = NULL; capture_io.handle = NULL; capture_io.stats_override = NULL; free(frame.data);
+						live_frame_finish(&test_render, &frame); test_render.frame = NULL; capture_state.io.handle = NULL; capture_state.io.stats_override = NULL; free(frame.data);
 			}
 		}
 	}
 	/* Zero callbacks/UDP123 are a known zero denominator, not a healthy score.
 	 * The original highwater operation still runs while analysis is unavailable. */
-	analysis_last_completed = 0; analysis_age_highwater = 0; bpf_unavailable = 1; bpf_drop = 0;
+	analysis_state.analysis_last_completed = 0; analysis_age_highwater = 0; bpf_unavailable = 1; bpf_drop = 0;
 	{
 		struct live_frame frame = {0}; ui_context.health_detail_visible = 1; ui_context.health_row_offset = 0;
-				capture_io.handle = (pcap_t *)&frame; capture_io.stats_override = health_test_pcap_stats; test_render.frame = &frame; test_application_sync(); test_application_health(&test_render);
+				capture_state.io.handle = (pcap_t *)&frame; capture_state.io.stats_override = health_test_pcap_stats; test_render.frame = &frame; test_application_sync(); test_application_health(&test_render);
 		assert(analysis_age_highwater == 0 && strstr(frame.data, "Health: WAITING/UNKNOWN") != NULL);
 		assert(strstr(frame.data, "Valid headers: 0 | Share N/A") != NULL);
-				free(frame.data); capture_io.handle = NULL; capture_io.stats_override = NULL; test_render.frame = NULL;
+				free(frame.data); capture_state.io.handle = NULL; capture_state.io.stats_override = NULL; test_render.frame = NULL;
 	}
-	analysis_last_completed = saved_completed; analysis_age_highwater = saved_highwater;
-	bpf_unavailable = bpf_drop = 0; stats_last_bpf_drop = 0; ui_context.health_detail_visible = 0; ui_context.health_row_offset = 0;
+	analysis_state.analysis_last_completed = saved_completed; analysis_age_highwater = saved_highwater;
+	bpf_unavailable = bpf_drop = 0; capture_state.stats_last_bpf_drop = 0; ui_context.health_detail_visible = 0; ui_context.health_row_offset = 0;
 }
 
 static void
@@ -287,7 +287,7 @@ check_summary_viewport(void)
 		snapshot.country_stats[i].requests_mode3 = 50;
 	}
 	snapshot.sources = source_rows;
-	published_analysis = &snapshot;
+	analysis_state.published_analysis = &snapshot;
 	terminal.stdout_tty = 1;
 	ui_context.page = 1;
 	options.output_mode = OUTPUT_AUTO; terminal.plain = options.output_mode == OUTPUT_PLAIN;
@@ -343,7 +343,7 @@ check_summary_viewport(void)
 	}
 	assert(lines < 40);
 	assert(strstr(rendered_frame, "M3/src") != NULL);
-	published_analysis = NULL;
+	analysis_state.published_analysis = NULL;
 	accounting.live_source_store.count = 0;
 	accounting.packets_accounted = 0;
 	memset(accounting.live_mem, 0, sizeof(accounting.live_mem));
@@ -371,19 +371,19 @@ int
 main(void)
 {
 	assert(setenv("TERM", "xterm", 1) == 0);
-	capture_io.selectable_fd = 1;
-	capture_io.dlt = DLT_EN10MB;
-	capture_io.filter_installed = 1;
-	capture_io.effective_buffer = 2097152;
-	capture_io.wait_timeout_ms = 100;
-	capture_io.stats_override = health_test_pcap_stats;
-	capture_dispatches = 123456;
-	capture_full_batches = 123;
-	capture_max_gap_ns = 62000000;
-	capture_batch_ms = 2;
-	capture_max_duration_ns = 3000000;
-	capture_lag_ms = 4;
-	capture_max_lag_ms = 5;
+	capture_state.io.selectable_fd = 1;
+	capture_state.io.dlt = DLT_EN10MB;
+	capture_state.io.filter_installed = 1;
+	capture_state.io.effective_buffer = 2097152;
+	capture_state.io.wait_timeout_ms = 100;
+	capture_state.io.stats_override = health_test_pcap_stats;
+	capture_state.dispatches = 123456;
+	capture_state.full_batches = 123;
+	capture_state.max_gap_ns = 62000000;
+	capture_state.batch_ms = 2;
+	capture_state.max_duration_ns = 3000000;
+	capture_state.lag_ms = 4;
+	capture_state.max_lag_ms = 5;
 	check_validation_telemetry();
 	check_health_predicate_and_highwater();
 	check_terminal_access();

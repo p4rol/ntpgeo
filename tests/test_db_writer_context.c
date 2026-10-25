@@ -35,8 +35,12 @@ main(void)
 	context.queue.active_bytes = 0;
 	ts_mutex_unlock(&context.queue.lock);
 	assert(db_writer_start(&context.queue, db_writer_worker, &context) == 0);
+	/* Stop under the lock, as production does: an unlocked broadcast can land
+	 * between the worker's check and its wait and be lost. */
+	ts_mutex_lock(&context.queue.lock);
 	atomic_store(&context.queue.stop_requested, 1);
 	pthread_cond_broadcast(&context.queue.condition);
+	ts_mutex_unlock(&context.queue.lock);
 	assert(db_writer_join(&context.queue) == 0 && context.queue.worker_exited);
 	assert(context.queue.result.worker_stopped == 1);
 	db_writer_context_destroy(&context);
