@@ -29,6 +29,12 @@ version, and stages the binary without touching a production database. Set
 disposable rollback directory. Promotion and service authorization remain
 outside this script.
 
+For fast feedback run `make test-quick` (build, ownership guards and unit-level
+tests, well under a minute). The full suite is parallel safe: `make -j4 test`
+takes about a minute, `make test` under three. `make ci-status` lists recent
+GitHub Actions runs (OpenBSD build and tests, and the libFuzzer/ASan job); it
+needs the GitHub CLI authenticated with `gh auth login`.
+
 The OpenBSD build enables strict warnings. Run `make test` for CLI validation
 smoke tests, real-parser/accounting C fixtures, capture-health layout regressions, and deterministic tests of the
 capture scheduler used by the real event loop. `make test-schedule` runs only

@@ -382,6 +382,19 @@ CLEANFILES+= tests/fuzz_seeds tests/fuzz_driver_packet tests/fuzz_driver_asn tes
 test: test-fuzz-drivers
 .PHONY: test-fuzz-drivers
 
+# Fast feedback: build, guards and unit-level tests in well under a minute.
+# The full suite takes about a minute with `make -j4 test` (it is parallel
+# safe) and under three sequentially; validation adds golden replay and stress.
+QUICK_TESTS= test-ownership test-headers test-ui-contracts test-ui-pages test-ui-layout test-ui-page-link test-capture-channel test-asn-fetch test-packet-parse test-history-query test-history-status test-history-stats test-history-rank test-history-legacy test-db-sql-context test-db-writer-sql test-analysis-runtime test-snapshot-store test-parser test-cli test-capture-e2e
+test-quick: ${PROG} ${QUICK_TESTS}
+	@echo "quick tests passed"
+
+# Latest GitHub Actions results (needs an authenticated gh).
+ci-status:
+	@sh tests/ci_status.sh
+
+.PHONY: test-quick ci-status
+
 test-ownership: ${PROG} tests/test_ownership.sh
 	@sh tests/test_ownership.sh
 
