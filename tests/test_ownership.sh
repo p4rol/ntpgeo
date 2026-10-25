@@ -51,5 +51,14 @@ else
 	fail=1
 fi
 
+# Ratchet: tests that include ntpgeo.c may only decrease as modules gain
+# interfaces. Lower this number when one is retired; never raise it.
+whitebox_max=14
+whitebox=$(grep -l 'include "../ntpgeo.c"' tests/*.c | wc -l | tr -d ' ')
+if [ "$whitebox" -gt "$whitebox_max" ]; then
+	printf 'ownership guard failed: %s tests include ntpgeo.c (limit %s)\n' "$whitebox" "$whitebox_max" >&2
+	fail=1
+fi
+
 [ "$fail" -eq 0 ] || exit 1
 printf 'Coordinator ownership guards passed (source and object)\n'

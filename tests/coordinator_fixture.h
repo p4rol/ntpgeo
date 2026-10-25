@@ -108,10 +108,10 @@ packet_cb(u_char *user, const struct pcap_pkthdr *h, const u_char *p)
 		    (double)h->ts.tv_sec + (double)h->ts.tv_usec / 1000000.0);
 	else
 		packet_poll_late = 0;
-	pthread_mutex_lock(&state_lock);
+	owned_lock_acquire(&state_lock);
 	packet_begin(h != NULL && h->caplen < h->len);
 	packet_finish(packet_apply(h, p));
-	pthread_mutex_unlock(&state_lock);
+	owned_lock_release(&state_lock);
 }
 
 /* One production analysis iteration on a fixture-owned thread. */
@@ -124,5 +124,59 @@ analysis_once(void *arg)
 	if (analysis_runtime_prepare() != 0) return &analysis_runtime_state;
 	return analysis_runtime_iteration(&analysis_runtime_state) < 0 ? &analysis_runtime_state : NULL;
 }
+
+/* White-box tests call lock-requiring coordinator functions directly. These
+ * wrappers take state_lock around each call, so the assertions inside the
+ * functions hold in tests exactly as in production. The macros apply only to
+ * the test code after this header; ntpgeo.c is already compiled above. */
+static int __attribute__((unused))
+locked_enqueue_flush(int persist)
+{
+	owned_lock_acquire(&state_lock);
+	int rc = (enqueue_flush)(persist);
+	owned_lock_release(&state_lock);
+	return rc;
+}
+
+static int __attribute__((unused))
+locked_flush_counters(int persist)
+{
+	owned_lock_acquire(&state_lock);
+	int rc = (flush_counters)(persist);
+	owned_lock_release(&state_lock);
+	return rc;
+}
+
+static int __attribute__((unused))
+locked_history_record(const char *country, uint32_t asn, int family, enum packet_outcome outcome,
+    unsigned int version, unsigned int mode)
+{
+	owned_lock_acquire(&state_lock);
+	int rc = (history_record)(country, asn, family, outcome, version, mode);
+	owned_lock_release(&state_lock);
+	return rc;
+}
+
+static void __attribute__((unused))
+locked_phase4_copy(struct phase4_stats *copy)
+{
+	owned_lock_acquire(&state_lock);
+	(phase4_copy_locked)(copy);
+	owned_lock_release(&state_lock);
+}
+
+static void __attribute__((unused))
+locked_track_source(const struct sockaddr *sa, const char *country, time_t seen, int request, unsigned int version)
+{
+	owned_lock_acquire(&state_lock);
+	(track_source)(sa, country, seen, request, version);
+	owned_lock_release(&state_lock);
+}
+
+#define enqueue_flush(...) locked_enqueue_flush(__VA_ARGS__)
+#define flush_counters(...) locked_flush_counters(__VA_ARGS__)
+#define history_record(...) locked_history_record(__VA_ARGS__)
+#define phase4_copy_locked(...) locked_phase4_copy(__VA_ARGS__)
+#define track_source(...) locked_track_source(__VA_ARGS__)
 
 #endif

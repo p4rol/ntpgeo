@@ -87,14 +87,14 @@ snapshot(uint64_t tick)
 	assert(r != NULL && copy != NULL);
 	test_mono_ns = tick * 1000000000ULL + 750000000ULL;
 	/* Same critical-section ownership and copies as the production worker. */
-	pthread_mutex_lock(&state_lock);
+	owned_lock_acquire(&state_lock);
 	r->asof_ns = monotonic_ns(); r->start_ns = capture_start_ns;
 	r->mode3_requests = ntp_requests; r->requests = packets_accounted;
 	r->source_total = live_source_count; r->source_count = live_top_heap_count;
 	r->asn_count = r->asn_total = live_asn_count;
 	r->source_tracking_alloc_failures = source_tracking_alloc_failures;
 	r->source_limit_rejections = source_capacity.limit_rejections;
-	phase4_copy_locked(&r->phase4);
+	(phase4_copy_locked)(&r->phase4); /* caller already holds state_lock */
 	memcpy(copy, &live_observation, sizeof(*copy));
 	memcpy(r->countries, live_mem, sizeof(r->countries));
 	memcpy(r->country_stats, live_country_stats, sizeof(r->country_stats));
@@ -111,7 +111,7 @@ snapshot(uint64_t tick)
 		r->asns[i].active5 = obs_bin_sum(live_asns[i].activity, OBS_ASN_SLOTS, tick, 300);
 		r->asns[i].activity = NULL;
 	}
-	pthread_mutex_unlock(&state_lock);
+	owned_lock_release(&state_lock);
 	analysis_observability_finish(r, copy, ANALYSIS_SOURCE_PREFIX_CAPACITY);
 	free(copy);
 	assert(r->rates[0].total == r->mode3_requests && r->rates[1].total == r->requests);

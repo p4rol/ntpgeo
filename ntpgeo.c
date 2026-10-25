@@ -76,7 +76,7 @@
 #define DLT_EN10MB 1
 #endif
 
-#define VERSION "1.2.0"
+#define VERSION "1.3.0"
 #define CODELEN 3
 #define NCOUNTRY 256
 #define DEFAULT_DB "/var/db/ntpgeo/ntpgeo.db"
@@ -121,6 +121,7 @@ enum output_mode { OUTPUT_AUTO, OUTPUT_COMPACT, OUTPUT_FULL, OUTPUT_PLAIN };
 #include "capture_child.h"
 #include "asn_table.h"
 #include "asn_fetch.h"
+#include "owned_lock.h"
 #include "ui_context.h"
 #include "db_writer.h"
 #include "db_sql_context.h"
@@ -357,7 +358,10 @@ live_frame_write(const struct live_frame *frame)
 }
 
 /* Capture owns live state; workers only receive copies and publish snapshots. */
-static pthread_mutex_t state_lock = PTHREAD_MUTEX_INITIALIZER;
+/* Accounting, live-source and history state. Functions that require it
+ * assert ownership with assert_state_locked(). */
+static struct owned_lock state_lock = OWNED_LOCK_INITIALIZER;
+#define assert_state_locked() assert(owned_lock_held(&state_lock))
 static pthread_mutex_t analysis_lock = PTHREAD_MUTEX_INITIALIZER;
 static struct db_writer_context db_writer_context = {
 	.queue.lock = PTHREAD_MUTEX_INITIALIZER,
@@ -708,6 +712,7 @@ static int
 history_record(const char *country, uint32_t asn, int family, enum packet_outcome outcome,
     unsigned int version, unsigned int mode)
 {
+	assert_state_locked();
 	if (!history_active) return 0;
 	int index = (int)outcome - (int)PACKET_DATA;
 	if (index < 0 || index >= 5) return 0;
@@ -835,6 +840,7 @@ db_shutdown(unsigned int timeout_ms)
 static int
 enqueue_flush(int persist_sources)
 {
+	assert_state_locked();
 	struct flush_job job;
 	uint64_t packets = 0;
 	size_t i;
@@ -949,6 +955,7 @@ enqueue_flush(int persist_sources)
 static void
 history_discard_current(void)
 {
+	assert_state_locked();
 	uint64_t packets = 0;
 	for(int i=0;i<NCOUNTRY;i++) packets += mem[i].total;
 	pthread_mutex_lock(&db_queue_lock);
@@ -964,6 +971,7 @@ history_discard_current(void)
 static void
 history_advance(uint64_t real, uint64_t mono)
 {
+	assert_state_locked();
 	if(!history_active || real/60000000ULL==history_current.minute) return;
 	uint64_t next = real/60000000ULL;
 	history_closing = 1;
@@ -981,6 +989,7 @@ history_advance(uint64_t real, uint64_t mono)
 static int
 flush_counters(int persist_sources)
 {
+	assert_state_locked();
 	if (mem_minute == 0)
 		return 0;
 	flush_attempts++;
@@ -1143,6 +1152,7 @@ live_source_lookup(int family, const void *address, size_t address_len,
 static size_t
 source_growth_migrate(size_t limit)
 {
+	assert_state_locked();
 	if (live_source_store.old == NULL) return 0;
 	uint64_t began = monotonic_ns();
 	size_t units = source_store_step(&live_source_store, limit);
@@ -1155,10 +1165,10 @@ source_growth_migrate(size_t limit)
 static void
 source_growth_service(void)
 {
-	pthread_mutex_lock(&state_lock);
+	owned_lock_acquire(&state_lock);
 	(void)source_growth_migrate(SOURCE_STORE_MIGRATE);
-	pthread_mutex_unlock(&state_lock);
-	pthread_mutex_lock(&state_lock);
+	owned_lock_release(&state_lock);
+	owned_lock_acquire(&state_lock);
 	if (live_source_store.retired != NULL) {
 		uint64_t began = monotonic_ns();
 		if (source_store_release(&live_source_store) == -1 &&
@@ -1168,7 +1178,7 @@ source_growth_service(void)
 		if (source_release_last_ns > source_release_max_ns)
 			source_release_max_ns = source_release_last_ns;
 	}
-	pthread_mutex_unlock(&state_lock);
+	owned_lock_release(&state_lock);
 }
 
 static void
@@ -1513,6 +1523,7 @@ attribute_udp123(const struct sockaddr *sa, enum packet_outcome outcome,
 static void
 attribute_nondata(const struct sockaddr *sa, enum packet_outcome outcome, unsigned int version, unsigned int mode)
 {
+	assert_state_locked();
 	char country[CODELEN];
 	struct live_source *src = cached_source(sa);
 	int known;
@@ -1547,6 +1558,7 @@ track_source_version(struct live_source *src, unsigned int version)
 static void
 phase4_copy_locked(struct phase4_stats *copy)
 {
+	assert_state_locked();
 	*copy = live_phase4;
 	memcpy(copy->header_versions, ntp_versions, sizeof(copy->header_versions));
 	memcpy(copy->header_modes, ntp_modes, sizeof(copy->header_modes));
@@ -1746,7 +1758,7 @@ poll_take_work(struct poll_work work[POLL_WORK_BATCH])
 {
 	size_t count = 0;
 	source_growth_service();
-	pthread_mutex_lock(&state_lock);
+	owned_lock_acquire(&state_lock);
 	uint64_t asof_ns = monotonic_ns();
 	while (poll_queue_count != 0 && count < POLL_WORK_BATCH) {
 		struct poll_key key = poll_dirty_queue[poll_queue_head];
@@ -1775,14 +1787,14 @@ poll_take_work(struct poll_work work[POLL_WORK_BATCH])
 		}
 	}
 	live_polling.scan_cursor = poll_scan_cursor;
-	pthread_mutex_unlock(&state_lock);
+	owned_lock_release(&state_lock);
 	return count;
 }
 
 static void
 poll_apply_work(struct poll_work *work, size_t count)
 {
-	pthread_mutex_lock(&state_lock);
+	owned_lock_acquire(&state_lock);
 	for (size_t i = 0; i < count; i++) {
 		struct live_source *src = poll_find(&work[i].key);
 		if (src == NULL) continue;
@@ -1824,7 +1836,7 @@ poll_apply_work(struct poll_work *work, size_t count)
 		poll_scan_cursor = 0;
 		memset(&poll_source_cursor, 0, sizeof(poll_source_cursor));
 	}
-	pthread_mutex_unlock(&state_lock);
+	owned_lock_release(&state_lock);
 }
 
 static void
@@ -1866,6 +1878,7 @@ active_minute_reset(void)
 static void
 track_source(const struct sockaddr *sa, const char *country, time_t seen, int request, unsigned int version)
 {
+	assert_state_locked();
 	struct live_source *src;
 	const void *address;
 	size_t address_len;
@@ -2007,6 +2020,7 @@ track_source(const struct sockaddr *sa, const char *country, time_t seen, int re
 static int
 account_packet(const struct sockaddr *sa, int request, unsigned int version, unsigned int mode)
 {
+	assert_state_locked();
 char country[CODELEN] = "??";
 int family = sa->sa_family;
 
@@ -2088,6 +2102,7 @@ return 0;
 static enum packet_outcome
 packet_apply_result(const struct packet_parse *r)
 {
+	assert_state_locked();
 	enum packet_outcome outcome = r->outcome;
 	unsigned int reasons = r->reasons;
 	malformed_link += (reasons & PACKET_REASON_LINK) != 0;
@@ -2184,11 +2199,11 @@ packet_record(void *context, const struct capture_record *record)
 	capture_record_to_parse(record, &r);
 	packet_lag(record->delivered_usec > 0 ? (double)record->delivered_usec / 1000000.0 : 0.0,
 	    (double)record->ts_sec + (double)record->ts_usec / 1000000.0);
-	pthread_mutex_lock(&state_lock);
+	owned_lock_acquire(&state_lock);
 	packet_begin(record->caplen < record->wirelen);
 	packet_timestamp = (double)record->ts_sec + (double)record->ts_usec / 1000000.0;
 	packet_finish(packet_apply_result(&r));
-	pthread_mutex_unlock(&state_lock);
+	owned_lock_release(&state_lock);
 }
 
 static int
@@ -2302,9 +2317,9 @@ poll_capture_check(uint64_t now)
 	poll_last_capture_check = now;
 	if (!capture_io_is_open(&capture_io) || capture_io_stats(&capture_io, &ps) != 0) return;
 	if (ps.ps_drop != poll_last_drop || ps.ps_ifdrop != poll_last_ifdrop) {
-		pthread_mutex_lock(&state_lock);
+		owned_lock_acquire(&state_lock);
 		live_polling.gap_epoch++;
-		pthread_mutex_unlock(&state_lock);
+		owned_lock_release(&state_lock);
 	}
 	poll_last_drop = ps.ps_drop;
 	poll_last_ifdrop = ps.ps_ifdrop;
@@ -2552,9 +2567,9 @@ finish_capture_state(int capture_failed, unsigned int timeout_ms)
 	struct shutdown_result result = {.capture_failed = capture_failed};
 	history_shutdown = 1;
 	if (capture_failed) history_errors |= 64;
-	pthread_mutex_lock(&state_lock);
+	owned_lock_acquire(&state_lock);
 	int final_flush = flush_counters(1);
-	pthread_mutex_unlock(&state_lock);
+	owned_lock_release(&state_lock);
 	if (final_flush == -1) {
 		uint64_t deadline = monotonic_ns() + (uint64_t)timeout_ms * 1000000ULL;
 		pthread_mutex_lock(&db_queue_lock);
@@ -2564,13 +2579,13 @@ finish_capture_state(int capture_failed, unsigned int timeout_ms)
 			pthread_mutex_lock(&db_queue_lock);
 		}
 		pthread_mutex_unlock(&db_queue_lock);
-		pthread_mutex_lock(&state_lock);
+		owned_lock_acquire(&state_lock);
 		final_flush = flush_counters(1);
 		if (final_flush == -1) {
 			history_discard_current();
 			fprintf(stderr, "ntpgeo: unsaved final minute\n");
 		}
-		pthread_mutex_unlock(&state_lock);
+		owned_lock_release(&state_lock);
 	}
 	int drain_result = db_shutdown(timeout_ms);
 	if (analysis_worker_state.service.initialized) {
@@ -2693,10 +2708,10 @@ run_capture(int live)
 		fprintf(stderr, "ntpgeo: startup complete; starting capture in 1 second\n");
 		sleep(1);
 		capture_schedule_init(&capture_schedule, monotonic_ns(), packets_accounted);
-		pthread_mutex_lock(&state_lock);
+		owned_lock_acquire(&state_lock);
 		capture_start_ns = monotonic_ns();
 		history_begin(realtime_us(), capture_start_ns);
-		pthread_mutex_unlock(&state_lock);
+		owned_lock_release(&state_lock);
 		if (capture_child_start(capture_channel.fd) == -1) {
 			fprintf(stderr, "ntpgeo: cannot start capture process\n");
 			fatal = 1;
@@ -2742,9 +2757,9 @@ run_capture(int live)
 				capture_schedule_result(&capture_schedule, rc);
 				if (rc < 0) {
 					fprintf(stderr, "ntpgeo: %s\n", capture_channel.error);
-					pthread_mutex_lock(&state_lock);
+					owned_lock_acquire(&state_lock);
 					live_polling.gap_epoch++;
-					pthread_mutex_unlock(&state_lock);
+					owned_lock_release(&state_lock);
 					fatal = 1;
 					break;
 				}
@@ -2760,7 +2775,7 @@ run_capture(int live)
 		(void)capture_schedule_sample(&capture_schedule, mono_now, packets_accounted);
 		poll_capture_check(mono_now);
 		source_growth_service();
-		pthread_mutex_lock(&state_lock); history_advance(realtime_us(), mono_now); pthread_mutex_unlock(&state_lock);
+		owned_lock_acquire(&state_lock); history_advance(realtime_us(), mono_now); owned_lock_release(&state_lock);
 		now = time(NULL);
 		if (live && !live_output_disabled && capture_schedule_redraw(&capture_schedule, mono_now,
 		    live_redraw_requested || resize_requested,
@@ -2770,7 +2785,14 @@ run_capture(int live)
 		}
 
 			if (!history_active && mem_minute != 0 && mem_minute != now_minute()) {
-				if (flush_counters(1) == -1)
+				uint64_t old_minute;
+				int flushed;
+				owned_lock_acquire(&state_lock);
+				old_minute = mem_minute;
+				flushed = flush_counters(1);
+				if (flushed == 0) mem_minute = now_minute();
+				owned_lock_release(&state_lock);
+				if (flushed == -1)
 				{
 					fatal = 1;
 					break;
@@ -2778,15 +2800,14 @@ run_capture(int live)
 				fprintf(stderr,
 				    "ntpgeo: idle minute advance old_minute=%llu "
 				    "new_minute=%llu\n",
-				    (unsigned long long)mem_minute,
+				    (unsigned long long)old_minute,
 				    (unsigned long long)now_minute());
-				mem_minute = now_minute();
 			}
 
                 if ((uint64_t)now - last_flush >= FLUSH_INTERVAL) {
-				pthread_mutex_lock(&state_lock);
+				owned_lock_acquire(&state_lock);
 				if (flush_counters(0) == -1) fprintf(stderr,"ntpgeo: periodic counters retained for retry\n");
-				pthread_mutex_unlock(&state_lock);
+				owned_lock_release(&state_lock);
 				last_flush = (uint64_t)now;
 			}
 
@@ -2846,10 +2867,10 @@ static int
 analysis_capacity_adapter(void *context, size_t *source_count, size_t *asn_count)
 {
 	(void)context;
-	pthread_mutex_lock(&state_lock);
+	owned_lock_acquire(&state_lock);
 	*source_count = live_top_heap_count;
 	*asn_count = live_asn_count;
-	pthread_mutex_unlock(&state_lock);
+	owned_lock_release(&state_lock);
 	return 0;
 }
 
@@ -2870,13 +2891,13 @@ analysis_copy_adapter(void *context, struct analysis_result *r,
 {
 	struct timespec asof;
 	(void)context;
-	pthread_mutex_lock(&state_lock);
+	owned_lock_acquire(&state_lock);
 	if (live_top_heap_count > source_buffer_capacity || live_asn_count > asn_capacity) {
-		pthread_mutex_unlock(&state_lock);
+		owned_lock_release(&state_lock);
 		return ANALYSIS_COPY_RETRY;
 	}
 	if (analysis_clock_adapter(NULL, ANALYSIS_MONOTONIC, &asof) != 0) {
-		pthread_mutex_unlock(&state_lock);
+		owned_lock_release(&state_lock);
 		return ANALYSIS_COPY_CLOCK_ERROR;
 	}
 	r->asof_ns = (uint64_t)asof.tv_sec * 1000000000ULL + (uint64_t)asof.tv_nsec;
@@ -2916,7 +2937,7 @@ analysis_copy_adapter(void *context, struct analysis_result *r,
 		    r->asof_ns / 1000000000ULL, 300);
 		r->asns[i].activity = NULL;
 	}
-	pthread_mutex_unlock(&state_lock);
+	owned_lock_release(&state_lock);
 	return ANALYSIS_COPY_OK;
 }
 
@@ -3207,7 +3228,7 @@ collect_ui_health(struct ui_health_view *result)
 	lost_packets=db_packets_lost; rejected=db_queue_rejections;
 	commits_ok = flush_successes; commits_failed = flush_failures;
 	pthread_mutex_unlock(&db_queue_lock);
-	pthread_mutex_lock(&state_lock);
+	owned_lock_acquire(&state_lock);
 	growth_backlog = source_store_backlog(&live_source_store);
 	growth_units = live_source_store.last_units;
 	callback_units = source_growth_callback_max_units;
@@ -3221,7 +3242,7 @@ collect_ui_health(struct ui_health_view *result)
 	source_limit = source_capacity.record_limit;
 	source_rejections = source_capacity.limit_rejections;
 	source_failures = source_tracking_alloc_failures;
-	pthread_mutex_unlock(&state_lock);
+	owned_lock_release(&state_lock);
 	accounting_discrepancies(gaps);
 	int bpf_available = capture_io_is_open(&capture_io) && capture_io_stats(&capture_io, &ps) == 0;
 	int degraded = packets_accounting_failed != 0 || dropped != 0 ||
@@ -3306,7 +3327,7 @@ print_live_countries(void)
 	int compact, wide;
 	int width, height;
 	/* Capture one short-lived live snapshot; never format while state_lock is held. */
-	pthread_mutex_lock(&state_lock);
+	owned_lock_acquire(&state_lock);
 	current_asof_ns = monotonic_ns();
 	phase4_copy_locked(&current_phase4);
 	total = packets_accounted;
@@ -3324,7 +3345,7 @@ print_live_countries(void)
 	live_asn_unrouted = asn_unrouted_rows;
 	memcpy(live_countries, live_mem, sizeof(live_countries));
 	memcpy(country_stats, live_country_stats, sizeof(country_stats));
-	pthread_mutex_unlock(&state_lock);
+	owned_lock_release(&state_lock);
 
 	/* Hold an immutable snapshot reference; rendering does not hold analysis_lock. */
 	snapshot = analysis_result_acquire();

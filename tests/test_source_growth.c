@@ -14,6 +14,7 @@ static int growth_munmap(void *, size_t);
 #define SOURCE_STORE_MUNMAP growth_munmap
 #define main ntpgeo_cli_main
 #include "../ntpgeo.c"
+#include "coordinator_fixture.h"
 #undef main
 #define SOURCE_STORE_VALUE struct live_source
 #include "../source_store.h"

@@ -249,7 +249,7 @@ test_weights_and_stale_copy(void)
 	for (int i = 0; i < 5; i++) emit(1, 3, (double)i * 64, 64, 0);
 	struct poll_work work[POLL_WORK_BATCH];
 	size_t count = poll_take_work(work); assert(count == 1);
-	assert(pthread_mutex_trylock(&state_lock) == 0); pthread_mutex_unlock(&state_lock);
+	assert(pthread_mutex_trylock(&state_lock.mutex) == 0); pthread_mutex_unlock(&state_lock.mutex);
 	work[0].vote = poll_infer(&work[0].input);
 	size_t old_capacity = live_source_capacity;
 	for (uint32_t id = 2; id <= 1025; id++) emit(id, 3, 0, 1, 0);
@@ -330,13 +330,13 @@ static void
 model_snapshot(struct analysis_result *r)
 {
 	memset(r, 0, sizeof(*r));
-	pthread_mutex_lock(&state_lock);
+	owned_lock_acquire(&state_lock);
 	r->asof_ns = monotonic_ns(); r->start_ns = capture_start_ns;
 	r->polling = live_polling; r->polling.observed_asof_ns = r->asof_ns;
 	r->requests = packets_accounted; r->mode3_requests = ntp_requests;
 	r->source_tracking_alloc_failures = source_tracking_alloc_failures;
 	r->source_limit_rejections = source_capacity.limit_rejections;
-	pthread_mutex_unlock(&state_lock);
+	owned_lock_release(&state_lock);
 }
 
 static struct association_result
