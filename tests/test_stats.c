@@ -129,7 +129,7 @@ static void
 check_ui(struct analysis_result *r, int bucket_view)
 {
 	struct live_frame frame = {0};
-	terminal_width = 80; terminal_height = 24; options.output_mode = OUTPUT_PLAIN;
+	terminal.width = 80; terminal.height = 24; options.output_mode = OUTPUT_PLAIN;
 	ui_context.page = 5; ui_context.population_bucket_view = bucket_view;
 	test_render.frame = &frame; test_application_sync();
 	render_live_population_page(&test_render, r);
@@ -148,9 +148,9 @@ check_ui(struct analysis_result *r, int bucket_view)
 	}
 	int lines = 0;
 	for (const char *line = frame.data, *end; (end = strchr(line, '\n')) != NULL; line = end + 1) {
-		assert(end - line <= terminal_width); lines++;
+		assert(end - line <= terminal.width); lines++;
 	}
-	assert(lines == terminal_height - 1); /* Chrome/footer, with one safety row. */
+	assert(lines == terminal.height - 1); /* Chrome/footer, with one safety row. */
 	free(frame.data);
 	/* Old raw fields remain fully available in detail, not silently dropped by
 	 * the primary hierarchy. Only their presentation strings/units changed. */
@@ -242,7 +242,7 @@ test_capacity_quality(int limited)
 		struct analysis_result *r = snapshot(102);
 		assert(analysis_sources_complete(r) == !limited);
 		assert((r->source_concentration_mask == 0) == limited);
-		terminal_width = 120; terminal_height = 60; options.output_mode = OUTPUT_PLAIN;
+		terminal.width = 120; terminal.height = 60; options.output_mode = OUTPUT_PLAIN;
 		struct row country = {.sources = r->source_total, .requests_mode3 = 5};
 		char cells[6][128];
 		traffic_country_cells(&test_render, &country, 5, analysis_sources_complete(r), cells);
@@ -379,11 +379,11 @@ main(void)
 	a.packets = UINT64_MAX; a.sources = UINT64_MAX;
 	b.packets = UINT64_MAX - 1; b.sources = UINT64_MAX - 2;
 	ui_context.sort_mode = ASN_SORT_PACKET_SOURCE; assert(ui_asn_compare(ui_context.sort_mode, &a, &b) > 0);
-	ui_context.page = 2; live_key('r'); assert(ui_context.sort_mode == ASN_SORT_PACKET_SOURCE);
-	live_key('a'); assert(ui_context.sort_mode == ASN_SORT_ACTIVE5);
-	live_key('P'); assert(ui_context.sort_mode == ASN_SORT_PACKETS);
-	live_key('s'); assert(ui_context.sort_mode == ASN_SORT_SOURCES);
-	live_key('S'); assert(ui_context.sort_mode == ASN_SORT_SHARE);
+	ui_context.page = 2; live_terminal_key(&terminal, 'r'); assert(ui_context.sort_mode == ASN_SORT_PACKET_SOURCE);
+	live_terminal_key(&terminal, 'a'); assert(ui_context.sort_mode == ASN_SORT_ACTIVE5);
+	live_terminal_key(&terminal, 'P'); assert(ui_context.sort_mode == ASN_SORT_PACKETS);
+	live_terminal_key(&terminal, 's'); assert(ui_context.sort_mode == ASN_SORT_SOURCES);
+	live_terminal_key(&terminal, 'S'); assert(ui_context.sort_mode == ASN_SORT_SHARE);
 	test_complete_concentration();
 	printf("ntpgeo stats integration tests passed: %u callbacks, %llu retained sources; sizeof(source)=%llu ASN=%llu ASN-ring=%llu global-rings=%llu country-stats=%llu snapshot=%llu; ASN rings allocated=%llu bytes\n",
 	    callbacks, (unsigned long long)live_source_count, (unsigned long long)sizeof(struct live_source),

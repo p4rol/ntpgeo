@@ -274,7 +274,7 @@ test_pressure(void)
 	partial.start_ns = capture_start_ns; partial.asof_ns = mono_ns;
 	partial.polling = live_polling; partial.intervals = live_interval_count;
 	memcpy(partial.hist, live_interval_hist, sizeof(partial.hist));
-	terminal_width = 80; terminal_height = 24; ui_context.population_poll_view = 2;
+	terminal.width = 80; terminal.height = 24; ui_context.population_poll_view = 2;
 	test_render.frame = &frame; test_application_sync(); render_live_population_page(&test_render, &partial); test_render.frame = NULL;
 	assert(strstr(frame.data, "PARTIAL/stale") != NULL && strstr(frame.data, "overflow=3,000") != NULL);
 	free(frame.data); ui_context.population_poll_view = 0;
@@ -311,7 +311,7 @@ test_schema_and_ui(void)
 	r.polling = live_polling; r.polling.observed_asof_ns = mono_ns;
 	for (int panel = 1; panel <= 2; panel++) {
 		struct live_frame frame = {0};
-		terminal_width = 80; terminal_height = 24; ui_context.population_poll_view = panel;
+		terminal.width = 80; terminal.height = 24; ui_context.population_poll_view = panel;
 		test_render.frame = &frame; test_application_sync(); render_live_population_page(&test_render, &r); test_render.frame = NULL;
 		live_frame_finish(&test_render, &frame);
 		assert(!frame.failed && strstr(frame.data, "no device counts") != NULL);
@@ -370,7 +370,7 @@ static void
 check_model_ui(struct analysis_result *r, const char *expected)
 {
 	struct live_frame frame = {0};
-	terminal_width = 80; terminal_height = 24; ui_context.page = 5;
+	terminal.width = 80; terminal.height = 24; ui_context.page = 5;
 	ui_context.population_model_view = 1;
 	test_render.frame = &frame; test_application_sync(); render_live_population_page(&test_render, r); test_render.frame = NULL;
 	live_frame_finish(&test_render, &frame);
@@ -437,9 +437,9 @@ test_models(void)
 	r.polling.gap_epoch = 0; r.polling.low_confidence[2] = 1; check_model_ui(&r, "low-confidence");
 	r.polling.low_confidence[2] = 0; r.polling.requests[2] = 123456789012ULL;
 	check_model_ui(&r, "e+10"); /* inferred output is rounded, not raw request count */
-	ui_context.page = 5; live_key('m'); assert(ui_context.population_model_view == 1);
-	live_key('p'); assert(!ui_context.population_model_view && ui_context.population_poll_view == 1);
-	live_key('m'); live_key('b'); assert(!ui_context.population_model_view && ui_context.population_bucket_view == 1);
+	ui_context.page = 5; live_terminal_key(&terminal, 'm'); assert(ui_context.population_model_view == 1);
+	live_terminal_key(&terminal, 'p'); assert(!ui_context.population_model_view && ui_context.population_poll_view == 1);
+	live_terminal_key(&terminal, 'm'); live_terminal_key(&terminal, 'b'); assert(!ui_context.population_model_view && ui_context.population_bucket_view == 1);
 	ui_context.population_poll_view = ui_context.population_bucket_view = 0;
 	printf("ntpgeo model callback tests passed: %u callbacks, %u cohorts/cases; source=%llu profile=%llu summary=%llu snapshot=%llu result=%llu bytes; heavy requests=%llu\n",
 	    callbacks, scenarios, (unsigned long long)sizeof(struct live_source), (unsigned long long)sizeof(struct poll_source),

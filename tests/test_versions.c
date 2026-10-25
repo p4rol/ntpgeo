@@ -168,7 +168,7 @@ snapshot(void)
 static void
 check_layout(struct analysis_result *r)
 {
-	terminal_width = 80; terminal_height = 24; options.output_mode = OUTPUT_PLAIN;
+	terminal.width = 80; terminal.height = 24; options.output_mode = OUTPUT_PLAIN;
 	for (int page = 1; page <= 3; page++) {
 		ui_context.page = page;
 		int views = page == 3 ? 4 : 3;
@@ -191,12 +191,12 @@ check_layout(struct analysis_result *r)
 	ui_context.country_view = ui_context.asn_view = ui_context.ntp_view = 0;
 	for (int page = 1; page <= 3; page++) {
 		ui_context.page = page;
-		for (int i = 0; i < (page == 3 ? 4 : 3); i++) live_key('v');
+		for (int i = 0; i < (page == 3 ? 4 : 3); i++) live_terminal_key(&terminal, 'v');
 		assert(ui_context.country_view == 0 && ui_context.asn_view == 0 && ui_context.ntp_view == 0);
 	}
-	ui_context.page = 2; live_key('a'); assert(ui_context.sort_mode == ASN_SORT_ACTIVE5);
-	live_key('r'); assert(ui_context.sort_mode == ASN_SORT_PACKET_SOURCE);
-	live_key('P'); assert(ui_context.sort_mode == ASN_SORT_PACKETS);
+	ui_context.page = 2; live_terminal_key(&terminal, 'a'); assert(ui_context.sort_mode == ASN_SORT_ACTIVE5);
+	live_terminal_key(&terminal, 'r'); assert(ui_context.sort_mode == ASN_SORT_PACKET_SOURCE);
+	live_terminal_key(&terminal, 'P'); assert(ui_context.sort_mode == ASN_SORT_PACKETS);
 	/* Validation-only aggregates have no data-source or traffic denominator. */
 	struct live_asn invalid_only = {0};
 	struct analysis_result empty = {0};
@@ -207,7 +207,7 @@ check_layout(struct analysis_result *r)
 	invalid_only.validation.outcomes[3] = 1;
 	empty.asns = &invalid_only;
 	empty.asn_count = empty.asn_total = 1;
-	terminal_width = 120;
+	terminal.width = 120;
 	test_render.frame = &frame; test_application_sync();
 	test_application_networks(&test_render, &empty);
 	test_render.frame = NULL;

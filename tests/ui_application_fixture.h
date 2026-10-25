@@ -9,12 +9,12 @@ static struct ui_render_context test_render = {NULL, &ui_context, &test_view};
 static void
 test_application_sync(void)
 {
-	test_view.environment = (struct ui_environment){.width = terminal_width,
-	    .height = terminal_height, .wall_now = time(NULL), .monotonic_now = monotonic_ns(),
+	test_view.environment = (struct ui_environment){.width = terminal.width,
+	    .height = terminal.height, .wall_now = time(NULL), .monotonic_now = monotonic_ns(),
 	    .capture_started = capture_start_ns != 0, .uptime = (uint64_t)capture_uptime(),
 	    .version = VERSION,
-	    .terminal_controls = ui_presentation_terminal(live_stdout_tty, options.output_mode == OUTPUT_PLAIN, getenv("TERM")),
-	    .colors = ui_presentation_color(live_stdout_tty, options.output_mode == OUTPUT_PLAIN,
+	    .terminal_controls = ui_presentation_terminal(terminal.stdout_tty, options.output_mode == OUTPUT_PLAIN, getenv("TERM")),
+	    .colors = ui_presentation_color(terminal.stdout_tty, options.output_mode == OUTPUT_PLAIN,
 	        getenv("TERM"), getenv("NO_COLOR"), ui_context.monochrome)};
 }
 

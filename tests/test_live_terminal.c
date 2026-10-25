@@ -1,0 +1,307 @@
+/* The live terminal module on its own: keys, raw-mode setup and restore,
+ * non-blocking frame output and disconnects. Terminal system calls are
+ * replaced at link time (-Wl,--wrap) so nothing touches the real tty. */
+#include "../live_terminal.h"
+
+#include <assert.h>
+#include <errno.h>
+#include <fcntl.h>
+#include <stdarg.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <unistd.h>
+
+ssize_t __wrap_read(int, void *, size_t);
+ssize_t __wrap_write(int, const void *, size_t);
+int __wrap_fcntl(int, int, ...);
+int __wrap_tcgetattr(int, struct termios *);
+int __wrap_tcsetattr(int, int, const struct termios *);
+
+static struct ui_context ui;
+static struct diagnostic_sink diagnostics;
+static struct live_terminal t = LIVE_TERMINAL_INITIALIZER;
+static int stop_requested;
+
+static void
+stop_key(void)
+{
+	stop_requested = 1;
+}
+
+static unsigned char input[12000];
+static size_t input_length, input_position, read_chunk = sizeof(input);
+static uint64_t clock_ns = 1000000000ULL;
+static struct termios original_termios, current_termios;
+static int fd_flags, stdout_fd_flags, getfl_failure, setfl_failure, getterm_failure, setterm_failure;
+static unsigned int getfl_calls, setfl_calls, getterm_calls, setterm_calls;
+static char output[65536];
+static size_t output_length, write_chunk = sizeof(output);
+static int write_interrupt;
+static size_t write_allowance = SIZE_MAX;
+static int write_failure, write_zero;
+
+ssize_t
+__wrap_read(int fd, void *buffer, size_t size)
+{
+	size_t length = input_length - input_position;
+	assert(fd == STDIN_FILENO || fd == STDOUT_FILENO);
+	if (length == 0) { errno = EAGAIN; return -1; }
+	if (length > size) length = size;
+	if (length > read_chunk) length = read_chunk;
+	memcpy(buffer, input + input_position, length);
+	input_position += length;
+	return (ssize_t)length;
+}
+
+ssize_t
+__wrap_write(int fd, const void *buffer, size_t size)
+{
+	assert(fd == STDOUT_FILENO);
+	if (write_interrupt) { write_interrupt = 0; errno = EINTR; return -1; }
+	if (write_failure) { errno = EPIPE; return -1; }
+	if (write_zero) return 0;
+	if (write_allowance == 0) { errno = EAGAIN; return -1; }
+	if (size > write_chunk) size = write_chunk;
+	if (size > write_allowance) size = write_allowance;
+	assert(size < sizeof(output) - output_length);
+	memcpy(output + output_length, buffer, size);
+	output_length += size;
+	write_allowance -= size;
+	output[output_length] = '\0';
+	return (ssize_t)size;
+}
+
+int
+__wrap_fcntl(int fd, int command, ...)
+{
+	va_list ap;
+	assert(fd == STDIN_FILENO || fd == STDOUT_FILENO);
+	if (command == F_GETFL) {
+		getfl_calls++;
+		if (getfl_failure) { errno = EIO; return -1; }
+		return fd == STDIN_FILENO ? fd_flags : stdout_fd_flags;
+	}
+	assert(command == F_SETFL);
+	setfl_calls++;
+	if (setfl_failure) { setfl_failure--; errno = EIO; return -1; }
+	va_start(ap, command);
+	if (fd == STDIN_FILENO) fd_flags = va_arg(ap, int);
+	else stdout_fd_flags = va_arg(ap, int);
+	va_end(ap);
+	return 0;
+}
+
+int
+__wrap_tcgetattr(int fd, struct termios *attributes)
+{
+	assert(fd == STDIN_FILENO);
+	getterm_calls++;
+	if (getterm_failure) { errno = EIO; return -1; }
+	*attributes = current_termios;
+	return 0;
+}
+
+int
+__wrap_tcsetattr(int fd, int action, const struct termios *attributes)
+{
+	assert(fd == STDIN_FILENO && action == TCSAFLUSH);
+	setterm_calls++;
+	if (setterm_failure) { setterm_failure--; errno = EIO; return -1; }
+	current_termios = *attributes;
+	return 0;
+}
+
+static void
+test_output_disconnect(void)
+{
+	struct live_frame frame = {.data = "test", .length = 4};
+	struct pollfd descriptor;
+	static const short events[] = {POLLERR, POLLHUP, POLLNVAL};
+	diagnostic_init(&diagnostics);
+	for (size_t i = 0; i < 5; i++) {
+		ui_output_destroy(&t.output); ui_output_init(&t.output);
+		t.output_disabled = 0;
+		assert(ui_output_submit(&t.output, frame.data, frame.length) == 0);
+		if (i >= 3) { write_failure = i == 3; write_zero = i == 4; }
+		assert(live_terminal_output_dispatch(&t, (short)(i < 3 ? events[i] : POLLOUT)) == -1);
+		assert(t.output_disabled && !live_terminal_output_pollfd(&t, &descriptor));
+		assert(!ui_output_pending(&t.output) && t.output.write_failures == 1);
+		assert(live_terminal_write_frame(&t, &frame) == -1);
+		assert(live_terminal_output_dispatch(&t, POLLOUT) == -1);
+		assert(t.output.write_failures == 1);
+		write_failure = write_zero = 0;
+	}
+	assert(diagnostics.count == 5);
+	diagnostic_destroy(&diagnostics);
+	ui_output_destroy(&t.output); ui_output_init(&t.output);
+	t.output_disabled = 0;
+}
+
+static void
+test_frame_transport(void)
+{
+	static const int sizes[][2] = {{80,24}, {100,30}, {120,40}, {160,45}, {200,60}, {237,62}};
+	char bytes[32768];
+	for (size_t size = 0; size < sizeof(sizes) / sizeof(sizes[0]); size++) {
+		size_t length = 7;
+		memcpy(bytes, "\033[2J\033[H", length);
+		for (int row = 0; row < sizes[size][1] - 1; row++) {
+			memset(bytes + length, row == 0 ? 'H' : row == sizes[size][1] - 2 ? 'F' : 'x', (size_t)sizes[size][0]);
+			length += (size_t)sizes[size][0]; bytes[length++] = '\n';
+		}
+		struct live_frame frame = {.data = bytes, .length = length};
+		output_length = 0; write_chunk = 7; write_interrupt = 1; write_allowance = SIZE_MAX;
+		assert(live_terminal_write_frame(&t, &frame) == 0);
+		struct pollfd descriptor;
+		while (live_terminal_output_pollfd(&t, &descriptor)) {
+			assert(descriptor.fd == STDOUT_FILENO && descriptor.events == POLLOUT);
+			assert(live_terminal_output_dispatch(&t, POLLOUT) >= 0);
+		}
+		assert(output_length == frame.length && memcmp(output, frame.data, frame.length) == 0);
+		for (int tick = 0; tick < 20; tick++) {
+			output_length = 0; write_chunk = sizeof(output); write_allowance = frame.length / 2;
+			assert(live_terminal_write_frame(&t, &frame) == 0);
+			assert(output_length > 0 && output_length < frame.length);
+			assert(live_terminal_output_pollfd(&t, &descriptor));
+			assert(live_terminal_output_dispatch(&t, 0) == 0 && output_length == frame.length / 2);
+			write_allowance = SIZE_MAX;
+			assert(live_terminal_output_dispatch(&t, POLLOUT) == 0 && !live_terminal_output_pollfd(&t, &descriptor));
+			assert(output_length == frame.length && memcmp(output, frame.data, frame.length) == 0);
+		}
+	}
+}
+
+static void
+feed(const char *keys, size_t length)
+{
+	assert(length <= sizeof(input));
+	memcpy(input, keys, length);
+	input_length = length; input_position = 0;
+}
+
+static void
+test_keys(void)
+{
+	t.tty_enabled = 1; ui.page = 1;
+	ui.help_visible = ui.monochrome = 0;
+	memset(&t.key_decoder, 0, sizeof(t.key_decoder));
+	memset(input, '\t', 4201); memcpy(input + 4201, "C5", 2);
+	input_length = 4203; input_position = 0;
+	live_terminal_keyboard_poll(&t, clock_ns); assert(input_position == 4096 && ui.page == 2 && !ui.monochrome);
+	live_terminal_keyboard_poll(&t, clock_ns); assert(input_position == input_length && ui.page == 5 && ui.monochrome);
+	feed("1?", 2); live_terminal_keyboard_poll(&t, clock_ns); assert(ui.page == 1 && ui.help_visible);
+	static const char arrow[] = "\033[1;5C";
+	for (size_t i = 0; i < sizeof(arrow) - 1; i++) {
+		feed(arrow + i, 1); clock_ns += 10000000ULL; live_terminal_keyboard_poll(&t, clock_ns);
+		assert(ui.help_visible == (i + 1 == sizeof(arrow) - 1));
+	}
+	assert(ui.page == 2);
+	feed("\033O", 2); live_terminal_keyboard_poll(&t, clock_ns); assert(ui.page == 2 && !ui.help_visible);
+	feed("D", 1); live_terminal_keyboard_poll(&t, clock_ns); assert(ui.page == 1 && ui.help_visible);
+	feed("\033[Z", 3); live_terminal_keyboard_poll(&t, clock_ns); assert(ui.page == 5);
+	feed("\033[C\033OD", 6); read_chunk = 1; live_terminal_keyboard_poll(&t, clock_ns); read_chunk = sizeof(input);
+	assert(ui.page == 5 && ui.help_visible);
+	feed("\033", 1); live_terminal_keyboard_poll(&t, clock_ns); assert(!ui.help_visible);
+	feed("", 0); clock_ns += 100000000ULL; live_terminal_keyboard_poll(&t, clock_ns); assert(!ui.help_visible);
+	feed("?\033[", 3); live_terminal_keyboard_poll(&t, clock_ns); assert(!ui.help_visible);
+	feed("", 0); clock_ns += 150000000ULL; live_terminal_keyboard_poll(&t, clock_ns);
+	feed("2", 1); live_terminal_keyboard_poll(&t, clock_ns); assert(ui.page == 2 && !ui.help_visible);
+	feed("??", 2); live_terminal_keyboard_poll(&t, clock_ns); assert(!ui.help_visible);
+	feed("\033X5", 3); live_terminal_keyboard_poll(&t, clock_ns); assert(ui.page == 5);
+	ui.page = 1; ui.country_view = ui.traffic_rates_view = 0;
+	live_terminal_key(&t, 'r'); assert(ui.traffic_rates_view); live_terminal_key(&t, 'v'); assert(!ui.traffic_rates_view && ui.country_view == 1);
+	live_terminal_key(&t, 'v'); assert(ui.country_view == 2); live_terminal_key(&t, 'v'); assert(ui.country_view == 0);
+	ui.page = 2; ui.asn_view = 0;
+	live_terminal_key(&t, 'v'); assert(ui.asn_view == 1); live_terminal_key(&t, 'v'); live_terminal_key(&t, 'v'); assert(ui.asn_view == 0);
+	ui.sort_cache_count = 100; ui.asn_detail_visible = 0; ui.asn_row_offset = 5;
+	feed("\033[A", 3); live_terminal_keyboard_poll(&t, clock_ns); assert(ui.asn_row_offset == 4);
+	feed("\033[B", 3); live_terminal_keyboard_poll(&t, clock_ns); assert(ui.asn_row_offset == 5);
+	feed("\033[5~", 4); live_terminal_keyboard_poll(&t, clock_ns); assert(ui.asn_row_offset == 0);
+	feed("\033[6~", 4); live_terminal_keyboard_poll(&t, clock_ns); assert(ui.asn_row_offset > 0);
+	ui.sort_cache_count = 0;
+	ui.page = 1; ui.traffic_rates_view = ui.country_view = ui.traffic_detail_view = 0;
+	ui.traffic_row_count = 100; ui.traffic_row_offset = 5;
+	feed("\033[A", 3); live_terminal_keyboard_poll(&t, clock_ns); assert(ui.traffic_row_offset == 4);
+	feed("\033[B", 3); live_terminal_keyboard_poll(&t, clock_ns); assert(ui.traffic_row_offset == 5);
+	feed("\033[5~", 4); live_terminal_keyboard_poll(&t, clock_ns); assert(ui.traffic_row_offset == 0);
+	feed("\033[6~", 4); live_terminal_keyboard_poll(&t, clock_ns); assert(ui.traffic_row_offset > 0);
+	ui.traffic_row_count = 0;
+	ui.page = 2;
+	static const unsigned char sorts[] = {'s', 'P', 'S', 'a', 'r'};
+	static const enum asn_sort_mode modes[] = {ASN_SORT_SOURCES, ASN_SORT_PACKETS,
+	    ASN_SORT_SHARE, ASN_SORT_ACTIVE5, ASN_SORT_PACKET_SOURCE};
+	for (size_t i = 0; i < sizeof(sorts); i++) {
+		uint64_t generation = ui.cache_generation;
+		ui.sort_cache_count = 10;
+		live_terminal_key(&t, sorts[i]); assert(ui.sort_mode == modes[i] && !ui.sort_cache_count && ui.cache_generation == generation + 1);
+	}
+	ui.page = 3; ui.ntp_view = 0;
+	for (int i = 1; i <= 4; i++) { live_terminal_key(&t, 'v'); assert(ui.ntp_view == i % 4); }
+	ui.page = 5; ui.population_bucket_view = ui.population_poll_view = ui.population_model_view = 0;
+	live_terminal_key(&t, 'b'); assert(ui.population_bucket_view);
+	live_terminal_key(&t, 'p'); assert(!ui.population_bucket_view && ui.population_poll_view == 1);
+	live_terminal_key(&t, 'p'); assert(ui.population_poll_view == 2); live_terminal_key(&t, 'p'); assert(!ui.population_poll_view);
+	live_terminal_key(&t, 'm'); assert(ui.population_model_view); live_terminal_key(&t, 'b'); assert(!ui.population_model_view);
+	stop_requested = 0; ui.help_visible = 1;
+	feed("\033[q", 3); live_terminal_keyboard_poll(&t, clock_ns); assert(stop_requested);
+	stop_requested = 0; feed("\003", 1); live_terminal_keyboard_poll(&t, clock_ns); assert(stop_requested);
+	stop_requested = 0; ui.help_visible = ui.monochrome = 0;
+	t.tty_enabled = 0;
+}
+
+static void
+test_terminal_restore(void)
+{
+	memset(&original_termios, 0, sizeof(original_termios));
+	original_termios.c_iflag = ICRNL;
+	original_termios.c_oflag = OPOST | ONLCR;
+	original_termios.c_lflag = ISIG | ICANON | ECHO;
+	original_termios.c_cflag = CS8;
+	t.stdin_tty = t.stdout_tty = 1; t.plain = 0;
+	assert(setenv("TERM", "xterm", 1) == 0);
+	for (int nonblock = 0; nonblock <= 1; nonblock++) {
+		int original_flags = O_RDONLY | O_APPEND | (nonblock ? O_NONBLOCK : 0);
+		current_termios = original_termios; fd_flags = stdout_fd_flags = original_flags;
+		getfl_calls = setfl_calls = getterm_calls = setterm_calls = 0;
+		assert(live_terminal_setup(&t) == 0 && t.tty_saved && t.tty_enabled);
+		assert(fd_flags == (original_flags | O_NONBLOCK));
+		assert(current_termios.c_oflag == original_termios.c_oflag);
+		assert(live_terminal_setup(&t) == 0 && getfl_calls == 2 && getterm_calls == 1);
+		live_terminal_restore(&t);
+		assert(!t.tty_saved && !t.tty_enabled && fd_flags == original_flags && stdout_fd_flags == original_flags);
+		assert(memcmp(&current_termios, &original_termios, sizeof(current_termios)) == 0);
+		unsigned int restores = setfl_calls;
+		live_terminal_restore(&t); assert(setfl_calls == restores);
+	}
+	for (int failure = 0; failure < 4; failure++) {
+		current_termios = original_termios; fd_flags = stdout_fd_flags = O_RDONLY | O_APPEND;
+		getterm_failure = failure == 0; getfl_failure = failure == 1;
+		setterm_failure = failure == 2; setfl_failure = failure == 3;
+		assert(live_terminal_setup(&t) == -1 && !t.tty_saved && !t.tty_enabled);
+		assert(fd_flags == (O_RDONLY | O_APPEND));
+		assert(memcmp(&current_termios, &original_termios, sizeof(current_termios)) == 0);
+		getterm_failure = getfl_failure = setterm_failure = setfl_failure = 0;
+	}
+	for (int mode = 0; mode < 4; mode++) {
+		t.stdin_tty = mode != 0; t.stdout_tty = mode != 1;
+		t.plain = mode == 2;
+		assert(setenv("TERM", mode == 3 ? "dumb" : "xterm", 1) == 0);
+		unsigned int calls = getterm_calls;
+		assert(live_terminal_setup(&t) == 0 && !t.tty_enabled && getterm_calls == calls);
+	}
+}
+
+int
+main(void)
+{
+	ui_context_init(&ui);
+	live_terminal_attach(&t, &ui, &diagnostics, stop_key, 0);
+	ui_output_init(&t.output);
+	test_keys();
+	test_terminal_restore();
+	test_frame_transport();
+	test_output_disconnect();
+	puts("live terminal tests passed: keys, raw mode, frame transport, disconnects");
+	return 0;
+}

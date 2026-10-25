@@ -59,6 +59,8 @@
 #include "options.h"
 #include "sandbox.h"
 #include "reports.h"
+#include "live_terminal.h"
+#include "live_view.h"
 
 #ifndef ETHERTYPE_IP
 #define ETHERTYPE_IP 0x0800
@@ -79,7 +81,7 @@
 #define DLT_EN10MB 1
 #endif
 
-#define VERSION "2.3.0"
+#define VERSION "2.4.0"
 #define CODELEN 3
 #define NCOUNTRY 256
 #define ASN_REFRESH_SECONDS (24 * 60 * 60)
@@ -143,7 +145,6 @@ static struct owned_lock state_lock = OWNED_LOCK_INITIALIZER;
 #define assert_state_locked() assert(owned_lock_held(&state_lock))
 
 static volatile sig_atomic_t stop_requested;
-static volatile sig_atomic_t resize_requested;
 static struct capture_io capture_io;
 /* The capture process and its channel; the parent never holds BPF. */
 static struct capture_channel capture_channel = {.fd = -1};
@@ -231,11 +232,6 @@ static time_t last_parsed_packet;
 static uint64_t last_parsed_minute;
 static time_t last_accounted_packet;
 static uint64_t last_accounted_minute;
-static int live_stdin_tty;
-static int live_stdout_tty;
-static int terminal_width = 80;
-static int terminal_height = 24;
-static int terminal_size_initialized;
 /* Parsed command line; main() fills it before anything else runs. */
 static struct options options = OPTIONS_INITIALIZER;
 _Static_assert(OPTIONS_COUNTRY_LEN == CODELEN, "country code length");
@@ -249,73 +245,32 @@ static double packet_timestamp;
 static uint32_t stats_last_bpf_drop;
 static time_t stats_last_bpf_time;
 static struct ui_context ui_context = {.page = 1, .aliases_enabled = 1, .sort_mode = ASN_SORT_SHARE};
-static int live_tty_enabled;
-static int live_tty_saved;
-static struct termios live_tty_original;
-static int live_tty_flags_original;
-static int live_stdout_flags_original;
-static int live_redraw_requested;
-static uint64_t live_output_drops;
 static uint64_t rollover_events, accounting_rejection_events;
-static struct ui_output_state live_output;
-static int live_output_disabled;
 static enum shutdown_report_style capture_report_style;
 static struct diagnostic_sink diagnostic_events;
-static uint64_t live_key_fragment_ns;
+
+/* A stop key in the live display ends capture like a signal does. */
+static void
+live_stop_key(void)
+{
+	stop_requested = 1;
+	capture_io_break_active();
+}
+
+/* The live display's terminal. plain follows -o and is set when capture starts. */
+static struct live_terminal terminal = {
+	.ui = &ui_context, .diagnostics = &diagnostic_events, .on_stop = live_stop_key,
+	.width = 80, .height = 24
+};
 
 #include "ui_presentation.h"
 #include "ui_frame.h"
 #include "ui_help.h"
 #include "ui_render.h"
-static struct ui_key_decoder live_key_decoder;
 
-static long
-live_output_write(void *context, const char *data, size_t length)
-{
-	(void)context;
-	return (long)write(STDOUT_FILENO, data, length);
-}
 
-static int
-live_output_pollfd(struct pollfd *descriptor)
-{
-	if (live_output_disabled || !ui_output_pending(&live_output)) return 0;
-	descriptor->fd = STDOUT_FILENO;
-	descriptor->events = POLLOUT;
-	descriptor->revents = 0;
-	return 1;
-}
 
-static int
-live_output_dispatch(short events)
-{
-	int result = 0;
-	if (live_output_disabled) return -1;
-	if (events & (POLLERR | POLLHUP | POLLNVAL)) {
-		live_output.write_failures++;
-		result = -1;
-	} else if (events & POLLOUT)
-		result = ui_output_drain(&live_output, live_output_write, NULL);
-	live_output_drops = live_output.replaced_frames + live_output.write_failures;
-	if (result == -1) {
-		live_output_disabled = 1;
-		ui_output_destroy(&live_output);
-		diagnostic_emit(&diagnostic_events,
-		    "ntpgeo: live output disconnected or failed; disabling display");
-	}
-	return result;
-}
 
-static int
-live_frame_write(const struct live_frame *frame)
-{
-	if (live_output_disabled || frame->failed)
-		return -1;
-	if (ui_output_submit(&live_output, frame->data, frame->length) == -1)
-		return -1;
-	int result = live_output_dispatch(POLLOUT);
-	return result == -1 ? -1 : 0;
-}
 
 /* Capture owns live state; workers only receive copies and publish snapshots. */
 static struct ts_mutex analysis_lock = TS_MUTEX_INITIALIZER;
@@ -525,7 +480,7 @@ static void
 on_signal(int sig)
 {
 	if (sig == SIGWINCH) {
-		resize_requested = 1;
+		terminal.resize_requested = 1;
 		return;
 	}
 	stop_requested = 1;
@@ -908,21 +863,6 @@ country_slot_live(const char *code)
 	return -1;
 }
 
-static void
-update_terminal_size(void)
-{
-	struct winsize ws;
-	if (!live_stdout_tty) {
-		terminal_width = 80;
-		terminal_height = 24;
-	} else if (ioctl(STDOUT_FILENO, TIOCGWINSZ, &ws) == 0 &&
-	    ws.ws_col >= 20 && ws.ws_row >= 6) {
-		terminal_width = ws.ws_col;
-		terminal_height = ws.ws_row;
-	}
-	terminal_size_initialized = 1;
-	resize_requested = 0;
-}
 
 
 
@@ -2287,10 +2227,7 @@ capture_close(void)
 	asn_table_clear(&asn_table);
 }
 
-static void print_live_countries(void);
-static void live_terminal_restore(void);
-static int live_terminal_setup(void);
-static void live_keyboard_poll(void);
+static void live_redraw(void);
 
 /* Service output readiness independently of the redraw deadline. */
 static int
@@ -2300,7 +2237,7 @@ capture_poll_ready(int live)
 	nfds_t poll_count = 0;
 	int stdin_index = -1, pcap_index = -1, stdout_index = -1;
 	int timeout, result;
-	if (live && live_tty_enabled) {
+	if (live && terminal.tty_enabled) {
 		stdin_index = (int)poll_count;
 		pollfds[poll_count++] = (struct pollfd){STDIN_FILENO, POLLIN, 0};
 	}
@@ -2309,13 +2246,13 @@ capture_poll_ready(int live)
 		pollfds[poll_count++] = (struct pollfd){capture_io_fd(&capture_io), POLLIN, 0};
 	}
 	/* A partial frame must resume on writability, not the next redraw. */
-	if (live && live_output_pollfd(&pollfds[poll_count])) {
+	if (live && live_terminal_output_pollfd(&terminal, &pollfds[poll_count])) {
 		stdout_index = (int)poll_count;
 		poll_count++;
 	}
 	timeout = capture_schedule_timeout(&capture_schedule, monotonic_ns(),
-	    live && !live_output_disabled,
-	    !live_output_disabled && (live_redraw_requested || resize_requested));
+	    live && !terminal.output_disabled,
+	    !terminal.output_disabled && (terminal.redraw_requested || terminal.resize_requested));
 	result = poll(pollfds, poll_count, timeout);
 	if (result == -1) {
 		if (errno != EINTR) {
@@ -2331,14 +2268,14 @@ capture_poll_ready(int live)
 	}
 	if (stdin_index != -1 &&
 	    (pollfds[stdin_index].revents & (POLLIN | POLLHUP | POLLERR)))
-		live_keyboard_poll();
+		live_terminal_keyboard_poll(&terminal, monotonic_ns());
 	if (stdin_index != -1 && (pollfds[stdin_index].revents & (POLLHUP | POLLERR))) {
 		fprintf(stderr, "ntpgeo: live input disconnected; disabling keyboard\n");
-		live_tty_enabled = 0;
+		terminal.tty_enabled = 0;
 	}
 	if (stop_requested) return 0;
 	if (stdout_index != -1)
-		(void)live_output_dispatch(pollfds[stdout_index].revents);
+		(void)live_terminal_output_dispatch(&terminal, pollfds[stdout_index].revents);
 	if (pcap_index != -1) {
 		if (pollfds[pcap_index].revents & (POLLERR | POLLHUP | POLLNVAL)) {
 			fprintf(stderr, "ntpgeo: capture poll descriptor error: revents=0x%x\n",
@@ -2399,7 +2336,7 @@ finish_capture_state(int capture_failed, unsigned int timeout_ms)
 	result.queue_highwater = writer_result.queue_highwater;
 	result.payload_highwater = writer_result.payload_highwater;
 	result.flush_highwater_ms = db_flush_highwater_ms;
-	result.output_drops = live_output_drops;
+	result.output_drops = terminal.output_drops;
 	result.source_record_limit = source_capacity.record_limit;
 	result.source_limit_rejections = source_capacity.limit_rejections;
 	result.source_tracking_incomplete = source_capacity.tracking_incomplete || source_tracking_alloc_failures != 0;
@@ -2417,8 +2354,9 @@ run_capture(int live)
 		int fatal = 0;
 
 		/* isatty may issue terminal ioctls; cache both probes before pledge. */
-		live_stdin_tty = isatty(STDIN_FILENO);
-		live_stdout_tty = isatty(STDOUT_FILENO);
+		terminal.stdin_tty = isatty(STDIN_FILENO);
+		terminal.stdout_tty = isatty(STDOUT_FILENO);
+		terminal.plain = options.output_mode == OUTPUT_PLAIN;
 		fprintf(stderr, "ntpgeo: opening packet capture\n");
 		if (capture_open() == -1)
 			return 1;
@@ -2446,25 +2384,25 @@ run_capture(int live)
 		last_flush = (uint64_t)time(NULL);
 		mem_minute = now_minute();
 		fprintf(stderr, "ntpgeo: applying sandbox\n");
-		if (apply_sandbox(1, live && (live_stdin_tty || live_stdout_tty)) == -1) {
+		if (apply_sandbox(1, live && (terminal.stdin_tty || terminal.stdout_tty)) == -1) {
 			capture_close();
 			geoip_close();
 			db_close();
 			return 1;
 		}
-		ui_output_init(&live_output);
-		live_output_disabled = 0;
+		ui_output_init(&terminal.output);
+		terminal.output_disabled = 0;
 		ui_context_init(&ui_context);
 		diagnostic_init(&diagnostic_events);
 		if (db_writer_ensure_prepared() == -1) {
-			ui_output_destroy(&live_output);
+			ui_output_destroy(&terminal.output);
 			diagnostic_destroy(&diagnostic_events);
 			capture_close(); geoip_close(); db_close();
 			return 1;
 		}
 		db_writer_context_set_processor(&db_writer_context, db_writer_process_adapter, &db_writer_sql_context);
-		if (live && live_terminal_setup() == -1) {
-			ui_output_destroy(&live_output);
+		if (live && live_terminal_setup(&terminal) == -1) {
+			ui_output_destroy(&terminal.output);
 			diagnostic_destroy(&diagnostic_events);
 			db_writer_context_destroy(&db_writer_context);
 			fprintf(stderr, "ntpgeo: cannot configure live terminal: %s\n", strerror(errno));
@@ -2475,7 +2413,7 @@ run_capture(int live)
 		}
 	if (db_writer_start(&db_writer_queue, db_writer_worker, &db_writer_context) != 0) {
 			fprintf(stderr, "ntpgeo: unable to start database worker\n");
-			live_terminal_restore(); capture_close(); geoip_close(); db_close();
+			live_terminal_restore(&terminal); capture_close(); geoip_close(); db_close();
 			return 1;
 		}
 		db_thread_started = 1;
@@ -2491,7 +2429,7 @@ run_capture(int live)
 				analysis_worker_destroy(&analysis_worker_state);
 			analysis_runtime_destroy(&analysis_runtime_state);
 			(void)db_shutdown(DB_DRAIN_TIMEOUT_MS);
-			live_terminal_restore(); capture_close(); geoip_close(); db_close();
+			live_terminal_restore(&terminal); capture_close(); geoip_close(); db_close();
 			return 1;
 		}
 		fprintf(stderr, "ntpgeo: startup complete; starting capture in 1 second\n");
@@ -2570,11 +2508,11 @@ run_capture(int live)
 		source_growth_service();
 		owned_lock_acquire(&state_lock); history_advance(realtime_us(), mono_now); owned_lock_release(&state_lock);
 		now = time(NULL);
-		if (live && !live_output_disabled && capture_schedule_redraw(&capture_schedule, mono_now,
-		    live_redraw_requested || resize_requested,
+		if (live && !terminal.output_disabled && capture_schedule_redraw(&capture_schedule, mono_now,
+		    terminal.redraw_requested || terminal.resize_requested,
 		    (uint64_t)options.update_interval * 1000000000ULL)) {
-			print_live_countries();
-			live_redraw_requested = 0;
+			live_redraw();
+			terminal.redraw_requested = 0;
 		}
 
 			if (mem_minute != 0 && mem_minute != now_minute()) {
@@ -2615,13 +2553,13 @@ run_capture(int live)
 			}
 		}
 
-		if (live && !live_output_disabled)
+		if (live && !terminal.output_disabled)
 			printf("\n");
-		live_terminal_restore();
+		live_terminal_restore(&terminal);
 		struct shutdown_result final_shutdown = finish_capture_state(fatal, DB_DRAIN_TIMEOUT_MS);
 		int report_failed = shutdown_report_database(stderr, &final_shutdown,
 		    options.output_mode == OUTPUT_PLAIN || ui_context.monochrome ? SHUTDOWN_STYLE_PLAIN : capture_report_style) == -1;
-		ui_output_destroy(&live_output);
+		ui_output_destroy(&terminal.output);
 		diagnostic_flush(&diagnostic_events, stderr);
 		diagnostic_destroy(&diagnostic_events);
 		db_writer_context_destroy(&db_writer_context);
@@ -2778,163 +2716,11 @@ analysis_runtime_prepare(void)
 
 
 
-static void
-live_terminal_restore(void)
-{
-	if (live_tty_saved) {
-		(void)tcsetattr(STDIN_FILENO, TCSAFLUSH, &live_tty_original);
-		(void)fcntl(STDIN_FILENO, F_SETFL, live_tty_flags_original);
-		(void)fcntl(STDOUT_FILENO, F_SETFL, live_stdout_flags_original);
-		live_tty_saved = 0;
-	}
-	live_tty_enabled = 0;
-	memset(&live_key_decoder, 0, sizeof(live_key_decoder));
-	live_key_fragment_ns = 0;
-	ui_context.escape_help = 0;
-}
 
-static int
-live_terminal_setup(void)
-{
-	struct termios raw;
-	int flags;
 
-	if (!live_stdin_tty || !live_stdout_tty ||
-	    !ui_presentation_terminal(live_stdout_tty, options.output_mode == OUTPUT_PLAIN, getenv("TERM")))
-		return 0;
-	if (live_tty_saved)
-		return 0;
-	if (tcgetattr(STDIN_FILENO, &live_tty_original) == -1)
-		return -1;
-	flags = fcntl(STDIN_FILENO, F_GETFL);
-	if (flags == -1)
-		return -1;
-	live_stdout_flags_original = fcntl(STDOUT_FILENO, F_GETFL);
-	if (live_stdout_flags_original == -1)
-		return -1;
-	raw = live_tty_original;
-	cfmakeraw(&raw);
-	raw.c_oflag = live_tty_original.c_oflag;
-	if (tcsetattr(STDIN_FILENO, TCSAFLUSH, &raw) == -1)
-		return -1;
-	if (fcntl(STDIN_FILENO, F_SETFL, flags | O_NONBLOCK) == -1) {
-		(void)tcsetattr(STDIN_FILENO, TCSAFLUSH, &live_tty_original);
-		(void)fcntl(STDIN_FILENO, F_SETFL, flags);
-		return -1;
-	}
-	if (fcntl(STDOUT_FILENO, F_SETFL, live_stdout_flags_original | O_NONBLOCK) == -1) {
-		(void)tcsetattr(STDIN_FILENO, TCSAFLUSH, &live_tty_original);
-		(void)fcntl(STDIN_FILENO, F_SETFL, flags);
-		return -1;
-	}
-	live_tty_flags_original = flags;
-	live_tty_saved = 1;
-	live_tty_enabled = 1;
-	return 0;
-}
 
-static void
-live_key(unsigned char c)
-{
-	int action = ui_context_key(&ui_context, c);
-	if (action & UI_ACTION_REDRAW) live_redraw_requested = 1;
-	if (action & UI_ACTION_STOP) { stop_requested = 1; capture_io_break_active(); }
-}
 
-static void
-live_page2_scroll(int direction)
-{
-	size_t step, max;
-	if (ui_context.page != 2 || ui_context.asn_view != 0 || ui_context.asn_detail_visible || ui_context.sort_cache_count == 0)
-		return;
-	step = direction == 2 || direction == -2 ?
-	    (size_t)(terminal_height > 6 ? terminal_height - 6 : 1) : 1;
-	max = (size_t)ui_context.sort_cache_count - 1;
-	if (direction < 0) ui_context.asn_row_offset = ui_context.asn_row_offset > step ? ui_context.asn_row_offset - step : 0;
-	else if (ui_context.asn_row_offset < max) ui_context.asn_row_offset = ui_context.asn_row_offset + step < max ? ui_context.asn_row_offset + step : max;
-	live_redraw_requested = 1;
-}
 
-static void
-live_page1_scroll(int direction)
-{
-	size_t step, max;
-	if (ui_context.page != 1 || ui_context.traffic_rates_view || ui_context.country_view != 0 || ui_context.traffic_detail_view != 0 || ui_context.traffic_row_count == 0)
-		return;
-	step = direction == 2 || direction == -2 ?
-	    (size_t)(terminal_height > 6 ? terminal_height - 6 : 1) : 1;
-	max = ui_context.traffic_row_count - 1;
-	if (direction < 0) ui_context.traffic_row_offset = ui_context.traffic_row_offset > step ? ui_context.traffic_row_offset - step : 0;
-	else if (ui_context.traffic_row_offset < max)
-		ui_context.traffic_row_offset = ui_context.traffic_row_offset + step < max ? ui_context.traffic_row_offset + step : max;
-	live_redraw_requested = 1;
-}
-
-static void
-live_keyboard_poll(void)
-{
-	unsigned char buf[256];
-	ssize_t n;
-	size_t remaining = 4096;
-	uint64_t now;
-
-	if (!live_tty_enabled)
-		return;
-	now = monotonic_ns();
-	if (live_key_decoder.state != 0 && now >= live_key_fragment_ns &&
-	    now - live_key_fragment_ns >= 100000000ULL) {
-		memset(&live_key_decoder, 0, sizeof(live_key_decoder));
-		ui_context.escape_help = 0;
-	}
-	/* Process every byte read. A bounded poll leaves excess input in the fd,
-	 * rather than starving capture or silently discarding a long key burst. */
-	while (remaining != 0) {
-		n = read(STDIN_FILENO, buf, remaining < sizeof(buf) ? remaining : sizeof(buf));
-		if (n <= 0)
-			break;
-		remaining -= (size_t)n;
-		for (ssize_t i = 0; i < n; i++) {
-			if (buf[i] == 0x1b) {
-				ui_context.escape_help = ui_context.help_visible;
-				ui_context_escape_begin(&ui_context);
-			}
-			if (live_key_decoder.state != 0 || buf[i] == 0x1b)
-				live_key_fragment_ns = now;
-			int key = ui_presentation_key(&live_key_decoder, buf[i]);
-			if (key >= UI_KEY_NEXT && key != UI_KEY_ESCAPE &&
-			    (ui_context_escape_sequence(&ui_context) || ui_context.search_editing)) {
-				/* An arrow sequence, not a lone Esc: keep typing the search. */
-				ui_context.escape_help = 0;
-				live_redraw_requested = 1;
-			} else if (key >= UI_KEY_UP && (ui_context.help_visible || ui_context.escape_help)) {
-				/* The arrow sequence began with Esc, which closed help; reopen it. */
-				ui_context.help_visible = 1;
-				ui_context.escape_help = 0;
-				ui_context_scroll_help(&ui_context, key == UI_KEY_UP ? -1 : key == UI_KEY_DOWN ? 1 :
-				    key == UI_KEY_PAGE_UP ? -2 : 2, (size_t)(terminal_height > 6 ? terminal_height - 6 : 1));
-				live_redraw_requested = 1;
-			} else if (key == UI_KEY_UP) { live_page1_scroll(-1); live_page2_scroll(-1); }
-			else if (key == UI_KEY_DOWN) { live_page1_scroll(1); live_page2_scroll(1); }
-			else if (key == UI_KEY_PAGE_UP) { live_page1_scroll(-2); live_page2_scroll(-2); }
-			else if (key == UI_KEY_PAGE_DOWN) { live_page1_scroll(2); live_page2_scroll(2); }
-			else if (key == UI_KEY_NEXT || key == UI_KEY_PREVIOUS) {
-				if (ui_context.escape_help)
-					ui_context.help_visible = 1;
-				ui_context.escape_help = 0;
-				ui_context.page = key == UI_KEY_NEXT ? ui_context.page % 5 + 1 :
-				    ui_context.page > 1 ? ui_context.page - 1 : 5;
-				ui_context.help_scroll = 0;
-				live_redraw_requested = 1;
-			} else if (key == UI_KEY_ESCAPE)
-				live_key(0x1b);
-			else if (key >= 0 && key < 256) {
-				ui_context.escape_help = 0;
-				live_key((unsigned char)key);
-			} else if (live_key_decoder.state == 0)
-				ui_context.escape_help = 0;
-		}
-	}
-}
 
 /* ASN rows are refreshed on every ASN-page render so counters never age out. */
 
@@ -3098,142 +2884,48 @@ collect_ui_health(struct ui_health_view *result)
 }
 
 static void
-print_live_countries(void)
+live_redraw(void)
 {
-	struct live_frame frame = {0};
-	struct phase4_stats current_phase4;
-	uint64_t current_asof_ns;
-	struct mem_country live_countries[NCOUNTRY];
-	struct obs_country country_stats[NCOUNTRY];
-	struct row rows[NCOUNTRY];
-	const struct live_source *sources;
+	struct live_view_sample sample_storage = {0}, *sample = &sample_storage;
+	struct ui_health_view health;
 	const struct analysis_result *snapshot;
-	struct ui_view_input view;
-	int nrows = 0;
-	int nsources = 0;
-	uint64_t total;
-	uint64_t live_v4;
-	uint64_t live_v6;
-	uint64_t live_packets_seen, live_mode3_requests;
-	uint64_t live_unknown_count;
-	uint64_t live_source_total;
-	uint64_t live_source_failures;
-	uint64_t live_source_rejections;
-	uint64_t live_asn_unknown;
-	uint64_t live_asn_failures;
-	uint64_t live_asn_malformed;
-	uint64_t live_asn_unrouted;
-		time_t now = time(NULL);
-	int compact, wide;
-	int width, height;
+	int show_health = ui_context.page == 4 && !ui_context.help_visible;
+
+	sample->wall_now = time(NULL);
 	/* Capture one short-lived live snapshot; never format while state_lock is held. */
 	owned_lock_acquire(&state_lock);
-	current_asof_ns = monotonic_ns();
-	phase4_copy_locked(&current_phase4);
-	total = packets_accounted;
-	live_v4 = packets_ipv4;
-	live_v6 = packets_ipv6;
-	live_packets_seen = packet_counts.seen;
-	live_mode3_requests = packet_counts.requests;
-	live_unknown_count = live_unknown;
-	live_source_total = live_source_count;
-	live_source_failures = source_tracking_alloc_failures;
-	live_source_rejections = source_capacity.limit_rejections;
-	live_asn_unknown = asn_unknown;
-	live_asn_failures = asn_tracking_alloc_failures;
-	live_asn_malformed = asn_malformed_rows;
-	live_asn_unrouted = asn_unrouted_rows;
-	memcpy(live_countries, live_mem, sizeof(live_countries));
-	memcpy(country_stats, live_country_stats, sizeof(country_stats));
+	sample->asof_ns = monotonic_ns();
+	phase4_copy_locked(&sample->phase4);
+	sample->total = packets_accounted;
+	sample->v4 = packets_ipv4;
+	sample->v6 = packets_ipv6;
+	sample->mode3_requests = packet_counts.requests;
+	sample->unknown = live_unknown;
+	sample->source_total = live_source_count;
+	sample->source_failures = source_tracking_alloc_failures;
+	sample->source_rejections = source_capacity.limit_rejections;
+	sample->asn_unknown = asn_unknown;
+	sample->asn_failures = asn_tracking_alloc_failures;
+	sample->asn_malformed = asn_malformed_rows;
+	sample->asn_unrouted = asn_unrouted_rows;
+	memcpy(sample->countries, live_mem, sizeof(sample->countries));
+	memcpy(sample->country_stats, live_country_stats, sizeof(sample->country_stats));
 	owned_lock_release(&state_lock);
+	sample->capture_start_ns = capture_start_ns;
+	sample->uptime = capture_uptime();
+	sample->data_sample = capture_schedule.instant_qps;
+	sample->plain = options.output_mode == OUTPUT_PLAIN;
+	sample->auto_layout = options.output_mode == OUTPUT_AUTO;
+	sample->compact_layout = options.output_mode == OUTPUT_COMPACT || options.output_mode == OUTPUT_PLAIN;
+	sample->version = VERSION;
+	if (show_health)
+		collect_ui_health(&health);
+	sample->monotonic_now = monotonic_ns();
 
 	/* Hold an immutable snapshot reference; rendering does not hold analysis_lock. */
 	snapshot = analysis_result_acquire();
-	ui_view_input_init(&view);
-	view.analysis = snapshot;
-	view.phase4 = snapshot != NULL ? &snapshot->phase4 : &current_phase4;
-	view.asof_ns = snapshot != NULL ? snapshot->asof_ns : current_asof_ns;
-	view.start_ns = snapshot != NULL ? snapshot->start_ns : capture_start_ns;
-	view.sources_complete = source_tracking_complete(live_source_failures, live_source_rejections);
-	(void)live_packets_seen; (void)live_mode3_requests;
-	if (snapshot != NULL) {
-		total = snapshot->requests;
-		live_v4 = snapshot->live_v4;
-		live_v6 = snapshot->live_v6;
-		live_unknown_count = snapshot->live_unknown;
-		live_source_total = snapshot->source_total;
-		live_source_failures = snapshot->source_tracking_alloc_failures;
-		live_source_rejections = snapshot->source_limit_rejections;
-		live_asn_unknown = snapshot->asn_unknown;
-		live_asn_failures = snapshot->asn_tracking_alloc_failures;
-		live_asn_malformed = snapshot->asn_malformed_rows;
-		live_asn_unrouted = snapshot->asn_unrouted_rows;
-		memcpy(live_countries, snapshot->countries, sizeof(live_countries));
-		memcpy(country_stats, snapshot->country_stats, sizeof(country_stats));
-	}
-	if (resize_requested || !terminal_size_initialized)
-		update_terminal_size();
-
-	width = terminal_width > 0 ? terminal_width : 80;
-	height = terminal_height > 0 ? terminal_height : 24;
-	if (options.output_mode == OUTPUT_AUTO)
-		compact = !live_stdout_tty || terminal_height < 40;
-	else
-		compact = options.output_mode == OUTPUT_COMPACT || options.output_mode == OUTPUT_PLAIN;
-	wide = !compact && width >= 110;
-
-
-	for (int i = 0; i < NCOUNTRY; i++) {
-		if (live_countries[i].total == 0)
-			continue;
-
-		strlcpy(rows[nrows].country, live_countries[i].code,
-		    sizeof(rows[nrows].country));
-		rows[nrows].count = live_countries[i].total;
-		rows[nrows].sources = country_stats[i].sources;
-		rows[nrows].requests_mode3 = country_stats[i].requests_mode3;
-		nrows++;
-	}
-
-        for (int i = 0; i < nrows; i++)
-                rows[i].pct = ((double)rows[i].count * 100.0) /
-                    (double)total;
-
-        qsort(rows, (size_t)nrows, sizeof(rows[0]), ui_row_compare_desc);
-
-	double elapsed = snapshot != NULL && snapshot->start_ns != 0 ?
-	    (double)(snapshot->asof_ns - snapshot->start_ns) / 1000000000.0 : capture_uptime();
-	sources = snapshot != NULL ? snapshot->sources : NULL;
-	nsources = snapshot != NULL ? (int)snapshot->source_count : 0;
-	const uint64_t diagnostics[] = {live_v4, live_v6, live_unknown_count,
-	    live_source_total, live_source_failures, live_asn_unknown, live_asn_failures,
-	    live_asn_malformed, live_asn_unrouted, live_source_rejections};
-	view.traffic = (struct ui_traffic_view){.rows = rows, .nrows = nrows,
-	    .sources = sources, .nsources = nsources, .total = total,
-	    .requests = snapshot != NULL ? snapshot->mode3_requests : live_mode3_requests,
-	    .elapsed = elapsed, .data_sample = capture_schedule.instant_qps, .wide = wide};
-	memcpy(view.traffic.diagnostics, diagnostics, sizeof(diagnostics));
-	view.environment = (struct ui_environment){.width = width, .height = height,
-	    .wall_now = now, .monotonic_now = monotonic_ns(),
-	    .capture_started = capture_start_ns != 0, .uptime = (uint64_t)capture_uptime(),
-	    .version = VERSION,
-	    .terminal_controls = ui_presentation_terminal(live_stdout_tty, options.output_mode == OUTPUT_PLAIN, getenv("TERM")),
-	    .colors = ui_presentation_color(live_stdout_tty, options.output_mode == OUTPUT_PLAIN,
-	        getenv("TERM"), getenv("NO_COLOR"), ui_context.monochrome)};
-	if (ui_context.page == 2 && !ui_context.help_visible) {
-		uint64_t asn_total;
-		ui_context_prepare_networks(&ui_context, snapshot, &asn_total);
-		view.networks = (struct ui_networks_view){ui_context.sort_cache,
-		    (int)ui_context.sort_cache_count, asn_total, snapshot != NULL ? snapshot->asn_unknown : 0,
-		    snapshot != NULL ? snapshot->asn_tracking_alloc_failures : 0};
-	}
-	if (ui_context.page == 4 && !ui_context.help_visible) collect_ui_health(&view.health);
-	struct ui_render_context render = {&frame, &ui_context, &view};
-	(void)ui_page_dispatch(&render);
-	live_frame_finish(&render, &frame);
+	live_view_render(&terminal, sample, snapshot, show_health ? &health : NULL);
 	analysis_result_release((struct analysis_result *)snapshot);
-	(void)live_frame_write(&frame);
-	free(frame.data);
 }
 
 

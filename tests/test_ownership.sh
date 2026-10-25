@@ -34,6 +34,12 @@ guard 'the main-process sandbox belongs to sandbox.c' \
     '\b(pledge|unveil)\(' ntpgeo.c
 guard 'report commands belong to reports.c' \
     '^(report_(top|countries|country|rate|status|population|source_population|stats|historical)|print_legacy_population|query_rows)\(' ntpgeo.c
+guard 'terminal control belongs to live_terminal.c' \
+    '\b(tcsetattr|tcgetattr|cfmakeraw|TIOCGWINSZ)\b' ntpgeo.c live_view.c
+guard 'frames are composed in live_view.c' \
+    '\b(ui_page_dispatch|live_frame_finish)\(' ntpgeo.c
+guard 'the live terminal and view never touch live state' \
+    'state_lock|packet_counts|session_history|live_mem\b|live_source_store' live_terminal.c live_view.c
 guard 'reports read the database only, never live state' \
     'state_lock|live_[a-z_]+|packet_counts|session_history' reports.c
 

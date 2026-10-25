@@ -143,16 +143,16 @@ check_broken_live_pipe(void)
 		assert(close(channel[0]) == 0);
 		assert(dup2(channel[1], STDOUT_FILENO) == STDOUT_FILENO);
 		assert(close(channel[1]) == 0);
-		ui_output_init(&live_output); diagnostic_init(&diagnostic_events);
-		assert(live_frame_write(&frame) == -1 && live_output_disabled);
-		assert(live_output.write_failures == 1 && !ui_output_pending(&live_output));
+		ui_output_init(&terminal.output); diagnostic_init(&diagnostic_events);
+		assert(live_terminal_write_frame(&terminal, &frame) == -1 && terminal.output_disabled);
+		assert(terminal.output.write_failures == 1 && !ui_output_pending(&terminal.output));
 		assert(diagnostic_events.count == 1 && !stop_requested);
 		/* Capture scheduling continues after disabling the disconnected display. */
 		capture_schedule_init(&capture_schedule, 1, 0);
 		assert(capture_schedule_due(&capture_schedule, 2, 1));
 		capture_schedule_begin(&capture_schedule, 2);
 		assert(capture_schedule.service_deadline == 2 + CAPTURE_SERVICE_NS);
-		diagnostic_destroy(&diagnostic_events); ui_output_destroy(&live_output);
+		diagnostic_destroy(&diagnostic_events); ui_output_destroy(&terminal.output);
 		_exit(0);
 	}
 	int status;

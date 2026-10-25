@@ -27,7 +27,7 @@ health_test_ioctl(int fd, unsigned long request, ...)
 {
 	va_list ap;
 	struct winsize *ws;
-	assert(live_stdout_tty && fd == STDOUT_FILENO && request == TIOCGWINSZ);
+	assert(terminal.stdout_tty && fd == STDOUT_FILENO && request == TIOCGWINSZ);
 	terminal_ioctl_calls++;
 	va_start(ap, request);
 	ws = va_arg(ap, struct winsize *);
@@ -69,14 +69,34 @@ health_test_pcap_stats(pcap_t *handle, struct pcap_stat *stats)
 	return 0;
 }
 
+/* The terminal module is linked, not included: route its calls here too. */
+ssize_t __wrap_write(int, const void *, size_t);
+int __wrap_ioctl(int, unsigned long, ...);
+ssize_t
+__wrap_write(int fd, const void *data, size_t length)
+{
+	return health_test_write(fd, data, length);
+}
+
+int
+__wrap_ioctl(int fd, unsigned long request, ...)
+{
+	va_list ap;
+	void *argument;
+	va_start(ap, request);
+	argument = va_arg(ap, void *);
+	va_end(ap);
+	return health_test_ioctl(fd, request, argument);
+}
+
 static void
 check_validation_telemetry(void)
 {
 	struct live_frame frame = {0};
-	terminal_width = 120;
-	terminal_height = 60;
+	terminal.width = 120;
+	terminal.height = 60;
 	ui_context.page = 4;
-	options.output_mode = OUTPUT_PLAIN;
+	options.output_mode = OUTPUT_PLAIN; terminal.plain = options.output_mode == OUTPUT_PLAIN;
 	ui_context.health_detail_visible = 1; ui_context.health_row_offset = 0;
 	packet_counts.seen = packet_counts.recognized = 20;
 	packet_counts.data = packets_accounted = packets_ipv4 = live_tracked_packets = 10;
@@ -140,14 +160,14 @@ check_health_predicate_and_highwater(void)
 		stats_last_bpf_drop = state == 3 ? 10 : 0; /* Counter reset => baseline delta 0. */
 		const char *expected = state == 0 ? "Health: WAITING/UNKNOWN" : state == 2 ? "Health: LOSS/FAILURE" : "Health: OK";
 		for (int size = 0; size < 5; size++) {
-			terminal_width = widths[size]; terminal_height = heights[size];
+			terminal.width = widths[size]; terminal.height = heights[size];
 			for (int detail = 0; detail < 2; detail++) {
 				struct live_frame frame = {0}; struct phase4_stats phase_before = live_phase4;
 				struct source_store store_before = live_source_store;
 				struct capture_schedule schedule_before = capture_schedule;
 				uint64_t before[8], after[8]; accounting_discrepancies(before);
 				unsigned int calls = bpf_calls;
-				ui_context.health_detail_visible = detail; ui_context.health_row_offset = 0; ui_context.page = 4; options.output_mode = OUTPUT_PLAIN;
+				ui_context.health_detail_visible = detail; ui_context.health_row_offset = 0; ui_context.page = 4; options.output_mode = OUTPUT_PLAIN; terminal.plain = options.output_mode == OUTPUT_PLAIN;
 						capture_io.handle = (pcap_t *)&frame; capture_io.stats_override = health_test_pcap_stats; test_render.frame = &frame; test_application_sync();
 				test_application_health(&test_render);
 				assert(bpf_calls == calls + 1 && analysis_age_highwater == 1000.0);
@@ -179,22 +199,22 @@ check_terminal_access(void)
 {
 	const enum output_mode modes[] = {OUTPUT_PLAIN, OUTPUT_AUTO, OUTPUT_FULL, OUTPUT_COMPACT};
 	unsigned int previous_calls;
-	live_stdout_tty = 0;
+	terminal.stdout_tty = 0;
 	for (int stdin_tty = 0; stdin_tty <= 1; stdin_tty++) {
-		live_stdin_tty = stdin_tty;
+		terminal.stdin_tty = stdin_tty;
 		for (size_t m = 0; m < sizeof(modes) / sizeof(modes[0]); m++) {
-			options.output_mode = modes[m];
-			assert(live_terminal_setup() == 0);
+			options.output_mode = modes[m]; terminal.plain = options.output_mode == OUTPUT_PLAIN;
+			assert(live_terminal_setup(&terminal) == 0);
 			for (int page = 1; page <= 5; page++) {
 				ui_context.page = page;
-				terminal_width = 120;
-				terminal_height = 60;
-				terminal_size_initialized = 0;
-				resize_requested = 1;
+				terminal.width = 120;
+				terminal.height = 60;
+				terminal.size_initialized = 0;
+				terminal.resize_requested = 1;
 				rendered_length = 0;
-				print_live_countries();
-				assert(terminal_width == 80 && terminal_height == 24);
-				assert(terminal_size_initialized && !resize_requested);
+				live_redraw();
+				assert(terminal.width == 80 && terminal.height == 24);
+				assert(terminal.size_initialized && !terminal.resize_requested);
 				assert(rendered_length > 0);
 				assert(strchr(rendered_frame, '\033') == NULL);
 			}
@@ -202,37 +222,37 @@ check_terminal_access(void)
 	}
 	assert(terminal_ioctl_calls == 0 && isatty_calls == 0);
 	/* Auto must honor redirected stdout even if dimensions are already cached. */
-	options.output_mode = OUTPUT_AUTO;
+	options.output_mode = OUTPUT_AUTO; terminal.plain = options.output_mode == OUTPUT_PLAIN;
 	ui_context.page = 1;
-	terminal_width = 120;
-	terminal_height = 60;
+	terminal.width = 120;
+	terminal.height = 60;
 	rendered_length = 0;
-	print_live_countries();
+	live_redraw();
 	assert(strstr(rendered_frame, "Country ranking\n") != NULL);
 
 	/* A terminal stdout still sizes and clears frames with redirected stdin. */
-	live_stdin_tty = 0;
-	live_stdout_tty = 1;
-	assert(live_terminal_setup() == 0);
-	terminal_size_initialized = 0;
+	terminal.stdin_tty = 0;
+	terminal.stdout_tty = 1;
+	assert(live_terminal_setup(&terminal) == 0);
+	terminal.size_initialized = 0;
 	rendered_length = 0;
-	print_live_countries();
+	live_redraw();
 	assert(terminal_ioctl_calls == 1 && isatty_calls == 0);
-	assert(terminal_width == 120 && terminal_height == 40);
+	assert(terminal.width == 120 && terminal.height == 40);
 	assert(strstr(rendered_frame, "\033[2J\033[H") == rendered_frame);
-	test_terminal_width = 1; test_terminal_height = 1; resize_requested = 1;
-	update_terminal_size();
-	assert(terminal_width == 120 && terminal_height == 40);
+	test_terminal_width = 1; test_terminal_height = 1; terminal.resize_requested = 1;
+	live_terminal_update_size(&terminal);
+	assert(terminal.width == 120 && terminal.height == 40);
 	test_terminal_width = 120; test_terminal_height = 40;
 	previous_calls = terminal_ioctl_calls;
-	resize_requested = 1;
+	terminal.resize_requested = 1;
 	rendered_length = 0;
-	print_live_countries();
-	assert(terminal_ioctl_calls == previous_calls + 1 && !resize_requested);
+	live_redraw();
+	assert(terminal_ioctl_calls == previous_calls + 1 && !terminal.resize_requested);
 	/* Plain output bypasses keyboard setup even when both cached flags are true. */
-	live_stdin_tty = 1;
-	options.output_mode = OUTPUT_PLAIN;
-	assert(live_terminal_setup() == 0);
+	terminal.stdin_tty = 1;
+	options.output_mode = OUTPUT_PLAIN; terminal.plain = options.output_mode == OUTPUT_PLAIN;
+	assert(live_terminal_setup(&terminal) == 0);
 	assert(isatty_calls == 0);
 }
 
@@ -268,19 +288,19 @@ check_summary_viewport(void)
 	}
 	snapshot.sources = source_rows;
 	published_analysis = &snapshot;
-	live_stdout_tty = 1;
+	terminal.stdout_tty = 1;
 	ui_context.page = 1;
-	options.output_mode = OUTPUT_AUTO;
+	options.output_mode = OUTPUT_AUTO; terminal.plain = options.output_mode == OUTPUT_PLAIN;
 	for (int capped = 0; capped <= 1; capped++) {
 		snapshot.source_count = capped ? LIVE_SOURCE_CACHE_MAX : 10;
 		live_source_count = snapshot.source_count + (size_t)capped;
 		snapshot.source_total = live_source_count;
 		test_terminal_width = 80;
 		test_terminal_height = 24;
-		resize_requested = 1;
+		terminal.resize_requested = 1;
 		rendered_length = 0;
-		print_live_countries();
-		assert(terminal_width == 80 && terminal_height == 24 && !resize_requested);
+		live_redraw();
+		assert(terminal.width == 80 && terminal.height == 24 && !terminal.resize_requested);
 		assert(strstr(rendered_frame, "\033[2J\033[H") == rendered_frame);
 		decode_rendered_frame();
 		assert(strstr(rendered_frame, "ntpgeo " VERSION " | local ") == rendered_frame);
@@ -294,7 +314,7 @@ check_summary_viewport(void)
 			assert(strstr(rendered_frame, "192.0.2.1") != NULL);
 		lines = 0;
 		for (line = rendered_frame; (end = strchr(line, '\n')) != NULL; line = end + 1) {
-			assert(end - line <= terminal_width);
+			assert(end - line <= terminal.width);
 			lines++;
 		}
 		assert(lines < 24);
@@ -305,9 +325,9 @@ check_summary_viewport(void)
 	snapshot.source_total = 10;
 	test_terminal_width = 120;
 	test_terminal_height = 40;
-	resize_requested = 1;
+	terminal.resize_requested = 1;
 	rendered_length = 0;
-	print_live_countries();
+	live_redraw();
 	decode_rendered_frame();
 	country_heading = strstr(rendered_frame, "Country ranking");
 	assert(country_heading != NULL);
@@ -318,7 +338,7 @@ check_summary_viewport(void)
 	assert(strstr(rendered_frame, "192.0.2.10") != NULL);
 	lines = 0;
 	for (line = rendered_frame; (end = strchr(line, '\n')) != NULL; line = end + 1) {
-		assert(end - line <= terminal_width);
+		assert(end - line <= terminal.width);
 		lines++;
 	}
 	assert(lines < 40);
