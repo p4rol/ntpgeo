@@ -78,14 +78,14 @@ check_validation_telemetry(void)
 	ui_context.page = 4;
 	output_mode = OUTPUT_PLAIN;
 	ui_context.health_detail_visible = 1; ui_context.health_row_offset = 0;
-	packets_seen = packets_ntp = 20;
-	ntp_data = packets_accounted = packets_ipv4 = live_tracked_packets = 10;
-	ntp_control = 2; ntp_private = 3; ntp_invalid = 4; ntp_truncated = 1;
-	ntp_invalid_version = 2; ntp_invalid_mode = 3;
-	ntp_requests = 7;
+	packet_counts.seen = packet_counts.recognized = 20;
+	packet_counts.data = packets_accounted = packets_ipv4 = live_tracked_packets = 10;
+	packet_counts.control = 2; packet_counts.private_msgs = 3; packet_counts.invalid = 4; packet_counts.truncated = 1;
+	packet_counts.ntp_version = 2; packet_counts.ntp_mode = 3;
+	packet_counts.requests = 7;
 	live_mem[0].total = 10;
-	ntp_modes[3] = 10; ntp_modes[6] = 2; ntp_modes[7] = 3;
-	ntp_versions[4] = 15; ntp_strata[1] = 10;
+	packet_counts.modes[3] = 10; packet_counts.modes[6] = 2; packet_counts.modes[7] = 3;
+	packet_counts.versions[4] = 15; packet_counts.strata[1] = 10;
 	uint64_t before_gaps[8], after_gaps[8];
 	accounting_discrepancies(before_gaps);
 	for (int i = 0; i < 8; i++) assert(before_gaps[i] == 0);
@@ -99,12 +99,12 @@ check_validation_telemetry(void)
 		found_version |= strstr(frame.data, "Version invalid 2 | Share 10.0%") != NULL;
 		found_mode |= strstr(frame.data, "Mode invalid 3 | Share 15.0%") != NULL;
 		accounting_discrepancies(after_gaps); assert(memcmp(before_gaps, after_gaps, sizeof(before_gaps)) == 0);
-		assert(packets_seen == 20 && packets_ntp == 20 && ntp_invalid == 4 && ntp_invalid_mode == 3 && ntp_invalid_version == 2);
+		assert(packet_counts.seen == 20 && packet_counts.recognized == 20 && packet_counts.invalid == 4 && packet_counts.ntp_mode == 3 && packet_counts.ntp_version == 2);
 		free(frame.data);
 	}
 	assert(found_valid && found_invalid && found_truncated && found_version && found_mode);
 	memset(&frame, 0, sizeof(frame));
-	packets_seen++;
+	packet_counts.seen++;
 	live_tracked_packets--;
 	accounting_discrepancies(before_gaps);
 	assert(before_gaps[0] == 1 && before_gaps[5] == 1);
@@ -117,13 +117,13 @@ check_validation_telemetry(void)
 	accounting_discrepancies(after_gaps); assert(memcmp(before_gaps, after_gaps, sizeof(before_gaps)) == 0);
 	test_render.frame = NULL;
 	free(frame.data);
-	packets_seen = packets_ntp = ntp_data = packets_accounted = packets_ipv4 = 0;
-	live_tracked_packets = ntp_control = ntp_private = ntp_invalid = ntp_truncated = ntp_requests = 0;
-	ntp_invalid_version = ntp_invalid_mode = 0;
+	packet_counts.seen = packet_counts.recognized = packet_counts.data = packets_accounted = packets_ipv4 = 0;
+	live_tracked_packets = packet_counts.control = packet_counts.private_msgs = packet_counts.invalid = packet_counts.truncated = packet_counts.requests = 0;
+	packet_counts.ntp_version = packet_counts.ntp_mode = 0;
 	memset(live_mem, 0, sizeof(live_mem));
-	memset(ntp_modes, 0, sizeof(ntp_modes));
-	memset(ntp_versions, 0, sizeof(ntp_versions));
-	memset(ntp_strata, 0, sizeof(ntp_strata));
+	memset(packet_counts.modes, 0, sizeof(packet_counts.modes));
+	memset(packet_counts.versions, 0, sizeof(packet_counts.versions));
+	memset(packet_counts.strata, 0, sizeof(packet_counts.strata));
 	ui_context.health_detail_visible = 0; ui_context.health_row_offset = 0;
 }
 

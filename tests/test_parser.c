@@ -138,32 +138,32 @@ assert_reconciled(void)
 	uint64_t extra[5];
 	phase4_discrepancies(extra);
 	for (int i = 0; i < 5; i++) assert(extra[i] == 0);
-	assert(ntp_requests <= ntp_data);
-	assert(ntp_requests == ntp_modes[3]);
-	assert(live_observation.rates[0].total == ntp_requests);
+	assert(packet_counts.requests <= packet_counts.data);
+	assert(packet_counts.requests == packet_counts.modes[3]);
+	assert(live_observation.rates[0].total == packet_counts.requests);
 	assert(live_observation.rates[1].total == packets_accounted);
 }
 
 static void
 outcomes(uint64_t counts[8])
 {
-	counts[0] = packets_parse_rejected;
-	counts[1] = packets_ignored;
-	counts[2] = ntp_data;
-	counts[3] = ntp_control;
-	counts[4] = ntp_private;
-	counts[5] = ntp_invalid;
-	counts[6] = ntp_truncated;
-	counts[7] = parse_capture_truncated;
+	counts[0] = packet_counts.rejected;
+	counts[1] = packet_counts.ignored;
+	counts[2] = packet_counts.data;
+	counts[3] = packet_counts.control;
+	counts[4] = packet_counts.private_msgs;
+	counts[5] = packet_counts.invalid;
+	counts[6] = packet_counts.truncated;
+	counts[7] = packet_counts.capture_truncated;
 }
 
 static void
 emit(struct fixture *f, enum packet_outcome expected, int accounting_failure)
 {
-	uint64_t before[8], after[8], seen = packets_seen, recognized = packets_ntp;
+	uint64_t before[8], after[8], seen = packet_counts.seen, recognized = packet_counts.recognized;
 	uint64_t accounted = packets_accounted, failed = packets_accounting_failed;
 	uint64_t tracked = live_tracked_packets, intervals = live_interval_count;
-	uint64_t request_count = ntp_requests;
+	uint64_t request_count = packet_counts.requests;
 	unsigned int calls = lookup_calls;
 	int index = (int)expected + 1;
 	outcomes(before);
@@ -171,15 +171,15 @@ emit(struct fixture *f, enum packet_outcome expected, int accounting_failure)
 	outcomes(after);
 	fixture_count++;
 	for (int i = 0; i < 8; i++) assert(after[i] == before[i] + (i == index));
-	assert(packets_seen == seen + 1);
-	assert(packets_ntp == recognized + (expected >= PACKET_DATA && expected <= PACKET_TRUNCATED));
+	assert(packet_counts.seen == seen + 1);
+	assert(packet_counts.recognized == recognized + (expected >= PACKET_DATA && expected <= PACKET_TRUNCATED));
 	assert(packets_accounted == accounted + (expected == PACKET_DATA && !accounting_failure));
 	assert(packets_accounting_failed == failed + (unsigned int)accounting_failure);
 	assert(lookup_calls == calls + (expected == PACKET_DATA));
 	if (expected != PACKET_DATA) {
 		assert(live_tracked_packets == tracked);
 		assert(live_interval_count == intervals);
-		assert(ntp_requests == request_count);
+		assert(packet_counts.requests == request_count);
 	}
 	pcap_close(capture_io.handle);
 	capture_io.handle = NULL;
@@ -217,16 +217,16 @@ test_headers(void)
 	f = make_fixture(DLT_EN10MB, AF_INET, 4, 3, 17, 48, 0);
 	emit(&f, PACKET_INVALID, 0);
 	/* Overlapping reasons, exactly one invalid outcome and no table entries. */
-	versions = ntp_invalid_version; modes = ntp_invalid_mode;
+	versions = packet_counts.ntp_version; modes = packet_counts.ntp_mode;
 	f = make_fixture(DLT_EN10MB, AF_INET, 0, 0, 255, 48, 0);
 	emit(&f, PACKET_INVALID, 0);
-	assert(ntp_invalid_version == versions + 1 && ntp_invalid_mode == modes + 1);
-	versions = ntp_invalid_version; strata = ntp_invalid_stratum;
-	short_headers = ntp_short_header;
+	assert(packet_counts.ntp_version == versions + 1 && packet_counts.ntp_mode == modes + 1);
+	versions = packet_counts.ntp_version; strata = packet_counts.ntp_stratum;
+	short_headers = packet_counts.ntp_short;
 	f = make_fixture(DLT_EN10MB, AF_INET, 7, 3, 255, 2, 0);
 	emit(&f, PACKET_INVALID, 0);
-	assert(ntp_invalid_version == versions + 1 && ntp_invalid_stratum == strata + 1);
-	assert(ntp_short_header == short_headers + 1);
+	assert(packet_counts.ntp_version == versions + 1 && packet_counts.ntp_stratum == strata + 1);
+	assert(packet_counts.ntp_short == short_headers + 1);
 	for (unsigned int mode = 1; mode <= 7; mode++) {
 		size_t minimum = mode == 6 ? 12 : mode == 7 ? 8 : 48;
 		for (size_t len = 0; len < minimum; len++) {
@@ -363,9 +363,9 @@ test_accounting(void)
 	memset(mem_country_index, 0, sizeof(mem_country_index));
 	for (int i = 0; i < NCOUNTRY; i++) mem[i].total = 1;
 	f = make_fixture(DLT_EN10MB, AF_INET, 4, 3, 1, 48, 0);
-	total = ntp_requests;
+	total = packet_counts.requests;
 	emit(&f, PACKET_DATA, 1);
-	assert(ntp_requests == total + 1); /* request admission is not accounting */
+	assert(packet_counts.requests == total + 1); /* request admission is not accounting */
 	memcpy(mem, saved, sizeof(saved));
 	for (int i = 0; i < NCOUNTRY; i++)
 		if (mem[i].total) mem_country_index[country_key(mem[i].code)] = (uint16_t)(i + 1);
@@ -388,10 +388,10 @@ test_accounting(void)
 	memcpy(live_country_index, saved_live_index, sizeof(saved_live_index));
 	/* Prove discrepancies detect corruption, instead of always reporting zero. */
 	uint64_t gaps[8];
-	packets_seen++; packets_accounted++;
+	packet_counts.seen++; packets_accounted++;
 	accounting_discrepancies(gaps);
 	assert(gaps[0] == 1 && gaps[2] == 1 && gaps[3] == 1 && gaps[4] == 1 && gaps[5] == 1);
-	packets_seen--; packets_accounted--;
+	packet_counts.seen--; packets_accounted--;
 	assert_reconciled();
 }
 
@@ -414,13 +414,13 @@ main(void)
 	test_bounds();
 	test_accounting();
 	printf("ntpgeo parser/accounting tests passed: %u callback fixtures; seen=%llu reject=%llu ignored=%llu pre-truncated=%llu UDP123=%llu data=%llu control=%llu private=%llu invalid=%llu truncated=%llu accounted=%llu failed=%llu requests(m3)=%llu; sizeof(live_source)=%llu\n",
-	    fixture_count, (unsigned long long)packets_seen, (unsigned long long)packets_parse_rejected,
-	    (unsigned long long)packets_ignored, (unsigned long long)parse_capture_truncated,
-	    (unsigned long long)packets_ntp, (unsigned long long)ntp_data,
-	    (unsigned long long)ntp_control, (unsigned long long)ntp_private,
-	    (unsigned long long)ntp_invalid, (unsigned long long)ntp_truncated,
+	    fixture_count, (unsigned long long)packet_counts.seen, (unsigned long long)packet_counts.rejected,
+	    (unsigned long long)packet_counts.ignored, (unsigned long long)packet_counts.capture_truncated,
+	    (unsigned long long)packet_counts.recognized, (unsigned long long)packet_counts.data,
+	    (unsigned long long)packet_counts.control, (unsigned long long)packet_counts.private_msgs,
+	    (unsigned long long)packet_counts.invalid, (unsigned long long)packet_counts.truncated,
 	    (unsigned long long)packets_accounted, (unsigned long long)packets_accounting_failed,
-	    (unsigned long long)ntp_requests, (unsigned long long)sizeof(struct live_source));
+	    (unsigned long long)packet_counts.requests, (unsigned long long)sizeof(struct live_source));
 	live_source_dispose();
 	return 0;
 }

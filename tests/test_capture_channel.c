@@ -142,7 +142,7 @@ test_validation(void)
 	REJECT(bad.version = 0);
 	REJECT(bad.version = 5);
 	REJECT(bad.mode = 6);                       /* DATA mode must be 1-5 */
-	REJECT(bad.stratum = 17);                   /* would index past ntp_strata */
+	REJECT(bad.stratum = 17);                   /* would index past packet_counts.strata */
 	REJECT(bad.outcome = PACKET_CONTROL);       /* control needs mode 6 */
 	REJECT(bad.outcome = PACKET_PRIVATE);       /* private needs mode 7 */
 	REJECT(bad.pad[3] = 1);

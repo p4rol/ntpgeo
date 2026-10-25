@@ -113,8 +113,8 @@ mutate(u_char *bytes, size_t *length, size_t capacity)
 static uint64_t
 outcome_total(void)
 {
-	return packets_parse_rejected + packets_ignored + ntp_data + ntp_control +
-	    ntp_private + ntp_invalid + ntp_truncated + parse_capture_truncated;
+	return packet_counts.rejected + packet_counts.ignored + packet_counts.data + packet_counts.control +
+	    packet_counts.private_msgs + packet_counts.invalid + packet_counts.truncated + packet_counts.capture_truncated;
 }
 
 static void
@@ -126,11 +126,11 @@ assert_reconciled(void)
 	for (int i = 0; i < 13; i++) if (i < 8 ? gaps[i] != 0 : extra[i - 8] != 0) {
 		fprintf(stderr, "reconciliation gap %s%d=%llu seen=%llu ntp=%llu data=%llu accounted=%llu failed=%llu\n",
 		    i < 8 ? "accounting" : "phase4", i < 8 ? i : i - 8, (unsigned long long)(i < 8 ? gaps[i] : extra[i - 8]),
-		    (unsigned long long)packets_seen, (unsigned long long)packets_ntp, (unsigned long long)ntp_data,
+		    (unsigned long long)packet_counts.seen, (unsigned long long)packet_counts.recognized, (unsigned long long)packet_counts.data,
 		    (unsigned long long)packets_accounted, (unsigned long long)packets_accounting_failed);
 		abort();
 	}
-	assert(ntp_requests <= ntp_data && ntp_requests == ntp_modes[3]);
+	assert(packet_counts.requests <= packet_counts.data && packet_counts.requests == packet_counts.modes[3]);
 }
 
 static void
@@ -151,10 +151,10 @@ fuzz_packets(unsigned long iterations)
 		if (next() % 16 == 0 && h.len > 0) h.len--; /* invalid declared wire length */
 		h.ts.tv_sec = (bpf_u_int32)(1760000000 + i / 1000);
 		h.ts.tv_usec = (bpf_u_int32)(i % 1000000);
-		uint64_t seen = packets_seen, outcomes = outcome_total();
+		uint64_t seen = packet_counts.seen, outcomes = outcome_total();
 		packet_cb(NULL, &h, bytes);
 		/* Every packet is counted once and receives exactly one outcome. */
-		assert(packets_seen == seen + 1 && outcome_total() == outcomes + 1);
+		assert(packet_counts.seen == seen + 1 && outcome_total() == outcomes + 1);
 		pcap_close(capture_io.handle);
 		capture_io.handle = NULL;
 		if (i % 4096 == 0) assert_reconciled();
@@ -191,8 +191,8 @@ main(int argc, char **argv)
 	fuzz_source_limit(iterations / 10 + 1);
 	printf("parser fuzz passed: packets=%lu source_limits=%lu seen=%llu data=%llu invalid=%llu truncated=%llu reject=%llu seed=0x%llx\n",
 	    iterations, iterations / 10 + 1,
-	    (unsigned long long)packets_seen, (unsigned long long)ntp_data,
-	    (unsigned long long)ntp_invalid, (unsigned long long)ntp_truncated,
-	    (unsigned long long)packets_parse_rejected, (unsigned long long)seed);
+	    (unsigned long long)packet_counts.seen, (unsigned long long)packet_counts.data,
+	    (unsigned long long)packet_counts.invalid, (unsigned long long)packet_counts.truncated,
+	    (unsigned long long)packet_counts.rejected, (unsigned long long)seed);
 	return 0;
 }

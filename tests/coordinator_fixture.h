@@ -90,7 +90,7 @@ packet_apply(const struct pcap_pkthdr *h, const u_char *p)
 {
 	struct packet_parse r;
 	if (h == NULL || p == NULL || !capture_io_is_open(&capture_io)) {
-		malformed_link++;
+		packet_counts.link++;
 		return PACKET_REJECT;
 	}
 	packet_timestamp = (double)h->ts.tv_sec + (double)h->ts.tv_usec / 1000000.0;

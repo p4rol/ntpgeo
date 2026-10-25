@@ -76,7 +76,7 @@
 #define DLT_EN10MB 1
 #endif
 
-#define VERSION "1.3.0"
+#define VERSION "1.4.0"
 #define CODELEN 3
 #define NCOUNTRY 256
 #define DEFAULT_DB "/var/db/ntpgeo/ntpgeo.db"
@@ -122,6 +122,7 @@ enum output_mode { OUTPUT_AUTO, OUTPUT_COMPACT, OUTPUT_FULL, OUTPUT_PLAIN };
 #include "asn_table.h"
 #include "asn_fetch.h"
 #include "owned_lock.h"
+#include "packet_counters.h"
 #include "ui_context.h"
 #include "db_writer.h"
 #include "db_sql_context.h"
@@ -205,8 +206,8 @@ static struct source_cursor poll_source_cursor;
 static int packet_poll_late;
 static uint32_t poll_last_drop, poll_last_ifdrop;
 static uint64_t poll_last_capture_check;
-static uint64_t packets_seen;
-static uint64_t packets_ntp;
+/* Packet outcome, reason and header counters (state_lock). */
+static struct packet_counters packet_counts;
 static uint64_t packets_accounted;
 static uint64_t packets_accounting_failed;
 static uint64_t packets_ipv4;
@@ -218,31 +219,9 @@ static uint64_t asn_unknown;
 static uint64_t asn_tracking_alloc_failures;
 static uint64_t asn_malformed_rows;
 static uint64_t asn_unrouted_rows;
-static uint64_t packets_parse_rejected;
-static uint64_t packets_ignored, parse_capture_truncated, capture_short;
-static uint64_t ntp_data, ntp_control, ntp_private, ntp_requests;
-static uint64_t ntp_short_header, ntp_invalid_format;
 static uint64_t capture_start_ns;
 
 
-static uint64_t malformed_dlt;
-static uint64_t malformed_link;
-static uint64_t malformed_ipv4_header;
-static uint64_t malformed_ipv4_length;
-static uint64_t ignored_ipv4_protocol;
-static uint64_t malformed_ipv4_udp;
-static uint64_t malformed_ipv6_header;
-static uint64_t malformed_ipv6_extension;
-static uint64_t malformed_ipv6_fragment;
-static uint64_t malformed_ipv6_udp;
-static uint64_t ntp_truncated;
-static uint64_t ntp_invalid_version;
-static uint64_t ntp_invalid_mode;
-static uint64_t ntp_invalid_stratum;
-static uint64_t ntp_invalid;
-static uint64_t ntp_versions[NTP_VERSION_MAX];
-static uint64_t ntp_modes[NTP_MODE_MAX];
-static uint64_t ntp_strata[17];
 static uint64_t last_flush;
 static uint64_t mem_minute;
 static uint64_t flush_attempts;
@@ -747,8 +726,8 @@ static void
 history_totals_current(struct history_totals *totals)
 {
 	memset(totals, 0, sizeof(*totals));
-	totals->seen = packets_seen; totals->rejected = packets_parse_rejected;
-	totals->ignored = packets_ignored; totals->pre_truncated = parse_capture_truncated;
+	totals->seen = packet_counts.seen; totals->rejected = packet_counts.rejected;
+	totals->ignored = packet_counts.ignored; totals->pre_truncated = packet_counts.capture_truncated;
 	totals->accounted = packets_accounted; totals->account_errors = packets_accounting_failed;
 	totals->source_errors = source_tracking_alloc_failures + asn_tracking_alloc_failures; totals->gap_epoch = live_polling.gap_epoch;
 	totals->intervals = live_interval_count; totals->interval_sum = live_interval_sum;
@@ -1560,13 +1539,13 @@ phase4_copy_locked(struct phase4_stats *copy)
 {
 	assert_state_locked();
 	*copy = live_phase4;
-	memcpy(copy->header_versions, ntp_versions, sizeof(copy->header_versions));
-	memcpy(copy->header_modes, ntp_modes, sizeof(copy->header_modes));
-	memcpy(copy->data_strata, ntp_strata, sizeof(copy->data_strata));
-	copy->seen = packets_seen; copy->recognized = packets_ntp;
-	copy->accounted = packets_accounted; copy->data = ntp_data;
-	copy->control = ntp_control; copy->private = ntp_private;
-	copy->invalid = ntp_invalid; copy->truncated = ntp_truncated; copy->mode3 = ntp_requests;
+	memcpy(copy->header_versions, packet_counts.versions, sizeof(copy->header_versions));
+	memcpy(copy->header_modes, packet_counts.modes, sizeof(copy->header_modes));
+	memcpy(copy->data_strata, packet_counts.strata, sizeof(copy->data_strata));
+	copy->seen = packet_counts.seen; copy->recognized = packet_counts.recognized;
+	copy->accounted = packets_accounted; copy->data = packet_counts.data;
+	copy->control = packet_counts.control; copy->private = packet_counts.private_msgs;
+	copy->invalid = packet_counts.invalid; copy->truncated = packet_counts.truncated; copy->mode3 = packet_counts.requests;
 	copy->ipv4 = packets_ipv4; copy->ipv6 = packets_ipv6;
 }
 
@@ -2104,40 +2083,17 @@ packet_apply_result(const struct packet_parse *r)
 {
 	assert_state_locked();
 	enum packet_outcome outcome = r->outcome;
-	unsigned int reasons = r->reasons;
-	malformed_link += (reasons & PACKET_REASON_LINK) != 0;
-	malformed_dlt += (reasons & PACKET_REASON_DLT) != 0;
-	malformed_ipv4_header += (reasons & PACKET_REASON_IPV4_HEADER) != 0;
-	malformed_ipv4_length += (reasons & PACKET_REASON_IPV4_LENGTH) != 0;
-	ignored_ipv4_protocol += (reasons & PACKET_REASON_IPV4_PROTOCOL) != 0;
-	malformed_ipv4_udp += (reasons & PACKET_REASON_IPV4_UDP) != 0;
-	malformed_ipv6_header += (reasons & PACKET_REASON_IPV6_HEADER) != 0;
-	malformed_ipv6_extension += (reasons & PACKET_REASON_IPV6_EXTENSION) != 0;
-	malformed_ipv6_fragment += (reasons & PACKET_REASON_IPV6_FRAGMENT) != 0;
-	malformed_ipv6_udp += (reasons & PACKET_REASON_IPV6_UDP) != 0;
-	ntp_short_header += (reasons & PACKET_REASON_NTP_SHORT) != 0;
-	ntp_invalid_version += (reasons & PACKET_REASON_NTP_VERSION) != 0;
-	ntp_invalid_mode += (reasons & PACKET_REASON_NTP_MODE) != 0;
-	ntp_invalid_stratum += (reasons & PACKET_REASON_NTP_STRATUM) != 0;
-	ntp_invalid_format += (reasons & PACKET_REASON_NTP_FORMAT) != 0;
+	packet_counters_parse(&packet_counts, r);
 	if (!r->recognized)
 		return outcome;
-	packets_ntp++;
 	last_parsed_packet = time(NULL);
 	last_parsed_minute = now_minute();
-	if (outcome == PACKET_DATA || outcome == PACKET_CONTROL || outcome == PACKET_PRIVATE) {
-		ntp_versions[r->version]++;
-		ntp_modes[r->mode]++;
-	}
 	if (outcome == PACKET_DATA) {
-		ntp_strata[r->stratum]++;
 		live_phase4.cross.version_mode[r->version][r->mode]++;
 		live_phase4.cross.stratum_mode[r->stratum][r->mode]++;
 		live_phase4.cross.stratum_version[r->stratum][r->version]++;
-		if (r->mode == 3) {
-			ntp_requests++;
+		if (r->mode == 3)
 			obs_rate_add(&live_observation.rates[0], packet_mono_tick, 1);
-		}
 		if (account_packet(&r->source.sa, r->mode == 3, r->version, r->mode) == 0) {
 			if (r->source.sa.sa_family == AF_INET) packets_ipv4++;
 			else packets_ipv6++;
@@ -2167,25 +2123,14 @@ static void
 packet_begin(int short_capture)
 {
 	if(history_active) history_advance(realtime_us(), monotonic_ns());
-	packets_seen++;
+	packet_counters_begin(&packet_counts, short_capture);
 	packet_mono_tick = monotonic_ns() / 1000000000ULL;
-	if (short_capture)
-		capture_short++;
 }
 
 static void
 packet_finish(enum packet_outcome outcome)
 {
-	switch (outcome) {
-	case PACKET_REJECT: packets_parse_rejected++; break;
-	case PACKET_IGNORED: packets_ignored++; break;
-	case PACKET_CAPTURE_TRUNCATED: parse_capture_truncated++; break;
-	case PACKET_INVALID: ntp_invalid++; break;
-	case PACKET_TRUNCATED: ntp_truncated++; break;
-	case PACKET_DATA: ntp_data++; break;
-	case PACKET_CONTROL: ntp_control++; break;
-	case PACKET_PRIVATE: ntp_private++; break;
-	}
+	packet_counters_outcome(&packet_counts, outcome);
 }
 
 
@@ -2257,18 +2202,18 @@ capture_stats(const char *reason)
 		return;
 	fprintf(stderr, "\nntpgeo: %s report\n", reason);
 	struct shutdown_report_row admission[] = {
-		shutdown_count("Seen", packets_seen, "Packets received by the parser"),
-		shutdown_count("UDP123", packets_ntp, "Packets addressed to NTP port 123"),
-		shutdown_count("Ignored", packets_ignored, "Valid packets not used for NTP accounting"),
-		shutdown_count("Rejected", packets_parse_rejected, "Packets rejected during parsing"),
-		shutdown_count("Truncated", ntp_truncated, "Packets cut short by capture or protocol limits")
+		shutdown_count("Seen", packet_counts.seen, "Packets received by the parser"),
+		shutdown_count("UDP123", packet_counts.recognized, "Packets addressed to NTP port 123"),
+		shutdown_count("Ignored", packet_counts.ignored, "Valid packets not used for NTP accounting"),
+		shutdown_count("Rejected", packet_counts.rejected, "Packets rejected during parsing"),
+		shutdown_count("Truncated", packet_counts.truncated, "Packets cut short by capture or protocol limits")
 	};
 	capture_report_section("Capture admission", admission, sizeof(admission) / sizeof(admission[0]));
 	struct shutdown_report_row accounting[] = {
-		shutdown_count("Data", ntp_data, "NTP data packets"),
-		shutdown_count("Control", ntp_control, "NTP control packets"),
-		shutdown_count("Private", ntp_private, "NTP private packets"),
-		shutdown_count("Invalid", ntp_invalid, "Structurally invalid packets"),
+		shutdown_count("Data", packet_counts.data, "NTP data packets"),
+		shutdown_count("Control", packet_counts.control, "NTP control packets"),
+		shutdown_count("Private", packet_counts.private_msgs, "NTP private packets"),
+		shutdown_count("Invalid", packet_counts.invalid, "Structurally invalid packets"),
 		shutdown_count("Accounted", packets_accounted, "Packets included in totals"),
 		shutdown_count("Failures", packets_accounting_failed, "Packets that could not be accounted")
 	};
@@ -2302,7 +2247,7 @@ capture_stats(const char *reason)
 	};
 	capture_report_section("Kernel packet capture", kernel, sizeof(kernel) / sizeof(kernel[0]));
 	struct shutdown_report_row totals[] = {
-		shutdown_count("UDP123", packets_ntp, "Parsed NTP packets"),
+		shutdown_count("UDP123", packet_counts.recognized, "Parsed NTP packets"),
 		shutdown_count("Accounted", packets_accounted, "Packets included in data totals"),
 		shutdown_count("Current minute", mem_minute, "Current UTC minute index")
 	};
@@ -2902,7 +2847,7 @@ analysis_copy_adapter(void *context, struct analysis_result *r,
 	}
 	r->asof_ns = (uint64_t)asof.tv_sec * 1000000000ULL + (uint64_t)asof.tv_nsec;
 	r->start_ns = capture_start_ns;
-	r->mode3_requests = ntp_requests;
+	r->mode3_requests = packet_counts.requests;
 	memcpy(observation, &live_observation, sizeof(*observation));
 	memcpy(r->countries, live_mem, sizeof(r->countries));
 	memcpy(r->country_stats, live_country_stats, sizeof(r->country_stats));
@@ -3165,18 +3110,18 @@ accounting_discrepancies(uint64_t gaps[8])
 {
 	uint64_t countries = 0, modes = 0, strata = 0, versions = 0;
 	for (int i = 0; i < NCOUNTRY; i++) countries += live_mem[i].total;
-	for (int i = 1; i < NTP_MODE_MAX; i++) modes += ntp_modes[i];
-	for (int i = 0; i <= 16; i++) strata += ntp_strata[i];
-	for (int i = 1; i < NTP_VERSION_MAX; i++) versions += ntp_versions[i];
-	gaps[0] = counter_gap(packets_seen, packets_parse_rejected + parse_capture_truncated + packets_ignored + packets_ntp);
-	gaps[1] = counter_gap(packets_ntp, ntp_data + ntp_control + ntp_private + ntp_invalid + ntp_truncated);
-	gaps[2] = counter_gap(ntp_data, packets_accounted + packets_accounting_failed);
+	for (int i = 1; i < NTP_MODE_MAX; i++) modes += packet_counts.modes[i];
+	for (int i = 0; i <= 16; i++) strata += packet_counts.strata[i];
+	for (int i = 1; i < NTP_VERSION_MAX; i++) versions += packet_counts.versions[i];
+	gaps[0] = counter_gap(packet_counts.seen, packet_counts.rejected + packet_counts.capture_truncated + packet_counts.ignored + packet_counts.recognized);
+	gaps[1] = counter_gap(packet_counts.recognized, packet_counts.data + packet_counts.control + packet_counts.private_msgs + packet_counts.invalid + packet_counts.truncated);
+	gaps[2] = counter_gap(packet_counts.data, packets_accounted + packets_accounting_failed);
 	gaps[3] = counter_gap(packets_accounted, countries);
 	gaps[4] = counter_gap(packets_accounted, packets_ipv4 + packets_ipv6);
 	gaps[5] = counter_gap(packets_accounted, live_tracked_packets);
-	gaps[6] = counter_gap(ntp_data + ntp_control + ntp_private, modes) +
-	    counter_gap(ntp_data + ntp_control + ntp_private, versions);
-	gaps[7] = counter_gap(ntp_data, strata);
+	gaps[6] = counter_gap(packet_counts.data + packet_counts.control + packet_counts.private_msgs, modes) +
+	    counter_gap(packet_counts.data + packet_counts.control + packet_counts.private_msgs, versions);
+	gaps[7] = counter_gap(packet_counts.data, strata);
 }
 
 static void
@@ -3192,10 +3137,10 @@ phase4_discrepancies(uint64_t gaps[5])
 		for (int m = 0; m < NTP_MODE_MAX; m++) sm += live_phase4.cross.stratum_mode[s][m];
 		for (int v = 0; v < NTP_VERSION_MAX; v++) sv += live_phase4.cross.stratum_version[s][v];
 	}
-	gaps[0] = counter_gap(vm, ntp_data) + counter_gap(sm, ntp_data) + counter_gap(sv, ntp_data);
+	gaps[0] = counter_gap(vm, packet_counts.data) + counter_gap(sm, packet_counts.data) + counter_gap(sv, packet_counts.data);
 	gaps[1] = counter_gap(sources, live_source_count);
 	gaps[2] = counter_gap(tracked, live_tracked_packets);
-	uint64_t outcomes[VALIDATION_OUTCOMES] = {ntp_data, ntp_control, ntp_private, ntp_invalid, ntp_truncated};
+	uint64_t outcomes[VALIDATION_OUTCOMES] = {packet_counts.data, packet_counts.control, packet_counts.private_msgs, packet_counts.invalid, packet_counts.truncated};
 	for (int kind = 0; kind < ATTR_KINDS; kind++) {
 		gaps[3 + kind] = 0;
 		for (int i = 0; i < VALIDATION_OUTCOMES; i++)
@@ -3216,7 +3161,7 @@ collect_ui_health(struct ui_health_view *result)
 	uint64_t retained_sources;
 	size_t source_limit;
 	uint64_t source_rejections, source_failures;
-	uint64_t valid = ntp_data + ntp_control + ntp_private;
+	uint64_t valid = packet_counts.data + packet_counts.control + packet_counts.private_msgs;
 	time_t now = time(NULL);
 	time_t analysis_age = analysis_last_completed && now >= analysis_last_completed ?
 	    now - analysis_last_completed : 0;
@@ -3260,12 +3205,12 @@ collect_ui_health(struct ui_health_view *result)
 		.wait_mode = capture_io_fd(&capture_io) == -1 ? "timer" : "poll+timer",
 		.bpf_available = bpf_available, .analysis_available = analysis_last_completed != 0,
 		.dlt = capture_io_datalink(&capture_io), .wait_ms = capture_io_wait_timeout_ms(&capture_io), .uptime = uptime,
-		.retained_sources = retained_sources, .seen = packets_seen, .recognized = packets_ntp,
-		.valid = valid, .data = ntp_data, .control = ntp_control, .private_packets = ntp_private,
-		.invalid = ntp_invalid, .truncated = ntp_truncated, .requests = ntp_requests,
+		.retained_sources = retained_sources, .seen = packet_counts.seen, .recognized = packet_counts.recognized,
+		.valid = valid, .data = packet_counts.data, .control = packet_counts.control, .private_packets = packet_counts.private_msgs,
+		.invalid = packet_counts.invalid, .truncated = packet_counts.truncated, .requests = packet_counts.requests,
 		.accounted = packets_accounted, .accounting_failed = packets_accounting_failed,
-		.rejected_parse = packets_parse_rejected, .capture_truncated = parse_capture_truncated,
-		.ignored = packets_ignored, .ipv6_data = packets_ipv6,
+		.rejected_parse = packet_counts.rejected, .capture_truncated = packet_counts.capture_truncated,
+		.ignored = packet_counts.ignored, .ipv6_data = packets_ipv6,
 		.backlog = backlog, .flush_ms = flush_ms, .dropped = dropped, .queue_peak = queue_peak,
 		.duration_peak = duration_peak, .lost_packets = lost_packets, .rejected = rejected,
 		.commits_ok = commits_ok, .commits_failed = commits_failed,
@@ -3283,9 +3228,9 @@ collect_ui_health(struct ui_health_view *result)
 		.buffer_req = bpf_buffer_size, .buffer_eff = capture_io_effective_buffer(&capture_io),
 		.lag_ms = capture_lag_ms, .lag_peak_ms = capture_max_lag_ms,
 		.analysis_ms = analysis_last_ms, .analysis_peak_ms = analysis_highwater_ms, .analysis_age = analysis_age,
-		.protocol_reasons = {ntp_invalid_version, ntp_invalid_mode, ntp_invalid_stratum, ntp_short_header, ntp_invalid_format, capture_short},
-		.parser_reasons = {malformed_dlt + malformed_link, malformed_ipv4_header, malformed_ipv4_length, ignored_ipv4_protocol,
-		    malformed_ipv4_udp, malformed_ipv6_header, malformed_ipv6_extension, malformed_ipv6_fragment, malformed_ipv6_udp}
+		.protocol_reasons = {packet_counts.ntp_version, packet_counts.ntp_mode, packet_counts.ntp_stratum, packet_counts.ntp_short, packet_counts.ntp_format, packet_counts.capture_short},
+		.parser_reasons = {packet_counts.dlt + packet_counts.link, packet_counts.ipv4_header, packet_counts.ipv4_length, packet_counts.ipv4_protocol,
+		    packet_counts.ipv4_udp, packet_counts.ipv6_header, packet_counts.ipv6_extension, packet_counts.ipv6_fragment, packet_counts.ipv6_udp}
 	};
 	memcpy(view.gaps, gaps, sizeof(gaps));
 	if ((double)analysis_age > analysis_age_highwater) analysis_age_highwater = (double)analysis_age;
@@ -3333,8 +3278,8 @@ print_live_countries(void)
 	total = packets_accounted;
 	live_v4 = packets_ipv4;
 	live_v6 = packets_ipv6;
-	live_packets_seen = packets_seen;
-	live_mode3_requests = ntp_requests;
+	live_packets_seen = packet_counts.seen;
+	live_mode3_requests = packet_counts.requests;
 	live_unknown_count = live_unknown;
 	live_source_total = live_source_count;
 	live_source_failures = source_tracking_alloc_failures;
@@ -3410,7 +3355,7 @@ print_live_countries(void)
 	    live_asn_malformed, live_asn_unrouted, live_source_rejections};
 	view.traffic = (struct ui_traffic_view){.rows = rows, .nrows = nrows,
 	    .sources = sources, .nsources = nsources, .total = total,
-	    .requests = snapshot != NULL ? snapshot->mode3_requests : ntp_requests,
+	    .requests = snapshot != NULL ? snapshot->mode3_requests : packet_counts.requests,
 	    .elapsed = elapsed, .data_sample = capture_schedule.instant_qps, .wide = wide};
 	memcpy(view.traffic.diagnostics, diagnostics, sizeof(diagnostics));
 	view.environment = (struct ui_environment){.width = width, .height = height,

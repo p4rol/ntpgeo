@@ -338,10 +338,10 @@ reconcile(const struct reference *ref, int history)
 	uint64_t lifetime[9] = {0}, total = 0, intervals = 0, client_sources = 0;
 	uint64_t cohort_requests[POLL_COHORTS] = {0}, cohort_intervals[POLL_COHORTS] = {0};
 	uint64_t oracle_votes[11] = {0}, oracle_common[9] = {0}, oracle_low = 0, oracle_requests = 0, oracle_intervals = 0;
-	assert(packets_seen == ref->seen && packets_accounted == ref->data && ntp_data == ref->data);
-	assert(ntp_control == ref->control && ntp_private == ref->private && ntp_invalid == ref->invalid);
-	assert(ntp_truncated == ref->truncated && packets_ignored == ref->ignored && packets_parse_rejected == ref->rejected);
-	assert(parse_capture_truncated == ref->pre_truncated && ntp_requests == ref->requests);
+	assert(packet_counts.seen == ref->seen && packets_accounted == ref->data && packet_counts.data == ref->data);
+	assert(packet_counts.control == ref->control && packet_counts.private_msgs == ref->private && packet_counts.invalid == ref->invalid);
+	assert(packet_counts.truncated == ref->truncated && packet_counts.ignored == ref->ignored && packet_counts.rejected == ref->rejected);
+	assert(packet_counts.capture_truncated == ref->pre_truncated && packet_counts.requests == ref->requests);
 	assert(packets_ipv4 == ref->ipv4 && packets_ipv6 == ref->ipv6 && live_source_count == ref->population);
 	assert(live_polling.observations == ref->requests && live_polling.client_sources == ref->clients);
 	assert(live_polling.first == ref->clients && live_polling.same_second == ref->same_second);
@@ -350,9 +350,9 @@ reconcile(const struct reference *ref, int history)
 	assert(live_observation.rates[0].total == ref->requests && live_observation.rates[1].total == ref->data);
 	assert(live_interval_sum >= ref->interval_sum - 0.001 && live_interval_sum <= ref->interval_sum + 0.001);
 	assert(memcmp(live_interval_hist, ref->hist, sizeof(ref->hist)) == 0);
-	assert(memcmp(ntp_versions, ref->versions, sizeof(ref->versions)) == 0);
-	assert(memcmp(ntp_modes, ref->modes, sizeof(ref->modes)) == 0);
-	assert(memcmp(ntp_strata, ref->strata, sizeof(ref->strata)) == 0);
+	assert(memcmp(packet_counts.versions, ref->versions, sizeof(ref->versions)) == 0);
+	assert(memcmp(packet_counts.modes, ref->modes, sizeof(ref->modes)) == 0);
+	assert(memcmp(packet_counts.strata, ref->strata, sizeof(ref->strata)) == 0);
 	accounting_discrepancies(gaps); phase4_discrepancies(extra);
 	for (int i = 0; i < 8; i++) assert(gaps[i] == 0);
 	for (int i = 0; i < 5; i++) assert(extra[i] == 0);
@@ -958,7 +958,7 @@ main(int argc, char **argv)
 	assert(db_jobs_dropped == 0 && db_packets_lost == 0 && db_write_failures == 0 && db_queue_rejections == 0);
 	free(work);
 #else
-	assert(packets_seen == ref.seen && packets_accounted == ref.data && packets_ipv4 == ref.ipv4 && packets_ipv6 == ref.ipv6);
+	assert(packet_counts.seen == ref.seen && packets_accounted == ref.data && packets_ipv4 == ref.ipv4 && packets_ipv6 == ref.ipv6);
 	assert(live_source_count == ref.population && source_tracking_alloc_failures == 0 && asn_tracking_alloc_failures == 0);
 	printf("baseline counter_checks=basic-passed source_size=%zu allocated_slots=%zu\n", sizeof(struct live_source), live_source_capacity);
 #endif

@@ -76,8 +76,8 @@ reset_case(void)
 	memset(live_lifetime, 0, sizeof(live_lifetime));
 	memset(live_interval_hist, 0, sizeof(live_interval_hist));
 	live_interval_count = live_tracked_packets = 0; live_interval_sum = 0;
-	ntp_requests = packets_accounted = packets_accounting_failed = 0;
-	packets_seen = packets_ntp = packets_ipv4 = packets_ipv6 = ntp_data = 0;
+	packet_counts.requests = packets_accounted = packets_accounting_failed = 0;
+	packet_counts.seen = packet_counts.recognized = packets_ipv4 = packets_ipv6 = packet_counts.data = 0;
 	poll_queue_head = poll_queue_tail = poll_queue_count = 0;
 	poll_scan_cursor = poll_scan_capacity = 0;
 	poll_last_drop = poll_last_ifdrop = test_drops = 0; poll_last_capture_check = 0;
@@ -333,7 +333,7 @@ model_snapshot(struct analysis_result *r)
 	owned_lock_acquire(&state_lock);
 	r->asof_ns = monotonic_ns(); r->start_ns = capture_start_ns;
 	r->polling = live_polling; r->polling.observed_asof_ns = r->asof_ns;
-	r->requests = packets_accounted; r->mode3_requests = ntp_requests;
+	r->requests = packets_accounted; r->mode3_requests = packet_counts.requests;
 	r->source_tracking_alloc_failures = source_tracking_alloc_failures;
 	r->source_limit_rejections = source_capacity.limit_rejections;
 	owned_lock_release(&state_lock);

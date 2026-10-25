@@ -122,7 +122,7 @@ reconcile(void)
 static void
 emit(struct fixture *f, enum packet_outcome expected, int failure)
 {
-	uint64_t seen = packets_seen, accounted = packets_accounted, failed = packets_accounting_failed;
+	uint64_t seen = packet_counts.seen, accounted = packets_accounted, failed = packets_accounting_failed;
 	uint64_t clients = live_polling.observations, pending = live_polling.pending;
 	uint64_t sources = live_source_count, tracked = live_tracked_packets;
 	unsigned int lookups = lookup_calls;
@@ -132,7 +132,7 @@ emit(struct fixture *f, enum packet_outcome expected, int failure)
 	int recognized = expected >= PACKET_DATA && expected <= PACKET_TRUNCATED;
 	mono_ns += 1000000000ULL; realtime_seconds = f->h.ts.tv_sec;
 	packet_cb(NULL, &f->h, f->bytes); callbacks++;
-	assert(packets_seen == seen + 1);
+	assert(packet_counts.seen == seen + 1);
 	assert(packets_accounted == accounted + (expected == PACKET_DATA && !failure));
 	assert(packets_accounting_failed == failed + (unsigned int)failure);
 	assert(lookup_calls == lookups + (expected == PACKET_DATA || (recognized && !geo_cached)));
@@ -248,7 +248,7 @@ main(void)
 					f = make_fixture(group == 2 ? AF_INET6 : AF_INET, group == 1 ? 32769 : 1, v, m, s, 48);
 					emit(&f, PACKET_DATA, 0);
 				}
-	assert(ntp_data == 1020 && live_source_count == 3 && live_phase4.population.mixed == 3);
+	assert(packet_counts.data == 1020 && live_source_count == 3 && live_phase4.population.mixed == 3);
 	for (int v = 0; v < NTP_VERSION_MAX; v++)
 		for (int m = 0; m < NTP_MODE_MAX; m++)
 			assert(live_phase4.cross.version_mode[v][m] == (uint64_t)(v && m >= 1 && m <= 5 ? 51 : 0));

@@ -89,7 +89,7 @@ snapshot(uint64_t tick)
 	/* Same critical-section ownership and copies as the production worker. */
 	owned_lock_acquire(&state_lock);
 	r->asof_ns = monotonic_ns(); r->start_ns = capture_start_ns;
-	r->mode3_requests = ntp_requests; r->requests = packets_accounted;
+	r->mode3_requests = packet_counts.requests; r->requests = packets_accounted;
 	r->source_total = live_source_count; r->source_count = live_top_heap_count;
 	r->asn_count = r->asn_total = live_asn_count;
 	r->source_tracking_alloc_failures = source_tracking_alloc_failures;
@@ -120,8 +120,8 @@ snapshot(uint64_t tick)
 	for (int i = 0; i < OBS_REQUEST_BUCKETS; i++) {
 		requests += r->bucket_requests[i]; packets += r->bucket_packets[i];
 	}
-	assert(lifetimes == r->source_total && requests <= ntp_requests && packets <= packets_accounted);
-	if (analysis_sources_complete(r)) assert(requests == ntp_requests);
+	assert(lifetimes == r->source_total && requests <= packet_counts.requests && packets <= packets_accounted);
+	if (analysis_sources_complete(r)) assert(requests == packet_counts.requests);
 	return r;
 }
 
@@ -231,7 +231,7 @@ test_capacity_quality(int limited)
 		emit(3, 3); emit(3, 3); emit(1, 3);
 		assert(before->source_limit_rejections == 0 && before->requests == 2 && analysis_sources_complete(before));
 		analysis_result_free(before);
-		assert(packets_accounted == 5 && ntp_requests == 5 && packets_accounting_failed == 0);
+		assert(packets_accounted == 5 && packet_counts.requests == 5 && packets_accounting_failed == 0);
 		assert(live_source_count == (limited ? 2U : 3U));
 		assert(source(1)->packets == 2 && source(2)->packets == 1);
 		assert((source(3) == NULL) == limited);

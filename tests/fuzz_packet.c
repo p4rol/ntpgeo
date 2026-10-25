@@ -1,4 +1,5 @@
 #include "../packet_parse.h"
+#include "../packet_counters.h"
 
 #include <sys/types.h>
 #include <arpa/inet.h>
@@ -112,6 +113,7 @@ main(int argc, char **argv)
 	static unsigned char bytes[2048];
 	unsigned long iterations = argc > 1 ? strtoul(argv[1], NULL, 10) : 200000;
 	unsigned long counts[8] = {0};
+	struct packet_counters totals = {0};
 	if (argc > 2) state = strtoull(argv[2], NULL, 0) | 1;
 	uint64_t seed = state;
 	if (iterations == 0 || iterations > 100000000) return 2;
@@ -127,6 +129,9 @@ main(int argc, char **argv)
 		assert(packet_parse(dlt, bytes, length, wire, &again) == outcome);
 		assert(memcmp(&first, &again, sizeof(first)) == 0); /* pure and deterministic */
 		counts[outcome + 1]++;
+		packet_counters_begin(&totals, length < wire);
+		packet_counters_parse(&totals, &first);
+		packet_counters_outcome(&totals, outcome);
 		/* Raw NTP header decoding over arbitrary capture and wire lengths. */
 		size_t cap = (size_t)(next() % 96), wirelen = next() % 2 ? cap : (size_t)(next() % 1024);
 		for (size_t b = 0; b < cap; b++) bytes[b] = (unsigned char)next();
@@ -136,6 +141,11 @@ main(int argc, char **argv)
 		if (outcome == PACKET_INVALID) assert(first.reasons != 0);
 	}
 	assert(packet_parse(DLT_EN10MB, NULL, 0, 0, &(struct packet_parse){0}) == PACKET_REJECT);
+	/* The counters agree with the fuzzer's own tally and every identity holds. */
+	assert(packet_counters_gap(&totals) == 0 && totals.seen == iterations);
+	assert(totals.rejected == counts[0] && totals.ignored == counts[1] && totals.data == counts[2]);
+	assert(totals.control == counts[3] && totals.private_msgs == counts[4] && totals.invalid == counts[5]);
+	assert(totals.truncated == counts[6] && totals.capture_truncated == counts[7]);
 	/* Every outcome class must be reached, or the fuzzer is not exercising the parser. */
 	for (int o = 0; o < 8; o++) assert(counts[o] > 0);
 	printf("packet fuzz passed: iterations=%lu reject=%lu ignored=%lu data=%lu control=%lu private=%lu invalid=%lu truncated=%lu capture-truncated=%lu seed=0x%llx\n",

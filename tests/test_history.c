@@ -127,7 +127,7 @@ test_live_deltas(void)
 	history_begin(realtime_us(),monotonic_ns());
 	for(int step=0;step<2;step++) {
 		strlcpy(mem[0].code,"US",CODELEN); mem[0].total=mem[0].v4=1;
-		packets_seen++; packets_accounted++; ntp_requests++; ntp_data++;
+		packet_counts.seen++; packets_accounted++; packet_counts.requests++; packet_counts.data++;
 		assert(history_record("US",100,AF_INET,PACKET_DATA,4,3)==0);
 		assert(enqueue_flush(0)==0 && mem[0].total==0 && history_group_count==0);
 		struct flush_job job; assert(db_writer_queue_take(&db_writer_queue, &job) == 0);
