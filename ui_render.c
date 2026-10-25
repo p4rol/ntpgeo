@@ -162,6 +162,7 @@ live_frame_finish(struct ui_render_context *ctx, struct live_frame *frame)
 	    ctx->ui->page == UI_PAGE_COUNTRY && ctx->ui->country_view != 0 ? "  v Views [/] Rows d Detail" :
 	    ctx->ui->page == UI_PAGE_COUNTRY ? "  v Views d Detail" :
 	    ctx->ui->page == UI_PAGE_NETWORKS && ctx->ui->asn_detail_visible ? "  d Back [/] Row {/} Scroll n Names" :
+	    ctx->ui->page == UI_PAGE_NETWORKS && ctx->ui->asn_view == 1 ? "  v Views [/] Rows d Detail" :
 	    ctx->ui->page == UI_PAGE_NETWORKS && ctx->ui->asn_view != 0 ? "  v Views [/] ASN {/} Rows d Detail" :
 	    ctx->ui->page == UI_PAGE_NETWORKS ? "  s/P/S/a/r Sort v Views n Names d Detail" :
 	    ctx->ui->page == UI_PAGE_SOURCES && ctx->ui->source_detail_visible ? "  d Back [/] Source {/} Scroll" :
@@ -325,22 +326,24 @@ ui_validation_rows(struct ui_render_context *ctx, const char *label, const struc
 	}
 }
 
+/* Per-version detail for one country or network: packets, addresses and
+ * packets per address for NTPv1 to NTPv4. */
 void
 ui_version_rows(struct ui_render_context *ctx, const char *label, const struct version_stats *stats, int ratio_available)
 {
 	(void)ctx;
-	static const char *const headers[] = {"V", "DataPkts", "DistSrc", "Pkt/src"};
-	char cells[4][4][128], line[512];
-	int widths[] = {2, 8, 7, 7};
+	static const char *const headers[] = {"Version", "Packets", "Addresses", "Pkt/src"};
+	char cells[NTP_VERSION_MAX - 1][4][128], line[512];
+	int widths[] = {7, 7, 9, 7};
 	for (int v = 1; v < NTP_VERSION_MAX; v++) {
-		snprintf(cells[v - 1][0], 128, "v%d", v);
+		snprintf(cells[v - 1][0], 128, "NTPv%d", v);
 		ui_format_count(cells[v - 1][1], 128, stats->packets[v]);
 		ui_format_count(cells[v - 1][2], 128, stats->sources[v]);
 		ui_format_ratio(cells[v - 1][3], 128, stats->sources[v] ?
 		    (double)stats->packets[v] / (double)stats->sources[v] : 0.0, ratio_available && stats->sources[v] != 0);
 		for (int c = 1; c < 4; c++) if ((int)strlen(cells[v - 1][c]) > widths[c]) widths[c] = (int)strlen(cells[v - 1][c]);
 	}
-	live_frame_printf(ctx, "%s\n", label);
+	if (label != NULL) live_text(ctx, label);
 	if (ui_columns_width(ctx, widths, 4) <= ctx->view->environment.width) {
 		ui_table_row(ctx, line, sizeof(line), headers, widths, 4, 14); live_text(ctx, line);
 		for (int v = 1; v < NTP_VERSION_MAX; v++) {
@@ -355,6 +358,116 @@ ui_version_rows(struct ui_render_context *ctx, const char *label, const struct v
 			ui_pair(ctx, headers[3], cells[v - 1][3], NULL, NULL);
 		}
 	}
+}
+
+/* The country ranking rows, largest first, from per-slot totals and stats. */
+int
+ui_country_rows(const struct mem_country countries[NCOUNTRY], const struct obs_country stats[NCOUNTRY],
+    uint64_t total, struct row rows[NCOUNTRY])
+{
+	int nrows = 0;
+	for (int i = 0; i < NCOUNTRY; i++) {
+		if (countries[i].total == 0)
+			continue;
+		memset(&rows[nrows], 0, sizeof(rows[nrows]));
+		strlcpy(rows[nrows].country, countries[i].code, sizeof(rows[nrows].country));
+		rows[nrows].count = countries[i].total;
+		rows[nrows].sources = stats[i].sources;
+		rows[nrows].requests_mode3 = stats[i].requests_mode3;
+		rows[nrows].versions = stats[i].versions;
+		rows[nrows].pct = total != 0 ? ((double)rows[nrows].count * 100.0) / (double)total : 0.0;
+		nrows++;
+	}
+	qsort(rows, (size_t)nrows, sizeof(rows[0]), ui_row_compare_desc);
+	return nrows;
+}
+
+void
+ui_version_cells(struct ui_render_context *ctx, const struct version_stats *stats, uint64_t total,
+    int sources_complete, char cells[UI_VERSION_CELLS][32])
+{
+	(void)ctx;
+	double old = 0.0;
+	for (int v = 1; v < NTP_VERSION_MAX; v++) {
+		char *addresses = cells[v - 1], *ratio = cells[NTP_VERSION_MAX - 1 + v];
+		/* "-" only when the version was never seen; a retained subset can
+		 * hold packets from addresses it no longer counts. */
+		if (stats->packets[v] == 0 && stats->sources[v] == 0) {
+			strlcpy(addresses, "-", 32); strlcpy(ratio, "-", 32);
+		} else {
+			ui_format_count(addresses, 32, stats->sources[v]);
+			ui_format_ratio(ratio, 32, stats->sources[v] != 0 ?
+			    (double)stats->packets[v] / (double)stats->sources[v] : 0.0,
+			    sources_complete && stats->sources[v] != 0);
+		}
+		if (v < NTP_VERSION_MAX - 1) old += (double)stats->packets[v];
+	}
+	ui_format_percent(cells[NTP_VERSION_MAX - 1], 32, total != 0 ? 100.0 * old / (double)total : 0.0, total != 0);
+}
+
+void
+ui_version_table(struct ui_render_context *ctx, const struct ui_version_layout *layout, size_t count, size_t *offset)
+{
+	static const char *const version_headers[] = {"NTPv1", "NTPv2", "NTPv3", "NTPv4", "Old ver%",
+	    "v1 Pkt/src", "v2 Pkt/src", "v3 Pkt/src", "v4 Pkt/src"};
+	enum { MAX_COLUMNS = UI_VERSION_IDS + UI_VERSION_CELLS };
+	char ids[UI_VERSION_IDS][128], cells[UI_VERSION_CELLS][32], line[1024], remaining[32];
+	const char *headers[MAX_COLUMNS], *values[MAX_COLUMNS];
+	const struct version_stats *stats;
+	uint64_t total;
+	int columns = layout->ids + UI_VERSION_CELLS, widths[MAX_COLUMNS], omitted = 0, shown, rows_left;
+	int first_version = layout->ids, old = layout->ids + NTP_VERSION_MAX - 1;
+	int width = ctx->view->environment.width > 0 ? ctx->view->environment.width : 80;
+	int height = ctx->view->environment.height > 0 ? ctx->view->environment.height : 24;
+	unsigned int numeric = layout->numeric_ids | (((1U << UI_VERSION_CELLS) - 1) << layout->ids);
+	for (int c = 0; c < columns; c++) {
+		headers[c] = c < layout->ids ? layout->headers[c] : version_headers[c - layout->ids];
+		widths[c] = (int)strlen(headers[c]);
+	}
+	for (size_t r = 0; r < count; r++) {
+		layout->identity(ctx, layout->data, r, ids, &stats, &total);
+		ui_version_cells(ctx, stats, total, layout->sources_complete, cells);
+		for (int c = 0; c < columns; c++) {
+			int length = (int)strlen(c < layout->ids ? ids[c] : cells[c - layout->ids]);
+			if (length > widths[c]) widths[c] = length;
+		}
+	}
+	if (widths[layout->name] > 40) widths[layout->name] = 40;
+	/* Packets per address is an extra for wide terminals: all four or none. */
+	if (ui_columns_width(ctx, widths, columns) > width)
+		for (int c = old + 1; c < columns; c++) widths[c] = 0;
+	const int drop[] = {layout->optional, old, first_version, first_version + 1};
+	for (size_t i = 0; i < sizeof(drop) / sizeof(drop[0]) && ui_columns_width(ctx, widths, columns) > width; i++) {
+		if (drop[i] < 0) continue;
+		widths[drop[i]] = 0; omitted = 1;
+	}
+	if (ui_columns_width(ctx, widths, columns) > width) {
+		widths[layout->name] -= ui_columns_width(ctx, widths, columns) - width;
+		if (widths[layout->name] < 2) widths[layout->name] = 2;
+	}
+	if (omitted) live_text(ctx, "Some columns omitted for width; d shows every version.");
+	if (count != 0) *offset %= count;
+	else *offset = 0;
+	rows_left = height - 2 - ui_rows(ctx, ctx->frame) - 2;
+	if (rows_left < 0) rows_left = 0;
+	shown = count > *offset ? (int)(count - *offset) : 0;
+	if (shown > rows_left) shown = rows_left;
+	ctx->frame->focus_row = (size_t)ui_rows(ctx, ctx->frame) + 1;
+	ctx->frame->focus_row_set = count != 0;
+	ui_table_row(ctx, line, sizeof(line), headers, widths, columns, numeric);
+	live_text(ctx, line);
+	if (count == 0) live_text(ctx, layout->empty);
+	for (int i = 0; i < shown; i++) {
+		layout->identity(ctx, layout->data, *offset + (size_t)i, ids, &stats, &total);
+		ui_version_cells(ctx, stats, total, layout->sources_complete, cells);
+		for (int c = 0; c < columns; c++) values[c] = c < layout->ids ? ids[c] : cells[c - layout->ids];
+		if (layout->fallback >= 0 && (int)strlen(ids[layout->name]) > widths[layout->name])
+			values[layout->name] = ids[layout->fallback];
+		ui_table_row(ctx, line, sizeof(line), values, widths, columns, numeric);
+		live_text(ctx, line);
+	}
+	ui_format_count(remaining, sizeof(remaining), (uint64_t)count - (uint64_t)shown);
+	ui_pair(ctx, layout->not_shown, remaining, NULL, NULL);
 }
 
 void

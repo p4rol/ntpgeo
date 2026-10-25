@@ -241,10 +241,12 @@ traffic_fixture_state(struct traffic_fixture *f, int state)
 		f->countries[i].count = state == 2 ? UINT64_MAX : state == 0 ? 0 : 1000;
 		f->countries[i].sources = state == 2 ? UINT64_MAX : state == 0 ? 0 : 2;
 		f->countries[i].requests_mode3 = state == 2 ? UINT64_MAX : state == 0 ? 0 : 10;
-		f->countries[i].v1 = state == 2 ? UINT64_MAX - 3 : state == 0 ? 0 : 2;
-		f->countries[i].v2 = state == 2 ? UINT64_MAX - 2 : state == 0 ? 0 : 7;
-		f->countries[i].v3 = state == 2 ? UINT64_MAX - 1 : state == 0 ? 0 : 13;
-		f->countries[i].v4 = state == 2 ? UINT64_MAX : state == 0 ? 0 : 978;
+		/* NTPv1-NTPv4 packets 2/7/13/978 from 1/1/2/5 addresses; ZZ never used NTPv1. */
+		static const uint64_t packets[] = {0, 2, 7, 13, 978}, addresses[] = {0, 1, 1, 2, 5};
+		for (int v = 1; v < NTP_VERSION_MAX; v++) {
+			f->countries[i].versions.packets[v] = state == 2 ? UINT64_MAX - (uint64_t)(4 - v) : state == 0 || (i == 2 && v == 1) ? 0 : packets[v];
+			f->countries[i].versions.sources[v] = state == 2 ? UINT64_MAX : state == 0 || (i == 2 && v == 1) ? 0 : addresses[v];
+		}
 		f->countries[i].pct = s->requests ? ((double)f->countries[i].count * 100.0) / (double)s->requests : 0.0;
 		f->sources[i].packets = f->countries[i].count;
 		f->sources[i].requests_mode3 = f->countries[i].requests_mode3;
@@ -357,19 +359,34 @@ test_country_page(void)
 						assert(strstr(plain, "Country detail") != NULL);
 						if (state != 0) assert(strstr(plain, "United States") != NULL && strstr(plain, "Retained mode3") != NULL);
 						else assert(strstr(plain, "No accounted country rows.") != NULL);
-						if (state == 1) assert(strstr(plain, "NTPv1 packets 2 | NTPv2 packets 7") != NULL &&
-						    strstr(plain, "NTPv3 packets 13 | NTPv4 packets 978") != NULL);
-						if (state == 2) assert(strstr(plain, "NTPv3 packets 18,446,744,073,709,551,614") != NULL);
+						if (state == 1) assert(strstr(plain, "By NTP version:") != NULL && strstr(plain, "NTPv4       978         5  195.60") != NULL);
+						if (state == 2) assert(strstr(plain, "18,446,744,073,709,551,614") != NULL);
 					}
 					free(frame.data);
 				}
 			}
 			for (int view = 1; view <= 2; view++) {
 				struct live_frame frame = {0};
-				ui_context.traffic_detail_view = 0; ui_context.country_view = view; test_render.frame = &frame; test_sync();
-				render_country_alternate(&test_render, &f.snapshot);
+				ui_context.traffic_detail_view = 0; ui_context.country_view = view; ui_context.traffic_row_offset = 0;
+				test_render.frame = &frame; test_sync();
+				if (view == 1) render_country_versions(&test_render, f.countries, state == 0 ? 0 : 3, 1);
+				else render_country_alternate(&test_render, &f.snapshot);
 				check_frame(&frame, plain, sizeof(plain));
-				assert(strstr(plain, "Rows ") != NULL);
+				if (view == 2) { assert(strstr(plain, "Rows ") != NULL); free(frame.data); continue; }
+				/* One row per country, in ranking order, with the same ranks. */
+				int wide = test_view.environment.width >= 100; /* the Pkt/src group needs 100 columns here */
+				assert(strstr(plain, "Country NTP versions") != NULL && strstr(plain, "Countries not shown 0") != NULL);
+				if (state == 1) assert((strstr(plain, "v1 Pkt/src") != NULL) == wide);
+				if (state == 0) assert(strstr(plain, "No accounted country rows.") != NULL);
+				if (state == 1) {
+					assert(strstr(plain, "Rank Country       Code NTPv1 NTPv2 NTPv3 NTPv4 Old ver%") != NULL);
+					assert(strstr(plain, "1    United States US       1     1     2     5     2.2%") != NULL);
+					assert(strstr(plain, "2    Germany       DE       1     1     2     5     2.2%") != NULL);
+					assert(strstr(plain, "3    ZZ            ZZ       -     1     2     5     2.0%") != NULL);
+					if (wide) assert(strstr(plain, "195.60") != NULL && strstr(plain, "2.00") != NULL);
+				}
+				if (state == 2 && test_view.environment.width == 80)
+					assert(strstr(plain, "Some columns omitted for width") != NULL && strstr(plain, "18,446,744,073,709,551,615") != NULL);
 				free(frame.data);
 			}
 			ui_context.country_view = 0;
@@ -414,6 +431,22 @@ test_country_page(void)
 	ui_context_key(&ui_context, 'd'); assert(ui_context.traffic_detail_view == 1 && ui_context.country_view == 0);
 	ui_context.country_view = ui_context.traffic_detail_view = 0;
 	ui_context.traffic_detail_offset = ui_context.traffic_detail_scroll = 0;
+	/* The version table scrolls with the ranking; d opens the focused row. */
+	ui_context.country_view = 1; ui_context.traffic_row_count = 3; ui_context.traffic_row_offset = 0;
+	ui_context_key(&ui_context, ']'); ui_context_key(&ui_context, ']'); assert(ui_context.traffic_row_offset == 2);
+	ui_context_key(&ui_context, ']'); assert(ui_context.traffic_row_offset == 2);
+	ui_context_key(&ui_context, '['); assert(ui_context.traffic_row_offset == 1);
+	{
+		struct live_frame frame = {0};
+		test_view.environment.width = 80; test_view.environment.height = 24; test_render.frame = &frame; test_sync();
+		render_country_versions(&test_render, f.countries, 3, 1);
+		check_frame(&frame, plain, sizeof(plain));
+		assert(strstr(plain, "United States") == NULL && strstr(plain, "2    Germany") != NULL);
+		free(frame.data);
+	}
+	ui_context_key(&ui_context, 'd'); assert(ui_context.traffic_detail_view == 1 && ui_context.traffic_detail_offset == 1);
+	ui_context.country_view = ui_context.traffic_detail_view = 0;
+	ui_context.traffic_detail_offset = ui_context.traffic_row_offset = ui_context.traffic_row_count = 0;
 }
 
 static void
@@ -718,6 +751,11 @@ test_page2(void)
 						live_frame_finish(&test_render, &frame); test_render.frame = NULL;
 						assert(!frame.failed && decode_frame(plain, sizeof(plain), frame.data, test_view.environment.width) == test_view.environment.height - 1);
 						if (view == 2) assert(strstr(plain, "UNATTR") != NULL && strstr(plain, "Invalid%") != NULL);
+						if (view == 1) {
+							assert(strstr(plain, "ASN NTP versions") != NULL && strstr(plain, "Networks not shown ") != NULL);
+							assert(strstr(plain, "NTPv1") != NULL && strstr(plain, "Old ver%") != NULL);
+							assert(strstr(plain, "v Views [/] Rows d Detail") != NULL);
+						}
 						if (view == 0 && !extreme && sort == 0 && test_view.environment.width >= 120)
 							assert(strstr(plain, " Data  NTPv1  NTPv2  NTPv3  NTPv4 ") != NULL);
 						if (view == 0 && names && sort == 0)
@@ -731,8 +769,7 @@ test_page2(void)
 						assert(ui_rows(&test_render, &frame) <= test_view.environment.height - 2);
 						live_frame_finish(&test_render, &frame); test_render.frame = NULL;
 						assert(decode_frame(plain, sizeof(plain), frame.data, test_view.environment.width) == test_view.environment.height - 1);
-						assert(strstr(plain, "Original organization") != NULL && strstr(plain, "NTPv1 packets ") != NULL);
-						assert(strstr(plain, "NTPv4 packets ") != NULL);
+						assert(strstr(plain, "Original organization") != NULL && strstr(plain, "By NTP version:") != NULL);
 						if (ui_context.sort_cache[row].asn == UINT32_MAX) assert(strstr(plain, "ASN 4294967295") != NULL);
 						if (ui_context.sort_cache[row].sources == 0) assert(strstr(plain, "Pkt/src N/A") != NULL);
 						if (ui_context.sort_cache[row].multi_country) assert(strstr(plain, "Range CC MIXED") != NULL);
@@ -1204,26 +1241,28 @@ test_narrow_review_regressions(void)
 		}
 		assert(memcmp(&protocol, &protocol_before, sizeof(protocol)) == 0);
 	}
+	/* At 40 columns the per-version detail folds into pairs and keeps
+	 * complete values, including UINT64_MAX, on both pages. */
 	test_view.environment.width = 40; test_view.environment.height = 24;
 	for (int mode = 0; mode < 2; mode++) {
-		int found = 0, ratio = 0; ui_context.page = mode ? 2 : 1; ui_context.asn_view = ui_context.country_view = 1; ui_context.asn_detail_visible = ui_context.traffic_detail_view = 0;
+		int found = 0, ratio = 0;
+		struct row detail_row = {.country = "US", .count = UINT64_MAX, .versions = asns[0].versions};
+		ui_context.page = mode ? UI_PAGE_NETWORKS : UI_PAGE_COUNTRY; ui_context.asn_view = ui_context.country_view = 0;
+		ui_context.asn_detail_visible = mode; ui_context.traffic_detail_view = !mode; ui_context.traffic_detail_offset = 0;
 		ui_context.sort_cache = asns; ui_context.sort_cache_count = 2; ui_context.asn_row_offset = 0;
-		if (!mode) { snapshot.country_stats[0].versions = asns[0].versions; strlcpy(snapshot.countries[0].code, "US", CODELEN); }
 		for (size_t start = 0; start < 40; start++) {
-			struct live_frame frame = {0}; test_render.frame = &frame; test_sync(); ui_context.asn_detail_scroll = ui_context.traffic_detail_offset = start;
-			if (mode) test_networks_alternate(&test_render, &snapshot); else render_country_alternate(&test_render, &snapshot);
-			const char *body_start = frame.data;
-			for (int header = 0; header < 3; header++) body_start = strchr(body_start, '\n') + 1;
-			for (const char *line = body_start, *end; (end = strchr(line, '\n')) != NULL; line = end + 1) {
-				if (end - line > 40) fprintf(stderr, "version narrow mode=%d: %.*s\n", mode, (int)(end - line), line);
-				assert(end - line <= 40);
-			}
+			struct live_frame frame = {0}; test_render.frame = &frame; test_sync();
+			ui_context.asn_detail_scroll = ui_context.traffic_detail_scroll = start;
+			if (mode) test_networks(&test_render, &snapshot, UINT64_MAX, 0, 0);
+			else test_country(&test_render, &snapshot, &detail_row, 1, UINT64_MAX, diagnostics);
 			live_frame_finish(&test_render, &frame); test_render.frame = NULL; assert(decode_frame(plain, sizeof(plain), frame.data, 40) == 23);
 			found |= strstr(plain, "18,446,744,073,709,551,615") != NULL; ratio |= strstr(plain, "Pkt/src 1.00") != NULL;
 			assert(ui_context.asn_row_offset == 0); free(frame.data);
 		}
 		assert(found && ratio);
 	}
+	ui_context.asn_detail_visible = ui_context.traffic_detail_view = 0;
+	ui_context.asn_detail_scroll = ui_context.traffic_detail_scroll = 0;
 	ui_context.sort_cache = NULL; ui_context.sort_cache_count = 0;
 	assert(ui_presentation_row_style(UI_PAGE_HEALTH, "RAW_BPF_DROPS 0") == UI_STYLE_HEALTHY);
 	assert(ui_presentation_row_style(UI_PAGE_HEALTH, "RAW_BPF_DROPS 0 | raw recv 1") == UI_STYLE_HEALTHY);

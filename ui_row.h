@@ -3,13 +3,14 @@
 
 #include <string.h>
 
+#include "analysis_types.h"
 #include "db_value_types.h"
 
 struct row {
 	char country[CODELEN];
 	uint64_t count;
 	uint64_t sources, requests_mode3;
-	uint64_t v1, v2, v3, v4;	/* data packets by NTP version; part of count */
+	struct version_stats versions;	/* data packets and addresses by NTP version */
 	double pct;
 };
 

@@ -172,7 +172,13 @@ check_layout(struct analysis_result *r)
 		int views = page == 3 ? 4 : 3;
 		for (int view = page == 1 ? 1 : 0; view < views; view++) {
 			struct live_frame frame = {0}; test_render.frame = &frame; test_application_sync();
-			if (page == 1) { ui_context.country_view = view; render_country_alternate(&test_render, r); }
+			if (page == 1 && view == 1) {
+				struct row rows[NCOUNTRY];
+				int nrows = ui_country_rows(r->countries, r->country_stats, r->requests, rows);
+				ui_context.country_view = view; render_country_versions(&test_render, rows, nrows, analysis_sources_complete(r));
+				assert(strstr(frame.data, "Country NTP versions") != NULL && strstr(frame.data, "Old ver%") != NULL);
+			}
+			else if (page == 1) { ui_context.country_view = view; render_country_alternate(&test_render, r); }
 			else if (page == 2) { ui_context.asn_view = view; test_application_networks(&test_render, r); }
 			else { ui_context.ntp_view = view; render_live_ntp_page(&test_render, &r->phase4, r->asof_ns, r->start_ns, analysis_sources_complete(r)); }
 			test_render.frame = NULL; live_frame_finish(&test_render, &frame); assert(!frame.failed);

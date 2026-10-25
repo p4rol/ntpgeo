@@ -206,11 +206,11 @@ check_version_row(const char *output, const char *group, const char *packets,
 {
 	const char *heading = strstr(output, group);
 	assert(heading != NULL);
-	const char *row = strstr(heading, "\nv4");
+	const char *row = strstr(heading, "\nNTPv4");
 	assert(row != NULL);
 	char version[8], packet_cell[32], source_cell[32], ratio_cell[32];
 	assert(sscanf(row + 1, "%7s %31s %31s %31s", version, packet_cell, source_cell, ratio_cell) == 4);
-	assert(strcmp(version, "v4") == 0 && strcmp(packet_cell, packets) == 0);
+	assert(strcmp(version, "NTPv4") == 0 && strcmp(packet_cell, packets) == 0);
 	assert(strcmp(source_cell, sources) == 0 && strcmp(ratio_cell, ratio) == 0);
 }
 
@@ -263,16 +263,32 @@ test_capacity_quality(int limited)
 		ui_context.rates_view = 0;
 		{
 			struct live_frame frame = {0};
-			ui_context.page = UI_PAGE_COUNTRY; ui_context.country_view = 1; ui_context.traffic_detail_offset = 0;
-			test_render.frame = &frame; test_application_sync(); render_country_alternate(&test_render, r); test_render.frame = NULL;
-			assert(!frame.failed);
-			check_version_row(frame.data, "[GB]", "4", limited ? "1" : "2", limited ? "N/A" : "2.00");
+			/* Per-version counts live in each detail view's version table. */
+			struct row rows[NCOUNTRY];
+			int nrows = ui_country_rows(r->countries, r->country_stats, r->requests, rows), gb = -1;
+			for (int i = 0; i < nrows; i++) if (strcmp(rows[i].country, "GB") == 0) gb = i;
+			assert(gb >= 0);
+			uint64_t diagnostics[10] = {0};
+			diagnostics[4] = r->source_tracking_alloc_failures; diagnostics[9] = r->source_limit_rejections;
+			ui_context.page = UI_PAGE_COUNTRY; ui_context.traffic_detail_view = 1; ui_context.traffic_detail_offset = (size_t)gb;
+			ui_context.traffic_detail_scroll = 0;
+			test_render.frame = &frame; test_application_sync();
+			render_country_page(&test_render, rows, nrows, r->requests, diagnostics); test_render.frame = NULL;
+			assert(!frame.failed && strstr(frame.data, "Code GB") != NULL);
+			check_version_row(frame.data, "By NTP version:", "4", limited ? "1" : "2", limited ? "N/A" : "2.00");
+			ui_context.traffic_detail_view = 0; ui_context.traffic_detail_offset = 0;
 			free(frame.data);
 			memset(&frame, 0, sizeof(frame));
-			ui_context.page = UI_PAGE_NETWORKS; ui_context.asn_view = 1; ui_context.asn_row_offset = 0;
+			uint64_t asn_total;
+			ui_context.page = UI_PAGE_NETWORKS; ui_context_prepare_networks(&ui_context, r, &asn_total);
+			ui_context.asn_row_offset = SIZE_MAX;
+			for (size_t i = 0; i < ui_context.sort_cache_count; i++) if (ui_context.sort_cache[i].asn == 100) ui_context.asn_row_offset = i;
+			assert(ui_context.asn_row_offset != SIZE_MAX);
+			ui_context.asn_detail_visible = 1; ui_context.asn_detail_scroll = 0;
 			test_render.frame = &frame; test_application_sync(); test_application_networks(&test_render, r); test_render.frame = NULL;
-			assert(!frame.failed);
-			check_version_row(frame.data, "ASN 100", limited ? "3" : "5", limited ? "2" : "3", limited ? "1.50" : "1.67");
+			assert(!frame.failed && strstr(frame.data, "ASN 100") != NULL);
+			check_version_row(frame.data, "By NTP version:", limited ? "3" : "5", limited ? "2" : "3", limited ? "1.50" : "1.67");
+			ui_context.asn_detail_visible = 0; ui_context.asn_row_offset = 0;
 			free(frame.data);
 			ui_context.country_view = ui_context.asn_view = 0;
 		}

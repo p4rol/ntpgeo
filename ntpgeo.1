@@ -671,8 +671,13 @@ Distinct sources per version overlap.
 A changing mask is not evidence of physical devices: NAT, spoofing,
 software changes, and observation history are caveats.
 .Pp
-On country page 1 and ASN page 2, v cycles primary, version distribution,
-and validation detail.
+On country page 1 and ASN page 2, v cycles the primary table, the NTP versions
+table and validation detail.
+The versions table has one row per country or network, in the primary order:
+addresses that used each of NTPv1 to NTPv4, Old ver% (the share of data packets
+sent as NTPv1 to NTPv3) and, on wide terminals, packets per address by version.
+Country and network detail (d) list packets, addresses and packets per address
+for each version.
 ASN s/P/S/a/r still orders all views by the selected primary metric.
 Country order remains primary accounted-data ranking.
 Country version packets count accounted data; version uniques belong to

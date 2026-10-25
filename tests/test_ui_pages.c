@@ -84,7 +84,7 @@ test_precedence_and_failure(void)
 	assert(strstr(frame.data, "Country detail") != NULL); free(frame.data); frame = (struct live_frame){0};
 	ui.traffic_detail_view = 0;
 	render(&ui, &view, &frame);
-	assert(strstr(frame.data, "Country data versions") != NULL); free(frame.data); frame = (struct live_frame){0};
+	assert(strstr(frame.data, "Country NTP versions") != NULL); free(frame.data); frame = (struct live_frame){0};
 	ui.page = UI_PAGE_HEALTH; ui.rates_view = ui.health_detail_visible = 1;
 	render(&ui, &view, &frame);
 	assert(strstr(frame.data, "Traffic rates and source activity") != NULL); free(frame.data); frame = (struct live_frame){0};
@@ -130,7 +130,8 @@ test_search(void)
 	struct live_asn asns[3] = {{.asn = 4134, .packets = 9, .sources = 3, .country = "CN"},
 	    {.asn = 15169, .packets = 7, .sources = 2, .country = "US"},
 	    {.asn = 9808, .packets = 5, .sources = 1, .country = "CN"}};
-	struct row rows[2] = {{"CN", 30, 3, 9, 75.0}, {"US", 10, 2, 4, 25.0}}, kept[2];
+	struct row rows[2] = {{.country = "CN", .count = 30, .sources = 3, .requests_mode3 = 9, .pct = 75.0},
+	    {.country = "US", .count = 10, .sources = 2, .requests_mode3 = 4, .pct = 25.0}}, kept[2];
 	const struct live_source *filtered;
 	struct live_frame frame = {0};
 	uint64_t total;

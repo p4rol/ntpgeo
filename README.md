@@ -230,9 +230,14 @@ Page 1 ranks countries by accounted `DATA` packets, with NTPv1 to NTPv4
 packet counts, sources, mode-3 requests per source and share. Count columns are exact comma-grouped integers;
 share and ratio denominators are unchanged, with unavailable denominators
 displayed as `N/A`. Country names use a static common-code catalog with code
-fallback, not additional lookups. `d` toggles country detail, `v` cycles the
-version and validation views, `[`/`]` select detail records or scroll the `v`
-views, and `{`/`}` scroll detail text independently of record selection.
+fallback, not additional lookups. `d` opens detail for the top row, including a
+per-version table of packets, addresses and packets per address. `v` switches to
+the NTP versions table, one row per country in ranking order: addresses that used
+each of NTPv1 to NTPv4 (`-` for none), `Old ver%` (the share of the country's data
+packets sent as NTPv1 to NTPv3) and, on terminals at least 100 columns wide,
+packets per address for each version. Pressing `v` again shows validation outcomes.
+The Networks page has the same versions table, one row per network in the
+selected sort order.
 
 Page 3 lists the busiest retained source addresses full width: organization,
 ASN, country, data packets, share, mode-3 requests and time since last seen.

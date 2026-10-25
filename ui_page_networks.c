@@ -118,13 +118,57 @@ networks_detail(struct ui_render_context *ctx, const struct analysis_result *sna
 	if (ctx->ui->aliases_enabled) ui_pair(ctx, "Cosmetic display name", cells[3], NULL, NULL);
 	ui_pair(ctx, "Sources", cells[4], "5m packets", cells[5]);
 	ui_pair(ctx, "Data", cells[6], "Share", cells[8]);
-	ui_pair(ctx, "NTPv1 packets", cells[9], "NTPv2 packets", cells[10]);
-	ui_pair(ctx, "NTPv3 packets", cells[11], "NTPv4 packets", cells[12]);
 	ui_pair(ctx, "Pkt/src", cells[7], NULL, NULL);
 	live_text(ctx, "Pkt/src = tracked data / sources; Share = all accounted data.");
+	ui_version_rows(ctx, "By NTP version:", &asn->versions, 1);
 	networks_original(ctx, asn->org);
 	networks_diagnostics(ctx, snapshot, unknown, failures);
 	networks_detail_window(ctx, parent, &body);
+}
+
+/* The search status line shared by the network table and the version table. */
+static void
+networks_search_status(struct ui_render_context *ctx, const struct analysis_result *snapshot)
+{
+	char shown_rows[32], all_rows[32], summary[128];
+	if (ctx->ui->search_editing != UI_PAGE_NETWORKS && ui_context_search(ctx->ui, UI_PAGE_NETWORKS) == NULL) return;
+	ui_format_count(shown_rows, sizeof(shown_rows), (uint64_t)ctx->view->networks.count);
+	ui_format_count(all_rows, sizeof(all_rows), snapshot != NULL ? snapshot->asn_count : 0);
+	snprintf(summary, sizeof(summary), "%s of %s networks match", shown_rows, all_rows);
+	ui_search_status(ctx, summary);
+}
+
+static void
+networks_version_identity(struct ui_render_context *ctx, const void *data, size_t index,
+    char cells[UI_VERSION_IDS][128], const struct version_stats **stats, uint64_t *total)
+{
+	const struct live_asn *asn = (const struct live_asn *)data + index;
+	ui_format_count(cells[0], 128, (uint64_t)index + 1);
+	ui_format_integer(cells[1], 128, asn->asn, 0);
+	ui_format_sanitize(cells[2], 128, asn->multi_country ? "MIXED" : asn->country[0] ? asn->country : "??");
+	ui_format_sanitize(cells[3], 128, ui_asn_display_name(asn->asn, asn->org, ctx->ui->aliases_enabled));
+	*stats = &asn->versions;
+	*total = asn->packets;
+}
+
+/* One row per network, in the selected sort order: addresses using each NTP
+ * version and the share of packets from versions 1 to 3. */
+static void
+networks_versions(struct ui_render_context *ctx, const struct analysis_result *snapshot)
+{
+	static const char *const headers[] = {"Rank", "ASN", "CC", "Network"};
+	int complete = snapshot != NULL && analysis_sources_complete(snapshot);
+	const struct ui_version_layout layout = {.headers = headers, .ids = 4, .numeric_ids = 3,
+	    .name = 3, .fallback = -1, .optional = 2, .sources_complete = 1, /* Pkt/src as in the main table */
+	    .empty = ui_context_search(ctx->ui, UI_PAGE_NETWORKS) != NULL ? "No networks match the search." : "No cached ASN rows.",
+	    .not_shown = "Networks not shown", .data = ctx->view->networks.rows, .identity = networks_version_identity};
+	live_page_begin(ctx, "ASN NTP versions");
+	networks_search_status(ctx, snapshot);
+	live_frame_printf(ctx, "Sort: %s descending | Addresses seen using each NTP version\n", networks_sort_label(ctx));
+	live_text(ctx, "Old ver% = share of a network's data packets sent as NTPv1 to NTPv3.");
+	if (snapshot == NULL) { live_text(ctx, "N/A: waiting for immutable snapshot"); return; }
+	if (!complete) live_text(ctx, "N/A: source tracking incomplete; address counts are a retained subset.");
+	ui_version_table(ctx, &layout, (size_t)ctx->view->networks.count, &ctx->ui->asn_row_offset);
 }
 
 void
@@ -132,18 +176,17 @@ networks_alternate(struct ui_render_context *ctx, const struct analysis_result *
 {
 	(void)ctx;
 	char id[32], label[64], count[32], first[32], shown_text[32], order[128];
-	live_page_begin(ctx, ctx->ui->asn_view == 1 ? "ASN data versions" : "ASN validation outcomes");
+	if (ctx->ui->asn_view == 1) { networks_versions(ctx, snapshot); return; }
+	live_page_begin(ctx, "ASN validation outcomes");
 	snprintf(order, sizeof(order), "Sort: %s descending; same primary comparator", networks_sort_label(ctx));
 	ui_format_layout(label, sizeof(label), order, (size_t)(ctx->view->environment.width > 0 ? ctx->view->environment.width : 80), 0, 0);
 	live_text(ctx, label);
 	if (snapshot == NULL) { live_text(ctx, "N/A: waiting for immutable snapshot"); return; }
 	if (!analysis_sources_complete(snapshot))
 		live_text(ctx, "N/A: source-derived ASN totals are a retained subset; validation outcomes are separate.");
-	if (ctx->ui->asn_view == 2) {
-		live_text(ctx, "Invalid% denominator: recognized UDP123, not only accounted data.");
-		ui_validation_rows(ctx, "UNATTR", &snapshot->phase4.unattributable[ATTR_ASN]);
-		live_text(ctx, "ASN polling means/churn: N/A (not collected as ASN cohorts)");
-	} else live_text(ctx, "Data/version source counts overlap; Pkt/src uses tracked data.");
+	live_text(ctx, "Invalid% denominator: recognized UDP123, not only accounted data.");
+	ui_validation_rows(ctx, "UNATTR", &snapshot->phase4.unattributable[ATTR_ASN]);
+	live_text(ctx, "ASN polling means/churn: N/A (not collected as ASN cohorts)");
 	int height = ctx->view->environment.height > 0 ? ctx->view->environment.height : 24, shown = 0;
 	if (ctx->view->networks.count != 0) ctx->ui->asn_row_offset %= (size_t)ctx->view->networks.count;
 	else ctx->ui->asn_row_offset = 0;
@@ -152,8 +195,7 @@ networks_alternate(struct ui_render_context *ctx, const struct analysis_result *
 		ui_format_integer(id, sizeof(id), ctx->view->networks.rows[i].asn, 0);
 		snprintf(label, sizeof(label), "ASN %s", id);
 		ctx->frame = &group;
-		if (ctx->ui->asn_view == 1) ui_version_rows(ctx, label, &ctx->view->networks.rows[i].versions, 1);
-		else ui_validation_rows(ctx, label, &ctx->view->networks.rows[i].validation);
+		ui_validation_rows(ctx, label, &ctx->view->networks.rows[i].validation);
 		ctx->frame = parent;
 		if (group.failed) { parent->failed = 1; free(group.data); break; }
 		if (ui_rows(ctx, parent) + ui_rows(ctx, &group) > height - 3) {
@@ -187,13 +229,7 @@ networks_primary(struct ui_render_context *ctx, const struct analysis_result *sn
 	char cells[NETWORKS_CELLS][128], line[1024], headers[13][32], count[32], concentration[3][32];
 	const char *header_values[13];
 	live_page_begin(ctx, "NETWORK TRAFFIC");
-	if (ctx->ui->search_editing == UI_PAGE_NETWORKS || ui_context_search(ctx->ui, UI_PAGE_NETWORKS) != NULL) {
-		char shown_rows[32], all_rows[32], summary[128];
-		ui_format_count(shown_rows, sizeof(shown_rows), (uint64_t)ctx->view->networks.count);
-		ui_format_count(all_rows, sizeof(all_rows), snapshot != NULL ? snapshot->asn_count : 0);
-		snprintf(summary, sizeof(summary), "%s of %s networks match", shown_rows, all_rows);
-		ui_search_status(ctx, summary);
-	}
+	networks_search_status(ctx, snapshot);
 	ui_format_count(count, sizeof(count), snapshot != NULL ? snapshot->asn_total : 0);
 	int complete = snapshot != NULL && analysis_sources_complete(snapshot) &&
 	    snapshot->asn_tracking_alloc_failures == 0 && snapshot->asn_count == snapshot->asn_total && total != 0;

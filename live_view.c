@@ -58,22 +58,7 @@ live_view_render(struct live_terminal *t, const struct live_view_sample *sample,
 		compact = sample->compact_layout;
 	wide = !compact && width >= 110;
 
-	for (int i = 0; i < NCOUNTRY; i++) {
-		if (countries[i].total == 0)
-			continue;
-		strlcpy(rows[nrows].country, countries[i].code, sizeof(rows[nrows].country));
-		rows[nrows].count = countries[i].total;
-		rows[nrows].sources = country_stats[i].sources;
-		rows[nrows].requests_mode3 = country_stats[i].requests_mode3;
-		rows[nrows].v1 = country_stats[i].versions.packets[1];
-		rows[nrows].v2 = country_stats[i].versions.packets[2];
-		rows[nrows].v3 = country_stats[i].versions.packets[3];
-		rows[nrows].v4 = country_stats[i].versions.packets[4];
-		nrows++;
-	}
-	for (int i = 0; i < nrows; i++)
-		rows[i].pct = ((double)rows[i].count * 100.0) / (double)total;
-	qsort(rows, (size_t)nrows, sizeof(rows[0]), ui_row_compare_desc);
+	nrows = ui_country_rows(countries, country_stats, total, rows);
 
 	double elapsed = snapshot != NULL && snapshot->start_ns != 0 ?
 	    (double)(snapshot->asof_ns - snapshot->start_ns) / 1000000000.0 : sample->uptime;

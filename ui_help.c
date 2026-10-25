@@ -43,7 +43,7 @@ static const char *const country_help[] = {
 	"- Request rates over 1, 5 and 15 minutes are on page 6: press 6, then r.",
 	"",
 	"# Keys on this page",
-	"- v: cycle through extra country tables showing the NTP versions used and how many packets were valid.",
+	"- v: switch to the NTP versions table, then the validation table, then back. The versions table lists, for each country, how many addresses used NTPv1 to NTPv4 (- means none), and Old ver%: the share of its packets sent with versions 1 to 3. On a wide terminal it also shows packets per address for each version.",
 	"- d: show one country at a time in full. [ and ] choose the previous or next country, and { and } scroll.",
 	"- Up/Down and Page Up/Page Down: scroll the table.",
 	NULL
@@ -113,7 +113,7 @@ static const char *const networks_help[] = {
 	"",
 	"# Keys on this page",
 	"- s, P, S, a, r: sort by sources, packets, share, last five minutes, or packets per source.",
-	"- v: cycle through extra tables showing the NTP versions used and how many packets were valid for each network.",
+	"- v: switch to the NTP versions table (addresses using each version and Old ver% for each network), then the validation table, then back.",
 	"- n: switch tidied display names on or off.",
 	"- d: show every detail for the selected network, including its full original name.",
 	"- Up/Down, Page Up/Page Down, [ and ]: move through the rows. { and } scroll detail text.",

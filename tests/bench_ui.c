@@ -322,19 +322,7 @@ bench_render(void)
 	struct live_frame frame = {0};
 	struct ui_view_input view = {0};
 	struct row rows[NCOUNTRY];
-	int count = 0;
-	for (int i = 0; i < NCOUNTRY; i++) if (fixture.countries[i].total != 0) {
-		rows[count] = (struct row){.count = fixture.countries[i].total,
-		    .sources = fixture.country_stats[i].sources, .requests_mode3 = fixture.country_stats[i].requests_mode3,
-		    .v1 = fixture.country_stats[i].versions.packets[1], .v2 = fixture.country_stats[i].versions.packets[2],
-		    .v3 = fixture.country_stats[i].versions.packets[3], .v4 = fixture.country_stats[i].versions.packets[4],
-		    .pct = (double)fixture.countries[i].total * 100.0 / (double)fixture.requests};
-		strlcpy(rows[count++].country, fixture.countries[i].code, CODELEN);
-	}
-	for (int i = 0; i < count; i++) for (int j = i + 1; j < count; j++)
-		if (rows[j].count > rows[i].count || (rows[j].count == rows[i].count && strcmp(rows[j].country, rows[i].country) < 0)) {
-			struct row swap = rows[i]; rows[i] = rows[j]; rows[j] = swap;
-		}
+	int count = ui_country_rows(fixture.countries, fixture.country_stats, fixture.requests, rows);
 	test_sync();
 	view.environment = test_view.environment;
 	view.environment.wall_now = BENCH_WALL; view.environment.monotonic_now = BENCH_NOW;

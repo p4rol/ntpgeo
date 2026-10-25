@@ -150,9 +150,9 @@ table_scroll(struct live_terminal *t, int direction)
 {
 	struct ui_context *ui = t->ui;
 	size_t *offset, count, step, max;
-	if (ui->page == UI_PAGE_COUNTRY && ui->country_view == 0 && ui->traffic_detail_view == 0) {
+	if (ui->page == UI_PAGE_COUNTRY && ui->country_view != 2 && ui->traffic_detail_view == 0) {
 		offset = &ui->traffic_row_offset; count = ui->traffic_row_count;
-	} else if (ui->page == UI_PAGE_NETWORKS && ui->asn_view == 0 && !ui->asn_detail_visible) {
+	} else if (ui->page == UI_PAGE_NETWORKS && ui->asn_view != 2 && !ui->asn_detail_visible) {
 		offset = &ui->asn_row_offset; count = ui->sort_cache_count;
 	} else if (ui->page == UI_PAGE_SOURCES && !ui->source_detail_visible) {
 		offset = &ui->source_row_offset; count = ui->source_row_count;

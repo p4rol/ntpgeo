@@ -302,8 +302,16 @@ ui_context_key(struct ui_context *cxt, unsigned char c)
 	else if (cxt->page == UI_PAGE_COUNTRY && c == 'd') {
 		cxt->traffic_detail_view = !cxt->traffic_detail_view;
 		cxt->country_view = 0;
-		cxt->traffic_detail_offset = 0;
+		/* Detail opens on the focused (top) row of the table. */
+		cxt->traffic_detail_offset = cxt->traffic_row_offset;
 		cxt->traffic_detail_scroll = 0;
+		result |= UI_ACTION_REDRAW;
+	}
+	else if (cxt->page == UI_PAGE_COUNTRY && (c == '[' || c == ']') &&
+	    cxt->traffic_detail_view == 0 && cxt->country_view == 1) {
+		/* The version table scrolls with the ranking, one row at a time. */
+		if (c == ']' && cxt->traffic_row_offset + 1 < cxt->traffic_row_count) cxt->traffic_row_offset++;
+		else if (c == '[' && cxt->traffic_row_offset != 0) cxt->traffic_row_offset--;
 		result |= UI_ACTION_REDRAW;
 	}
 	else if (cxt->page == UI_PAGE_COUNTRY && (c == '[' || c == ']') &&

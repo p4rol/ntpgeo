@@ -40,6 +40,30 @@ void ui_window_at(struct ui_render_context *ctx, struct live_frame *parent, stru
 void ui_window(struct ui_render_context *ctx, struct live_frame *parent, struct live_frame *body);
 void ui_validation_rows(struct ui_render_context *ctx, const char *label, const struct validation_stats *stats);
 void ui_version_rows(struct ui_render_context *ctx, const char *label, const struct version_stats *stats, int ratio_available);
+int ui_country_rows(const struct mem_country countries[NCOUNTRY], const struct obs_country stats[NCOUNTRY],
+    uint64_t total, struct row rows[NCOUNTRY]);
+
+/* Version tables: one row per country or network. Cells 0-3 are addresses
+ * using NTPv1-NTPv4, 4 is Old ver%, 5-8 are packets per address by version. */
+#define UI_VERSION_IDS 4
+#define UI_VERSION_CELLS (2 * (NTP_VERSION_MAX - 1) + 1)
+void ui_version_cells(struct ui_render_context *ctx, const struct version_stats *stats, uint64_t total,
+    int sources_complete, char cells[UI_VERSION_CELLS][32]);
+typedef void ui_version_identity(struct ui_render_context *ctx, const void *data, size_t row,
+    char cells[UI_VERSION_IDS][128], const struct version_stats **stats, uint64_t *total);
+struct ui_version_layout {
+	const char *const *headers;	/* identity headers, rank first */
+	int ids;			/* identity columns, at most UI_VERSION_IDS */
+	unsigned int numeric_ids;	/* right-aligned identity columns */
+	int name;			/* column that shrinks to fit */
+	int fallback;			/* shown instead of a name that does not fit, or -1 */
+	int optional;			/* identity column dropped first, or -1 */
+	int sources_complete;
+	const char *empty, *not_shown;
+	const void *data;
+	ui_version_identity *identity;
+};
+void ui_version_table(struct ui_render_context *ctx, const struct ui_version_layout *layout, size_t count, size_t *offset);
 void ui_table(struct ui_render_context *ctx, const char *const headers[], char cells[][8][64], int rows, int columns, unsigned int numeric);
 
 void traffic_country_cells(struct ui_render_context *ctx, const struct row *row, uint64_t total, int sources_complete, char cells[5][128]);
@@ -49,6 +73,7 @@ void render_country_page(struct ui_render_context *ctx, const struct row *rows, 
 void render_sources_page(struct ui_render_context *ctx, const struct analysis_result *snapshot,
     const struct live_source *sources, int nsources, uint64_t total, const uint64_t diagnostics[10]);
 void render_country_alternate(struct ui_render_context *ctx, const struct analysis_result *snapshot);
+void render_country_versions(struct ui_render_context *ctx, const struct row *rows, int nrows, int sources_complete);
 void render_live_rates_page(struct ui_render_context *ctx, const struct analysis_result *snapshot);
 /* Cells 0-8 are the original columns; 9 to 12 are NTPv1 to NTPv4 packets. */
 #define NETWORKS_CELLS 13

@@ -1,7 +1,8 @@
 #include "ui_render.h"
 
 /* Page 1, Country: where the time requests come from. A full-width country
- * ranking, two alternate country tables (v) and one-country detail (d). */
+ * ranking, the NTP version table and validation outcomes (v), and
+ * one-country detail (d). */
 
 void
 traffic_country_cells(struct ui_render_context *ctx, const struct row *row, uint64_t total, int sources_complete, char cells[5][128])
@@ -19,8 +20,19 @@ traffic_country_cells(struct ui_render_context *ctx, const struct row *row, uint
 static void
 country_version_cells(const struct row *row, char versions[4][32])
 {
-	const uint64_t counts[] = {row->v1, row->v2, row->v3, row->v4};
-	for (int v = 0; v < 4; v++) ui_format_count(versions[v], sizeof(versions[v]), counts[v]);
+	for (int v = 0; v < 4; v++) ui_format_count(versions[v], sizeof(versions[v]), row->versions.packets[v + 1]);
+}
+
+/* The search status line shared by the ranking and the version table. */
+static void
+country_search_status(struct ui_render_context *ctx, int nrows)
+{
+	char shown_rows[32], all_rows[32], summary[96];
+	if (ctx->ui->search_editing != UI_PAGE_COUNTRY && ui_context_search(ctx->ui, UI_PAGE_COUNTRY) == NULL) return;
+	ui_format_count(shown_rows, sizeof(shown_rows), (uint64_t)nrows);
+	ui_format_count(all_rows, sizeof(all_rows), (uint64_t)ctx->view->traffic.nrows);
+	snprintf(summary, sizeof(summary), "%s of %s countries match", shown_rows, all_rows);
+	ui_search_status(ctx, summary);
 }
 
 static void
@@ -41,13 +53,10 @@ country_detail(struct ui_render_context *ctx, const struct row *rows, int nrows,
 	ui_pair(ctx, "Country", ui_country_name(country->country), "Code", cells[0]);
 	static const char *const fields[] = {"DataPkts", "Sources", "M3/src", "Share"};
 	for (int i = 1; i < 5; i++) ui_pair(ctx, fields[i - 1], cells[i], NULL, NULL);
-	char versions[4][32];
-	country_version_cells(country, versions);
-	ui_pair(ctx, "NTPv1 packets", versions[0], "NTPv2 packets", versions[1]);
-	ui_pair(ctx, "NTPv3 packets", versions[2], "NTPv4 packets", versions[3]);
 	ui_format_count(number, sizeof(number), country->requests_mode3);
 	ui_pair(ctx, "Retained mode3", number, NULL, NULL);
 	live_text(ctx, "M3/src = retained mode3 / sources; Share = all accounted data.");
+	ui_version_rows(ctx, "By NTP version:", &country->versions, sources_complete);
 done:
 	ui_window_at(ctx, parent, &body, &ctx->ui->traffic_detail_scroll, "; {/} scroll");
 }
@@ -68,13 +77,7 @@ render_country_page(struct ui_render_context *ctx, const struct row *rows, int n
 	if (nrows != 0) ctx->ui->traffic_row_offset %= (size_t)nrows;
 	else ctx->ui->traffic_row_offset = 0;
 	live_page_begin(ctx, "Country ranking");
-	if (ctx->ui->search_editing == UI_PAGE_COUNTRY || ui_context_search(ctx->ui, UI_PAGE_COUNTRY) != NULL) {
-		char shown_rows[32], all_rows[32], summary[96];
-		ui_format_count(shown_rows, sizeof(shown_rows), (uint64_t)nrows);
-		ui_format_count(all_rows, sizeof(all_rows), (uint64_t)ctx->view->traffic.nrows);
-		snprintf(summary, sizeof(summary), "%s of %s countries match", shown_rows, all_rows);
-		ui_search_status(ctx, summary);
-	}
+	country_search_status(ctx, nrows);
 	ui_format_count(data, sizeof(data), total);
 	ui_format_count(countries, sizeof(countries), (uint64_t)ctx->view->traffic.nrows);
 	ui_format_count(unknown, sizeof(unknown), diagnostics[2]);
@@ -125,6 +128,38 @@ render_country_page(struct ui_render_context *ctx, const struct row *rows, int n
 	ui_pair(ctx, "Countries not shown", count, NULL, NULL);
 }
 
+static void
+country_version_identity(struct ui_render_context *ctx, const void *data, size_t index,
+    char cells[UI_VERSION_IDS][128], const struct version_stats **stats, uint64_t *total)
+{
+	(void)ctx;
+	const struct row *row = (const struct row *)data + index;
+	ui_format_count(cells[0], 128, (uint64_t)index + 1);
+	ui_format_sanitize(cells[2], 128, row->country);
+	strlcpy(cells[1], ui_country_name(cells[2]), 128);
+	*stats = &row->versions;
+	*total = row->count;
+}
+
+/* One row per country, in ranking order: addresses using each NTP version
+ * and the share of packets from versions 1 to 3. */
+void
+render_country_versions(struct ui_render_context *ctx, const struct row *rows, int nrows, int sources_complete)
+{
+	static const char *const headers[] = {"Rank", "Country", "Code"};
+	const struct ui_version_layout layout = {.headers = headers, .ids = 3, .numeric_ids = 0,
+	    .name = 1, .fallback = 2, .optional = 2, .sources_complete = sources_complete,
+	    .empty = "No accounted country rows.", .not_shown = "Countries not shown",
+	    .data = rows, .identity = country_version_identity};
+	ctx->ui->traffic_row_count = (size_t)nrows;
+	live_page_begin(ctx, "Country NTP versions");
+	country_search_status(ctx, nrows);
+	live_text(ctx, "Addresses seen using each NTP version; one address can use several.");
+	live_text(ctx, "Old ver% = share of a country's data packets sent as NTPv1 to NTPv3.");
+	if (!sources_complete) live_text(ctx, "N/A: source tracking incomplete; address counts are a retained subset.");
+	ui_version_table(ctx, &layout, (size_t)nrows, &ctx->ui->traffic_row_offset);
+}
+
 static int
 cmp_row_desc(const void *a, const void *b)
 {
@@ -136,7 +171,7 @@ render_country_alternate(struct ui_render_context *ctx, const struct analysis_re
 {
 	(void)ctx;
 	struct live_frame *parent = ctx->frame, body = {0};
-	live_page_begin(ctx, ctx->ui->country_view == 1 ? "Country data versions" : "Country validation outcomes");
+	live_page_begin(ctx, "Country validation outcomes");
 	if (snapshot == NULL) { live_text(ctx, "N/A: waiting for immutable snapshot; v=next"); return; }
 	ctx->frame = &body;
 	if (!analysis_sources_complete(snapshot))
@@ -145,26 +180,21 @@ render_country_alternate(struct ui_render_context *ctx, const struct analysis_re
 	int count = 0;
 	for (int i = 0; i < NCOUNTRY; i++) {
 		const struct obs_country *country = &snapshot->country_stats[i];
-		uint64_t packets = 0;
-		for (int v = 1; v < NTP_VERSION_MAX; v++) packets += country->versions.packets[v];
-		if (ctx->ui->country_view == 1 ? packets == 0 : validation_total(ctx, &country->validation) == 0) continue;
+		if (validation_total(ctx, &country->validation) == 0) continue;
 		strlcpy(groups[count].country, snapshot->countries[i].code, CODELEN);
 		groups[count].count = snapshot->countries[i].total;
 		groups[count++].sources = (uint64_t)i; /* snapshot slot, not source count */
 	}
 	qsort(groups, (size_t)count, sizeof(groups[0]), cmp_row_desc);
 	if (count == 0) live_text(ctx, "No attributed country rows.");
-	if (ctx->ui->country_view == 2) {
-		live_text(ctx, "Invalid% = invalid / recognized UDP123; unsafe pre-IP rejects excluded");
-		ui_validation_rows(ctx, "UNATTR", &snapshot->phase4.unattributable[ATTR_COUNTRY]);
-	} else live_text(ctx, "DataPkts=accounted; distinct sources=first-country owner, overlap");
+	live_text(ctx, "Invalid% = invalid / recognized UDP123; unsafe pre-IP rejects excluded");
+	ui_validation_rows(ctx, "UNATTR", &snapshot->phase4.unattributable[ATTR_COUNTRY]);
 	int shown = 0;
 	for (; shown < count; shown++) {
 		const struct obs_country *country = &snapshot->country_stats[groups[shown].sources];
 		char label[128];
 		snprintf(label, sizeof(label), "%s [%s]", ui_country_name(groups[shown].country), groups[shown].country);
-		if (ctx->ui->country_view == 1) ui_version_rows(ctx, label, &country->versions, analysis_sources_complete(snapshot));
-		else ui_validation_rows(ctx, label, &country->validation);
+		ui_validation_rows(ctx, label, &country->validation);
 	}
 	ui_window(ctx, parent, &body);
 }
@@ -181,7 +211,9 @@ ui_page_country_render(struct ui_render_context *ctx)
 		nrows = ui_context_filter_rows(ctx->ui, v->rows, v->nrows, filtered);
 		rows = filtered;
 	}
-	if (ctx->ui->traffic_detail_view == 0 && ctx->ui->country_view != 0)
+	if (ctx->ui->traffic_detail_view == 0 && ctx->ui->country_view == 1)
+		render_country_versions(ctx, rows, nrows, source_tracking_complete(v->diagnostics[4], v->diagnostics[9]));
+	else if (ctx->ui->traffic_detail_view == 0 && ctx->ui->country_view != 0)
 		render_country_alternate(ctx, ctx->view->analysis);
 	else render_country_page(ctx, rows, nrows, v->total, v->diagnostics);
 	return ctx->frame->failed ? -1 : 0;
