@@ -225,21 +225,21 @@ main(void)
 {
 	capture_io.handle = pcap_open_dead(DLT_EN10MB, 512); assert(capture_io.handle != NULL); capture_io.dlt = DLT_EN10MB;
 	strlcpy(asn_mode, "test-local", sizeof(asn_mode)); capture_start_ns = mono_ns;
-	mem_minute = now_minute(); asn_range_count = 5;
-	asn_ranges = calloc(asn_range_count, sizeof(*asn_ranges)); assert(asn_ranges != NULL);
+	mem_minute = now_minute(); asn_table.count = 5;
+	asn_table.ranges = calloc(asn_table.count, sizeof(*asn_table.ranges)); assert(asn_table.ranges != NULL);
 	const uint32_t starts[] = {0xc0000000U, 0xc0008000U, 0xc6120000U, 0xc6130000U};
 	const uint32_t ends[] = {0xc0007fffU, 0xc000ffffU, 0xc612ffffU, 0xc613ffffU};
 	const uint32_t numbers[] = {100, 200, 400, 500};
 	for (int i = 0; i < 4; i++) {
 		uint32_t lo = htonl(starts[i]), hi = htonl(ends[i]);
-		asn_ranges[i].family = AF_INET; asn_ranges[i].asn = numbers[i];
-		memcpy(asn_ranges[i].start, &lo, 4); memcpy(asn_ranges[i].end, &hi, 4);
-		strlcpy(asn_ranges[i].country, "US", CODELEN);
+		asn_table.ranges[i].family = AF_INET; asn_table.ranges[i].asn = numbers[i];
+		memcpy(asn_table.ranges[i].start, &lo, 4); memcpy(asn_table.ranges[i].end, &hi, 4);
+		strlcpy(asn_table.ranges[i].country, "US", CODELEN);
 	}
-	asn_ranges[4].family = AF_INET6; asn_ranges[4].asn = 300;
-	asn_ranges[4].start[0] = asn_ranges[4].end[0] = 0x20;
-	asn_ranges[4].start[1] = asn_ranges[4].end[1] = 1;
-	memset(asn_ranges[4].end + 2, 255, 14); strlcpy(asn_ranges[4].country, "CA", CODELEN);
+	asn_table.ranges[4].family = AF_INET6; asn_table.ranges[4].asn = 300;
+	asn_table.ranges[4].start[0] = asn_table.ranges[4].end[0] = 0x20;
+	asn_table.ranges[4].start[1] = asn_table.ranges[4].end[1] = 1;
+	memset(asn_table.ranges[4].end + 2, 255, 14); strlcpy(asn_table.ranges[4].country, "CA", CODELEN);
 	struct fixture f;
 	for (int group = 0; group < 3; group++)
 		for (unsigned int v = 1; v <= 4; v++)
@@ -319,7 +319,7 @@ main(void)
 	    (unsigned long long)sizeof(struct obs_country), (unsigned long long)sizeof(struct ntp_cross_stats),
 	    (unsigned long long)sizeof(struct phase4_stats), (unsigned long long)sizeof(struct analysis_result),
 	    (unsigned long long)sizeof(live_country_stats));
-	free(ui_context.sort_cache); live_source_dispose(); free(asn_ranges); free(live_asn_index);
+	free(ui_context.sort_cache); live_source_dispose(); free(asn_table.ranges); free(live_asn_index);
 	for (size_t i = 0; i < live_asn_count; i++) free(live_asns[i].activity);
 	free(live_asns); pcap_close(capture_io.handle); capture_io.handle = NULL;
 	return 0;

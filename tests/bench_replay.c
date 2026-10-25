@@ -291,12 +291,12 @@ reference_add(struct reference *ref, size_t id, const struct fixture *f, uint64_
 static void
 init_ranges(void)
 {
-	asn_range_count = GROUPS * 2;
-	asn_ranges = calloc(asn_range_count, sizeof(*asn_ranges)); assert(asn_ranges != NULL);
+	asn_table.count = GROUPS * 2;
+	asn_table.ranges = calloc(asn_table.count, sizeof(*asn_table.ranges)); assert(asn_table.ranges != NULL);
 	strlcpy(asn_mode, "offline-replay", sizeof(asn_mode));
 	for (unsigned int family = 0; family < 2; family++)
 		for (unsigned int group = 0; group < GROUPS; group++) {
-			struct asn_range *range = &asn_ranges[family * GROUPS + group];
+			struct asn_range *range = &asn_table.ranges[family * GROUPS + group];
 			range->family = family ? AF_INET6 : AF_INET; range->asn = 64512 + group;
 			strlcpy(range->country, country_codes[group % COUNTRIES], sizeof(range->country));
 			snprintf(range->org, sizeof(range->org), "Offline ASN %u", group);
@@ -977,6 +977,6 @@ main(int argc, char **argv)
 #else
 	free(live_sources);
 #endif
-	free(live_asns); free(asn_ranges); free(ref.sources);
+	free(live_asns); free(asn_table.ranges); free(ref.sources);
 	return 0;
 }

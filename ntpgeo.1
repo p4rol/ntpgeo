@@ -1035,6 +1035,20 @@ is running it drops to the owner of the database directory and promises no
 If that directory, the database, or its sidecar files are owned by root,
 the main process keeps root and prints a warning.
 .Pp
+Refreshing the default ASN database also runs in a separate short-lived
+process.
+It drops to the same unprivileged user, can read only
+.Pa /etc/ssl ,
+.Pa /etc/resolv.conf
+and
+.Pa /etc/hosts ,
+promises
+.Dq stdio rpath inet dns ,
+downloads and decompresses the file, and streams plain text back.
+The main process validates it with the same parser used at load time
+before replacing the existing database.
+Redirects are followed only to HTTPS.
+.Pp
 .Ox , after initialization capture and reporting modes restrict their
 filesystem view with
 .Xr unveil 2

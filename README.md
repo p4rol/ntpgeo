@@ -929,6 +929,9 @@ packets; the main process receives validated fixed-size records over a
 `socketpair(2)` and drops to the owner of the database directory. See
 `docs/privilege-separation.md`. `capture -F file.pcap` replays a capture file
 through the same path, which needs no root.
+The ASN database refresh downloads and decompresses in its own unprivileged
+process, restricted to the CA and resolver files, and the main process only
+validates and installs the result.
 `make test-sandbox` exercises real post-pledge file attributes and SQLite writes
 on isolated databases without opening a BPF device.
 The database directory must be writable by the capture account; historical

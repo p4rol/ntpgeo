@@ -1,0 +1,127 @@
+#include "asn_table.h"
+
+#include <netinet/in.h>
+#include <arpa/inet.h>
+#include <ctype.h>
+#include <errno.h>
+#include <stdlib.h>
+#include <string.h>
+
+#define ASN_TABLE_INITIAL_CAPACITY 4096
+
+int
+asn_range_cmp(const void *a, const void *b)
+{
+	const struct asn_range *ra = a, *rb = b;
+	if (ra->family != rb->family)
+		return ra->family < rb->family ? -1 : 1;
+	return memcmp(ra->start, rb->start, sizeof(ra->start));
+}
+
+void
+asn_table_clear(struct asn_table *t)
+{
+	free(t->ranges);
+	t->ranges = NULL;
+	t->count = t->capacity = 0;
+}
+
+static int
+append(struct asn_table *t, const struct asn_range *r)
+{
+	if (t->count == t->capacity) {
+		size_t capacity;
+		struct asn_range *v;
+		if (t->capacity == 0) capacity = ASN_TABLE_INITIAL_CAPACITY;
+		else if (t->capacity > SIZE_MAX / 2) return -1;
+		else capacity = t->capacity * 2;
+		if (capacity > SIZE_MAX / sizeof(*t->ranges)) return -1;
+		v = realloc(t->ranges, capacity * sizeof(*t->ranges));
+		if (v == NULL) return -1;
+		t->ranges = v;
+		t->capacity = capacity;
+	}
+	t->ranges[t->count++] = *r;
+	return 0;
+}
+
+int
+asn_table_parse(struct asn_table *t, FILE *f)
+{
+	char line[4096];
+	asn_table_clear(t);
+	t->malformed = t->unrouted = 0;
+	while (fgets(line, sizeof(line), f) != NULL) {
+		char *a, *n, *cc, *org, *save;
+		char *fields[6];
+		int nf = 0, family;
+		unsigned char start[16], end[16];
+		unsigned long number;
+		struct asn_range r;
+		if (strchr(line, '\n') == NULL && !feof(f)) {
+			/* Overlong row: count it once and skip to its end. */
+			t->malformed++;
+			while (fgets(line, sizeof(line), f) != NULL && strchr(line, '\n') == NULL)
+				;
+			continue;
+		}
+		a = line;
+		while (nf < 6 && (fields[nf] = strsep(&a, "\t\n\r")) != NULL)
+			nf++;
+		if (nf != 5 && nf != 6) { t->malformed++; continue; }
+		n = fields[2]; cc = fields[3]; org = fields[4];
+		family = strchr(fields[0], ':') != NULL ? AF_INET6 : AF_INET;
+		if (inet_pton(family, fields[0], start) != 1 ||
+		    inet_pton(family, fields[1], end) != 1 ||
+		    memcmp(start, end, family == AF_INET ? 4 : 16) > 0) {
+			t->malformed++; continue;
+		}
+		save = NULL;
+		errno = 0; number = strtoul(n, &save, 10);
+		if (errno == ERANGE || save == n || *save != '\0' || number > UINT32_MAX ||
+		    strlen(org) >= ASN_ORG_LEN ||
+		    (number != 0 && strlen(cc) != 2) ||
+		    (number == 0 && strcmp(cc, "None") != 0 && strlen(cc) != 2)) {
+			t->malformed++; continue;
+		}
+		if (number == 0)
+			t->unrouted++;
+		memset(&r, 0, sizeof(r)); r.family = family;
+		memcpy(r.start, start, family == AF_INET ? 4 : 16);
+		memcpy(r.end, end, family == AF_INET ? 4 : 16);
+		r.asn = (uint32_t)number;
+		if (number == 0 && strcmp(cc, "None") == 0)
+			strlcpy(r.country, "??", sizeof(r.country));
+		else {
+			r.country[0] = (char)toupper((unsigned char)cc[0]);
+			r.country[1] = (char)toupper((unsigned char)cc[1]);
+		}
+		strlcpy(r.org, org, sizeof(r.org));
+		if (append(t, &r) == -1) { asn_table_clear(t); return ASN_TABLE_NO_MEMORY; }
+	}
+	if (t->count == 0) { asn_table_clear(t); return ASN_TABLE_EMPTY; }
+	qsort(t->ranges, t->count, sizeof(*t->ranges), asn_range_cmp);
+	return ASN_TABLE_OK;
+}
+
+const struct asn_range *
+asn_table_lookup(const struct asn_table *t, const struct sockaddr *sa)
+{
+	unsigned char address[16] = {0};
+	int family = sa->sa_family, width = family == AF_INET ? 4 : 16;
+	ssize_t lo = 0, hi = (ssize_t)t->count - 1, best = -1;
+	if (family == AF_INET) memcpy(address, &((const struct sockaddr_in *)sa)->sin_addr, 4);
+	else if (family == AF_INET6) memcpy(address, &((const struct sockaddr_in6 *)sa)->sin6_addr, 16);
+	else return NULL;
+	while (lo <= hi) {
+		ssize_t mid = lo + (hi - lo) / 2;
+		const struct asn_range *r = &t->ranges[mid];
+		if (r->family < family) { lo = mid + 1; continue; }
+		if (r->family > family) { hi = mid - 1; continue; }
+		if (memcmp(r->start, address, (size_t)width) <= 0) { best = mid; lo = mid + 1; }
+		else hi = mid - 1;
+	}
+	if (best >= 0 && memcmp(address, t->ranges[best].end, (size_t)width) <= 0)
+		return &t->ranges[best];
+	return NULL;
+}

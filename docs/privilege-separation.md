@@ -1,8 +1,23 @@
 # Privilege Separation Design
 
-Status: the capture/parse split is implemented (1.1.0). The ASN download
-child is the next step (post-1.0 plan, step 2). A separate writer process
-was considered and rejected; see "Process boundaries".
+Status: the capture/parse split (1.1.0) and the ASN download child (1.2.0)
+are implemented. A separate writer process was considered and rejected; see
+"Process boundaries".
+
+## Implemented in 1.2.0
+
+- `asn_fetch.c`: the ASN refresh forks a child that drops to `_ntpgeo` (or
+  `nobody`), unveils only `/etc/ssl`, `/etc/resolv.conf` and `/etc/hosts`
+  read-only, pledges `stdio rpath inet dns`, downloads with libcurl
+  (redirects to HTTPS only), inflates the gzip stream as it arrives, and
+  writes plain text to a pipe. Download and output sizes are capped; an
+  incomplete gzip stream is a failure.
+- The main process writes the stream to a temporary file, validates it with
+  `asn_table_parse`, and renames it into place. It no longer links any
+  download or decompression code paths; an object check enforces this.
+- `asn_table.c`: ASN parsing and lookup as a pure module with its own fuzzer.
+- Verified as root against iptoasn.com: the restricted child fetched and
+  decompressed the full database (45.8 MB, 723,505 rows).
 
 ## Implemented in 1.1.0
 

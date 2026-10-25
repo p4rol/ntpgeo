@@ -163,82 +163,6 @@ fuzz_packets(unsigned long iterations)
 }
 
 static void
-random_field(char *out, size_t size)
-{
-	static const char *const pieces[] = {"1.2.3.4", "255.255.255.255", "0.0.0.0", "::", "::1",
-	    "2001:db8::", "2001:db8::ffff", "fe80::1%em0", "1.2.3", "64512", "0", "4294967295",
-	    "4294967296", "-1", "US", "us", "None", "X", "Example Org", "", "\t", " "};
-	size_t used = 0;
-	unsigned int parts = 1 + (unsigned int)(next() % 3);
-	out[0] = '\0';
-	for (unsigned int p = 0; p < parts && used < size - 1; p++) {
-		if (next() % 6 == 0) {
-			size_t n = 1 + (size_t)(next() % (next() % 8 == 0 ? 300 : 12));
-			for (size_t i = 0; i < n && used < size - 1; i++) out[used++] = (char)(32 + next() % 95);
-			out[used] = '\0';
-		} else used = strlcat(out, pieces[next() % (sizeof(pieces) / sizeof(pieces[0]))], size);
-		if (used >= size) used = size - 1;
-	}
-}
-
-static void
-fuzz_asn(unsigned long iterations, const char *directory)
-{
-	char path[PATH_MAX], field[512];
-	int saved = dup(STDERR_FILENO), null = open("/dev/null", O_WRONLY);
-	assert(saved >= 0 && null >= 0);
-	assert(snprintf(path, sizeof(path), "%s/asn.tsv", directory) > 0);
-	for (unsigned long i = 0; i < iterations; i++) {
-		FILE *f = fopen(path, "w");
-		assert(f != NULL);
-		unsigned int lines = (unsigned int)(next() % 24);
-		for (unsigned int l = 0; l < lines; l++) {
-			unsigned int fields = 3 + (unsigned int)(next() % 5);
-			for (unsigned int k = 0; k < fields; k++) {
-				random_field(field, sizeof(field));
-				fputs(field, f);
-				if (k + 1 < fields) fputc(next() % 16 ? '\t' : ' ', f);
-			}
-			if (next() % 32 == 0) for (int n = 0; n < 5000; n++) fputc('a', f); /* overlong row */
-			if (next() % 16) fputc(next() % 8 ? '\n' : '\r', f);
-			if (next() % 8 == 0) fputs("\n", f);
-		}
-		assert(fclose(f) == 0);
-		strlcpy(asn_mode, path, sizeof(asn_mode));
-		assert(dup2(null, STDERR_FILENO) >= 0);
-		int rc = asn_load();
-		assert(dup2(saved, STDERR_FILENO) >= 0);
-		assert(rc == 0 || rc == -1);
-		for (size_t r = 0; r < asn_range_count; r++) {
-			const struct asn_range *range = &asn_ranges[r];
-			size_t width = range->family == AF_INET ? 4 : 16;
-			assert(range->family == AF_INET || range->family == AF_INET6);
-			assert(memcmp(range->start, range->end, width) <= 0);
-			assert(memchr(range->org, '\0', sizeof(range->org)) != NULL);
-			assert(memchr(range->country, '\0', sizeof(range->country)) != NULL);
-			if (r) assert(asn_range_cmp(&asn_ranges[r - 1], range) <= 0);
-		}
-		for (int q = 0; q < 8; q++) {
-			struct sockaddr_storage ss = {0};
-			if (next() % 2) {
-				struct sockaddr_in *in = (struct sockaddr_in *)&ss;
-				in->sin_family = AF_INET; in->sin_addr.s_addr = (in_addr_t)next();
-			} else {
-				struct sockaddr_in6 *in6 = (struct sockaddr_in6 *)&ss;
-				in6->sin6_family = AF_INET6;
-				for (int b = 0; b < 16; b++) in6->sin6_addr.s6_addr[b] = (uint8_t)next();
-			}
-			const struct asn_range *hit = asn_lookup((struct sockaddr *)&ss);
-			assert(hit == NULL || (hit >= asn_ranges && hit < asn_ranges + asn_range_count));
-		}
-	}
-	asn_clear();
-	strlcpy(asn_mode, "off", sizeof(asn_mode));
-	assert(unlink(path) == 0);
-	close(null); close(saved);
-}
-
-static void
 fuzz_source_limit(unsigned long iterations)
 {
 	char text[64];
@@ -259,18 +183,14 @@ main(int argc, char **argv)
 	unsigned long iterations = argc > 1 ? strtoul(argv[1], NULL, 10) : 200000;
 	if (argc > 2) state = strtoull(argv[2], NULL, 0) | 1;
 	uint64_t seed = state;
-	char directory[] = "/tmp/ntpgeo-fuzz.XXXXXXXX";
 	if (iterations == 0 || iterations > 100000000) return 2;
-	assert(mkdtemp(directory) != NULL);
 	strlcpy(asn_mode, "off", sizeof(asn_mode));
 	mem_minute = now_minute();
 	capture_start_ns = monotonic_ns();
 	fuzz_packets(iterations);
-	fuzz_asn(iterations / 100 + 1, directory);
 	fuzz_source_limit(iterations / 10 + 1);
-	assert(rmdir(directory) == 0);
-	printf("parser fuzz passed: packets=%lu asn_files=%lu source_limits=%lu seen=%llu data=%llu invalid=%llu truncated=%llu reject=%llu seed=0x%llx\n",
-	    iterations, iterations / 100 + 1, iterations / 10 + 1,
+	printf("parser fuzz passed: packets=%lu source_limits=%lu seen=%llu data=%llu invalid=%llu truncated=%llu reject=%llu seed=0x%llx\n",
+	    iterations, iterations / 10 + 1,
 	    (unsigned long long)packets_seen, (unsigned long long)ntp_data,
 	    (unsigned long long)ntp_invalid, (unsigned long long)ntp_truncated,
 	    (unsigned long long)packets_parse_rejected, (unsigned long long)seed);

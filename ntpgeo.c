@@ -37,8 +37,6 @@
 #include <unistd.h>
 #include <pthread.h>
 #include <sys/file.h>
-#include <curl/curl.h>
-#include <zlib.h>
 #ifdef __OpenBSD__
 #include <err.h>
 #include <net/bpf.h>
@@ -78,7 +76,7 @@
 #define DLT_EN10MB 1
 #endif
 
-#define VERSION "1.1.0"
+#define VERSION "1.2.0"
 #define CODELEN 3
 #define NCOUNTRY 256
 #define DEFAULT_DB "/var/db/ntpgeo/ntpgeo.db"
@@ -94,7 +92,6 @@
 #define RETENTION_MINUTES (7 * 24 * 60)
 #define MAX_SQL 512
 #define INITIAL_LIVE_SOURCE_CAPACITY 1024
-#define INITIAL_ASN_RANGE_CAPACITY 4096
 #define LIVE_SOURCE_CACHE_MIN 64
 #define LIVE_SOURCE_CACHE_MAX 1024
 #define NTP_VERSION_MAX 5
@@ -122,6 +119,8 @@ enum output_mode { OUTPUT_AUTO, OUTPUT_COMPACT, OUTPUT_FULL, OUTPUT_PLAIN };
 #include "capture_io.h"
 #include "capture_channel.h"
 #include "capture_child.h"
+#include "asn_table.h"
+#include "asn_fetch.h"
 #include "ui_context.h"
 #include "db_writer.h"
 #include "db_sql_context.h"
@@ -140,15 +139,6 @@ struct asn_index_entry {
 #include "analysis_service.h"
 #include "analysis_worker.h"
 #include "snapshot_store.h"
-
-struct asn_range {
-	int family;
-	unsigned char start[16];
-	unsigned char end[16];
-	uint32_t asn;
-	char country[CODELEN];
-	char org[ASN_ORG_LEN];
-};
 
 static volatile sig_atomic_t stop_requested;
 static volatile sig_atomic_t resize_requested;
@@ -275,9 +265,7 @@ static char asn_mode[PATH_MAX] = DEFAULT_ASN_MODE;
 static char iface_name[IFNAMSIZ] = DEFAULT_IFACE;
 static MMDB_s mmdb;
 static int mmdb_opened;
-static struct asn_range *asn_ranges;
-static size_t asn_range_count;
-static size_t asn_range_capacity;
+static struct asn_table asn_table;
 static int verbose;
 static int update_interval = DEFAULT_UPDATE_INTERVAL;
 static int live_mode;
@@ -1210,64 +1198,59 @@ live_source_ensure_capacity(void)
 	return live_source_store.current == NULL ? -1 : 0;
 }
 
-static int
-asn_range_cmp(const void *a, const void *b)
-{
-	const struct asn_range *ra = a, *rb = b;
-	if (ra->family != rb->family)
-		return ra->family < rb->family ? -1 : 1;
-	return memcmp(ra->start, rb->start, sizeof(ra->start));
-}
-
 static int asn_load(void);
 
 static void
 asn_clear(void)
 {
-	free(asn_ranges);
-	asn_ranges = NULL;
-	asn_range_count = 0;
-	asn_range_capacity = 0;
+	asn_table_clear(&asn_table);
 }
 
-struct asn_download {
-	FILE *f;
-	uint64_t bytes;
-};
-
-static size_t
-asn_write_cb(char *ptr, size_t size, size_t nmemb, void *arg)
+static int
+asn_load_path(const char *path, int report)
 {
-	struct asn_download *d = arg;
-	size_t n;
-	if (size != 0 && nmemb > SIZE_MAX / size)
-		return 0;
-	n = size * nmemb;
-	if (d->bytes > ASN_MAX_DOWNLOAD || n > ASN_MAX_DOWNLOAD - d->bytes)
-		return 0;
-	if (fwrite(ptr, 1, n, d->f) != n)
-		return 0;
-	d->bytes += n;
-	return n;
+	FILE *f = fopen(path, "r");
+	int rc;
+	if (f == NULL) {
+		fprintf(stderr, "ntpgeo: unable to open ASN database %s: %s\n", path, strerror(errno));
+		return -1;
+	}
+	rc = asn_table_parse(&asn_table, f);
+	fclose(f);
+	asn_malformed_rows = asn_table.malformed;
+	asn_unrouted_rows = asn_table.unrouted;
+	if (rc == ASN_TABLE_NO_MEMORY) {
+		fprintf(stderr, "ntpgeo: unable to allocate ASN database\n");
+		return -1;
+	}
+	if (rc == ASN_TABLE_EMPTY) {
+		fprintf(stderr,
+		    "ntpgeo: ASN database %s contains no valid ranges "
+		    "(empty or malformed-only)\n", path);
+		return -1;
+	}
+	if (report)
+		fprintf(stderr, "ntpgeo: loaded ASN database %s ranges=%llu unrouted=%llu malformed=%llu\n",
+		    path, (unsigned long long)asn_table.count,
+		    (unsigned long long)asn_table.unrouted,
+		    (unsigned long long)asn_table.malformed);
+	return 0;
 }
 
+/* Refresh the default ASN database. The download and gzip decompression run
+ * in an unprivileged child (asn_fetch.c); this side only writes the
+ * decompressed text to a temporary file, validates it with the same parser
+ * used at load time, and renames it into place. */
 static int
 asn_provision(void)
 {
 	struct stat st;
-	char dir[PATH_MAX], gzpath[PATH_MAX], tmppath[PATH_MAX], lockpath[PATH_MAX];
-	char oldpath[PATH_MAX];
+	struct asn_fetch_limits limits = {ASN_MAX_DOWNLOAD, ASN_MAX_OUTPUT, 15, 120};
+	char dir[PATH_MAX], tmppath[PATH_MAX], lockpath[PATH_MAX];
 	char *slash;
-	int lockfd = -1, rc = -1;
-	FILE *out = NULL;
-	gzFile gz = NULL;
-	CURL *curl = NULL;
-	long response_code = 0;
-	struct asn_download dl;
+	int lockfd = -1, out = -1, pipefd = -1, rc = -1, child_status;
+	pid_t pid = -1;
 	unsigned char buf[32768];
-	uint64_t output = 0;
-	dl.f = NULL;
-	dl.bytes = 0;
 
 	if (strcmp(asn_mode, "off") == 0 ||
 	    strcmp(asn_mode, DEFAULT_ASN_MODE) != 0)
@@ -1281,59 +1264,36 @@ asn_provision(void)
 	else if (slash == dir) slash[1] = '\0';
 	else *slash = '\0';
 	if (snprintf(lockpath, sizeof(lockpath), "%s/.ip2asn.lock", dir) >= (int)sizeof(lockpath) ||
-	    snprintf(gzpath, sizeof(gzpath), "%s/.ip2asn.%ld.gz", dir, (long)getpid()) >= (int)sizeof(gzpath) ||
 	    snprintf(tmppath, sizeof(tmppath), "%s/.ip2asn.%ld.tsv", dir, (long)getpid()) >= (int)sizeof(tmppath))
 		return -1;
 	lockfd = open(lockpath, O_CREAT | O_RDWR, 0600);
 	if (lockfd == -1 || flock(lockfd, LOCK_EX) == -1) goto done;
 	if (!asn_force_update && stat(asn_mode, &st) == 0 &&
 	    st.st_mtime > time(NULL) - ASN_REFRESH_SECONDS) { rc = 0; goto done; }
-	dl.f = fopen(gzpath, "wb");
-	if (dl.f == NULL) goto done;
-	curl = curl_easy_init();
-	if (curl == NULL) goto done;
-	curl_easy_setopt(curl, CURLOPT_URL, asn_url);
-	curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, asn_write_cb);
-	curl_easy_setopt(curl, CURLOPT_WRITEDATA, &dl);
-	curl_easy_setopt(curl, CURLOPT_FOLLOWLOCATION, 1L);
-	curl_easy_setopt(curl, CURLOPT_MAXREDIRS, 5L);
-	curl_easy_setopt(curl, CURLOPT_CONNECTTIMEOUT, 15L);
-	curl_easy_setopt(curl, CURLOPT_TIMEOUT, 120L);
-	curl_easy_setopt(curl, CURLOPT_SSL_VERIFYPEER, 1L);
-	curl_easy_setopt(curl, CURLOPT_SSL_VERIFYHOST, 2L);
-	if (curl_easy_perform(curl) != CURLE_OK ||
-	    curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &response_code) != CURLE_OK ||
-	    response_code < 200 || response_code >= 300) goto done;
-	if (fclose(dl.f) != 0) { dl.f = NULL; goto done; }
-	dl.f = NULL;
-	gz = gzopen(gzpath, "rb");
-	out = fopen(tmppath, "wb");
-	if (gz == NULL || out == NULL) goto done;
+	out = open(tmppath, O_CREAT | O_TRUNC | O_WRONLY, 0644);
+	if (out == -1) goto done;
+	if (asn_fetch_spawn(asn_url, &limits, &pid, &pipefd) == -1) goto done;
 	for (;;) {
-		int n = gzread(gz, buf, sizeof(buf));
-		if (n < 0 || (n == 0 && !gzeof(gz))) goto done;
+		ssize_t n = read(pipefd, buf, sizeof(buf));
+		if (n == -1 && errno == EINTR) continue;
+		if (n < 0) goto done;
 		if (n == 0) break;
-		if (output > ASN_MAX_OUTPUT || (uint64_t)n > ASN_MAX_OUTPUT - output ||
-		    fwrite(buf, 1, (size_t)n, out) != (size_t)n) goto done;
-		output += (uint64_t)n;
+		if (write(out, buf, (size_t)n) != n) goto done;
 	}
-	if (fclose(out) != 0) { out = NULL; goto done; }
-	out = NULL;
+	child_status = capture_child_reap(pid, 5000);
+	pid = -1;
+	if (child_status != 0) goto done;
+	if (close(out) == -1) { out = -1; goto done; }
+	out = -1;
 	/* Reuse the production parser to reject malformed downloads before commit. */
-	strlcpy(oldpath, asn_mode, sizeof(oldpath));
-	strlcpy(asn_mode, tmppath, sizeof(asn_mode));
+	if (asn_load_path(tmppath, 0) == -1) { asn_clear(); goto done; }
 	asn_clear();
-	if (asn_load() == -1) { strlcpy(asn_mode, oldpath, sizeof(asn_mode)); asn_clear(); goto done; }
-	asn_clear();
-	strlcpy(asn_mode, oldpath, sizeof(asn_mode));
 	if (rename(tmppath, asn_mode) == -1) goto done;
 	rc = 0;
 done:
-	if (curl != NULL) curl_easy_cleanup(curl);
-	if (dl.f != NULL) fclose(dl.f);
-	if (gz != NULL) gzclose(gz);
-	if (out != NULL) fclose(out);
-	unlink(gzpath);
+	if (pipefd != -1) close(pipefd);
+	if (pid != -1) (void)capture_child_reap(pid, 5000);
+	if (out != -1) close(out);
 	if (rc != 0) { unlink(tmppath); fprintf(stderr, "ntpgeo: ASN update failed; using existing database if available\n"); }
 	if (lockfd != -1) { flock(lockfd, LOCK_UN); close(lockfd); }
 	return rc;
@@ -1342,130 +1302,15 @@ done:
 static int
 asn_load(void)
 {
-	FILE *f;
-	char line[4096];
-	struct asn_range r;
-	size_t line_no = 0;
-
 	if (strcmp(asn_mode, "off") == 0)
 		return 0;
-	asn_malformed_rows = 0;
-	asn_unrouted_rows = 0;
-	asn_clear();
-	f = fopen(asn_mode, "r");
-	if (f == NULL) {
-		fprintf(stderr, "ntpgeo: unable to open ASN database %s: %s\n",
-		    asn_mode, strerror(errno));
-		return -1;
-	}
-	while (fgets(line, sizeof(line), f) != NULL) {
-		char *a, *n, *cc, *org, *save;
-		char *fields[6];
-		int nf = 0, family;
-		unsigned char start[16], end[16];
-		unsigned long number;
-		line_no++;
-		if (strchr(line, '\n') == NULL && !feof(f)) {
-			asn_malformed_rows++;
-			while (fgets(line, sizeof(line), f) != NULL && strchr(line, '\n') == NULL)
-				;
-			continue;
-		}
-		a = line;
-		while (nf < 6 && (fields[nf] = strsep(&a, "\t\n\r")) != NULL)
-			nf++;
-		if (nf != 5 && nf != 6) { asn_malformed_rows++; continue; }
-		n = fields[2]; cc = fields[3]; org = fields[4];
-		family = strchr(fields[0], ':') != NULL ? AF_INET6 : AF_INET;
-		if (inet_pton(family, fields[0], start) != 1 ||
-		    inet_pton(family, fields[1], end) != 1 ||
-		    memcmp(start, end, family == AF_INET ? 4 : 16) > 0) {
-			asn_malformed_rows++; continue;
-		}
-		save = NULL;
-		errno = 0; number = strtoul(n, &save, 10);
-		if (errno == ERANGE || save == n || *save != '\0' || number > UINT32_MAX ||
-		    strlen(org) >= ASN_ORG_LEN ||
-		    (number != 0 && strlen(cc) != 2) ||
-		    (number == 0 && strcmp(cc, "None") != 0 && strlen(cc) != 2)) {
-			asn_malformed_rows++; continue;
-		}
-		if (number == 0)
-			asn_unrouted_rows++;
-		memset(&r, 0, sizeof(r)); r.family = family;
-		memcpy(r.start, start, family == AF_INET ? 4 : 16);
-		memcpy(r.end, end, family == AF_INET ? 4 : 16);
-		r.asn = (uint32_t)number;
-		if (number == 0 && strcmp(cc, "None") == 0)
-			strlcpy(r.country, "??", sizeof(r.country));
-		else {
-					r.country[0] = (char)toupper((unsigned char)cc[0]);
-					r.country[1] = (char)toupper((unsigned char)cc[1]);
-		}
-		strlcpy(r.org, org, sizeof(r.org));
-		if (asn_range_count == asn_range_capacity) {
-			size_t new_capacity;
-
-			if (asn_range_capacity == 0)
-				new_capacity = INITIAL_ASN_RANGE_CAPACITY;
-			else {
-				if (asn_range_capacity > SIZE_MAX / 2) {
-					fprintf(stderr, "ntpgeo: unable to allocate ASN database\n");
-					fclose(f); return -1;
-				}
-				new_capacity = asn_range_capacity * 2;
-			}
-			if (new_capacity > SIZE_MAX / sizeof(*asn_ranges)) {
-				fprintf(stderr, "ntpgeo: unable to allocate ASN database\n");
-				fclose(f); return -1;
-			}
-			struct asn_range *v = realloc(asn_ranges,
-			    new_capacity * sizeof(*asn_ranges));
-			if (v == NULL) {
-				fprintf(stderr, "ntpgeo: unable to allocate ASN database\n");
-				fclose(f); return -1;
-			}
-			asn_ranges = v;
-			asn_range_capacity = new_capacity;
-		}
-		asn_ranges[asn_range_count++] = r;
-	}
-	fclose(f);
-	if (asn_range_count == 0) {
-		fprintf(stderr,
-		    "ntpgeo: ASN database %s contains no valid ranges "
-		    "(empty or malformed-only)\n", asn_mode);
-		return -1;
-	}
-	qsort(asn_ranges, asn_range_count, sizeof(*asn_ranges), asn_range_cmp);
-	fprintf(stderr, "ntpgeo: loaded ASN database %s ranges=%llu unrouted=%llu malformed=%llu\n",
-	    asn_mode, (unsigned long long)asn_range_count,
-	    (unsigned long long)asn_unrouted_rows,
-	    (unsigned long long)asn_malformed_rows);
-	(void)line_no;
-	return 0;
+	return asn_load_path(asn_mode, 1);
 }
 
 static const struct asn_range *
 asn_lookup(const struct sockaddr *sa)
 {
-	unsigned char address[16] = {0};
-	int family = sa->sa_family, width = family == AF_INET ? 4 : 16;
-	ssize_t lo = 0, hi = (ssize_t)asn_range_count - 1, best = -1;
-	if (family == AF_INET) memcpy(address, &((const struct sockaddr_in *)sa)->sin_addr, 4);
-	else if (family == AF_INET6) memcpy(address, &((const struct sockaddr_in6 *)sa)->sin6_addr, 16);
-	else return NULL;
-	while (lo <= hi) {
-		ssize_t mid = lo + (hi - lo) / 2;
-		const struct asn_range *r = &asn_ranges[mid];
-		if (r->family < family) { lo = mid + 1; continue; }
-		if (r->family > family) { hi = mid - 1; continue; }
-		if (memcmp(r->start, address, (size_t)width) <= 0) { best = mid; lo = mid + 1; }
-		else hi = mid - 1;
-	}
-	if (best >= 0 && memcmp(address, asn_ranges[best].end, (size_t)width) <= 0)
-		return &asn_ranges[best];
-	return NULL;
+	return asn_table_lookup(&asn_table, sa);
 }
 
 static size_t
@@ -2635,10 +2480,7 @@ capture_close(void)
 	analysis_updating = 0;
 	pthread_mutex_unlock(&analysis_lock);
 	(void)analysis_snapshot_publish(&analysis_publication, NULL);
-	free(asn_ranges);
-	asn_ranges = NULL;
-	asn_range_count = 0;
-	asn_range_capacity = 0;
+	asn_table_clear(&asn_table);
 }
 
 static void print_live_countries(void);

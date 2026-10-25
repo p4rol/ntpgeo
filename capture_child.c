@@ -194,7 +194,7 @@ capture_child_identity(struct capture_child_identity *id)
 	if (pw == NULL) {
 		pw = getpwnam("nobody");
 		if (pw != NULL)
-			fprintf(stderr, "ntpgeo: warning: user %s not found; capture process runs as nobody\n", CAPTURE_CHILD_USER);
+			fprintf(stderr, "ntpgeo: warning: user %s not found; unprivileged ntpgeo processes run as nobody\n", CAPTURE_CHILD_USER);
 	}
 	if (pw == NULL) return -1;
 	id->uid = pw->pw_uid; id->gid = pw->pw_gid; id->valid = 1;

@@ -17,11 +17,11 @@ UI_OBJECTS= ui_page_dispatch.o ui_page_traffic.o ui_page_networks.o ui_page_prot
 UI_HEADERS= ui_view_input.h ui_context.h ui_frame.h ui_help.h ui_render.h ui_row.h ui_format.h ui_presentation.h ui_catalog.h analysis_snapshot.h analysis_types.h db_value_types.h observability_stats.h polling_stats.h association_model.h
 STANDALONE_HEADERS= capture_schedule.h observability_stats.h polling_stats.h association_model.h historical_stats.h source_capacity.h analysis_types.h analysis_snapshot.h snapshot_store.h analysis_service.h analysis_worker.h db_writer_sql.h ui_view_input.h shutdown_result.h shutdown_report.h history_query.h ui_format.h ui_presentation.h ui_catalog.h
 
-SRCS+= database.c analysis.c packet_parse.c capture_channel.c capture_child.c
-APPLICATION_HEADERS+= database.h source_persist_types.h analysis.h packet_parse.h capture_channel.h capture_child.h
+SRCS+= database.c analysis.c packet_parse.c capture_channel.c capture_child.c asn_table.c asn_fetch.c
+APPLICATION_HEADERS+= database.h source_persist_types.h analysis.h packet_parse.h capture_channel.h capture_child.h asn_table.h asn_fetch.h
 APPLICATION_HEADERS+= tests/ui_application_fixture.h
-APPLICATION_OBJECTS+= database.o analysis.o packet_parse.o capture_channel.o capture_child.o
-STANDALONE_HEADERS+= database.h source_persist_types.h analysis.h packet_parse.h capture_channel.h capture_child.h
+APPLICATION_OBJECTS+= database.o analysis.o packet_parse.o capture_channel.o capture_child.o asn_table.o asn_fetch.o
+STANDALONE_HEADERS+= database.h source_persist_types.h analysis.h packet_parse.h capture_channel.h capture_child.h asn_table.h asn_fetch.h
 
 ntpgeo.o ${APPLICATION_TESTS}: ${APPLICATION_HEADERS}
 ${APPLICATION_TESTS}: ntpgeo.c ${APPLICATION_OBJECTS}
@@ -296,6 +296,9 @@ tests/fuzz_packet: tests/fuzz_packet.c packet_parse.c packet_parse.h
 tests/fuzz_parsers: tests/fuzz_parsers.c ntpgeo.c ${APPLICATION_HEADERS} ${APPLICATION_OBJECTS}
 	${CC} ${CFLAGS} ${CPPFLAGS} ${FUZZ_CFLAGS} -o ${.TARGET} tests/fuzz_parsers.c ${APPLICATION_OBJECTS} ${LDADD}
 
+tests/fuzz_asn: tests/fuzz_asn.c asn_table.c asn_table.h
+	${CC} ${CFLAGS} ${CPPFLAGS} ${FUZZ_CFLAGS} -o ${.TARGET} tests/fuzz_asn.c asn_table.c
+
 tests/fuzz_history_rows: tests/fuzz_history_rows.c history_query.c history_query.h historical_stats.h
 	${CC} ${CFLAGS} ${CPPFLAGS} ${FUZZ_CFLAGS} -o ${.TARGET} tests/fuzz_history_rows.c history_query.c -L/usr/local/lib -lsqlite3 -pthread
 
@@ -304,12 +307,13 @@ test-packet-parse: packet_parse.o
 		echo 'packet_parse.o imports a runtime dependency' >&2; exit 1; fi
 	@echo 'packet parser links standalone (memcpy/memset only)'
 
-test-fuzz: tests/fuzz_packet tests/fuzz_parsers tests/fuzz_history_rows test-packet-parse
+test-fuzz: tests/fuzz_packet tests/fuzz_parsers tests/fuzz_asn tests/fuzz_history_rows test-packet-parse
+	@MALLOC_OPTIONS=CFGJS timeout -s KILL 600 ./tests/fuzz_asn 4000
 	@MALLOC_OPTIONS=CFGJS timeout -s KILL 600 ./tests/fuzz_packet ${FUZZ_ITERATIONS}
 	@MALLOC_OPTIONS=CFGJS timeout -s KILL 600 ./tests/fuzz_parsers ${FUZZ_ITERATIONS}
 	@MALLOC_OPTIONS=CFGJS timeout -s KILL 600 ./tests/fuzz_history_rows ${FUZZ_ROW_ITERATIONS}
 
-CLEANFILES+= tests/fuzz_packet tests/fuzz_parsers tests/fuzz_history_rows
+CLEANFILES+= tests/fuzz_packet tests/fuzz_parsers tests/fuzz_asn tests/fuzz_history_rows
 test: test-fuzz
 .PHONY: test-fuzz test-packet-parse
 
@@ -340,6 +344,20 @@ test-capture-e2e: ${PROG} tests/test_capture_channel tests/test_capture_e2e.sh
 
 test: test-capture-e2e
 .PHONY: test-capture-e2e
+
+asn_table.o: asn_table.c asn_table.h
+asn_fetch.o: asn_fetch.c asn_fetch.h capture_child.h
+
+# The ASN download child against a local one-shot HTTP server.
+tests/test_asn_fetch: tests/test_asn_fetch.c asn_fetch.o capture_child.o capture_channel.o capture_io.o packet_parse.o
+	${CC} ${CFLAGS} ${CPPFLAGS} -o ${.TARGET} tests/test_asn_fetch.c asn_fetch.o capture_child.o capture_channel.o capture_io.o packet_parse.o -L/usr/local/lib -lpcap -lcurl -lz
+
+test-asn-fetch: tests/test_asn_fetch
+	@./tests/test_asn_fetch
+
+CLEANFILES+= tests/test_asn_fetch
+test: test-asn-fetch
+.PHONY: test-asn-fetch
 
 test-ownership: ${PROG} tests/test_ownership.sh
 	@sh tests/test_ownership.sh

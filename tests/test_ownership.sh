@@ -41,6 +41,11 @@ if [ -f ntpgeo.o ]; then
 		printf 'ownership guard failed: ntpgeo.o reads or parses packets itself\n' >&2
 		fail=1
 	fi
+	# Internet downloads and decompression run only in the ASN fetch child.
+	if nm -u ntpgeo.o | grep -E '(curl_[a-z_]+|inflate[A-Za-z0-9_]*|gz(open|read|close))$'; then
+		printf 'ownership guard failed: ntpgeo.o downloads or decompresses data itself\n' >&2
+		fail=1
+	fi
 else
 	printf 'ownership guard failed: ntpgeo.o is missing; build before testing\n' >&2
 	fail=1

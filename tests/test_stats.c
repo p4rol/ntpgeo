@@ -310,15 +310,15 @@ main(void)
 	capture_start_ns = test_mono_ns;
 	mem_minute = now_minute();
 	strlcpy(asn_mode, "test-local", sizeof(asn_mode));
-	asn_range_count = 16;
-	asn_ranges = calloc(asn_range_count, sizeof(*asn_ranges));
-	assert(asn_ranges != NULL);
-	for (size_t i = 0; i < asn_range_count; i++) {
+	asn_table.count = 16;
+	asn_table.ranges = calloc(asn_table.count, sizeof(*asn_table.ranges));
+	assert(asn_table.ranges != NULL);
+	for (size_t i = 0; i < asn_table.count; i++) {
 		uint32_t start = htonl(0xc0000000U + (uint32_t)i * 4096);
 		uint32_t end = htonl(0xc0000000U + (uint32_t)i * 4096 + 4095);
-		asn_ranges[i].family = AF_INET; asn_ranges[i].asn = 100 + (uint32_t)i;
-		memcpy(asn_ranges[i].start, &start, 4); memcpy(asn_ranges[i].end, &end, 4);
-		strlcpy(asn_ranges[i].country, "US", CODELEN);
+		asn_table.ranges[i].family = AF_INET; asn_table.ranges[i].asn = 100 + (uint32_t)i;
+		memcpy(asn_table.ranges[i].start, &start, 4); memcpy(asn_table.ranges[i].end, &end, 4);
+		strlcpy(asn_table.ranges[i].country, "US", CODELEN);
 	}
 	capture_io.handle = pcap_open_dead(DLT_EN10MB, 512); assert(capture_io.handle != NULL); capture_io.dlt = DLT_EN10MB;
 	test_capacity_quality(1);
@@ -391,7 +391,7 @@ main(void)
 	    (unsigned long long)sizeof(live_observation), (unsigned long long)sizeof(live_country_stats),
 	    (unsigned long long)sizeof(struct analysis_result), (unsigned long long)(live_asn_count * OBS_ASN_SLOTS * sizeof(struct obs_bin)));
 	pcap_close(capture_io.handle); capture_io.handle = NULL;
-	live_source_dispose(); free(asn_ranges); free(live_asn_index);
+	live_source_dispose(); free(asn_table.ranges); free(live_asn_index);
 	for (size_t i = 0; i < live_asn_count; i++) free(live_asns[i].activity);
 	free(live_asns);
 	return 0;
