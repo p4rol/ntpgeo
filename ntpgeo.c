@@ -76,7 +76,7 @@
 #define DLT_EN10MB 1
 #endif
 
-#define VERSION "1.5.0"
+#define VERSION "1.6.0"
 #define CODELEN 3
 #define NCOUNTRY 256
 #define DEFAULT_DB "/var/db/ntpgeo/ntpgeo.db"
@@ -3158,6 +3158,7 @@ static void
 collect_ui_health(struct ui_health_view *result)
 {
 	struct pcap_stat ps;
+	struct owned_lock_stats lock_stats;
 	size_t backlog;
 	size_t growth_backlog, growth_units, callback_units, retired_bytes, source_blocks, index_bytes;
 	uint64_t growth_last, growth_max, release_last, release_max, index_failures, release_failures;
@@ -3167,6 +3168,7 @@ collect_ui_health(struct ui_health_view *result)
 	size_t source_limit;
 	uint64_t source_rejections, source_failures;
 	uint64_t valid = packet_counts.data + packet_counts.control + packet_counts.private_msgs;
+	owned_lock_stats(&state_lock, &lock_stats);
 	time_t now = time(NULL);
 	time_t analysis_age = analysis_last_completed && now >= analysis_last_completed ?
 	    now - analysis_last_completed : 0;
@@ -3228,6 +3230,8 @@ collect_ui_health(struct ui_health_view *result)
 		.growth_backlog = growth_backlog, .growth_units = growth_units, .callback_units = callback_units,
 		.growth_last_ns = growth_last, .growth_max_ns = growth_max, .release_last_ns = release_last, .release_max_ns = release_max,
 		.index_failures = index_failures, .release_failures = release_failures,
+		.lock_acquisitions = lock_stats.acquisitions, .lock_contended = lock_stats.contended,
+		.lock_wait_max_ns = lock_stats.wait_max_ns, .lock_hold_max_ns = lock_stats.hold_max_ns,
 		.dispatches = capture_dispatches, .full_batches = capture_full_batches, .gap_max_ns = capture_max_gap_ns,
 		.batch_ms = capture_batch_ms, .duration_max_ns = capture_max_duration_ns,
 		.buffer_req = bpf_buffer_size, .buffer_eff = capture_io_effective_buffer(&capture_io),

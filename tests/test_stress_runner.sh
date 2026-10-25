@@ -13,6 +13,7 @@ mkdir -p "$tmpdir/work/tests" "$tmpdir/logs"
 printf '%s\n' \
     'replay=unpaced throughput_callbacks_s=200000.5' \
     'source_store_final growth_backlog=0 index_bytes=2097152 retired_bytes=0 migration_incomplete=0' \
+    'state_lock acquisitions=250000 contended=12 wait_max_ms=0.250 hold_max_ms=0.010' \
     'db_loss jobs=0 packets=0 queue_rejections=0 write_failures=0' \
     'complete peak_rss_kib=168040' >"$tmpdir/fixture.log"
 printf '%s\n' '#!/bin/sh' \

@@ -13,6 +13,7 @@ cat >"$temporary/replay.log" <<'EOF'
 replay=unpaced traffic=mixed target_callbacks_s=0 packets=200000 wall_s=1.0 throughput_callbacks_s=200000 user_s=1 sys_s=0 poll_ms=1 pace_lateness_max_ms=0 peak_rss_kib=10000
 db_loss jobs=0 packets=0 queue_rejections=0 write_failures=0
 source_store_final growth_backlog=0 index_bytes=8192 retired_bytes=0 migration_incomplete=0
+state_lock acquisitions=200000 contended=3 wait_max_ms=0.100 hold_max_ms=0.010
 complete peak_rss_kib=10000 measured_bpf_receive=unavailable measured_bpf_drops=unavailable synthetic_pcap_stats=zero
 EOF
 cat >"$temporary/backend.log" <<'EOF'

@@ -11,6 +11,7 @@ cat >"$temporary/valid.log" <<'EOF'
 replay=unpaced traffic=mixed target_callbacks_s=0 packets=200000 wall_s=1.0 throughput_callbacks_s=200000 user_s=1 sys_s=0 poll_ms=1 pace_lateness_max_ms=0 peak_rss_kib=10000
 db_loss jobs=0 packets=0 queue_rejections=0 write_failures=0
 source_store_final growth_backlog=0 index_bytes=8192 retired_bytes=0 migration_incomplete=0
+state_lock acquisitions=200000 contended=3 wait_max_ms=0.100 hold_max_ms=0.010
 complete peak_rss_kib=10000 measured_bpf_receive=unavailable measured_bpf_drops=unavailable synthetic_pcap_stats=zero
 backend queue_age_ms=10.0 analysis_peak_ms=1.0 input_lock_wait_ms=0.01 input_lock_hold_ms=0.02 lock_samples=216 reads=16 commits=16 output_blocked=100 output_replaced=97 payload_peak=240256 rss_kib=7000
 backend_scope=real-writer+readonly-snapshots+analysis-runtime+synthetic-output-pressure lock_scope=benchmark-input-copy no-live-capture=1

@@ -183,6 +183,10 @@ page4_finish(struct ui_render_context *ctx, const struct ui_health_view *view)
 	page4_count_pair(ctx, "Dispatches", view->dispatches, "Full batches", view->full_batches);
 	ui_format_duration(duration, sizeof(duration), (double)view->gap_max_ns, UI_TIME_NS, 1);
 	page1_pair(ctx, "Dispatch gap peak", duration, NULL, NULL);
+	page4_count_pair(ctx, "State lock acquisitions", view->lock_acquisitions, "Contended", view->lock_contended);
+	ui_format_duration(duration, sizeof(duration), (double)view->lock_wait_max_ns, UI_TIME_NS, 1);
+	ui_format_duration(peak, sizeof(peak), (double)view->lock_hold_max_ns, UI_TIME_NS, 1);
+	page1_pair(ctx, "State lock wait peak", duration, "Hold peak (sampled)", peak);
 	page4_count_pair(ctx, "Source growth backlog", view->growth_backlog, "Units (bound 64)", view->growth_units);
 	ui_format_duration(duration, sizeof(duration), (double)view->growth_last_ns, UI_TIME_NS, 1);
 	ui_format_duration(peak, sizeof(peak), (double)view->growth_max_ns, UI_TIME_NS, 1);

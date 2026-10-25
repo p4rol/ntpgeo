@@ -947,6 +947,13 @@ main(int argc, char **argv)
 	assert(poll_queue_count == 0 && !live_polling.rescan);
 	reconcile(&ref, !opt.basic); take_snapshot(&ref, "drained", 1);
 #ifdef SOURCE_STORE_H
+	{
+		struct owned_lock_stats lock;
+		owned_lock_stats(&state_lock, &lock);
+		printf("state_lock acquisitions=%llu contended=%llu wait_max_ms=%.3f hold_max_ms=%.3f\n",
+		    (unsigned long long)lock.acquisitions, (unsigned long long)lock.contended,
+		    (double)lock.wait_max_ns / 1000000.0, (double)lock.hold_max_ns / 1000000.0);
+	}
 	printf("source_store_final growth_backlog=%zu index_bytes=%zu retired_bytes=%zu migration_incomplete=%d\n",
 	    source_store_backlog(&live_source_store), live_source_store.index_bytes, live_source_store.retired_bytes, live_source_store.old != NULL);
 	printf("source_retirement calls=%llu wall_ms=%.3f syscall_max_us=%.3f max_bytes=%zu remaining_bytes=%zu\n",

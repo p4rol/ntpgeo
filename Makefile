@@ -17,10 +17,10 @@ UI_OBJECTS= ui_page_dispatch.o ui_page_traffic.o ui_page_networks.o ui_page_prot
 UI_HEADERS= ui_view_input.h ui_context.h ui_frame.h ui_help.h ui_render.h ui_row.h ui_format.h ui_presentation.h ui_catalog.h analysis_snapshot.h analysis_types.h db_value_types.h observability_stats.h polling_stats.h association_model.h
 STANDALONE_HEADERS= capture_schedule.h observability_stats.h polling_stats.h association_model.h historical_stats.h source_capacity.h analysis_types.h analysis_snapshot.h snapshot_store.h analysis_service.h analysis_worker.h db_writer_sql.h ui_view_input.h shutdown_result.h shutdown_report.h history_query.h ui_format.h ui_presentation.h ui_catalog.h
 
-SRCS+= database.c analysis.c packet_parse.c capture_channel.c capture_child.c asn_table.c asn_fetch.c packet_counters.c
+SRCS+= database.c analysis.c packet_parse.c capture_channel.c capture_child.c asn_table.c asn_fetch.c packet_counters.c owned_lock.c
 APPLICATION_HEADERS+= database.h source_persist_types.h analysis.h packet_parse.h capture_channel.h capture_child.h asn_table.h asn_fetch.h owned_lock.h packet_counters.h
 APPLICATION_HEADERS+= tests/ui_application_fixture.h
-APPLICATION_OBJECTS+= database.o analysis.o packet_parse.o capture_channel.o capture_child.o asn_table.o asn_fetch.o packet_counters.o
+APPLICATION_OBJECTS+= database.o analysis.o packet_parse.o capture_channel.o capture_child.o asn_table.o asn_fetch.o packet_counters.o owned_lock.o
 STANDALONE_HEADERS+= database.h source_persist_types.h analysis.h packet_parse.h capture_channel.h capture_child.h asn_table.h asn_fetch.h owned_lock.h packet_counters.h
 
 ntpgeo.o ${APPLICATION_TESTS}: ${APPLICATION_HEADERS}

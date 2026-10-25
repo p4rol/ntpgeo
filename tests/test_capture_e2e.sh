@@ -52,5 +52,48 @@ grep -F "Observed mode3 requests: $requests" "$work/stats.stdout" >/dev/null || 
 	echo "stats did not report $requests mode3 requests" >&2; cat "$work/stats.stdout" >&2; exit 1; }
 grep -F "Recognized UDP123: data=$((requests + 1)) control=1 private=0 invalid=1 truncated=0" "$work/stats.stdout" >/dev/null || {
 	echo "stats outcome counts differ" >&2; cat "$work/stats.stdout" >&2; exit 1; }
-"$prog" status -d "$work/capture.db" >"$work/status.stdout" 2>&1
-printf 'capture end-to-end passed: %s requests through the capture process into %s\n' "$requests" "$(basename "$geoip")"
+expect()
+{
+	report=$1
+	needle=$2
+	grep -F -- "$needle" "$work/$report.stdout" >/dev/null || {
+		printf '%s: missing "%s"\n' "$report" "$needle" >&2
+		cat "$work/$report.stdout" >&2
+		exit 1
+	}
+}
+run_report()
+{
+	name=$1
+	shift
+	"$prog" "$@" -d "$work/capture.db" >"$work/$name.stdout" 2>"$work/$name.stderr" || {
+		printf '%s failed\n' "$name" >&2; cat "$work/$name.stderr" >&2; exit 1; }
+}
+# Every report reads the database written through the separated pipeline.
+# The fixture holds 1000 IPv4 client requests from ten addresses, one IPv6
+# server reply, one invalid and one control packet.
+before=$(sha256 -q "$work/capture.db")
+run_report status status
+expect status 'rows:     2'
+run_report top top -s 1 -n 5
+expect top 'Total packets: 1001'
+run_report rate rate -s 1
+expect rate 'Total packets (legacy rows untyped): 1001'
+expect rate 'Peak req/min:     1001'
+expect stats 'Valid structural versions v1..4: 0/0/0/1002'
+expect stats 'Valid modes m1..7: 0/0/1000/1/0/1/0'
+run_report population population -s 1
+expect population 'Observed address uniques=11 run-specific associations=11 runs=1 data packets=1001 mode3 requests=1000'
+expect population 'Validated mode3 interval evidence: count=990'
+run_report countries countries
+expect countries 'Recorded minutes:           1'
+[ "$(sha256 -q "$work/capture.db")" = "$before" ] || { echo "a report modified the database" >&2; exit 1; }
+
+# A second capture session into the same database: same addresses, two runs.
+"$helper" --write-pcap "$work/second.pcap" "$requests"
+"$prog" capture -F "$work/second.pcap" -d "$work/capture.db" -g "$geoip" -a off \
+    >"$work/second.stdout" 2>"$work/second.stderr" || {
+	echo "second capture failed" >&2; tail -20 "$work/second.stderr" >&2; exit 1; }
+run_report population2 population -s 1
+expect population2 'Observed address uniques=11 run-specific associations=22 runs=2'
+printf 'capture end-to-end passed: %s requests per session through the capture process, all reports, two sessions, into %s\n' "$requests" "$(basename "$geoip")"

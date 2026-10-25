@@ -90,4 +90,4 @@ done
 	cd "$output"
 	sha256 ./*.log environment.txt baselines.tsv >SHA256
 )
-printf 'soak rounds=%s passed; lock timings cover benchmark input copying, not live capture locks\n' "$rounds"
+printf 'soak rounds=%s passed; backend lock timings cover benchmark input copying; replay state_lock timings measure the real lock\n' "$rounds"
