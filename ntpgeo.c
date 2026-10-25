@@ -7,137 +7,17 @@
  * Store:   SQLite, one row per UTC minute/country/address-family
  */
 
-#include <arpa/inet.h>
-#include <ctype.h>
-#include <errno.h>
-#include <fcntl.h>
-#include <getopt.h>
-#include <limits.h>
-#include <inttypes.h>
-#include <net/if.h>
-#include <netinet/in.h>
-#include <netinet/ip.h>
-#include <netinet/ip6.h>
-#include <netinet/udp.h>
-#include <pcap.h>
-#include <signal.h>
-#include <stdarg.h>
-#include <stdint.h>
-#include <stdatomic.h>
-#include <stdio.h>
-#include <stdlib.h>
-#include <string.h>
-#include <sys/stat.h>
-#include <sys/types.h>
-#include <sys/socket.h>
-#include <sys/ioctl.h>
-#include <poll.h>
-#include <termios.h>
-#include <time.h>
-#include <unistd.h>
-#include <pthread.h>
-#include <sys/file.h>
-#ifdef __OpenBSD__
-#include <err.h>
-#include <net/bpf.h>
-#endif
+#include "coordinator.h"
 
-#ifdef __OpenBSD__
-#include <grp.h>
-#include <pwd.h>
-#include <syslog.h>
-#endif
+#define VERSION "2.9.0"
 
-#include <sqlite3.h>
-#include "capture_schedule.h"
-#include "observability_stats.h"
-#include "polling_stats.h"
-#include "association_model.h"
-#include "historical_stats.h"
-#include "packet_parse.h"
-#include "options.h"
-#include "sandbox.h"
-#include "reports.h"
-#include "live_terminal.h"
-#include "live_view.h"
-#include "accounting.h"
-#include "geoip.h"
-#include "poll_scheduler.h"
-#include "session_flush.h"
-#include "asn_source.h"
-#include "capture_session.h"
-#include "analysis_bridge.h"
+struct coordinator_clock coordinator_clock = {clock_gettime, time};
+const char coordinator_version[] = VERSION;
 
-#ifndef ETHERTYPE_IP
-#define ETHERTYPE_IP 0x0800
-#endif
-#ifndef ETHERTYPE_IPV6
-#define ETHERTYPE_IPV6 0x86dd
-#endif
-#ifndef DLT_PPP_ETHER
-#define DLT_PPP_ETHER 51
-#endif
-#ifndef DLT_LOOP
-#define DLT_LOOP 108
-#endif
-#ifndef DLT_PPP
-#define DLT_PPP 9
-#endif
-#ifndef DLT_EN10MB
-#define DLT_EN10MB 1
-#endif
-
-#define VERSION "2.8.0"
-#define CODELEN 3
-#define NCOUNTRY 256
-#define FLUSH_INTERVAL 10
-#define RETENTION_MINUTES (7 * 24 * 60)
-#define MAX_SQL 512
-#define INITIAL_LIVE_SOURCE_CAPACITY 1024
-#define LIVE_SOURCE_CACHE_MIN 64
-#define NTP_VERSION_MAX 5
-#define NTP_MODE_MAX 8
-#define ASN_ORG_LEN 128
-#define TOP_CACHE_REFRESH 10
-#define HIST_BINS POLL_BINS
-#define ANALYSIS_INTERVAL 1
-#define CAPTURE_READ_TIMEOUT_MS 100
-
-#include "analysis_types.h"
-
-#define SOURCE_STORE_VALUE struct live_source
-#include "source_store.h"
-#undef SOURCE_STORE_VALUE
-#include "source_persist.h"
-#include "shutdown_report.h"
-#include "source_capacity.h"
-#include "ui_output.h"
-#include "diagnostics.h"
-#include "capture_io.h"
-#include "capture_channel.h"
-#include "capture_child.h"
-#include "asn_table.h"
-#include "asn_fetch.h"
-#include "owned_lock.h"
-#include "packet_counters.h"
-#include "ui_context.h"
-#include "db_writer.h"
-#include "db_sql_context.h"
-#include "database.h"
-#include "db_writer_sql.h"
-#include "history_query.h"
-
-
-#include "analysis_snapshot.h"
-#include "analysis.h"
-#include "analysis_service.h"
-#include "analysis_worker.h"
-#include "snapshot_store.h"
-
-static volatile sig_atomic_t stop_requested;
+volatile sig_atomic_t stop_requested;
 /* Capture: the parent never holds BPF once the capture process runs. */
-static struct capture_session capture_state = CAPTURE_SESSION_INITIALIZER;
-static struct capture_schedule capture_schedule;
+struct capture_session capture_state = CAPTURE_SESSION_INITIALIZER;
+struct capture_schedule capture_schedule;
 /* Live accounting. The hooks connect it to GeoIP, the ASN table, the clocks,
  * session history, minute rollover and poll evidence. */
 static int accounting_country_hook(void *, const struct sockaddr *, char[CODELEN]);
@@ -150,34 +30,32 @@ static int accounting_history_hook(void *, const char *, uint32_t, int, enum pac
     unsigned int, unsigned int) REQUIRES(state_lock);
 static int accounting_rollover_hook(void *) REQUIRES(state_lock);
 static void accounting_poll_hook(void *, struct live_source *) REQUIRES(state_lock);
-static struct accounting accounting = {.hooks = {
+struct accounting accounting = {.hooks = {
 	.country = accounting_country_hook, .asn_enabled = accounting_asn_enabled_hook,
 	.asn = accounting_asn_hook, .tracking = accounting_tracking_hook,
 	.wall = accounting_wall_hook, .monotonic_ns = accounting_monotonic_hook,
 	.history = accounting_history_hook, .rollover = accounting_rollover_hook,
 	.poll_client = accounting_poll_hook
 }};
-static uint64_t monotonic_ns(void);
-static struct poll_scheduler polls = {.monotonic_ns = monotonic_ns};
-static uint64_t capture_start_ns;
+struct poll_scheduler polls = {.monotonic_ns = monotonic_ns};
+uint64_t capture_start_ns;
 
 
 /* Parsed command line; main() fills it before anything else runs. */
-static struct options options = OPTIONS_INITIALIZER;
+struct options options = OPTIONS_INITIALIZER;
 _Static_assert(OPTIONS_COUNTRY_LEN == CODELEN, "country code length");
 _Static_assert(OPTIONS_LIMIT_MAX == NCOUNTRY, "report limit");
-static struct geoip geoip;
-static struct asn_table asn_table;
+struct geoip geoip;
+struct asn_table asn_table;
 static int live_mode;
 
-static struct ui_context ui_context = {.page = 1, .aliases_enabled = 1, .sort_mode = ASN_SORT_SHARE};
+struct ui_context ui_context = {.page = 1, .aliases_enabled = 1, .sort_mode = ASN_SORT_SHARE};
 static enum shutdown_report_style capture_report_style;
-static struct diagnostic_sink diagnostic_events;
+struct diagnostic_sink diagnostic_events;
 
 /* Session history and the database writer. */
-static uint64_t realtime_us(void);
 static time_t wall_clock(void);
-static struct session_flush history_session = {
+struct session_flush history_session = {
 	.accounting = &accounting, .polls = &polls, .diagnostics = &diagnostic_events,
 	.db_path = options.db_path, .monotonic_ns = monotonic_ns, .realtime_us = realtime_us,
 	.wall = wall_clock,
@@ -197,15 +75,11 @@ live_stop_key(void)
 }
 
 /* The live display's terminal. plain follows -o and is set when capture starts. */
-static struct live_terminal terminal = {
+struct live_terminal terminal = {
 	.ui = &ui_context, .diagnostics = &diagnostic_events, .on_stop = live_stop_key,
 	.width = 80, .height = 24
 };
 
-#include "ui_presentation.h"
-#include "ui_frame.h"
-#include "ui_help.h"
-#include "ui_render.h"
 
 
 
@@ -213,83 +87,59 @@ static struct live_terminal terminal = {
 
 
 /* Functions that run with state_lock held. */
-static void packet_begin(int) REQUIRES(state_lock);
 
-static atomic_int workers_stop;
+atomic_int workers_stop;
 
 /* The analysis worker and the snapshot it publishes for the live view. */
 static int analysis_monotonic(struct timespec *);
 static time_t wall_clock(void);
-static struct analysis_bridge analysis_state = {
+struct analysis_bridge analysis_state = {
 	.accounting = &accounting, .polls = &polls, .asn = &asn_table,
 	.capture_start_ns = &capture_start_ns, .workers_stop = &workers_stop,
 	.diagnostics = &diagnostic_events, .monotonic = analysis_monotonic, .wall = wall_clock,
 	.analysis_lock = TS_MUTEX_INITIALIZER,
 	.analysis_publication = ANALYSIS_BRIDGE_PUBLICATION(analysis_state)
 };
-/* Coordinator shorthands for the session's database state (white-box tests
- * use them too); defined after the session itself. */
-#define database_state history_session.database_state
-#define db database_state.handle
-#define db_readonly database_state.readonly
-#define db_writer_sql_context database_state.status
-#define db_writer_context history_session.db_writer_context
-#define db_writer_sql_state history_session.db_writer_sql_state
-#define db_writer_queue db_writer_context.queue
-#define db_queue_lock db_writer_queue.lock
-#define db_queue_cond db_writer_queue.condition
-#define db_queue db_writer_queue.jobs
-#define db_queue_head db_writer_queue.head
-#define db_queue_tail db_writer_queue.tail
-#define db_queue_count db_writer_queue.count
-#define db_thread db_writer_queue.worker
-#define db_thread_started db_writer_queue.worker_started
-#define db_worker_exited db_writer_queue.worker_exited
-#define db_worker_busy db_writer_queue.worker_busy
-#define db_cancel_requested db_writer_queue.cancel_requested
-#define db_stop_requested db_writer_queue.stop_requested
-#define db_queue_bytes db_writer_queue.queued_bytes
-#define db_active_bytes db_writer_queue.active_bytes
 
 
-static double analysis_age_highwater;
+double analysis_age_highwater;
 
 
 
 
 
 
-static uint64_t
+uint64_t
 monotonic_ns(void)
 {
 	struct timespec ts;
-	if (clock_gettime(CLOCK_MONOTONIC, &ts) == -1) {
+	if (coordinator_clock.gettime(CLOCK_MONOTONIC, &ts) == -1) {
 		fprintf(stderr, "ntpgeo: CLOCK_MONOTONIC: %s\n", strerror(errno));
 		exit(1);
 	}
 	return (uint64_t)ts.tv_sec * 1000000000ULL + (uint64_t)ts.tv_nsec;
 }
 
-static double
+double
 capture_uptime(void)
 {
 	return capture_start_ns ? (double)(monotonic_ns() - capture_start_ns) /
 	    1000000000.0 : 0.0;
 }
 
-static int
+int
 db_open(void)
 {
 	return session_flush_open(&history_session);
 }
 
-static void
+void
 db_close(void)
 {
 	session_flush_close(&history_session);
 }
 
-static int
+int
 db_shutdown_with_result(unsigned int timeout_ms, struct db_writer_result *result)
 {
 	workers_stop = 1;
@@ -307,7 +157,7 @@ apply_sandbox(int capture, int terminal_needed)
 }
 
 
-static void
+void
 on_signal(int sig)
 {
 	if (sig == SIGWINCH) {
@@ -318,7 +168,7 @@ on_signal(int sig)
 	capture_io_break_active();
 }
 
-static void
+void
 capture_signals_setup(void)
 {
 	struct sigaction action;
@@ -336,19 +186,19 @@ capture_signals_setup(void)
 static int
 analysis_monotonic(struct timespec *value)
 {
-	return clock_gettime(CLOCK_MONOTONIC, value);
+	return coordinator_clock.gettime(CLOCK_MONOTONIC, value);
 }
 
 static time_t
 wall_clock(void)
 {
-	return time(NULL);
+	return coordinator_clock.time(NULL);
 }
 
-static uint64_t
+uint64_t
 now_minute(void)
 {
-	return (uint64_t)(time(NULL) / 60);
+	return (uint64_t)(coordinator_clock.time(NULL) / 60);
 }
 
 
@@ -357,18 +207,18 @@ now_minute(void)
 
 
 
-static uint64_t
+uint64_t
 realtime_us(void)
 {
 	struct timespec ts;
-	if (clock_gettime(CLOCK_REALTIME, &ts) == -1) return (uint64_t)time(NULL) * 1000000ULL;
+	if (coordinator_clock.gettime(CLOCK_REALTIME, &ts) == -1) return (uint64_t)coordinator_clock.time(NULL) * 1000000ULL;
 	return (uint64_t)ts.tv_sec * 1000000ULL + (uint64_t)ts.tv_nsec / 1000ULL;
 }
 
 
 
 
-static int
+int
 db_shutdown(unsigned int timeout_ms)
 {
 	return db_shutdown_with_result(timeout_ms, NULL);
@@ -472,7 +322,7 @@ static time_t
 accounting_wall_hook(void *context)
 {
 	(void)context;
-	return time(NULL);
+	return coordinator_clock.time(NULL);
 }
 
 static uint64_t
@@ -508,7 +358,7 @@ accounting_poll_hook(void *context, struct live_source *src)
 }
 
 /* Sources and the poll cursors that walk them go together. */
-static void
+void
 live_source_dispose(void)
 {
 	owned_lock_acquire(&state_lock);
@@ -533,7 +383,7 @@ live_source_dispose(void)
 
 
 
-static void
+void
 packet_begin(int short_capture)
 {
 	if(history_session.session_history.active) session_flush_advance(&history_session, realtime_us(), monotonic_ns());
@@ -599,7 +449,7 @@ capture_stats(const char *reason)
 }
 
 /* Kernel drops open a gap: intervals across it are not polling evidence. */
-static void
+void
 poll_capture_check(uint64_t now)
 {
 	if (capture_session_drops_changed(&capture_state, now)) {
@@ -609,7 +459,7 @@ poll_capture_check(uint64_t now)
 	}
 }
 
-static void
+void
 capture_close(void)
 {
 	/* Workers have joined; manual fixture iterations also own reusable scratch. */
@@ -640,10 +490,9 @@ capture_close(void)
 	asn_table_clear(&asn_table);
 }
 
-static void live_redraw(void);
 
 /* Service output readiness independently of the redraw deadline. */
-static int
+int
 capture_poll_ready(int live)
 {
 	struct pollfd pollfds[3];
@@ -700,7 +549,7 @@ capture_poll_ready(int live)
 	return 0;
 }
 
-static struct shutdown_result
+struct shutdown_result
 finish_capture_state(int capture_failed, unsigned int timeout_ms)
 {
 	struct shutdown_result result = {.capture_failed = capture_failed};
@@ -711,13 +560,13 @@ finish_capture_state(int capture_failed, unsigned int timeout_ms)
 	owned_lock_release(&state_lock);
 	if (final_flush == -1) {
 		uint64_t deadline = monotonic_ns() + (uint64_t)timeout_ms * 1000000ULL;
-		ts_mutex_lock(&db_queue_lock);
-		while (db_queue_count == DB_QUEUE_CAPACITY && !db_worker_exited && monotonic_ns() < deadline) {
-			ts_mutex_unlock(&db_queue_lock);
+		ts_mutex_lock(&history_session.db_writer_context.queue.lock);
+		while (history_session.db_writer_context.queue.count == DB_QUEUE_CAPACITY && !history_session.db_writer_context.queue.worker_exited && monotonic_ns() < deadline) {
+			ts_mutex_unlock(&history_session.db_writer_context.queue.lock);
 			sqlite3_sleep(5);
-			ts_mutex_lock(&db_queue_lock);
+			ts_mutex_lock(&history_session.db_writer_context.queue.lock);
 		}
-		ts_mutex_unlock(&db_queue_lock);
+		ts_mutex_unlock(&history_session.db_writer_context.queue.lock);
 		owned_lock_acquire(&state_lock);
 		final_flush = session_flush_counters(&history_session, 1);
 		if (final_flush == -1) {
@@ -734,10 +583,10 @@ finish_capture_state(int capture_failed, unsigned int timeout_ms)
 	analysis_runtime_destroy(&analysis_state.analysis_runtime_state);
 	/* The writer has joined; no worker can change this result after collection. */
 	result.final_flush_submitted = final_flush == 0;
-	struct db_writer_result writer_result = db_writer_queue.result;
-	result.database_worker_stopped = writer_result.worker_stopped && !db_thread_started;
-	result.database_drain_complete = drain_result == 0 && writer_result.drain_complete && db_queue_count == 0 && !db_worker_busy;
-	result.database_cancelled = writer_result.cancelled || db_cancel_requested;
+	struct db_writer_result writer_result = history_session.db_writer_context.queue.result;
+	result.database_worker_stopped = writer_result.worker_stopped && !history_session.db_writer_context.queue.worker_started;
+	result.database_drain_complete = drain_result == 0 && writer_result.drain_complete && history_session.db_writer_context.queue.count == 0 && !history_session.db_writer_context.queue.worker_busy;
+	result.database_cancelled = writer_result.cancelled || history_session.db_writer_context.queue.cancel_requested;
 	result.flush_successes = writer_result.committed;
 	owned_lock_acquire(&state_lock);
 	result.flush_attempts = history_session.flush_attempts;
@@ -762,7 +611,7 @@ finish_capture_state(int capture_failed, unsigned int timeout_ms)
 	return result;
 }
 
-static int
+int
 run_capture(int live)
 {
 	uint64_t accounted;
@@ -799,7 +648,7 @@ run_capture(int live)
 		if (asn_load() == -1) {
 			capture_close(); geoip_close(&geoip); db_close(); return 1;
 		}
-		history_session.last_flush = (uint64_t)time(NULL);
+		history_session.last_flush = (uint64_t)coordinator_clock.time(NULL);
 		owned_lock_acquire(&state_lock);
 		accounting.mem_minute = now_minute();
 		owned_lock_release(&state_lock);
@@ -820,23 +669,23 @@ run_capture(int live)
 			capture_close(); geoip_close(&geoip); db_close();
 			return 1;
 		}
-		db_writer_context_set_processor(&db_writer_context, session_flush_process, &history_session);
+		db_writer_context_set_processor(&history_session.db_writer_context, session_flush_process, &history_session);
 		if (live && live_terminal_setup(&terminal) == -1) {
 			ui_output_destroy(&terminal.output);
 			diagnostic_destroy(&diagnostic_events);
-			db_writer_context_destroy(&db_writer_context);
+			db_writer_context_destroy(&history_session.db_writer_context);
 			fprintf(stderr, "ntpgeo: cannot configure live terminal: %s\n", strerror(errno));
 			capture_close();
 			geoip_close(&geoip);
 			db_close();
 			return 1;
 		}
-	if (db_writer_start(&db_writer_queue, db_writer_worker, &db_writer_context) != 0) {
+	if (db_writer_start(&history_session.db_writer_context.queue, db_writer_worker, &history_session.db_writer_context) != 0) {
 			fprintf(stderr, "ntpgeo: unable to start database worker\n");
 			live_terminal_restore(&terminal); capture_close(); geoip_close(&geoip); db_close();
 			return 1;
 		}
-		db_thread_started = 1;
+		history_session.db_writer_context.queue.worker_started = 1;
 		int analysis_start = analysis_bridge_prepare(&analysis_state);
 		if (analysis_start == 0)
 			analysis_start = analysis_worker_init_loop(&analysis_state.analysis_worker_state,
@@ -930,7 +779,7 @@ run_capture(int live)
 		poll_capture_check(mono_now);
 		accounting_service_sources(&accounting);
 		owned_lock_acquire(&state_lock); session_flush_advance(&history_session, realtime_us(), mono_now); owned_lock_release(&state_lock);
-		now = time(NULL);
+		now = coordinator_clock.time(NULL);
 		if (live && !terminal.output_disabled && capture_schedule_redraw(&capture_schedule, mono_now,
 		    terminal.redraw_requested || terminal.resize_requested,
 		    (uint64_t)options.update_interval * 1000000000ULL)) {
@@ -988,7 +837,7 @@ run_capture(int live)
 		ui_output_destroy(&terminal.output);
 		diagnostic_flush(&diagnostic_events, stderr);
 		diagnostic_destroy(&diagnostic_events);
-		db_writer_context_destroy(&db_writer_context);
+		db_writer_context_destroy(&history_session.db_writer_context);
 		capture_close();
         geoip_close(&geoip);
         db_close();
@@ -1023,7 +872,7 @@ run_capture(int live)
 
 
 
-static void
+void
 collect_ui_health(struct ui_health_view *result)
 {
 	struct pcap_stat ps;
@@ -1040,17 +889,17 @@ collect_ui_health(struct ui_health_view *result)
 	struct packet_counters counts;
 	uint64_t accounted, accounting_failed, ipv6_data, asn_unknown, asn_failures;
 	owned_lock_stats(&state_lock, &lock_stats);
-	time_t now = time(NULL);
+	time_t now = coordinator_clock.time(NULL);
 	time_t analysis_age = analysis_state.analysis_last_completed && now >= analysis_state.analysis_last_completed ?
 	    now - analysis_state.analysis_last_completed : 0;
-	ts_mutex_lock(&db_queue_lock);
-	backlog = db_queue_count;
+	ts_mutex_lock(&history_session.db_writer_context.queue.lock);
+	backlog = history_session.db_writer_context.queue.count;
 	flush_ms = history_session.db_last_flush_ms;
 	dropped = history_session.db_jobs_dropped;
 	queue_peak=history_session.db_backlog_highwater; duration_peak=history_session.db_flush_highwater_ms;
 	lost_packets=history_session.db_packets_lost; rejected=history_session.db_queue_rejections;
 	commits_ok = history_session.flush_successes; commits_failed = history_session.flush_failures;
-	ts_mutex_unlock(&db_queue_lock);
+	ts_mutex_unlock(&history_session.db_writer_context.queue.lock);
 	owned_lock_acquire(&state_lock);
 	growth_backlog = source_store_backlog(&accounting.live_source_store);
 	growth_units = accounting.live_source_store.last_units;
@@ -1129,7 +978,7 @@ collect_ui_health(struct ui_health_view *result)
 	*result = view;
 }
 
-static void
+void
 live_redraw(void)
 {
 	struct live_view_sample sample_storage = {0}, *sample = &sample_storage;
@@ -1137,7 +986,7 @@ live_redraw(void)
 	const struct analysis_result *snapshot;
 	int show_health = ui_context.page == 4 && !ui_context.help_visible;
 
-	sample->wall_now = time(NULL);
+	sample->wall_now = coordinator_clock.time(NULL);
 	/* Capture one short-lived live snapshot; never format while state_lock is held. */
 	owned_lock_acquire(&state_lock);
 	sample->asof_ns = monotonic_ns();
@@ -1176,7 +1025,7 @@ live_redraw(void)
 
 
 /* What the report commands need from the command line. */
-static struct report_context
+struct report_context
 report_context_from_options(void)
 {
 	return (struct report_context){

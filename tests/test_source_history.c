@@ -1,13 +1,11 @@
 #include <assert.h>
-#define main ntpgeo_cli_main
-#include "../ntpgeo.c"
+#include "../coordinator.h"
 #include "coordinator_fixture.h"
-#undef main
 
 static sqlite3_int64
 value(const char *sql)
 {
-	sqlite3_stmt *st=NULL; assert(sqlite3_prepare_v2(db,sql,-1,&st,NULL)==SQLITE_OK);
+	sqlite3_stmt *st=NULL; assert(sqlite3_prepare_v2(history_session.database_state.handle,sql,-1,&st,NULL)==SQLITE_OK);
 	assert(sqlite3_step(st)==SQLITE_ROW); sqlite3_int64 result=sqlite3_column_int64(st,0); sqlite3_finalize(st); return result;
 }
 
@@ -17,7 +15,7 @@ population(uint64_t start, uint64_t end, const char *country, int asn, int famil
     const char *session, struct source_history_result *result)
 {
 	struct history_query query;
-	history_query_attach(&query, db);
+	history_query_attach(&query, history_session.database_state.handle);
 	int rc = history_query_source_population(&query, start, end, country, asn, family, session, result);
 	history_query_close(&query);
 	return rc;
@@ -27,7 +25,7 @@ static int
 covered(uint64_t start, uint64_t end, const char *session)
 {
 	struct history_query query;
-	history_query_attach(&query, db);
+	history_query_attach(&query, history_session.database_state.handle);
 	int rc = history_query_source_coverage(&query, start, end, session);
 	history_query_close(&query);
 	return rc;
@@ -36,17 +34,17 @@ covered(uint64_t start, uint64_t end, const char *session)
 static void
 fresh(void)
 {
-	assert(db_writer_stop_and_reset(&db_writer_queue, 1000) == 0);
-	db_writer_context_destroy(&db_writer_context);
-	db_writer_context_init(&db_writer_context);
+	assert(db_writer_stop_and_reset(&history_session.db_writer_context.queue, 1000) == 0);
+	db_writer_context_destroy(&history_session.db_writer_context);
+	db_writer_context_init(&history_session.db_writer_context);
 	db_close(); strlcpy(options.db_path,":memory:",sizeof(options.db_path)); assert(db_open()==0);
-	history_session.db_history_tainted=db_cancel_requested=db_stop_requested=workers_stop=0;
-	db_worker_exited=db_worker_busy=db_thread_started=0;
-	db_writer_queue.worker_started = 0;
-	db_writer_queue.worker_exited = 0;
-	atomic_store(&db_writer_queue.stop_requested, 0);
-	atomic_store(&db_writer_queue.cancel_requested, 0);
-	db_queue_head=db_queue_tail=db_queue_count=0;
+	history_session.db_history_tainted=history_session.db_writer_context.queue.cancel_requested=history_session.db_writer_context.queue.stop_requested=workers_stop=0;
+	history_session.db_writer_context.queue.worker_exited=history_session.db_writer_context.queue.worker_busy=history_session.db_writer_context.queue.worker_started=0;
+	history_session.db_writer_context.queue.worker_started = 0;
+	history_session.db_writer_context.queue.worker_exited = 0;
+	atomic_store(&history_session.db_writer_context.queue.stop_requested, 0);
+	atomic_store(&history_session.db_writer_context.queue.cancel_requested, 0);
+	history_session.db_writer_context.queue.head=history_session.db_writer_context.queue.tail=history_session.db_writer_context.queue.count=0;
 	history_session.db_jobs_dropped=history_session.db_packets_lost=history_session.db_write_failures=history_session.flush_successes=0;
 }
 
@@ -82,7 +80,7 @@ static void
 test_migration_and_snapshot(void)
 {
 	char path[]="/tmp/ntpgeo-source-v1.XXXXXX"; int fd=mkstemp(path); assert(fd>=0); close(fd);
-	strlcpy(options.db_path,path,sizeof(options.db_path)); assert(sqlite3_open(path,&db)==SQLITE_OK);
+	strlcpy(options.db_path,path,sizeof(options.db_path)); assert(sqlite3_open(path,&history_session.database_state.handle)==SQLITE_OK);
 	assert(db_exec(history_schema_sql)==0); assert(db_exec("INSERT INTO schema_version VALUES(1,1);INSERT INTO capture_session VALUES('old',1,1,1,0,0,1,0,0,0)")==0);
 	db_close(); assert(db_open()==0 && value("SELECT version FROM schema_version")==2);
 	assert(value("SELECT instr(sql,'WITHOUT ROWID') FROM sqlite_master WHERE name='capture_source'")>0);
@@ -110,7 +108,7 @@ population_text(int hours, int reopen, char *text, size_t size)
 	const struct report_context reports = report_context_from_options();
 	FILE *output=tmpfile(); assert(output!=NULL); fflush(stdout);
 	int saved=dup(STDOUT_FILENO); assert(saved>=0 && dup2(fileno(output),STDOUT_FILENO)>=0);
-	assert((reopen?sandboxed_population(hours):report_source_population(&reports, db, hours))==0);
+	assert((reopen?sandboxed_population(hours):report_source_population(&reports, history_session.database_state.handle, hours))==0);
 	fflush(stdout); assert(dup2(saved,STDOUT_FILENO)>=0); close(saved);
 	rewind(output); size_t length=fread(text,1,size-1,output); text[length]='\0'; fclose(output);
 }
@@ -120,7 +118,7 @@ test_migrated_legacy_fallback(void)
 {
 	db_close(); char path[]="/tmp/ntpgeo-source-legacy.XXXXXX";
 	int fd=mkstemp(path); assert(fd>=0); close(fd); strlcpy(options.db_path,path,sizeof(options.db_path));
-	assert(sqlite3_open(path,&db)==SQLITE_OK && db_exec(history_schema_sql)==0);
+	assert(sqlite3_open(path,&history_session.database_state.handle)==SQLITE_OK && db_exec(history_schema_sql)==0);
 	assert(db_exec("INSERT INTO schema_version VALUES(1,1)")==0);
 	db_close(); assert(db_open()==0 && value("SELECT version FROM schema_version")==2);
 	for(uint64_t minute=30000;minute<30002;minute++) {
@@ -236,8 +234,8 @@ test_source_transactions_retention_drain(void)
 	assert(db_write_job(&job)==-1 && value("SELECT COUNT(*) FROM source_minute")==0 && value("SELECT COUNT(*) FROM traffic")==0);
 	assert(value("SELECT COUNT(*) FROM capture_source")==0 && value("SELECT COUNT(*) FROM capture_minute")==0);
 	assert(db_exec("DROP TRIGGER reject_source")==0);
-	db_cancel_requested=1; assert(db_write_job(&job)==-1 && value("SELECT COUNT(*) FROM capture_source")==0);
-	db_cancel_requested=0; assert(db_write_job(&job)==0);
+	history_session.db_writer_context.queue.cancel_requested=1; assert(db_write_job(&job)==-1 && value("SELECT COUNT(*) FROM capture_source")==0);
+	history_session.db_writer_context.queue.cancel_requested=0; assert(db_write_job(&job)==0);
 	assert(value("SELECT complete*source_coverage FROM capture_minute")==1); free(job.sources);
 	job=source_job("mismatch",101); job.history.protocol.requests=6;
 	assert(db_write_job(&job)==0 && value("SELECT source_coverage FROM capture_minute WHERE minute=101")==0); free(job.sources);
@@ -247,25 +245,25 @@ test_source_transactions_retention_drain(void)
 	assert(purge_old()==0 && value("SELECT COUNT(*) FROM capture_source")==1);
 	assert(value("SELECT COUNT(*) FROM capture_session WHERE session_id='expired'")==0);
 	fresh();
-	for(uint64_t i=0;i<3;i++) { struct flush_job drain = source_job("drain",now_minute()+i); if (i == 2) { drain.history.session_closed=1; drain.history.duration_us=40000000ULL; drain.history.end_us=drain.history.start_us+40000000ULL; } assert(db_writer_queue_enqueue(&db_writer_queue, &drain) == 0); }
-	db_writer_context_set_processor(&db_writer_context, session_flush_process, &history_session); assert(db_writer_start(&db_writer_queue, db_writer_worker, &db_writer_context)==0);
-	assert(db_shutdown(1000)==0 && history_session.flush_successes==3 && db_queue_count==0);
+	for(uint64_t i=0;i<3;i++) { struct flush_job drain = source_job("drain",now_minute()+i); if (i == 2) { drain.history.session_closed=1; drain.history.duration_us=40000000ULL; drain.history.end_us=drain.history.start_us+40000000ULL; } assert(db_writer_queue_enqueue(&history_session.db_writer_context.queue, &drain) == 0); }
+	db_writer_context_set_processor(&history_session.db_writer_context, session_flush_process, &history_session); assert(db_writer_start(&history_session.db_writer_context.queue, db_writer_worker, &history_session.db_writer_context)==0);
+	assert(db_shutdown(1000)==0 && history_session.flush_successes==3 && history_session.db_writer_context.queue.count==0);
 	assert(value("SELECT COUNT(*) FROM capture_source")==3 && value("SELECT SUM(client_requests) FROM capture_source")==15);
 	assert(value("SELECT closed FROM capture_session WHERE session_id='drain'")==1);
 	assert(value("SELECT complete FROM capture_minute WHERE minute=(SELECT MAX(minute) FROM capture_minute)")==0);
 	assert(value("SELECT source_coverage FROM capture_minute WHERE minute=(SELECT MAX(minute) FROM capture_minute)")==1);
 	fresh(); struct flush_job cancelled = source_job("cancelled",now_minute());
-	db_writer_context_set_processor(&db_writer_context, session_flush_process, &history_session); assert(db_writer_start(&db_writer_queue, db_writer_worker, &db_writer_context)==0);
-	ts_mutex_lock(&db_queue_lock);
-	db_cancel_requested=1; assert(db_writer_queue_enqueue(&db_writer_queue, &cancelled) == 0);
-	ts_mutex_unlock(&db_queue_lock);
+	db_writer_context_set_processor(&history_session.db_writer_context, session_flush_process, &history_session); assert(db_writer_start(&history_session.db_writer_context.queue, db_writer_worker, &history_session.db_writer_context)==0);
+	ts_mutex_lock(&history_session.db_writer_context.queue.lock);
+	history_session.db_writer_context.queue.cancel_requested=1; assert(db_writer_queue_enqueue(&history_session.db_writer_context.queue, &cancelled) == 0);
+	ts_mutex_unlock(&history_session.db_writer_context.queue.lock);
 	struct db_writer_result cancellation_result;
 	int drain_rc = db_shutdown_with_result(1000, &cancellation_result);
-	if (drain_rc != 0 || cancellation_result.discarded != 1 || cancellation_result.lost_packets != 5 || db_queue_count != 0)
+	if (drain_rc != 0 || cancellation_result.discarded != 1 || cancellation_result.lost_packets != 5 || history_session.db_writer_context.queue.count != 0)
 		fprintf(stderr, "cancelled drain mismatch rc=%d jobs=%llu packets=%llu queue=%zu result_discarded=%llu result_lost=%llu\n", drain_rc,
-		    (unsigned long long)history_session.db_jobs_dropped, (unsigned long long)history_session.db_packets_lost, db_queue_count,
+		    (unsigned long long)history_session.db_jobs_dropped, (unsigned long long)history_session.db_packets_lost, history_session.db_writer_context.queue.count,
 		    (unsigned long long)cancellation_result.discarded, (unsigned long long)cancellation_result.lost_packets);
-	assert(drain_rc==0 && cancellation_result.discarded==1 && cancellation_result.lost_packets==5 && db_queue_count==0);
+	assert(drain_rc==0 && cancellation_result.discarded==1 && cancellation_result.lost_packets==5 && history_session.db_writer_context.queue.count==0);
 	assert(value("SELECT COUNT(*) FROM capture_source")==0);
 }
 

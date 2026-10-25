@@ -2,14 +2,8 @@
 
 /* Production callback, dirty analysis, UI and SQLite migration; clock/country/
  * pcap stats are explicit stubs. Dead pcap and in-memory SQLite only. */
-#define main ntpgeo_cli_main
-#define clock_gettime polling_test_clock
-#define pcap_stats polling_test_pcap_stats
-#include "../ntpgeo.c"
+#include "../coordinator.h"
 #include "coordinator_fixture.h"
-#undef pcap_stats
-#undef clock_gettime
-#undef main
 
 /* geoip.o is linked, not included: these replace its MaxMind calls (--wrap). */
 MMDB_lookup_result_s __wrap_MMDB_lookup_sockaddr(const MMDB_s *, const struct sockaddr *, int *);
@@ -62,7 +56,7 @@ static void
 reset_case(void)
 {
 	live_source_dispose();
-	while (db_queue_count != 0) { struct flush_job job; assert(db_writer_queue_take(&db_writer_queue, &job) == 0); db_writer_job_destroy(&job); }
+	while (history_session.db_writer_context.queue.count != 0) { struct flush_job job; assert(db_writer_queue_take(&history_session.db_writer_context.queue, &job) == 0); db_writer_job_destroy(&job); }
 	memset(accounting.mem, 0, sizeof(accounting.mem)); memset(accounting.live_mem, 0, sizeof(accounting.live_mem));
 	memset(accounting.mem_country_index, 0, sizeof(accounting.mem_country_index));
 	memset(accounting.live_country_index, 0, sizeof(accounting.live_country_index));
@@ -289,18 +283,18 @@ test_schema_and_ui(void)
 	assert(db_open() == 0);
 	assert(db_source_minute(source(1)) == 0);
 	sqlite3_stmt *st = NULL;
-	assert(sqlite3_prepare_v2(db, "SELECT interval_format,interval_count,interval_hist FROM source_minute", -1, &st, NULL) == SQLITE_OK);
+	assert(sqlite3_prepare_v2(history_session.database_state.handle, "SELECT interval_format,interval_count,interval_hist FROM source_minute", -1, &st, NULL) == SQLITE_OK);
 	assert(sqlite3_step(st) == SQLITE_ROW && sqlite3_column_int(st, 0) == POLL_FORMAT_VERSION);
 	assert(sqlite3_column_int64(st, 1) == 4);
 	assert(strcmp((const char *)sqlite3_column_text(st, 2), "0,0,0,0,4,0,0,0,0,0,0") == 0);
 	sqlite3_finalize(st);
-	assert(sqlite3_exec(db, "UPDATE source_minute SET interval_hist='0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0'", NULL, NULL, NULL) == SQLITE_CONSTRAINT);
+	assert(sqlite3_exec(history_session.database_state.handle, "UPDATE source_minute SET interval_hist='0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0'", NULL, NULL, NULL) == SQLITE_CONSTRAINT);
 	db_close();
-	assert(sqlite3_open(":memory:", &db) == SQLITE_OK);
+	assert(sqlite3_open(":memory:", &history_session.database_state.handle) == SQLITE_OK);
 	assert(db_exec("CREATE TABLE source_minute(interval_hist TEXT NOT NULL);") == 0);
 	assert(db_exec("INSERT INTO source_minute VALUES('1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16');") == 0);
 	assert(db_source_interval_schema() == 0 && db_source_interval_schema() == 0);
-	assert(sqlite3_prepare_v2(db, "SELECT interval_format,interval_hist FROM source_minute", -1, &st, NULL) == SQLITE_OK);
+	assert(sqlite3_prepare_v2(history_session.database_state.handle, "SELECT interval_format,interval_hist FROM source_minute", -1, &st, NULL) == SQLITE_OK);
 	assert(sqlite3_step(st) == SQLITE_ROW && sqlite3_column_int(st, 0) == 0);
 	assert(strcmp((const char *)sqlite3_column_text(st, 1), "1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16") == 0);
 	sqlite3_finalize(st); db_close();
@@ -450,6 +444,7 @@ test_models(void)
 int
 main(int argc, char **argv)
 {
+	coordinator_clock.gettime = polling_test_clock;
 	strlcpy(options.asn_mode, "off", sizeof(options.asn_mode));
 	capture_state.io.handle = pcap_open_dead(DLT_EN10MB, 512); assert(capture_state.io.handle != NULL); capture_state.io.dlt = DLT_EN10MB; capture_state.io.stats_override = polling_test_pcap_stats;
 	if (argc == 2 && strcmp(argv[1], "--model") == 0) {

@@ -12,7 +12,7 @@ test_application_sync(void)
 	test_view.environment = (struct ui_environment){.width = terminal.width,
 	    .height = terminal.height, .wall_now = time(NULL), .monotonic_now = monotonic_ns(),
 	    .capture_started = capture_start_ns != 0, .uptime = (uint64_t)capture_uptime(),
-	    .version = VERSION,
+	    .version = coordinator_version,
 	    .terminal_controls = ui_presentation_terminal(terminal.stdout_tty, options.output_mode == OUTPUT_PLAIN, getenv("TERM")),
 	    .colors = ui_presentation_color(terminal.stdout_tty, options.output_mode == OUTPUT_PLAIN,
 	        getenv("TERM"), getenv("NO_COLOR"), ui_context.monochrome)};

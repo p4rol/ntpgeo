@@ -3,21 +3,21 @@
 
 #include <sys/wait.h>
 
-/* Test-only helpers for white-box tests that include ntpgeo.c. Each helper
+/* Test-only helpers for the coordinator tests (coordinator.h). Each helper
  * calls the production module directly (db_writer_sql, database, analysis);
  * none of this code exists in the application binary. */
 
 static int __attribute__((unused))
 db_exec(const char *sql)
 {
-	return database_exec(&database_state, sql);
+	return database_exec(&history_session.database_state, sql);
 }
 
 static int __attribute__((unused))
 db_write_job(struct flush_job *job)
 {
 	if (session_flush_prepare(&history_session) == -1) return -1;
-	return db_writer_sql_write_job(&db_writer_sql_state, job);
+	return db_writer_sql_write_job(&history_session.db_writer_sql_state, job);
 }
 
 static int __attribute__((unused))
@@ -26,7 +26,7 @@ purge_old(void)
 	uint64_t now = now_minute();
 	uint64_t cutoff = now > RETENTION_MINUTES ? now - RETENTION_MINUTES : 0;
 	if (session_flush_prepare(&history_session) == -1) return -1;
-	return db_writer_sql_purge(&db_writer_sql_state, cutoff);
+	return db_writer_sql_purge(&history_session.db_writer_sql_state, cutoff);
 }
 
 static int __attribute__((unused))
@@ -35,7 +35,7 @@ db_source_minute(const struct live_source *src)
 	struct source_persist_row row;
 	source_persist_project(&row, src);
 	if (session_flush_prepare(&history_session) == -1) return -1;
-	return db_writer_sql_source_minute_row(&db_writer_sql_state, &row);
+	return db_writer_sql_source_minute_row(&history_session.db_writer_sql_state, &row);
 }
 
 static int __attribute__((unused))
@@ -44,13 +44,13 @@ db_source_history(const char *session, const struct live_source *src)
 	struct source_persist_row row;
 	source_persist_project(&row, src);
 	if (session_flush_prepare(&history_session) == -1) return -1;
-	return db_writer_sql_source_history_row(&db_writer_sql_state, session, &row);
+	return db_writer_sql_source_history_row(&history_session.db_writer_sql_state, session, &row);
 }
 
 static int __attribute__((unused))
 db_source_interval_schema(void)
 {
-	return database_source_interval_schema(&database_state);
+	return database_source_interval_schema(&history_session.database_state);
 }
 
 /* Fixtures own unpublished heap snapshots directly. */
@@ -68,8 +68,8 @@ analysis_result_free(struct analysis_result *result)
 static int __attribute__((unused))
 db_open_readonly(void)
 {
-	database_init(&database_state, options.db_path);
-	return database_open_readonly(&database_state);
+	database_init(&history_session.database_state, options.db_path);
+	return database_open_readonly(&history_session.database_state);
 }
 
 static int __attribute__((unused))
@@ -111,7 +111,7 @@ packet_cb(u_char *user, const struct pcap_pkthdr *h, const u_char *p)
 	struct timespec delivered;
 	int late = 0;
 	(void)user;
-	if (h != NULL && clock_gettime(CLOCK_REALTIME, &delivered) == 0)
+	if (h != NULL && coordinator_clock.gettime(CLOCK_REALTIME, &delivered) == 0)
 		late = capture_session_lag(&capture_state, (double)delivered.tv_sec + (double)delivered.tv_nsec / 1000000000.0,
 		    (double)h->ts.tv_sec + (double)h->ts.tv_usec / 1000000.0);
 	owned_lock_acquire(&state_lock);

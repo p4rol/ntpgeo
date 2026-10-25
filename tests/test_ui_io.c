@@ -2,15 +2,7 @@
 
 /* The capture loop's readiness step (capture_poll_ready): capture input and
  * pending live output share one poll. Moves with the capture session. */
-#define main ntpgeo_application_main
-#define write ui_test_write
-#define clock_gettime ui_test_clock_gettime
-#define poll ui_test_poll
-#include "../ntpgeo.c"
-#undef poll
-#undef clock_gettime
-#undef write
-#undef main
+#include "../coordinator.h"
 
 static uint64_t clock_ns = 1000000000ULL;
 static char output[65536];
@@ -20,6 +12,15 @@ static size_t write_allowance = SIZE_MAX;
 static int write_failure, write_zero;
 static short poll_output_events, poll_capture_events;
 static int poll_interrupt, poll_stdout_seen, poll_timeout_seen;
+
+/* coordinator.o is linked: its poll(2) comes here (--wrap). */
+int __wrap_poll(struct pollfd *, nfds_t, int);
+int ui_test_poll(struct pollfd *, nfds_t, int);
+int
+__wrap_poll(struct pollfd *descriptors, nfds_t count, int timeout)
+{
+	return ui_test_poll(descriptors, count, timeout);
+}
 
 int
 ui_test_poll(struct pollfd *descriptors, nfds_t count, int timeout)
@@ -130,6 +131,7 @@ test_capture_output_poll(void)
 int
 main(void)
 {
+	coordinator_clock.gettime = ui_test_clock_gettime;
 	test_capture_output_poll();
 	puts("ntpgeo capture-loop readiness tests passed (live output and capture poll)");
 	return 0;

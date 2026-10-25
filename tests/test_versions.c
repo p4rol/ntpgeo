@@ -2,12 +2,8 @@
 
 /* Real parser/accounting/attribution/snapshot/UI paths. Explicit local country
  * and clock stubs, synthetic ASN ranges, dead pcap: no internet/live capture/DB. */
-#define main ntpgeo_cli_main
-#define clock_gettime versions_test_clock
-#include "../ntpgeo.c"
+#include "../coordinator.h"
 #include "coordinator_fixture.h"
-#undef clock_gettime
-#undef main
 
 /* geoip.o is linked, not included: these replace its MaxMind calls (--wrap). */
 MMDB_lookup_result_s __wrap_MMDB_lookup_sockaddr(const MMDB_s *, const struct sockaddr *, int *);
@@ -223,6 +219,7 @@ check_layout(struct analysis_result *r)
 int
 main(void)
 {
+	coordinator_clock.gettime = versions_test_clock;
 	capture_state.io.handle = pcap_open_dead(DLT_EN10MB, 512); assert(capture_state.io.handle != NULL); capture_state.io.dlt = DLT_EN10MB;
 	strlcpy(options.asn_mode, "test-local", sizeof(options.asn_mode)); capture_start_ns = mono_ns;
 	accounting.mem_minute = now_minute(); asn_table.count = 5;

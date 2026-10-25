@@ -10,10 +10,8 @@
 #define SOURCE_STORE_CALLOC growth_calloc
 #define SOURCE_STORE_MMAP growth_mmap
 #define SOURCE_STORE_MUNMAP growth_munmap
-#define main ntpgeo_cli_main
-#include "../ntpgeo.c"
+#include "../coordinator.h"
 #include "coordinator_fixture.h"
-#undef main
 #define SOURCE_STORE_VALUE struct live_source
 #include "../source_store.h"
 
@@ -249,8 +247,8 @@ check_heap(void)
 static void
 clear_jobs(void)
 {
-	while (db_queue_count != 0) { struct flush_job job; assert(db_writer_queue_take(&db_writer_queue, &job) == 0); db_writer_job_destroy(&job); }
-	db_queue_bytes = db_active_bytes = 0;
+	while (history_session.db_writer_context.queue.count != 0) { struct flush_job job; assert(db_writer_queue_take(&history_session.db_writer_context.queue, &job) == 0); db_writer_job_destroy(&job); }
+	history_session.db_writer_context.queue.queued_bytes = history_session.db_writer_context.queue.active_bytes = 0;
 }
 
 static void
@@ -259,7 +257,7 @@ reset_live(void)
 	clear_jobs(); capture_close();
 	memset(accounting.mem, 0, sizeof(accounting.mem)); memset(accounting.live_mem, 0, sizeof(accounting.live_mem));
 	history_session.session_history.active = history_session.session_history.closing = history_session.session_history.shutdown = 0;
-	db_stop_requested = db_cancel_requested = 0;
+	history_session.db_writer_context.queue.stop_requested = history_session.db_writer_context.queue.cancel_requested = 0;
 	accounting.source_tracking_alloc_failures = accounting.live_tracked_packets = 0;
 	strlcpy(options.asn_mode, "off", sizeof(options.asn_mode));
 	accounting.mem_minute = 1700000040ULL / 60;
@@ -270,8 +268,8 @@ reset_live(void)
 static void
 check_flush(size_t count, uint64_t packets, uint64_t minute)
 {
-	assert(session_flush_enqueue(&history_session, 1) == 0 && db_queue_count == 1);
-	const struct flush_job *job = &db_queue[db_queue_head];
+	assert(session_flush_enqueue(&history_session, 1) == 0 && history_session.db_writer_context.queue.count == 1);
+	const struct flush_job *job = &history_session.db_writer_context.queue.jobs[history_session.db_writer_context.queue.head];
 	unsigned char seen[7001] = {0};
 	uint64_t total = 0;
 	assert(job->source_count == count);
@@ -349,10 +347,10 @@ test_production_fidelity(void)
 	accounting_reset_minute_sources(&accounting);
 	for (uint32_t n = 1; n <= 257; n++) emit_source(n, 0, 4, 600);
 	struct live_source before = *saved[1];
-	db_cancel_requested = 1;
-	assert(session_flush_enqueue(&history_session, 1) == -1 && db_queue_count == 0);
+	history_session.db_writer_context.queue.cancel_requested = 1;
+	assert(session_flush_enqueue(&history_session, 1) == -1 && history_session.db_writer_context.queue.count == 0);
 	assert(memcmp(&before, saved[1], sizeof(before)) == 0);
-	db_cancel_requested = 0;
+	history_session.db_writer_context.queue.cancel_requested = 0;
 	check_flush(257, 257, accounting.mem_minute);
 	check_heap();
 	for (uint32_t n = 258; n <= population; n++) assert(saved[n]->minute == minute);

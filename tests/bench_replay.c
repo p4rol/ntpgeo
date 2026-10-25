@@ -16,18 +16,9 @@ static double cpu_seconds(const struct timeval *);
 /* Offline whitebox replay. Only dead pcap, synthetic GeoIP/ASN ranges, and an
  * optional freshly created temporary SQLite database are used. BENCH_BASELINE
  * builds this same traffic generator against the committed pre-phase source. */
-#define main ntpgeo_cli_main
-#define clock_gettime replay_clock
-#define time replay_time
-#define pcap_stats replay_pcap_stats
 #define SOURCE_STORE_MUNMAP replay_unmap
-#include "../ntpgeo.c"
+#include "../coordinator.h"
 #include "coordinator_fixture.h"
-#undef pcap_stats
-#undef time
-#undef clock_gettime
-#undef main
-#undef SOURCE_STORE_MUNMAP
 
 /* geoip.o is linked, not included: these replace its MaxMind calls (--wrap). */
 MMDB_lookup_result_s __wrap_MMDB_lookup_sockaddr(const MMDB_s *, const struct sockaddr *, int *);
@@ -539,7 +530,7 @@ static uint64_t
 scalar(const char *sql)
 {
 	sqlite3_stmt *st = NULL;
-	assert(sqlite3_prepare_v2(db, sql, -1, &st, NULL) == SQLITE_OK);
+	assert(sqlite3_prepare_v2(history_session.database_state.handle, sql, -1, &st, NULL) == SQLITE_OK);
 	assert(sqlite3_step(st) == SQLITE_ROW);
 	uint64_t n = (uint64_t)sqlite3_column_int64(st, 0);
 	sqlite3_finalize(st); return n;
@@ -556,10 +547,10 @@ commit_snapshot(const struct reference *ref, unsigned int cache_kib)
 		assert(db_exec(pragma) == 0);
 	}
 	sqlite3_stmt *setting = NULL;
-	assert(sqlite3_prepare_v2(db, "PRAGMA cache_size", -1, &setting, NULL) == SQLITE_OK);
+	assert(sqlite3_prepare_v2(history_session.database_state.handle, "PRAGMA cache_size", -1, &setting, NULL) == SQLITE_OK);
 	assert(sqlite3_step(setting) == SQLITE_ROW);
 	sqlite3_int64 cache_setting = sqlite3_column_int64(setting, 0); sqlite3_finalize(setting);
-	assert(sqlite3_prepare_v2(db, "PRAGMA journal_mode", -1, &setting, NULL) == SQLITE_OK);
+	assert(sqlite3_prepare_v2(history_session.database_state.handle, "PRAGMA journal_mode", -1, &setting, NULL) == SQLITE_OK);
 	assert(sqlite3_step(setting) == SQLITE_ROW && strcmp((const char *)sqlite3_column_text(setting, 0), "wal") == 0);
 	sqlite3_finalize(setting);
 	printf("sqlite_settings cache_size=%lld page_size=%llu synchronous=%llu journal=WAL source_without_rowid=%llu\n",
@@ -569,22 +560,22 @@ commit_snapshot(const struct reference *ref, unsigned int cache_kib)
 #else
 	    0ULL);
 #endif
-	history_session.session_history.shutdown = 1; db_stop_requested = 0;
+	history_session.session_history.shutdown = 1; history_session.db_writer_context.queue.stop_requested = 0;
 	uint64_t began = wall_ns();
-	assert(session_flush_enqueue(&history_session, 1) == 0 && db_queue_count == 1);
+	assert(session_flush_enqueue(&history_session, 1) == 0 && history_session.db_writer_context.queue.count == 1);
 	struct flush_job job;
-	assert(db_writer_queue_take(&db_writer_queue, &job) == 0);
+	assert(db_writer_queue_take(&history_session.db_writer_context.queue, &job) == 0);
 	uint64_t copied = wall_ns();
 	assert(job.source_count == ref->population && job.packets == ref->data);
 	static const int status[] = {SQLITE_DBSTATUS_CACHE_SPILL, SQLITE_DBSTATUS_CACHE_MISS, SQLITE_DBSTATUS_CACHE_WRITE};
 	int counts[3], highwater, cache_used;
-	for (int i = 0; i < 3; i++) assert(sqlite3_db_status(db, status[i], &counts[i], &highwater, 1) == SQLITE_OK);
+	for (int i = 0; i < 3; i++) assert(sqlite3_db_status(history_session.database_state.handle, status[i], &counts[i], &highwater, 1) == SQLITE_OK);
 	struct rusage write_before, write_after; assert(getrusage(RUSAGE_SELF, &write_before) == 0);
 	assert(db_write_job(&job) == 0);
 	uint64_t committed = wall_ns();
 	assert(getrusage(RUSAGE_SELF, &write_after) == 0);
-	for (int i = 0; i < 3; i++) assert(sqlite3_db_status(db, status[i], &counts[i], &highwater, 0) == SQLITE_OK);
-	assert(sqlite3_db_status(db, SQLITE_DBSTATUS_CACHE_USED, &cache_used, &highwater, 0) == SQLITE_OK);
+	for (int i = 0; i < 3; i++) assert(sqlite3_db_status(history_session.database_state.handle, status[i], &counts[i], &highwater, 0) == SQLITE_OK);
+	assert(sqlite3_db_status(history_session.database_state.handle, SQLITE_DBSTATUS_CACHE_USED, &cache_used, &highwater, 0) == SQLITE_OK);
 	struct stat main_file, wal_file;
 	assert(stat(path, &main_file) == 0);
 	char wal_path[PATH_MAX]; snprintf(wal_path, sizeof(wal_path), "%s-wal", path);
@@ -609,7 +600,7 @@ commit_snapshot(const struct reference *ref, unsigned int cache_kib)
 	assert(scalar("SELECT SUM(client_requests) FROM capture_source") == ref->requests);
 	assert(scalar("SELECT SUM(interval_count) FROM capture_source") == ref->intervals);
 	sqlite3_stmt *rows = NULL;
-	assert(sqlite3_prepare_v2(db, "SELECT family,source,packets,client_requests,interval_count,version_mask,interval_hist,client_first,client_last,first_seen,last_seen,poll_flags FROM capture_source", -1, &rows, NULL) == SQLITE_OK);
+	assert(sqlite3_prepare_v2(history_session.database_state.handle, "SELECT family,source,packets,client_requests,interval_count,version_mask,interval_hist,client_first,client_last,first_seen,last_seen,poll_flags FROM capture_source", -1, &rows, NULL) == SQLITE_OK);
 	int rc;
 	uint64_t visited = 0;
 	while ((rc = sqlite3_step(rows)) == SQLITE_ROW) {
@@ -723,6 +714,8 @@ memory_safe(const struct bench_options *opt, size_t reference_count)
 int
 main(int argc, char **argv)
 {
+	coordinator_clock.gettime = replay_clock;
+	coordinator_clock.time = replay_time;
 	setvbuf(stdout, NULL, _IOLBF, 0);
 	struct bench_options opt = {.population = 100000, .seconds = 5, .poll_every = 4096};
 	for (int i = 1; i < argc; i++) {

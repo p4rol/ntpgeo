@@ -1,7 +1,5 @@
-#define main ntpgeo_application_main
-#include "../ntpgeo.c"
+#include "../coordinator.h"
 #include "coordinator_fixture.h"
-#undef main
 
 #include <assert.h>
 #include <sys/wait.h>
@@ -15,7 +13,7 @@ static sqlite3_int64
 stored_packets(void)
 {
 	sqlite3_stmt *statement = NULL;
-	assert(sqlite3_prepare_v2(db, "SELECT COALESCE(SUM(packets),0) FROM traffic", -1,
+	assert(sqlite3_prepare_v2(history_session.database_state.handle, "SELECT COALESCE(SUM(packets),0) FROM traffic", -1,
 	    &statement, NULL) == SQLITE_OK);
 	assert(sqlite3_step(statement) == SQLITE_ROW);
 	sqlite3_int64 value = sqlite3_column_int64(statement, 0);
@@ -42,9 +40,9 @@ child_shutdown(enum shutdown_case scenario)
 		    "SELECT sum(x) FROM (WITH RECURSIVE n(x) AS(VALUES(1) UNION ALL "
 		    "SELECT x+1 FROM n WHERE x<1000000000) SELECT x FROM n); END;") == 0);
 	if (scenario == RECOVERED_REJECTION) {
-		db_queue_bytes = DB_PAYLOAD_BYTE_LIMIT;
+		history_session.db_writer_context.queue.queued_bytes = DB_PAYLOAD_BYTE_LIMIT;
 		assert(session_flush_counters(&history_session, 0) == -1 && accounting.mem[0].total == 9);
-		db_queue_bytes = 0;
+		history_session.db_writer_context.queue.queued_bytes = 0;
 	}
 	if (scenario == EARLIER_LOSS) {
 		history_session.db_jobs_dropped = 1;
@@ -52,21 +50,21 @@ child_shutdown(enum shutdown_case scenario)
 	}
 	if (scenario == CANCELLED)
 		assert(session_flush_enqueue(&history_session, 0) == 0);
-	db_writer_context_set_processor(&db_writer_context, session_flush_process, &history_session);
-	assert(db_writer_start(&db_writer_queue, db_writer_worker, &db_writer_context) == 0);
+	db_writer_context_set_processor(&history_session.db_writer_context, session_flush_process, &history_session);
+	assert(db_writer_start(&history_session.db_writer_context.queue, db_writer_worker, &history_session.db_writer_context) == 0);
 	if (scenario == EARLIER_LOSS) {
-		db_writer_queue.result.discarded = 1;
-		db_writer_queue.result.lost_packets = 2;
+		history_session.db_writer_context.queue.result.discarded = 1;
+		history_session.db_writer_context.queue.result.lost_packets = 2;
 	}
 	if (scenario == HANDOFF_REJECTED)
-		db_stop_requested = 1;
+		history_session.db_writer_context.queue.stop_requested = 1;
 	if (scenario == CANCELLED) {
 		uint64_t deadline = monotonic_ns() + 1000000000ULL;
 		int active;
 		do {
-			ts_mutex_lock(&db_queue_lock);
-			active = db_worker_busy;
-			ts_mutex_unlock(&db_queue_lock);
+			ts_mutex_lock(&history_session.db_writer_context.queue.lock);
+			active = history_session.db_writer_context.queue.worker_busy;
+			ts_mutex_unlock(&history_session.db_writer_context.queue.lock);
 			if (!active) sqlite3_sleep(1);
 		} while (!active && monotonic_ns() < deadline);
 		assert(active);
@@ -89,8 +87,8 @@ child_shutdown(enum shutdown_case scenario)
 	uint64_t started = monotonic_ns();
 	struct shutdown_result result = finish_capture_state(scenario == CAPTURE_FAILURE,
 	    scenario == CANCELLED ? 20 : 1000);
-	assert(result.database_worker_stopped && !db_thread_started && !analysis_state.analysis_worker_state.service.initialized);
-	assert(db_queue_count == 0 && !db_worker_busy);
+	assert(result.database_worker_stopped && !history_session.db_writer_context.queue.worker_started && !analysis_state.analysis_worker_state.service.initialized);
+	assert(history_session.db_writer_context.queue.count == 0 && !history_session.db_writer_context.queue.worker_busy);
 	assert(result.final_flush_submitted == (scenario != HANDOFF_REJECTED));
 	int expected_failure = scenario == WRITE_FAILURE || scenario == HANDOFF_REJECTED ||
 	    scenario == CANCELLED || scenario == CAPTURE_FAILURE || scenario == EARLIER_LOSS;

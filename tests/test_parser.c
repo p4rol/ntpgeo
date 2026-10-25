@@ -2,10 +2,8 @@
 
 /* Include the production callback/accounting code. No capture, MMDB file,
  * database, workers, DNS, or internet is used by these fixtures. */
-#define main ntpgeo_cli_main
-#include "../ntpgeo.c"
+#include "../coordinator.h"
 #include "coordinator_fixture.h"
-#undef main
 
 /* geoip.o is linked, not included: these replace its MaxMind calls (--wrap). */
 MMDB_lookup_result_s __wrap_MMDB_lookup_sockaddr(const MMDB_s *, const struct sockaddr *, int *);

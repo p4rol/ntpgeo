@@ -2,12 +2,8 @@
 
 /* Real source/accounting/snapshot/rendering paths; dead pcap only, country
  * lookup and monotonic clock stubbed. No DB, live capture, or internet. */
-#define main ntpgeo_cli_main
-#define clock_gettime stats_test_clock
-#include "../ntpgeo.c"
+#include "../coordinator.h"
 #include "coordinator_fixture.h"
-#undef clock_gettime
-#undef main
 
 /* geoip.o is linked, not included: these replace its MaxMind calls (--wrap). */
 MMDB_lookup_result_s __wrap_MMDB_lookup_sockaddr(const MMDB_s *, const struct sockaddr *, int *);
@@ -306,6 +302,7 @@ test_capacity_quality(int limited)
 int
 main(void)
 {
+	coordinator_clock.gettime = stats_test_clock;
 	capture_start_ns = test_mono_ns;
 	accounting.mem_minute = now_minute();
 	strlcpy(options.asn_mode, "test-local", sizeof(options.asn_mode));

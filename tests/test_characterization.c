@@ -5,10 +5,8 @@
 
 /* Phase 1 only: exercise the real schema/writer without capture or live data.
  * One process per case, in a disposable directory supplied by the shell test. */
-#define main ntpgeo_cli_main
-#include "../ntpgeo.c"
+#include "../coordinator.h"
 #include "coordinator_fixture.h"
-#undef main
 
 #define FIXTURE_MINUTE 28000020ULL
 static const char fixture_session[] = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
@@ -28,7 +26,7 @@ scalar_on(sqlite3 *database, const char *sql)
 static sqlite3_int64
 scalar(const char *sql)
 {
-	return scalar_on(db, sql);
+	return scalar_on(history_session.database_state.handle, sql);
 }
 
 static struct flush_job
@@ -96,7 +94,7 @@ fixture_job(uint64_t minute)
 static void
 legacy_fixture(int malformed)
 {
-	assert(sqlite3_open(options.db_path, &db) == SQLITE_OK);
+	assert(sqlite3_open(options.db_path, &history_session.database_state.handle) == SQLITE_OK);
 	assert(db_exec("CREATE TABLE traffic(minute INTEGER,country TEXT,family INTEGER,packets INTEGER,PRIMARY KEY(minute,country,family));"
 	    "CREATE TABLE minute_stats(minute INTEGER PRIMARY KEY,packets INTEGER);") == 0);
 	if (malformed) {
@@ -138,31 +136,31 @@ failure_fixture(const char *scenario)
 	if (sql_failure)
 		assert(db_exec("CREATE TRIGGER reject_source BEFORE INSERT ON capture_source WHEN NEW.minute=28000020 "
 		    "BEGIN SELECT RAISE(ABORT,'characterization source failure'); END;") == 0);
-	if (reject) sqlite3_commit_hook(db, reject_commit, &reject);
+	if (reject) sqlite3_commit_hook(history_session.database_state.handle, reject_commit, &reject);
 	accounting.mem_minute = FIXTURE_MINUTE;
 	accounting.mem[0].total = accounting.mem[0].v4 = 7;
-	db_writer_context_set_processor(&db_writer_context, session_flush_process, &history_session);
+	db_writer_context_set_processor(&history_session.db_writer_context, session_flush_process, &history_session);
 	/* Lock before start: cancellation and job admission cannot race the worker. */
-	ts_mutex_lock(&db_queue_lock);
-	assert(db_writer_start(&db_writer_queue, db_writer_worker, &db_writer_context) == 0);
+	ts_mutex_lock(&history_session.db_writer_context.queue.lock);
+	assert(db_writer_start(&history_session.db_writer_context.queue, db_writer_worker, &history_session.db_writer_context) == 0);
 	/* A failed statement must not discard the following valid queued job. */
 	for (uint64_t i = 0; i < submitted; i++) {
 		struct flush_job job = fixture_job(FIXTURE_MINUTE + i);
-		assert(db_writer_queue_enqueue(&db_writer_queue, &job) == 0);
+		assert(db_writer_queue_enqueue(&history_session.db_writer_context.queue, &job) == 0);
 	}
-	if (cancel) db_cancel_requested = 1;
-	ts_mutex_unlock(&db_queue_lock);
+	if (cancel) history_session.db_writer_context.queue.cancel_requested = 1;
+	ts_mutex_unlock(&history_session.db_writer_context.queue.lock);
 	struct db_writer_result drained;
 	int drain_status = db_shutdown_with_result(5000, &drained);
 	assert(drain_status == 0 && drained.worker_stopped && drained.drain_complete);
-	assert(db_queue_count == 0 && db_active_bytes == 0 && db_queue_bytes == 0);
+	assert(history_session.db_writer_context.queue.count == 0 && history_session.db_writer_context.queue.active_bytes == 0 && history_session.db_writer_context.queue.queued_bytes == 0);
 	assert(accounting.mem_minute == FIXTURE_MINUTE && accounting.mem[0].total == 7 && accounting.mem[0].v4 == 7);
-	assert(sqlite3_get_autocommit(db) && reject == 0);
-	sqlite3_commit_hook(db, NULL, NULL);
+	assert(sqlite3_get_autocommit(history_session.database_state.handle) && reject == 0);
+	sqlite3_commit_hook(history_session.database_state.handle, NULL, NULL);
 	if (drained.submitted != submitted || drained.committed != committed) {
 		fprintf(stderr, "unexpected drain: submitted=%llu committed=%llu failed=%llu discarded=%llu SQLite=%s\n",
 		    (unsigned long long)drained.submitted, (unsigned long long)drained.committed,
-		    (unsigned long long)drained.failed, (unsigned long long)drained.discarded, sqlite3_errmsg(db));
+		    (unsigned long long)drained.failed, (unsigned long long)drained.discarded, sqlite3_errmsg(history_session.database_state.handle));
 		diagnostic_flush(&diagnostic_events, stderr);
 	}
 	assert(drained.submitted == submitted && drained.committed == committed);
@@ -250,7 +248,7 @@ concurrent_fixture(void)
 	assert(scalar_on(reader, "SELECT SUM(packets) FROM traffic") == 5);
 	struct commit_gate gate = {.lock = PTHREAD_MUTEX_INITIALIZER, .condition = PTHREAD_COND_INITIALIZER};
 	gate.job = fixture_job(FIXTURE_MINUTE + 1);
-	sqlite3_commit_hook(db, pause_commit, &gate);
+	sqlite3_commit_hook(history_session.database_state.handle, pause_commit, &gate);
 	pthread_t writer;
 	assert(pthread_create(&writer, NULL, concurrent_write, &gate) == 0);
 	pthread_mutex_lock(&gate.lock);
@@ -269,7 +267,7 @@ concurrent_fixture(void)
 	assert(scalar_on(reader, "SELECT COUNT(*) FROM capture_minute WHERE complete=1 AND source_coverage=1") == 2);
 	assert(scalar_on(reader, "SELECT COUNT(*) FROM capture_source") == 4);
 	assert(sqlite3_close(reader) == SQLITE_OK);
-	sqlite3_commit_hook(db, NULL, NULL);
+	sqlite3_commit_hook(history_session.database_state.handle, NULL, NULL);
 	db_writer_job_destroy(&gate.job);
 	pthread_cond_destroy(&gate.condition);
 	pthread_mutex_destroy(&gate.lock);
@@ -300,14 +298,14 @@ main(int argc, char **argv)
 	strlcpy(options.db_path, "fixture.db", sizeof(options.db_path));
 	int descriptor = open(options.db_path, O_WRONLY | O_CREAT | O_EXCL, 0600);
 	assert(descriptor >= 0 && close(descriptor) == 0);
-	db_writer_context_init(&db_writer_context);
+	db_writer_context_init(&history_session.db_writer_context);
 	diagnostic_init(&diagnostic_events);
 	if (legacy || malformed) {
 		legacy_fixture(malformed);
 		if (malformed) {
 			db_close();
 			assert(db_open() == -1);
-			assert(sqlite3_open(options.db_path, &db) == SQLITE_OK);
+			assert(sqlite3_open(options.db_path, &history_session.database_state.handle) == SQLITE_OK);
 			assert(scalar("SELECT COUNT(*) FROM sqlite_master WHERE name='schema_version'") == 0);
 			assert(scalar("SELECT COUNT(*) FROM sqlite_master WHERE name='capture_minute'") == 0);
 			assert(scalar("SELECT COUNT(*) FROM source_minute") == 1);
@@ -340,7 +338,7 @@ main(int argc, char **argv)
 			assert(scalar("SELECT SUM(complete) FROM capture_minute") == (partial ? 57 : 60));
 			assert(scalar("SELECT SUM(source_coverage) FROM capture_minute") == (partial ? 58 : 60));
 			struct historical_result result;
-			assert(report_historical(db, 5, "", -1, 0, &result) == 0);
+			assert(report_historical(history_session.database_state.handle, 5, "", -1, 0, &result) == 0);
 			assert(result.complete_minutes == (partial ? 2U : 5U));
 			assert(result.partial_minutes == (partial ? 2U : 0U));
 			assert(result.missing_minutes == (partial ? 1U : 0U));
@@ -352,7 +350,7 @@ main(int argc, char **argv)
 		    scalar("SELECT COALESCE(SUM(source_coverage),0) FROM capture_minute"), scalar("SELECT COUNT(*) FROM capture_source"));
 	}
 	sqlite3_stmt *check = NULL;
-	assert(sqlite3_prepare_v2(db, "PRAGMA integrity_check", -1, &check, NULL) == SQLITE_OK);
+	assert(sqlite3_prepare_v2(history_session.database_state.handle, "PRAGMA integrity_check", -1, &check, NULL) == SQLITE_OK);
 	assert(sqlite3_step(check) == SQLITE_ROW && strcmp((const char *)sqlite3_column_text(check, 0), "ok") == 0);
 	assert(sqlite3_step(check) == SQLITE_DONE && sqlite3_finalize(check) == SQLITE_OK);
 	printf("case=%s traffic_rows=%lld packets=%lld minute_markers=%lld sqlite=%s\n", scenario,
@@ -360,6 +358,6 @@ main(int argc, char **argv)
 	    scalar("SELECT COUNT(*) FROM minute_stats"), sqlite3_libversion());
 	db_close();
 	diagnostic_destroy(&diagnostic_events);
-	db_writer_context_destroy(&db_writer_context);
+	db_writer_context_destroy(&history_session.db_writer_context);
 	return 0;
 }

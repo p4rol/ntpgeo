@@ -1,17 +1,7 @@
 #include <assert.h>
 
 /* Exercise the real renderer without opening capture, databases, or workers. */
-#define main ntpgeo_cli_main
-#define pcap_stats health_test_pcap_stats
-#define ioctl health_test_ioctl
-#define isatty health_test_isatty
-#define write health_test_write
-#include "../ntpgeo.c"
-#undef write
-#undef isatty
-#undef ioctl
-#undef pcap_stats
-#undef main
+#include "../coordinator.h"
 
 #include "ui_application_fixture.h"
 static void decode_rendered_frame(void);
@@ -36,6 +26,15 @@ health_test_ioctl(int fd, unsigned long request, ...)
 	ws->ws_col = test_terminal_width;
 	ws->ws_row = test_terminal_height;
 	return 0;
+}
+
+/* coordinator.o is linked: its isatty(3) comes here (--wrap). */
+int __wrap_isatty(int);
+int health_test_isatty(int);
+int
+__wrap_isatty(int fd)
+{
+	return health_test_isatty(fd);
 }
 
 int
@@ -303,7 +302,9 @@ check_summary_viewport(void)
 		assert(terminal.width == 80 && terminal.height == 24 && !terminal.resize_requested);
 		assert(strstr(rendered_frame, "\033[2J\033[H") == rendered_frame);
 		decode_rendered_frame();
-		assert(strstr(rendered_frame, "ntpgeo " VERSION " | local ") == rendered_frame);
+		char header[64];
+		snprintf(header, sizeof(header), "ntpgeo %s | local ", coordinator_version);
+		assert(strstr(rendered_frame, header) == rendered_frame);
 		assert(strstr(rendered_frame, "Page 1/5 | Traffic/source summary") != NULL);
 		assert(strstr(rendered_frame, "Country ranking\n") != NULL);
 		assert(strstr(rendered_frame, "Top source addresses\n") != NULL);

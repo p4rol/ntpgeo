@@ -7,9 +7,9 @@ CFLAGS+=	-I/usr/local/include
 CFLAGS+=	-pthread
 # Compile-time lock checking (clang): a missing lock is a build error.
 CFLAGS+=	-Wthread-safety -Werror=thread-safety
-# Tests that #include ntpgeo.c poke its state single-threaded; ntpgeo.o itself
-# is checked, and these tests are being retired (see tests/test_ownership.sh).
-WHITEBOX_CFLAGS=	-Wno-thread-safety-analysis
+# The coordinator's own tests drive its state single-threaded through
+# coordinator.h; ntpgeo.o and every module are checked.
+COORDINATOR_TEST_CFLAGS=	-Wno-thread-safety-analysis
 # Tests that fake MaxMind replace geoip.o's calls at link time.
 GEOIP_WRAPS= -Wl,--wrap=MMDB_lookup_sockaddr -Wl,--wrap=MMDB_get_value
 
@@ -25,13 +25,17 @@ UI_HEADERS= ui_view_input.h ui_context.h ui_frame.h ui_help.h ui_render.h ui_row
 STANDALONE_HEADERS= capture_schedule.h observability_stats.h polling_stats.h association_model.h historical_stats.h source_capacity.h analysis_types.h analysis_snapshot.h snapshot_store.h analysis_service.h analysis_worker.h db_writer_sql.h ui_view_input.h shutdown_result.h shutdown_report.h history_query.h ui_format.h ui_presentation.h ui_catalog.h
 
 SRCS+= database.c analysis.c packet_parse.c capture_channel.c capture_child.c asn_table.c asn_fetch.c packet_counters.c owned_lock.c options.c sandbox.c reports.c live_terminal.c live_view.c accounting.c state_lock.c geoip.c poll_scheduler.c session_flush.c asn_source.c capture_session.c analysis_bridge.c
-APPLICATION_HEADERS+= database.h source_persist_types.h analysis.h packet_parse.h capture_channel.h capture_child.h asn_table.h asn_fetch.h owned_lock.h thread_safety.h packet_counters.h options.h sandbox.h reports.h live_terminal.h live_view.h accounting.h state_lock.h geoip.h poll_scheduler.h session_flush.h asn_source.h capture_session.h analysis_bridge.h
+APPLICATION_HEADERS+= database.h source_persist_types.h analysis.h packet_parse.h capture_channel.h capture_child.h asn_table.h asn_fetch.h owned_lock.h thread_safety.h packet_counters.h options.h sandbox.h reports.h live_terminal.h live_view.h accounting.h state_lock.h geoip.h poll_scheduler.h session_flush.h asn_source.h capture_session.h analysis_bridge.h coordinator.h
 APPLICATION_HEADERS+= tests/ui_application_fixture.h tests/source_store_faults.h
 APPLICATION_OBJECTS+= database.o analysis.o packet_parse.o capture_channel.o capture_child.o asn_table.o asn_fetch.o packet_counters.o owned_lock.o options.o sandbox.o reports.o live_terminal.o live_view.o accounting.o state_lock.o geoip.o poll_scheduler.o session_flush.o asn_source.o capture_session.o analysis_bridge.o
 STANDALONE_HEADERS+= database.h source_persist_types.h analysis.h packet_parse.h capture_channel.h capture_child.h asn_table.h asn_fetch.h owned_lock.h thread_safety.h packet_counters.h options.h sandbox.h reports.h live_terminal.h live_view.h accounting.h state_lock.h geoip.h poll_scheduler.h session_flush.h asn_source.h capture_session.h analysis_bridge.h
 
 ntpgeo.o ${APPLICATION_TESTS}: ${APPLICATION_HEADERS}
-${APPLICATION_TESTS}: ntpgeo.c ${APPLICATION_OBJECTS}
+# The coordinator's own tests link ntpgeo.c built with main renamed.
+tests/coordinator.o: ntpgeo.c ${APPLICATION_HEADERS}
+	${CC} ${CFLAGS} ${CPPFLAGS} -Dmain=ntpgeo_main -c -o ${.TARGET} ntpgeo.c
+CLEANFILES+= tests/coordinator.o
+${APPLICATION_TESTS}: tests/coordinator.o ${APPLICATION_OBJECTS}
 shutdown_report.o: shutdown_report.h shutdown_result.h
 ui_output.o: ui_output.h
 diagnostics.o: diagnostics.h
@@ -105,7 +109,7 @@ test: test-db-writer-sql
 .PHONY: test-db-writer-sql
 
 tests/test_characterization: tests/test_characterization.c
-	${CC} ${CFLAGS} ${WHITEBOX_CFLAGS} ${CPPFLAGS} -o ${.TARGET} tests/test_characterization.c ${APPLICATION_OBJECTS} ${LDADD}
+	${CC} ${CFLAGS} ${COORDINATOR_TEST_CFLAGS} ${CPPFLAGS} -o ${.TARGET} tests/test_characterization.c tests/coordinator.o ${APPLICATION_OBJECTS} ${LDADD}
 
 record-characterization: ${PROG} tests/test_characterization tests/test_characterization.sh
 	@CC="${CC}" CFLAGS="${CFLAGS}" CPPFLAGS="${CPPFLAGS}" LDADD="${LDADD}" sh tests/test_characterization.sh --record "${NTPGEO_CHARACTERIZATION_GOLDEN}" ./${PROG} ./tests/test_characterization
@@ -149,7 +153,7 @@ test-health: tests/test_health_layout
 	@./tests/test_health_layout
 
 tests/test_parser: tests/test_parser.c
-	${CC} ${CFLAGS} ${WHITEBOX_CFLAGS} ${CPPFLAGS} -o ${.TARGET} tests/test_parser.c ${APPLICATION_OBJECTS} ${LDADD} ${GEOIP_WRAPS}
+	${CC} ${CFLAGS} ${COORDINATOR_TEST_CFLAGS} ${CPPFLAGS} -o ${.TARGET} tests/test_parser.c tests/coordinator.o ${APPLICATION_OBJECTS} ${LDADD} ${GEOIP_WRAPS}
 
 test-parser: tests/test_parser
 	@./tests/test_parser
@@ -158,20 +162,20 @@ tests/test_observability: tests/test_observability.c observability_stats.h
 	${CC} ${CFLAGS} ${CPPFLAGS} -o ${.TARGET} tests/test_observability.c
 
 tests/test_stats: tests/test_stats.c
-	${CC} ${CFLAGS} ${WHITEBOX_CFLAGS} ${CPPFLAGS} -o ${.TARGET} tests/test_stats.c ${APPLICATION_OBJECTS} ${LDADD} ${GEOIP_WRAPS}
+	${CC} ${CFLAGS} ${COORDINATOR_TEST_CFLAGS} ${CPPFLAGS} -o ${.TARGET} tests/test_stats.c tests/coordinator.o ${APPLICATION_OBJECTS} ${LDADD} ${GEOIP_WRAPS}
 
 test-stats: tests/test_observability tests/test_stats
 	@./tests/test_observability
 	@./tests/test_stats
 
 tests/test_polling: tests/test_polling.c
-	${CC} ${CFLAGS} ${WHITEBOX_CFLAGS} ${CPPFLAGS} -o ${.TARGET} tests/test_polling.c ${APPLICATION_OBJECTS} ${LDADD} ${GEOIP_WRAPS}
+	${CC} ${CFLAGS} ${COORDINATOR_TEST_CFLAGS} ${CPPFLAGS} -o ${.TARGET} tests/test_polling.c tests/coordinator.o ${APPLICATION_OBJECTS} ${LDADD} ${GEOIP_WRAPS}
 
 test-polling: tests/test_polling
 	@./tests/test_polling
 
 tests/test_versions: tests/test_versions.c
-	${CC} ${CFLAGS} ${WHITEBOX_CFLAGS} ${CPPFLAGS} -o ${.TARGET} tests/test_versions.c ${APPLICATION_OBJECTS} ${LDADD} ${GEOIP_WRAPS}
+	${CC} ${CFLAGS} ${COORDINATOR_TEST_CFLAGS} ${CPPFLAGS} -o ${.TARGET} tests/test_versions.c tests/coordinator.o ${APPLICATION_OBJECTS} ${LDADD} ${GEOIP_WRAPS}
 
 test-versions: tests/test_versions
 	@./tests/test_versions
@@ -184,13 +188,13 @@ test-model: tests/test_model tests/test_polling
 	@./tests/test_polling --model
 
 tests/test_history: tests/test_history.c
-	${CC} ${CFLAGS} ${WHITEBOX_CFLAGS} ${CPPFLAGS} -o ${.TARGET} tests/test_history.c ${APPLICATION_OBJECTS} ${LDADD}
+	${CC} ${CFLAGS} ${COORDINATOR_TEST_CFLAGS} ${CPPFLAGS} -o ${.TARGET} tests/test_history.c tests/coordinator.o ${APPLICATION_OBJECTS} ${LDADD}
 
 test-history: tests/test_history
 	@./tests/test_history
 
 tests/test_shutdown: tests/test_shutdown.c
-	${CC} ${CFLAGS} ${WHITEBOX_CFLAGS} -o ${.TARGET} tests/test_shutdown.c ${APPLICATION_OBJECTS} ${LDADD}
+	${CC} ${CFLAGS} ${COORDINATOR_TEST_CFLAGS} -o ${.TARGET} tests/test_shutdown.c tests/coordinator.o ${APPLICATION_OBJECTS} ${LDADD}
 
 test-shutdown: tests/test_shutdown
 	@./tests/test_shutdown
@@ -448,10 +452,10 @@ tests/test_ui_pages: tests/test_ui_pages.c
 	${CC} ${CFLAGS} ${CPPFLAGS} -o ${.TARGET} tests/test_ui_pages.c ${UI_OBJECTS}
 
 tests/test_ui_io: tests/test_ui_io.c
-	${CC} ${CFLAGS} ${WHITEBOX_CFLAGS} ${CPPFLAGS} -o ${.TARGET} tests/test_ui_io.c ${APPLICATION_OBJECTS} ${LDADD} -Wl,--wrap=write
+	${CC} ${CFLAGS} ${COORDINATOR_TEST_CFLAGS} ${CPPFLAGS} -o ${.TARGET} tests/test_ui_io.c tests/coordinator.o ${APPLICATION_OBJECTS} ${LDADD} -Wl,--wrap=write -Wl,--wrap=poll
 
 tests/test_ui_acquisition: tests/test_ui_acquisition.c
-	${CC} ${CFLAGS} ${WHITEBOX_CFLAGS} ${CPPFLAGS} -o ${.TARGET} tests/test_ui_acquisition.c ${APPLICATION_OBJECTS} ${LDADD} -Wl,--wrap=write -Wl,--wrap=ioctl
+	${CC} ${CFLAGS} ${COORDINATOR_TEST_CFLAGS} ${CPPFLAGS} -o ${.TARGET} tests/test_ui_acquisition.c tests/coordinator.o ${APPLICATION_OBJECTS} ${LDADD} -Wl,--wrap=write -Wl,--wrap=ioctl -Wl,--wrap=isatty
 
 # The live terminal on its own; terminal system calls are wrapped at link time.
 LIVE_TERMINAL_WRAPS= -Wl,--wrap=read -Wl,--wrap=write -Wl,--wrap=fcntl -Wl,--wrap=tcgetattr -Wl,--wrap=tcsetattr
@@ -520,7 +524,7 @@ test-source-capacity: tests/test_source_capacity
 	@./tests/test_source_capacity
 
 tests/test_source_history: tests/test_source_history.c
-	${CC} ${CFLAGS} ${WHITEBOX_CFLAGS} ${CPPFLAGS} -o ${.TARGET} tests/test_source_history.c ${APPLICATION_OBJECTS} ${LDADD}
+	${CC} ${CFLAGS} ${COORDINATOR_TEST_CFLAGS} ${CPPFLAGS} -o ${.TARGET} tests/test_source_history.c tests/coordinator.o ${APPLICATION_OBJECTS} ${LDADD}
 
 test-source-history: tests/test_source_history
 	@./tests/test_source_history
@@ -533,17 +537,17 @@ tests/accounting_growth.o: accounting.c accounting.h tests/source_store_faults.h
 	${CC} ${CFLAGS} ${CPPFLAGS} ${GROWTH_STORE_FAULTS} -include tests/source_store_faults.h -c -o ${.TARGET} accounting.c
 tests/accounting_replay.o: accounting.c accounting.h tests/source_store_faults.h
 	${CC} ${CFLAGS} ${CPPFLAGS} ${REPLAY_STORE_FAULTS} -include tests/source_store_faults.h -c -o ${.TARGET} accounting.c
-APPLICATION_TEST_OBJECTS= tests/accounting_growth.o tests/accounting_replay.o
+APPLICATION_TEST_OBJECTS= tests/accounting_growth.o tests/accounting_replay.o tests/coordinator.o
 CLEANFILES+= tests/accounting_growth.o tests/accounting_replay.o
 
 tests/test_source_growth: tests/test_source_growth.c tests/accounting_growth.o
-	${CC} ${CFLAGS} ${WHITEBOX_CFLAGS} ${CPPFLAGS} -o ${.TARGET} tests/test_source_growth.c tests/accounting_growth.o ${APPLICATION_OBJECTS:Naccounting.o} ${LDADD}
+	${CC} ${CFLAGS} ${COORDINATOR_TEST_CFLAGS} ${CPPFLAGS} -o ${.TARGET} tests/test_source_growth.c tests/coordinator.o tests/accounting_growth.o ${APPLICATION_OBJECTS:Naccounting.o} ${LDADD}
 
 test-source-growth: tests/test_source_growth
 	@./tests/test_source_growth
 
 tests/bench_replay: tests/bench_replay.c tests/accounting_replay.o
-	${CC} ${CFLAGS} ${WHITEBOX_CFLAGS} ${CPPFLAGS} -o ${.TARGET} tests/bench_replay.c tests/accounting_replay.o ${APPLICATION_OBJECTS:Naccounting.o} ${LDADD} ${GEOIP_WRAPS}
+	${CC} ${CFLAGS} ${COORDINATOR_TEST_CFLAGS} ${CPPFLAGS} -o ${.TARGET} tests/bench_replay.c tests/coordinator.o tests/accounting_replay.o ${APPLICATION_OBJECTS:Naccounting.o} ${LDADD} ${GEOIP_WRAPS}
 
 test-replay: tests/bench_replay
 	@./tests/bench_replay --self-test
