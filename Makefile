@@ -398,7 +398,7 @@ test: test-fuzz-drivers
 # Fast feedback: build, guards and unit-level tests in well under a minute.
 # The full suite takes about a minute with `make -j4 test` (it is parallel
 # safe) and under three sequentially; validation adds golden replay and stress.
-QUICK_TESTS= test-ownership test-thread-safety test-headers test-ui-contracts test-ui-pages test-ui-layout test-ui-page-link test-capture-channel test-asn-fetch test-packet-parse test-history-query test-history-status test-history-stats test-history-rank test-history-legacy test-db-sql-context test-db-writer-sql test-analysis-runtime test-snapshot-store test-parser test-cli test-reports test-accounting test-poll-scheduler test-session-flush test-live-terminal test-sandbox test-capture-e2e
+QUICK_TESTS= test-ownership test-thread-safety test-lock-map test-headers test-ui-contracts test-ui-pages test-ui-layout test-ui-page-link test-capture-channel test-asn-fetch test-packet-parse test-history-query test-history-status test-history-stats test-history-rank test-history-legacy test-db-sql-context test-db-writer-sql test-analysis-runtime test-snapshot-store test-parser test-cli test-reports test-accounting test-poll-scheduler test-session-flush test-live-terminal test-sandbox test-capture-e2e
 test-quick: ${PROG} ${QUICK_TESTS}
 	@echo "quick tests passed"
 
@@ -426,6 +426,19 @@ test-thread-safety: tests/thread_safety_negative.c owned_lock.h thread_safety.h 
 CLEANFILES+= tests/thread_safety_positive tests/thread_safety_negative tests/thread_safety_negative.log
 test: test-thread-safety
 .PHONY: test-thread-safety
+
+# The documented lock map must match the annotations.
+test-lock-map: tests/lock_map.sh docs/design.md
+	@sh tests/lock_map.sh > tests/lock_map.generated
+	@sed -n '/<!-- lock-map:begin -->/,/<!-- lock-map:end -->/p' docs/design.md | sed '1d;$$d' > tests/lock_map.documented
+	@if ! cmp -s tests/lock_map.generated tests/lock_map.documented; then \
+		diff tests/lock_map.documented tests/lock_map.generated >&2; \
+		echo "docs/design.md lock map is stale: regenerate with sh tests/lock_map.sh" >&2; exit 1; fi
+	@rm -f tests/lock_map.generated tests/lock_map.documented
+	@echo "lock map in docs/design.md matches the annotations"
+
+test: test-lock-map
+.PHONY: test-lock-map
 
 tests/test_db_sql_context: tests/test_db_sql_context.c db_sql_context.o
 	${CC} ${CFLAGS} ${CPPFLAGS} -o ${.TARGET} tests/test_db_sql_context.c db_sql_context.o ${LDADD}

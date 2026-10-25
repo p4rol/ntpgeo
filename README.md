@@ -293,6 +293,20 @@ use available height. Population values are session
 estimates rather than unique-client identities; NAT, spoofing, outages, and
 incomplete observation windows are material caveats.
 
+## Architecture
+
+`ntpgeo.c` is a small coordinator: it owns one instance of each subsystem
+(options, capture session, accounting, poll scheduler, session history and
+database writer, analysis bridge, live terminal and view, reports), wires them
+together and runs the capture loop. Each subsystem is its own module with its
+own tests. `docs/design.md` has the module map and the lock map.
+
+Three threads share state: capture (the coordinator), the analysis worker and
+the SQLite writer. Locking is checked at compile time: the build uses
+`-Wthread-safety -Werror=thread-safety`, guarded state is `GUARDED_BY` its lock,
+and a missing lock is a build error. `make test-lock-map` keeps the documented
+lock map in step with the annotations.
+
 ## Notes
 
 The reported country is the MaxMind country associated with the observed source IP. It is not proof of physical client location, and spoofed UDP source addresses are possible.

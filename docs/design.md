@@ -624,6 +624,34 @@ require a census and owned copy; high-cardinality disk persistence remains
 substantial even with the larger cache.
 
 
+## Module Map
+
+The coordinator, `ntpgeo.c`, owns one instance of each subsystem, wires them
+together through explicit hooks and pointers, runs the capture loop and
+dispatches report commands. It is kept under 1,200 lines by a guard in
+`tests/test_ownership.sh`; the same test keeps each concern below in its
+module.
+
+| Module | Owns |
+|---|---|
+| `options.c` | Command line: defaults, parsing, which options apply to which command |
+| `sandbox.c` | The main process's final pledge(2) and unveil(2) |
+| `capture_io.c`, `capture_child.c`, `capture_channel.c` | The capture device, the unprivileged capture process, and the validated record channel between them |
+| `capture_session.c` | The main process's side of capture: separation, channel statistics, delivery lag, kernel drops, the capture report, dropping root |
+| `packet_parse.c`, `packet_counters.c` | Decoding (capture process only) and outcome counters |
+| `accounting.c` | Per-packet accounting: country and network attribution, live sources, top-source heap, minute counters |
+| `geoip.c`, `asn_table.c`, `asn_source.c`, `asn_fetch.c` | Country lookup; the ASN table, its loading and daily refresh through the download child |
+| `poll_scheduler.c` | Client polling evidence: recording, the dirty queue, rescans, the worker's batches |
+| `session_flush.c` | Session history for the open minute, flushing minutes to the writer, the database and writer lifecycle |
+| `database.c`, `db_writer.c`, `db_writer_sql.c`, `history_query.c` | Schema, the writer thread and its SQL, historical queries |
+| `analysis.c`, `analysis_bridge.c`, `analysis_worker.c` | Analysis on a worker thread over copies of live state, and the published snapshot |
+| `live_terminal.c`, `live_view.c`, `ui_*.c` | The live display: terminal and keys, frame composition, pages |
+| `reports.c` | The report commands, read-only from the database |
+
+The coordinator's own tests link `ntpgeo.c` built as `tests/coordinator.o`
+through `coordinator.h`; every other test links only the modules it tests. No
+test includes a `.c` file.
+
 ## Locking
 
 Three threads share state: the capture thread (owner of all live accounting),
@@ -647,6 +675,18 @@ contention and hold time; these appear on the Health page.
 C limits what can be expressed. A struct field can be `GUARDED_BY` a global
 lock, but not by a lock in the same struct, so the module-owned locks (writer
 queue, diagnostic sink) state their rules on functions instead of fields.
+
+The map below is generated from the annotations by `tests/lock_map.sh`;
+`make test-lock-map` fails if it no longer matches the code.
+
+<!-- lock-map:begin -->
+| Module | Guarded by `state_lock` | Functions that require it |
+|---|---|---|
+| `accounting.h` | accounting_rejection_events, active_minute_capacity, active_minute_count, active_minute_sources, active_minute_tracking_failed, asn_tracking_alloc_failures, asn_unknown, last_accounted_minute, last_accounted_packet, last_parsed_minute, last_parsed_packet, live_asn_capacity, live_asn_count, live_asn_index, live_asn_index_capacity, live_asns, live_bucket_packets, live_bucket_requests, live_country_index, live_country_stats, live_lifetime, live_mem, live_observation, live_phase4, live_request_buckets, live_source_store, live_top_heap, live_top_heap_count, live_tracked_packets, live_unknown, mem, mem_country_index, mem_minute, packet_counts, packet_mono_tick, packet_timestamp, packets_accounted, packets_accounting_failed, packets_ipv4, packets_ipv6, packets_unknown, rollover_count, rollover_events, source_capacity, source_growth_callback_max_units, source_growth_last_ns, source_growth_max_ns, source_release_last_ns, source_release_max_ns, source_tracking_alloc_failures | accounting_apply, accounting_asn, accounting_begin_packet, accounting_dispose_sources, accounting_find_source, accounting_finish_packet, accounting_live_country_slot, accounting_phase4_copy, accounting_reset, accounting_reset_minute_sources, accounting_source_for, accounting_track_source |
+| `coordinator.h` | - | packet_begin |
+| `poll_scheduler.h` | live_interval_count, live_interval_hist, live_interval_sum, live_polling, packet_poll_late, poll_dirty_queue, poll_queue_count, poll_queue_head, poll_queue_tail, poll_scan_capacity, poll_scan_cursor, poll_source_cursor | poll_scheduler_forget_sources, poll_scheduler_record, poll_scheduler_reset |
+| `session_flush.h` | flush_attempts, session_history | session_flush_advance, session_flush_begin, session_flush_counters, session_flush_discard, session_flush_enqueue, session_flush_record |
+<!-- lock-map:end -->
 
 The capture thread never formats output while holding `state_lock`. Reports
 and the live view copy what they need under the lock, then format from the
