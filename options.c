@@ -1,0 +1,381 @@
+#include "options.h"
+
+#include <ctype.h>
+#include <errno.h>
+#include <getopt.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/socket.h>
+
+void
+options_init(struct options *o)
+{
+	*o = (struct options)OPTIONS_INITIALIZER;
+}
+
+void
+options_usage(FILE *f)
+{
+	fprintf(f,
+	    "Usage:\n"
+	    "  ntpgeo capture [-i interface | -F file] [-d database] [-g geoip] [-a mode]\n"
+	    "  ntpgeo top [-s hours] [-n count] [-d database]\n\tntpgeo rate [-s hours] [-d database]\n"
+	    "  ntpgeo population [-s hours] [-c country] [-A asn] [-f 4|6] [-R session-id] [-n count] [-d database]\n"
+	    "  ntpgeo countries [-s hours] [-d database]\n"
+	    "  ntpgeo country CODE [-s hours] [-d database]\n"
+	    "  ntpgeo status [-d database]\n"
+	    "  ntpgeo stats WINDOW [-c country] [-A asn] [-f 4|6] [-d database]\n"
+	    "    WINDOW: 5m, 1h, 6h, 24h, 72h, 7d (new-format summaries only)\n"
+	    "  ntpgeo live [-i interface | -F file] [-r seconds] [-d database] [-g geoip] [-a mode]\n"
+	    "\n"
+	    "Options:\n"
+	    "  -i IFACE   capture interface (default: %s)\n"
+	    "  -F FILE    read packets from a capture file instead of an interface\n"
+	    "  -b SIZE    BPF buffer size, bytes or K/M/G (default: 16M)\n"
+	    "  -o MODE    live layout: auto, compact, full, or plain (default: auto)\n"
+	    "  -r SECONDS live display refresh interval (default: 2)\n"
+	    "  -d FILE    SQLite database (default: %s)\n"
+	    "  -g FILE    MaxMind country database (default: %s)\n"
+	    "  -a PATH    local IPtoASN TSV, or off (default: %s)\n"
+	    "  -U         force IPtoASN update (default path only)\n"
+	    "  -u URL     IPtoASN download URL (default: %s)\n"
+	    "  -s HOURS   reporting interval: 1, 6, 12, 24, 48, 72\n"
+	    "  -n COUNT   report limit (top countries or population sources; default: 15)\n"
+	    "  -c CODE    population/stats country filter\n"
+	    "  -A ASN     population/stats ASN filter\n"
+	    "  -f 4|6     population/stats address family filter\n"
+	    "  -R ID      population capture run (32 lowercase hexadecimal digits)\n"
+	    "  -v         verbose\n"
+	    "  -V         version\n",
+	    DEFAULT_IFACE, DEFAULT_DB, DEFAULT_GEOIP, DEFAULT_ASN_MODE, DEFAULT_ASN_URL);
+}
+
+static int
+parse_positive(const char *s, int *value, const char *what)
+{
+	char *end;
+	long n;
+
+	if (s == NULL || *s == '\0' || s[0] == '-')
+		goto invalid;
+	errno = 0;
+	n = strtol(s, &end, 10);
+	if (errno == ERANGE || end == s || *end != '\0' ||
+	    n < 1 || n > INT_MAX)
+		goto invalid;
+	*value = (int)n;
+	return 0;
+invalid:
+	fprintf(stderr, "ntpgeo: invalid %s: %s\n", what, s ? s : "(null)");
+	return -1;
+}
+
+static int
+validate_path(const char *path, const char *what)
+{
+	if (path == NULL || *path == '\0') {
+		fprintf(stderr, "ntpgeo: %s path must not be empty\n", what);
+		return -1;
+	}
+	if (strlen(path) >= PATH_MAX) {
+		fprintf(stderr, "ntpgeo: %s path too long\n", what);
+		return -1;
+	}
+	return 0;
+}
+
+static int
+parse_bpf_size(const char *s, uint32_t *size)
+{
+	char *end;
+	unsigned long long value, multiplier = 1;
+	if (s == NULL || *s == '\0' || s[0] == '-')
+		goto invalid;
+	errno = 0;
+	value = strtoull(s, &end, 10);
+	if (errno == ERANGE || end == s)
+		goto invalid;
+	if (*end != '\0') {
+		if (end[1] != '\0')
+			goto invalid;
+		switch (tolower((unsigned char)*end)) {
+		case 'k': multiplier = 1024ULL; break;
+		case 'm': multiplier = 1024ULL * 1024ULL; break;
+		case 'g': multiplier = 1024ULL * 1024ULL * 1024ULL; break;
+		default: goto invalid;
+		}
+	}
+	if (value == 0 || value > (unsigned long long)INT_MAX / multiplier)
+		goto invalid;
+	*size = (uint32_t)(value * multiplier);
+	return 0;
+invalid:
+	fprintf(stderr, "ntpgeo: invalid BPF buffer size: %s (use bytes or K/M/G)\n",
+	    s ? s : "(null)");
+	return -1;
+}
+
+static int
+parse_output_mode(const char *s, enum output_mode *mode)
+{
+	if (s == NULL)
+		return -1;
+	if (strcmp(s, "auto") == 0) *mode = OUTPUT_AUTO;
+	else if (strcmp(s, "compact") == 0) *mode = OUTPUT_COMPACT;
+	else if (strcmp(s, "full") == 0) *mode = OUTPUT_FULL;
+	else if (strcmp(s, "plain") == 0) *mode = OUTPUT_PLAIN;
+	else {
+		fprintf(stderr, "ntpgeo: output mode must be auto, compact, full, or plain\n");
+		return -1;
+	}
+	return 0;
+}
+
+/* Which options were given, for the per-command rules below. */
+struct seen {
+	int iface, refresh, geoip, bpf, output, asn, asn_update;
+};
+
+#define USAGE_FAIL() do { options_usage(stderr); *status = 1; return -1; } while (0)
+#define FAIL() do { *status = 1; return -1; } while (0)
+
+static int
+parse_flags(struct options *o, struct seen *seen, int argc, char **argv,
+    const char *version, int *status)
+{
+	int ch;
+
+	while ((ch = getopt(argc, argv, "i:r:d:g:a:u:b:o:F:Us:n:c:A:f:R:vV")) != -1) {
+		switch (ch) {
+		case 'i':
+			seen->iface = 1;
+			if (optarg == NULL || *optarg == '\0' ||
+			    strlcpy(o->iface_name, optarg, sizeof(o->iface_name)) >= sizeof(o->iface_name)) {
+				fprintf(stderr, "ntpgeo: interface name too long\n");
+				FAIL();
+			}
+			break;
+		case 'r':
+			seen->refresh = 1;
+			if (parse_positive(optarg, &o->update_interval, "refresh interval") == -1) {
+				fprintf(stderr,
+				    "ntpgeo: refresh interval must be >= 1 second\n");
+				FAIL();
+			}
+			break;
+		case 'd':
+			if (validate_path(optarg, "database") == -1 ||
+			    strlcpy(o->db_path, optarg, sizeof(o->db_path)) >= sizeof(o->db_path)) {
+				fprintf(stderr, "ntpgeo: database path too long\n");
+				FAIL();
+			}
+			break;
+		case 'g':
+			seen->geoip = 1;
+			if (validate_path(optarg, "GeoIP") == -1 ||
+			    strlcpy(o->geoip_path, optarg, sizeof(o->geoip_path)) >= sizeof(o->geoip_path)) {
+				fprintf(stderr, "ntpgeo: GeoIP path too long\n");
+				FAIL();
+			}
+			break;
+		case 'b':
+			seen->bpf = 1;
+			o->bpf_buffer_set = 1;
+			if (parse_bpf_size(optarg, &o->bpf_buffer_size) == -1)
+				FAIL();
+			break;
+		case 'o':
+			seen->output = 1;
+			if (parse_output_mode(optarg, &o->output_mode) == -1)
+				FAIL();
+			break;
+		case 'a':
+			seen->asn = 1;
+			if (validate_path(optarg, "ASN database") == -1 ||
+			    (optarg != NULL && strcmp(optarg, "off") != 0 &&
+			    strlcpy(o->asn_mode, optarg, sizeof(o->asn_mode)) >= sizeof(o->asn_mode))) {
+				fprintf(stderr, "ntpgeo: ASN mode must be a TSV path or off\n");
+				FAIL();
+			}
+			if (strcmp(optarg, "off") == 0)
+				strlcpy(o->asn_mode, optarg, sizeof(o->asn_mode));
+			break;
+		case 'F':
+			if (validate_path(optarg, "capture file") == -1 ||
+			    strlcpy(o->capture_file, optarg, sizeof(o->capture_file)) >= sizeof(o->capture_file)) {
+				fprintf(stderr, "ntpgeo: capture file path too long\n");
+				FAIL();
+			}
+			break;
+		case 'U':
+			o->asn_force_update = 1;
+			seen->asn_update = 1;
+			break;
+		case 'u':
+			seen->asn_update = 1;
+			if (*optarg == '\0' || strlen(optarg) >= sizeof(o->asn_url)) {
+				fprintf(stderr, "ntpgeo: invalid ASN update URL\n");
+				FAIL();
+			}
+			strlcpy(o->asn_url, optarg, sizeof(o->asn_url));
+			break;
+		case 's':
+			if (parse_positive(optarg, &o->hours, "hours") == -1)
+				FAIL();
+			if (o->hours != 1 && o->hours != 6 && o->hours != 12 &&
+			    o->hours != 24 && o->hours != 48 && o->hours != 72) {
+				fprintf(stderr,
+				    "ntpgeo: hours must be one of: "
+				    "1, 6, 12, 24, 48, 72\n");
+				FAIL();
+			}
+			break;
+		case 'n':
+			if (parse_positive(optarg, &o->limit, "country count") == -1)
+				FAIL();
+			if (o->limit > OPTIONS_LIMIT_MAX)
+				o->limit = OPTIONS_LIMIT_MAX;
+			break;
+		case 'c':
+			if (validate_path(optarg, "country") == -1 || strlen(optarg) >= OPTIONS_COUNTRY_LEN)
+				FAIL();
+			strlcpy(o->population_country, optarg, sizeof(o->population_country));
+			break;
+		case 'A':
+			if (parse_positive(optarg, &o->population_asn, "ASN") == -1)
+				FAIL();
+			break;
+		case 'f':
+			if (strcmp(optarg, "4") == 0) o->population_family = AF_INET;
+			else if (strcmp(optarg, "6") == 0) o->population_family = AF_INET6;
+			else { fprintf(stderr, "ntpgeo: family must be 4 or 6\n"); FAIL(); }
+			break;
+		case 'R':
+			if (strlen(optarg) != 32 || strspn(optarg, "0123456789abcdef") != 32) {
+				fprintf(stderr, "ntpgeo: -R requires 32 lowercase hex session ID\n");
+				FAIL();
+			}
+			strlcpy(o->population_session, optarg, sizeof(o->population_session));
+			break;
+		case 'v':
+			o->verbose = 1;
+			break;
+		case 'V':
+			printf("ntpgeo %s\n", version);
+			*status = 0;
+			return -1;
+		default:
+			USAGE_FAIL();
+		}
+	}
+	return 0;
+}
+
+int
+options_parse(struct options *o, int argc, char **argv, const char *version, int *status)
+{
+	struct seen seen = {0};
+	const char *cmd = argv[1];
+
+	optind = 2;
+	if (strcmp(cmd, "stats") == 0 && argc > 2 && argv[2][0] != '-') {
+		o->stats_window = argv[2];
+		optind = 3;
+	}
+	if (parse_flags(o, &seen, argc, argv, version, status) == -1)
+		return -1;
+
+	if (o->population_session[0] && strcmp(cmd, "population") != 0) {
+		fprintf(stderr, "ntpgeo: -R applies only to population\n");
+		FAIL();
+	}
+	if (strcmp(cmd, "capture") == 0 || strcmp(cmd, "live") == 0) {
+		if (strcmp(cmd, "capture") == 0 && seen.output) {
+			fprintf(stderr, "ntpgeo: -o applies only to live\n");
+			FAIL();
+		}
+		if (o->capture_file[0] && (seen.iface || seen.bpf)) {
+			fprintf(stderr, "ntpgeo: -F reads a capture file; it cannot be combined with -i or -b\n");
+			FAIL();
+		}
+		if (optind != argc)
+			USAGE_FAIL();
+		o->command = strcmp(cmd, "live") == 0 ? COMMAND_LIVE : COMMAND_CAPTURE;
+		return 0;
+	}
+	if (o->capture_file[0]) {
+		fprintf(stderr, "ntpgeo: -F applies only to capture and live\n");
+		FAIL();
+	}
+	if (seen.asn || seen.asn_update) {
+		fprintf(stderr, "ntpgeo: -a applies only to capture and live\n");
+		FAIL();
+	}
+	int population = strcmp(cmd, "population") == 0;
+	if (!population && strcmp(cmd, "stats") != 0 &&
+	    (o->population_country[0] || o->population_asn >= 0 || o->population_family)) {
+		fprintf(stderr, "ntpgeo: -c, -A and -f apply only to population\n");
+		FAIL();
+	}
+	if (population) {
+		if (optind != argc)
+			USAGE_FAIL();
+		o->command = COMMAND_POPULATION;
+		return 0;
+	}
+	if (strcmp(cmd, "stats") == 0) {
+		if (!o->stats_window && optind < argc)
+			o->stats_window = argv[optind++];
+		if (!o->stats_window || optind != argc || seen.iface || seen.refresh || seen.geoip ||
+		    seen.bpf || seen.output)
+			USAGE_FAIL();
+		o->command = COMMAND_STATS;
+		return 0;
+	}
+	if (seen.bpf || seen.output) {
+		fprintf(stderr, "ntpgeo: -b and -o apply only to capture and live\n");
+		FAIL();
+	}
+	if (strcmp(cmd, "top") == 0) {
+		if (optind != argc)
+			USAGE_FAIL();
+		o->command = COMMAND_TOP;
+		return 0;
+	}
+	if (strcmp(cmd, "countries") == 0) {
+		if (optind != argc)
+			USAGE_FAIL();
+		o->command = COMMAND_COUNTRIES;
+		return 0;
+	}
+	if (strcmp(cmd, "country") == 0) {
+		if (optind >= argc) {
+			fprintf(stderr, "ntpgeo: country requires a code\n");
+			FAIL();
+		}
+		if (optind + 1 != argc)
+			USAGE_FAIL();
+		o->country_code = argv[optind];
+		o->command = COMMAND_COUNTRY;
+		return 0;
+	}
+	if (strcmp(cmd, "rate") == 0) {
+		if (optind != argc || seen.iface || seen.refresh || seen.asn || seen.asn_update)
+			USAGE_FAIL();
+		if (seen.geoip) {
+			fprintf(stderr,
+			    "ntpgeo: rate does not accept -g; "
+			    "use -s HOURS\\n");
+			FAIL();
+		}
+		o->command = COMMAND_RATE;
+		return 0;
+	}
+	if (strcmp(cmd, "status") == 0) {
+		if (optind != argc)
+			USAGE_FAIL();
+		o->command = COMMAND_STATUS;
+		return 0;
+	}
+	USAGE_FAIL();
+}

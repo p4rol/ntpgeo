@@ -28,6 +28,10 @@ guard 'test-only helpers live in tests/coordinator_fixture.h' \
     '^(db_write_job|purge_old|db_source_minute|db_source_history|db_exec|analysis_result_free)\(' ntpgeo.c
 guard 'packet decoding belongs to packet_parse.c' \
     '^(parse_ntp_header|parse_ipv4|parse_ipv6|parse_packet)\(' ntpgeo.c
+guard 'command-line parsing belongs to options.c' \
+    '\b(getopt|optarg|optind)\b' ntpgeo.c
+guard 'the main-process sandbox belongs to sandbox.c' \
+    '\b(pledge|unveil)\(' ntpgeo.c
 
 # The compiled coordinator must not run SQL itself, however it is spelled.
 if [ -f ntpgeo.o ]; then
@@ -53,7 +57,7 @@ fi
 
 # Ratchet: tests that include ntpgeo.c may only decrease as modules gain
 # interfaces. Lower this number when one is retired; never raise it.
-whitebox_max=14
+whitebox_max=13
 whitebox=$(grep -l 'include "../ntpgeo.c"' tests/*.c | wc -l | tr -d ' ')
 if [ "$whitebox" -gt "$whitebox_max" ]; then
 	printf 'ownership guard failed: %s tests include ntpgeo.c (limit %s)\n' "$whitebox" "$whitebox_max" >&2
@@ -69,7 +73,7 @@ fi
 guard 'only lock primitives may opt out of thread-safety analysis' \
     'NO_THREAD_SAFETY_ANALYSIS|no_thread_safety_analysis|-Wno-thread-safety' \
     $(ls *.c *.h | grep -vxE 'thread_safety.h|owned_lock.h')
-if grep -nE 'WHITEBOX_CFLAGS\}' Makefile | grep -vE 'tests/(test_parser|test_stats|test_polling|test_versions|test_history|test_source_history|test_source_growth|bench_replay|test_sandbox|test_ui_io|test_ui_acquisition|test_shutdown|test_characterization|fuzz_parsers)\.c'; then
+if grep -nE 'WHITEBOX_CFLAGS\}' Makefile | grep -vE 'tests/(test_parser|test_stats|test_polling|test_versions|test_history|test_source_history|test_source_growth|bench_replay|test_ui_io|test_ui_acquisition|test_shutdown|test_characterization|fuzz_parsers)\.c'; then
 	printf 'ownership guard failed: only tests that include ntpgeo.c may skip the lock analysis\n' >&2
 	fail=1
 fi

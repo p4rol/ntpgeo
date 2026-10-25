@@ -13,8 +13,8 @@ test_application_sync(void)
 	    .height = terminal_height, .wall_now = time(NULL), .monotonic_now = monotonic_ns(),
 	    .capture_started = capture_start_ns != 0, .uptime = (uint64_t)capture_uptime(),
 	    .version = VERSION,
-	    .terminal_controls = ui_presentation_terminal(live_stdout_tty, output_mode == OUTPUT_PLAIN, getenv("TERM")),
-	    .colors = ui_presentation_color(live_stdout_tty, output_mode == OUTPUT_PLAIN,
+	    .terminal_controls = ui_presentation_terminal(live_stdout_tty, options.output_mode == OUTPUT_PLAIN, getenv("TERM")),
+	    .colors = ui_presentation_color(live_stdout_tty, options.output_mode == OUTPUT_PLAIN,
 	        getenv("TERM"), getenv("NO_COLOR"), ui_context.monochrome)};
 }
 

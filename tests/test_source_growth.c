@@ -264,7 +264,7 @@ reset_live(void)
 	session_history.active = session_history.closing = session_history.shutdown = 0;
 	db_stop_requested = db_cancel_requested = 0;
 	source_tracking_alloc_failures = live_tracked_packets = 0;
-	strlcpy(asn_mode, "off", sizeof(asn_mode));
+	strlcpy(options.asn_mode, "off", sizeof(options.asn_mode));
 	mem_minute = 1700000040ULL / 60;
 	active_minute_reset();
 	memset(&source_capacity, 0, sizeof(source_capacity));

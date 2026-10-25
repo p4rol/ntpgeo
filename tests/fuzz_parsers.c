@@ -184,7 +184,7 @@ main(int argc, char **argv)
 	if (argc > 2) state = strtoull(argv[2], NULL, 0) | 1;
 	uint64_t seed = state;
 	if (iterations == 0 || iterations > 100000000) return 2;
-	strlcpy(asn_mode, "off", sizeof(asn_mode));
+	strlcpy(options.asn_mode, "off", sizeof(options.asn_mode));
 	mem_minute = now_minute();
 	capture_start_ns = monotonic_ns();
 	fuzz_packets(iterations);

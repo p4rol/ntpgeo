@@ -27,7 +27,7 @@ static int
 child_shutdown(enum shutdown_case scenario)
 {
 	alarm(15);
-	strlcpy(db_path, ":memory:", sizeof(db_path));
+	strlcpy(options.db_path, ":memory:", sizeof(options.db_path));
 	assert(db_open() == 0);
 	mem_minute = now_minute();
 	capture_start_ns = monotonic_ns();

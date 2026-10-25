@@ -76,7 +76,7 @@ check_validation_telemetry(void)
 	terminal_width = 120;
 	terminal_height = 60;
 	ui_context.page = 4;
-	output_mode = OUTPUT_PLAIN;
+	options.output_mode = OUTPUT_PLAIN;
 	ui_context.health_detail_visible = 1; ui_context.health_row_offset = 0;
 	packet_counts.seen = packet_counts.recognized = 20;
 	packet_counts.data = packets_accounted = packets_ipv4 = live_tracked_packets = 10;
@@ -147,7 +147,7 @@ check_health_predicate_and_highwater(void)
 				struct capture_schedule schedule_before = capture_schedule;
 				uint64_t before[8], after[8]; accounting_discrepancies(before);
 				unsigned int calls = bpf_calls;
-				ui_context.health_detail_visible = detail; ui_context.health_row_offset = 0; ui_context.page = 4; output_mode = OUTPUT_PLAIN;
+				ui_context.health_detail_visible = detail; ui_context.health_row_offset = 0; ui_context.page = 4; options.output_mode = OUTPUT_PLAIN;
 						capture_io.handle = (pcap_t *)&frame; capture_io.stats_override = health_test_pcap_stats; test_render.frame = &frame; test_application_sync();
 				test_application_health(&test_render);
 				assert(bpf_calls == calls + 1 && analysis_age_highwater == 1000.0);
@@ -183,7 +183,7 @@ check_terminal_access(void)
 	for (int stdin_tty = 0; stdin_tty <= 1; stdin_tty++) {
 		live_stdin_tty = stdin_tty;
 		for (size_t m = 0; m < sizeof(modes) / sizeof(modes[0]); m++) {
-			output_mode = modes[m];
+			options.output_mode = modes[m];
 			assert(live_terminal_setup() == 0);
 			for (int page = 1; page <= 5; page++) {
 				ui_context.page = page;
@@ -202,7 +202,7 @@ check_terminal_access(void)
 	}
 	assert(terminal_ioctl_calls == 0 && isatty_calls == 0);
 	/* Auto must honor redirected stdout even if dimensions are already cached. */
-	output_mode = OUTPUT_AUTO;
+	options.output_mode = OUTPUT_AUTO;
 	ui_context.page = 1;
 	terminal_width = 120;
 	terminal_height = 60;
@@ -231,7 +231,7 @@ check_terminal_access(void)
 	assert(terminal_ioctl_calls == previous_calls + 1 && !resize_requested);
 	/* Plain output bypasses keyboard setup even when both cached flags are true. */
 	live_stdin_tty = 1;
-	output_mode = OUTPUT_PLAIN;
+	options.output_mode = OUTPUT_PLAIN;
 	assert(live_terminal_setup() == 0);
 	assert(isatty_calls == 0);
 }
@@ -270,7 +270,7 @@ check_summary_viewport(void)
 	published_analysis = &snapshot;
 	live_stdout_tty = 1;
 	ui_context.page = 1;
-	output_mode = OUTPUT_AUTO;
+	options.output_mode = OUTPUT_AUTO;
 	for (int capped = 0; capped <= 1; capped++) {
 		snapshot.source_count = capped ? LIVE_SOURCE_CACHE_MAX : 10;
 		live_source_count = snapshot.source_count + (size_t)capped;

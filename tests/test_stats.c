@@ -129,7 +129,7 @@ static void
 check_ui(struct analysis_result *r, int bucket_view)
 {
 	struct live_frame frame = {0};
-	terminal_width = 80; terminal_height = 24; output_mode = OUTPUT_PLAIN;
+	terminal_width = 80; terminal_height = 24; options.output_mode = OUTPUT_PLAIN;
 	ui_context.page = 5; ui_context.population_bucket_view = bucket_view;
 	test_render.frame = &frame; test_application_sync();
 	render_live_population_page(&test_render, r);
@@ -242,7 +242,7 @@ test_capacity_quality(int limited)
 		struct analysis_result *r = snapshot(102);
 		assert(analysis_sources_complete(r) == !limited);
 		assert((r->source_concentration_mask == 0) == limited);
-		terminal_width = 120; terminal_height = 60; output_mode = OUTPUT_PLAIN;
+		terminal_width = 120; terminal_height = 60; options.output_mode = OUTPUT_PLAIN;
 		struct row country = {.sources = r->source_total, .requests_mode3 = 5};
 		char cells[6][128];
 		traffic_country_cells(&test_render, &country, 5, analysis_sources_complete(r), cells);
@@ -309,7 +309,7 @@ main(void)
 {
 	capture_start_ns = test_mono_ns;
 	mem_minute = now_minute();
-	strlcpy(asn_mode, "test-local", sizeof(asn_mode));
+	strlcpy(options.asn_mode, "test-local", sizeof(options.asn_mode));
 	asn_table.count = 16;
 	asn_table.ranges = calloc(asn_table.count, sizeof(*asn_table.ranges));
 	assert(asn_table.ranges != NULL);

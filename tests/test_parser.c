@@ -400,7 +400,7 @@ main(void)
 {
 	static const char *const expected[] = {"reserved", "symmetric-active",
 	    "symmetric-passive", "client", "server", "broadcast", "control", "private"};
-	strlcpy(asn_mode, "off", sizeof(asn_mode));
+	strlcpy(options.asn_mode, "off", sizeof(options.asn_mode));
 	mem_minute = now_minute();
 	for (int i = 0; i < 8; i++) assert(strcmp(ui_protocol_mode_label(i), expected[i]) == 0);
 	assert(strcmp(ui_protocol_stratum_label(0), "unspecified/KoD") == 0);

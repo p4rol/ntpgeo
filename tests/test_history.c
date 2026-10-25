@@ -24,7 +24,7 @@ reset_db(void)
 	assert(db_writer_stop_and_reset(&db_writer_queue, 1000) == 0);
 	db_writer_context_destroy(&db_writer_context);
 	db_writer_context_init(&db_writer_context);
-	db_close(); strlcpy(db_path,":memory:",sizeof(db_path)); assert(db_open()==0);
+	db_close(); strlcpy(options.db_path,":memory:",sizeof(options.db_path)); assert(db_open()==0);
 	workers_stop=db_cancel_requested=db_stop_requested=db_history_tainted=0;
 	db_worker_exited=db_worker_busy=db_thread_started=0;
 	db_writer_queue.worker_started = 0;
@@ -90,7 +90,7 @@ test_migrations(void)
 {
 	char path[]="/tmp/ntpgeo-history-schema.XXXXXX";
 	int fd=mkstemp(path); assert(fd>=0); close(fd);
-	strlcpy(db_path,path,sizeof(db_path)); assert(sqlite3_open(path,&db)==SQLITE_OK);
+	strlcpy(options.db_path,path,sizeof(options.db_path)); assert(sqlite3_open(path,&db)==SQLITE_OK);
 	assert(db_exec("CREATE TABLE traffic(minute INTEGER,country TEXT,family INTEGER,packets INTEGER,PRIMARY KEY(minute,country,family));"
 	    "INSERT INTO traffic VALUES(7,'US',2,91);CREATE TABLE minute_stats(minute INTEGER PRIMARY KEY,packets INTEGER);INSERT INTO minute_stats VALUES(7,91);"
 	    "CREATE TABLE source_minute(minute INTEGER,family INTEGER,source BLOB,country TEXT,asn INTEGER,packets INTEGER,"
@@ -112,7 +112,7 @@ test_migrations(void)
 	assert(db_open()==-1); /* must not truncate the future version to int 1 */
 	unlink(path);
 	char broken[]="/tmp/ntpgeo-history-rollback.XXXXXX"; fd=mkstemp(broken); assert(fd>=0); close(fd);
-	strlcpy(db_path,broken,sizeof(db_path)); assert(sqlite3_open(broken,&db)==SQLITE_OK);
+	strlcpy(options.db_path,broken,sizeof(options.db_path)); assert(sqlite3_open(broken,&db)==SQLITE_OK);
 	assert(db_exec("CREATE TABLE source_minute(minute INTEGER,family INTEGER,source BLOB,country TEXT,asn INTEGER);INSERT INTO source_minute VALUES(3,2,X'01','US',1);")==0);
 	db_close(); assert(db_open()==-1); assert(sqlite3_open(broken,&db)==SQLITE_OK);
 	assert(scalar("SELECT COUNT(*) FROM sqlite_master WHERE name='schema_version'")==0);
@@ -205,7 +205,7 @@ test_transactions_retention_readonly(void)
 	assert(scalar("SELECT COUNT(*) FROM capture_session WHERE session_id='expired'")==0);
 	assert(scalar("SELECT COUNT(*) FROM capture_minute")==1 && scalar("SELECT COUNT(*) FROM capture_dimension")==2);
 	char path[]="/tmp/ntpgeo-history-readonly.XXXXXX"; int fd=mkstemp(path); assert(fd>=0); close(fd);
-	db_close(); strlcpy(db_path,path,sizeof(db_path)); assert(db_open()==0);
+	db_close(); strlcpy(options.db_path,path,sizeof(options.db_path)); assert(db_open()==0);
 	job=job_at("ro",600,1); assert(db_write_job(&job)==0); release_job(&job);
 	sqlite3_int64 version=scalar("PRAGMA schema_version"), count=scalar("SELECT SUM(packets) FROM traffic"); db_close();
 	assert(db_open_readonly()==0 && sqlite3_db_readonly(db,"main")==1);
@@ -224,10 +224,10 @@ static void
 test_population_filters(void)
 {
 	char path[]="/tmp/ntpgeo-history-population.XXXXXX";
-	int fd=mkstemp(path); assert(fd>=0); close(fd); db_close(); strlcpy(db_path,path,sizeof(db_path)); assert(db_open()==0);
+	int fd=mkstemp(path); assert(fd>=0); close(fd); db_close(); strlcpy(options.db_path,path,sizeof(options.db_path)); assert(db_open()==0);
 	for(uint64_t m=30000;m<30002;m++) { struct flush_job job=job_at("pop",m,1); assert(db_write_job(&job)==0); release_job(&job); }
 	db_close();
-	strlcpy(population_country,"US",CODELEN); population_asn=100; population_family=AF_INET;
+	strlcpy(options.population_country,"US",CODELEN); options.population_asn=100; options.population_family=AF_INET;
 	FILE *output=tmpfile(); assert(output!=NULL); fflush(stdout);
 	int saved=dup(STDOUT_FILENO); assert(saved>=0 && dup2(fileno(output),STDOUT_FILENO)>=0);
 	assert(sandboxed_report(1,15,report_population)==0); fflush(stdout); assert(dup2(saved,STDOUT_FILENO)>=0); close(saved);
@@ -235,7 +235,7 @@ test_population_filters(void)
 	assert(strstr(text,"packets 4, sources 1")!=NULL);
 	assert(strstr(text,"top10=4 (100.00%)")!=NULL);
 	assert(strstr(text,"/2/")==NULL); /* hourly active/source counts never include GB/IPv6 */
-	population_country[0]='\0'; population_asn=-1; population_family=0; unlink(path); checks++;
+	options.population_country[0]='\0'; options.population_asn=-1; options.population_family=0; unlink(path); checks++;
 }
 
 static void

@@ -152,7 +152,7 @@ struct reference {
 	double interval_sum;
 };
 
-struct options {
+struct bench_options {
 	size_t population;
 	uint64_t packets;
 	unsigned int rate, seconds, poll_every, sqlite_cache_kib;
@@ -293,7 +293,7 @@ init_ranges(void)
 {
 	asn_table.count = GROUPS * 2;
 	asn_table.ranges = calloc(asn_table.count, sizeof(*asn_table.ranges)); assert(asn_table.ranges != NULL);
-	strlcpy(asn_mode, "offline-replay", sizeof(asn_mode));
+	strlcpy(options.asn_mode, "offline-replay", sizeof(options.asn_mode));
 	for (unsigned int family = 0; family < 2; family++)
 		for (unsigned int group = 0; group < GROUPS; group++) {
 			struct asn_range *range = &asn_table.ranges[family * GROUPS + group];
@@ -550,7 +550,7 @@ commit_snapshot(const struct reference *ref, unsigned int cache_kib)
 {
 	char path[] = "/tmp/ntpgeo-bench-replay.XXXXXX";
 	int fd = mkstemp(path); assert(fd >= 0); close(fd);
-	strlcpy(db_path, path, sizeof(db_path)); assert(db_open() == 0);
+	strlcpy(options.db_path, path, sizeof(options.db_path)); assert(db_open() == 0);
 	if (cache_kib) {
 		char pragma[96]; snprintf(pragma, sizeof(pragma), "PRAGMA cache_size=-%u", cache_kib);
 		assert(db_exec(pragma) == 0);
@@ -672,7 +672,7 @@ number(const char *text)
 }
 
 static int
-memory_safe(const struct options *opt, size_t reference_count)
+memory_safe(const struct bench_options *opt, size_t reference_count)
 {
 	size_t capacity = INITIAL_LIVE_SOURCE_CAPACITY;
 	while (reference_count > capacity * 3 / 4) capacity *= 2;
@@ -724,7 +724,7 @@ int
 main(int argc, char **argv)
 {
 	setvbuf(stdout, NULL, _IOLBF, 0);
-	struct options opt = {.population = 100000, .seconds = 5, .poll_every = 4096};
+	struct bench_options opt = {.population = 100000, .seconds = 5, .poll_every = 4096};
 	for (int i = 1; i < argc; i++) {
 		if (!strcmp(argv[i], "--sqlite")) opt.sqlite = 1;
 		else if (!strcmp(argv[i], "--basic")) opt.basic = 1;

@@ -285,7 +285,7 @@ test_pressure(void)
 static void
 test_schema_and_ui(void)
 {
-	strlcpy(db_path, ":memory:", sizeof(db_path));
+	strlcpy(options.db_path, ":memory:", sizeof(options.db_path));
 	assert(db_open() == 0);
 	assert(db_source_minute(source(1)) == 0);
 	sqlite3_stmt *st = NULL;
@@ -450,7 +450,7 @@ test_models(void)
 int
 main(int argc, char **argv)
 {
-	strlcpy(asn_mode, "off", sizeof(asn_mode));
+	strlcpy(options.asn_mode, "off", sizeof(options.asn_mode));
 	capture_io.handle = pcap_open_dead(DLT_EN10MB, 512); assert(capture_io.handle != NULL); capture_io.dlt = DLT_EN10MB; capture_io.stats_override = polling_test_pcap_stats;
 	if (argc == 2 && strcmp(argv[1], "--model") == 0) {
 		test_models(); reset_case(); pcap_close(capture_io.handle); capture_io.handle = NULL; return 0;

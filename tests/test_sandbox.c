@@ -1,10 +1,19 @@
-#define main ntpgeo_application_main
-#include "../ntpgeo.c"
-#include "coordinator_fixture.h"
-#undef main
+/* The capture sandbox leaves a writable SQLite database: the database module
+ * opens (and creates) it, sandbox_apply() pledges and unveils, and a write
+ * plus the attribute changes SQLite makes on its sidecars still succeed.
+ * Links sandbox.o and database.o only. */
+#include "../sandbox.h"
+#include "../database.h"
 
 #include <assert.h>
+#include <fcntl.h>
+#include <limits.h>
+#include <sqlite3.h>
+#include <stdio.h>
+#include <string.h>
+#include <sys/stat.h>
 #include <sys/wait.h>
+#include <unistd.h>
 
 static void
 check_writable_database(int terminal_needed)
@@ -19,19 +28,19 @@ check_writable_database(int terminal_needed)
 	pid_t child = fork();
 	assert(child >= 0);
 	if (child == 0) {
-		strlcpy(db_path, path, sizeof(db_path));
-		strlcpy(geoip_path, geo, sizeof(geoip_path));
-		strlcpy(asn_mode, "off", sizeof(asn_mode));
-		assert(db_open() == 0);
+		struct database database;
+		const struct sandbox_paths paths = {path, geo, "off"};
+		database_init(&database, path);
+		assert(database_open(&database) == 0);
 		int database_fd = open(path, O_RDONLY);
 		assert(database_fd >= 0);
-		assert(apply_sandbox(1, terminal_needed) == 0);
+		assert(sandbox_apply(&paths, 1, terminal_needed) == 0);
 		/* SQLite can set sidecar attributes after the final sandbox. */
 		assert(fchown(database_fd, (uid_t)-1, (gid_t)-1) == 0);
 		assert(fchmod(database_fd, 0600) == 0);
 		assert(close(database_fd) == 0);
-		assert(db_exec("INSERT INTO traffic VALUES(1,'US',2,3);") == 0);
-		db_close();
+		assert(database_exec(&database, "INSERT INTO traffic VALUES(1,'US',2,3);") == 0);
+		assert(database_close(&database) == 0);
 		_exit(0);
 	}
 	int status;
@@ -53,11 +62,35 @@ check_writable_database(int terminal_needed)
 	assert(rmdir(directory) == 0);
 }
 
+/* Report mode may read the database directory and nothing else. */
+static void
+check_report_mode(void)
+{
+	char directory[] = "/tmp/ntpgeo-sandbox.XXXXXXXX";
+	char path[PATH_MAX];
+	assert(mkdtemp(directory) != NULL);
+	assert(snprintf(path, sizeof(path), "%s/database.db", directory) > 0);
+	pid_t child = fork();
+	assert(child >= 0);
+	if (child == 0) {
+		const struct sandbox_paths paths = {path, "/nonexistent", "off"};
+		assert(sandbox_apply(&paths, 0, 0) == 0);
+#ifdef __OpenBSD__
+		assert(open("/etc/passwd", O_RDONLY) == -1);
+#endif
+		_exit(0);
+	}
+	int status;
+	assert(waitpid(child, &status, 0) == child && WIFEXITED(status) && WEXITSTATUS(status) == 0);
+	assert(rmdir(directory) == 0);
+}
+
 int
 main(void)
 {
 	check_writable_database(0);
 	check_writable_database(1);
-	puts("ntpgeo writable SQLite sandbox tests passed (capture/live, sidecar attributes, read-only verification)");
+	check_report_mode();
+	puts("ntpgeo SQLite sandbox tests passed (capture/live writable with sidecar attributes, report read-only)");
 	return 0;
 }

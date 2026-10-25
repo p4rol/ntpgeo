@@ -337,7 +337,7 @@ test_terminal_restore(void)
 	original_termios.c_oflag = OPOST | ONLCR;
 	original_termios.c_lflag = ISIG | ICANON | ECHO;
 	original_termios.c_cflag = CS8;
-	live_stdin_tty = live_stdout_tty = 1; output_mode = OUTPUT_AUTO;
+	live_stdin_tty = live_stdout_tty = 1; options.output_mode = OUTPUT_AUTO;
 	assert(setenv("TERM", "xterm", 1) == 0);
 	for (int nonblock = 0; nonblock <= 1; nonblock++) {
 		int original_flags = O_RDONLY | O_APPEND | (nonblock ? O_NONBLOCK : 0);
@@ -364,7 +364,7 @@ test_terminal_restore(void)
 	}
 	for (int mode = 0; mode < 4; mode++) {
 		live_stdin_tty = mode != 0; live_stdout_tty = mode != 1;
-		output_mode = mode == 2 ? OUTPUT_PLAIN : OUTPUT_AUTO;
+		options.output_mode = mode == 2 ? OUTPUT_PLAIN : OUTPUT_AUTO;
 		assert(setenv("TERM", mode == 3 ? "dumb" : "xterm", 1) == 0);
 		unsigned int calls = getterm_calls;
 		assert(live_terminal_setup() == 0 && !live_tty_enabled && getterm_calls == calls);

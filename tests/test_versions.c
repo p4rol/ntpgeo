@@ -168,7 +168,7 @@ snapshot(void)
 static void
 check_layout(struct analysis_result *r)
 {
-	terminal_width = 80; terminal_height = 24; output_mode = OUTPUT_PLAIN;
+	terminal_width = 80; terminal_height = 24; options.output_mode = OUTPUT_PLAIN;
 	for (int page = 1; page <= 3; page++) {
 		ui_context.page = page;
 		int views = page == 3 ? 4 : 3;
@@ -224,7 +224,7 @@ int
 main(void)
 {
 	capture_io.handle = pcap_open_dead(DLT_EN10MB, 512); assert(capture_io.handle != NULL); capture_io.dlt = DLT_EN10MB;
-	strlcpy(asn_mode, "test-local", sizeof(asn_mode)); capture_start_ns = mono_ns;
+	strlcpy(options.asn_mode, "test-local", sizeof(options.asn_mode)); capture_start_ns = mono_ns;
 	mem_minute = now_minute(); asn_table.count = 5;
 	asn_table.ranges = calloc(asn_table.count, sizeof(*asn_table.ranges)); assert(asn_table.ranges != NULL);
 	const uint32_t starts[] = {0xc0000000U, 0xc0008000U, 0xc6120000U, 0xc6130000U};
@@ -276,10 +276,10 @@ main(void)
 	}
 	f = make_fixture(AF_INET, 0xcb007101U, 4, 0, 1, 48); emit(&f, PACKET_INVALID, 0);
 	assert(live_phase4.unattributable[ATTR_COUNTRY].outcomes[3] == 1 && live_phase4.unattributable[ATTR_ASN].outcomes[3] == 1);
-	strlcpy(asn_mode, "off", sizeof(asn_mode));
+	strlcpy(options.asn_mode, "off", sizeof(options.asn_mode));
 	f = make_fixture(AF_INET, 1, 0, 3, 1, 48); emit(&f, PACKET_INVALID, 0);
 	assert(live_phase4.unattributable[ATTR_ASN].outcomes[3] == 2);
-	strlcpy(asn_mode, "test-local", sizeof(asn_mode));
+	strlcpy(options.asn_mode, "test-local", sizeof(options.asn_mode));
 	f = make_fixture(AF_INET, 0xc6120001U, 4, 0, 1, 48); emit(&f, PACKET_INVALID, 0);
 	f = make_fixture(AF_INET, 0xc6130001U, 4, 0, 1, 48); emit(&f, PACKET_INVALID, 0);
 	assert(live_country_index[country_key("JP")] != live_country_index[country_key("AU")]);

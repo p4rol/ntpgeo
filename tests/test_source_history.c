@@ -39,7 +39,7 @@ fresh(void)
 	assert(db_writer_stop_and_reset(&db_writer_queue, 1000) == 0);
 	db_writer_context_destroy(&db_writer_context);
 	db_writer_context_init(&db_writer_context);
-	db_close(); strlcpy(db_path,":memory:",sizeof(db_path)); assert(db_open()==0);
+	db_close(); strlcpy(options.db_path,":memory:",sizeof(options.db_path)); assert(db_open()==0);
 	db_history_tainted=db_cancel_requested=db_stop_requested=workers_stop=0;
 	db_worker_exited=db_worker_busy=db_thread_started=0;
 	db_writer_queue.worker_started = 0;
@@ -82,7 +82,7 @@ static void
 test_migration_and_snapshot(void)
 {
 	char path[]="/tmp/ntpgeo-source-v1.XXXXXX"; int fd=mkstemp(path); assert(fd>=0); close(fd);
-	strlcpy(db_path,path,sizeof(db_path)); assert(sqlite3_open(path,&db)==SQLITE_OK);
+	strlcpy(options.db_path,path,sizeof(options.db_path)); assert(sqlite3_open(path,&db)==SQLITE_OK);
 	assert(db_exec(history_schema_sql)==0); assert(db_exec("INSERT INTO schema_version VALUES(1,1);INSERT INTO capture_session VALUES('old',1,1,1,0,0,1,0,0,0)")==0);
 	db_close(); assert(db_open()==0 && value("SELECT version FROM schema_version")==2);
 	assert(value("SELECT instr(sql,'WITHOUT ROWID') FROM sqlite_master WHERE name='capture_source'")>0);
@@ -118,7 +118,7 @@ static void
 test_migrated_legacy_fallback(void)
 {
 	db_close(); char path[]="/tmp/ntpgeo-source-legacy.XXXXXX";
-	int fd=mkstemp(path); assert(fd>=0); close(fd); strlcpy(db_path,path,sizeof(db_path));
+	int fd=mkstemp(path); assert(fd>=0); close(fd); strlcpy(options.db_path,path,sizeof(options.db_path));
 	assert(sqlite3_open(path,&db)==SQLITE_OK && db_exec(history_schema_sql)==0);
 	assert(db_exec("INSERT INTO schema_version VALUES(1,1)")==0);
 	db_close(); assert(db_open()==0 && value("SELECT version FROM schema_version")==2);
@@ -128,12 +128,12 @@ test_migrated_legacy_fallback(void)
 		assert(db_source_minute(&us)==0 && db_source_minute(&gb)==0);
 	}
 	assert(value("SELECT COUNT(*) FROM capture_source")==0); db_close();
-	strlcpy(population_country,"US",CODELEN); population_asn=100; population_family=AF_INET;
+	strlcpy(options.population_country,"US",CODELEN); options.population_asn=100; options.population_family=AF_INET;
 	char text[8192]; population_text(1,1,text,sizeof(text));
 	assert(strstr(text,"Legacy fallback") && strstr(text,"packets 4, sources 1"));
 	assert(strstr(text,"top10=4 (100.00%)") && strstr(text,"Historical polling: N/A"));
 	assert(!strstr(text,"EXPERIMENTAL same-window qualified QPS="));
-	population_country[0]='\0'; population_asn=-1; population_family=0;
+	options.population_country[0]='\0'; options.population_asn=-1; options.population_family=0;
 	assert(db_open_readonly()==0 && value("SELECT COUNT(*) FROM capture_source")==0);
 	assert(value("SELECT SUM(packets) FROM source_minute")==22); db_close(); unlink(path);
 }
@@ -156,7 +156,7 @@ test_window_weights_filters(void)
 	uint64_t sources=0; for(int i=0;i<HIST_BINS;i++) sources+=result.cohorts.votes[0][i];
 	assert(sources==101 && poll_quantile(result.cohorts.votes[0],sources,50)==8);
 	assert(covered(start,end,session)==1);
-	drop_temp(); strlcpy(population_session,session,sizeof(population_session));
+	drop_temp(); strlcpy(options.population_session,session,sizeof(options.population_session));
 	char text[8192]; population_text(6,0,text,sizeof(text));
 	assert(strstr(text,"EXPERIMENTAL same-window qualified QPS=") && !strstr(text,"Historical model: N/A"));
 	assert(strstr(text,"sources=100 (99.01%) data packets=500 (45.41%)"));
@@ -164,7 +164,7 @@ test_window_weights_filters(void)
 	drop_temp(); assert(db_exec("UPDATE capture_source SET poll_flags=1")==0);
 	population_text(6,0,text,sizeof(text)); assert(strstr(text,"low-confidence interval evidence"));
 	assert(db_exec("UPDATE capture_source SET poll_flags=0")==0);
-	population_session[0]='\0';
+	options.population_session[0]='\0';
 	drop_temp(); assert(population(start,end,"GB",200,AF_INET,session,&result)==0);
 	assert(result.sources==50 && result.packets==250 && result.requests==250 && result.intervals==200);
 	assert(poll_quantile(result.hist,result.intervals,50)==8);
@@ -272,20 +272,20 @@ static void
 test_empty_source_report(void)
 {
 	fresh(); db_close(); char path[]="/tmp/ntpgeo-source-empty.XXXXXX";
-	int fd=mkstemp(path); assert(fd>=0); close(fd); strlcpy(db_path,path,sizeof(db_path)); assert(db_open()==0);
+	int fd=mkstemp(path); assert(fd>=0); close(fd); strlcpy(options.db_path,path,sizeof(options.db_path)); assert(db_open()==0);
 	for(uint64_t minute=30000;minute<30060;minute++) period_row("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",minute,1,1);
 	db_close(); char text[8192]; population_text(1,1,text,sizeof(text));
 	assert(strstr(text,"address uniques=0") && strstr(text,"Source coverage: complete") && !strstr(text,"Legacy fallback"));
-	strlcpy(population_session,"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",sizeof(population_session));
+	strlcpy(options.population_session,"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",sizeof(options.population_session));
 	population_text(1,1,text,sizeof(text));
-	assert(strstr(text,"N/A incomplete") && !strstr(text,"Legacy fallback")); population_session[0]='\0'; unlink(path);
+	assert(strstr(text,"N/A incomplete") && !strstr(text,"Legacy fallback")); options.population_session[0]='\0'; unlink(path);
 }
 
 static void
 test_minute_fields(void)
 {
 	struct sockaddr_in sa={0}; sa.sin_family=AF_INET; sa.sin_addr.s_addr=htonl(0xc0000201);
-	strlcpy(asn_mode,"off",sizeof(asn_mode)); mem_minute=now_minute();
+	strlcpy(options.asn_mode,"off",sizeof(options.asn_mode)); mem_minute=now_minute();
 	int slot=country_slot_live("US"); assert(slot>=0); live_mem[slot].total=1;
 	capture_io.handle=pcap_open_dead(DLT_EN10MB,512); assert(capture_io.handle!=NULL); capture_io.dlt=DLT_EN10MB;
 	packet_mono_tick=1000; packet_timestamp=100; packet_poll_late=0;

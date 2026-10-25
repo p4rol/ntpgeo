@@ -96,7 +96,7 @@ fixture_job(uint64_t minute)
 static void
 legacy_fixture(int malformed)
 {
-	assert(sqlite3_open(db_path, &db) == SQLITE_OK);
+	assert(sqlite3_open(options.db_path, &db) == SQLITE_OK);
 	assert(db_exec("CREATE TABLE traffic(minute INTEGER,country TEXT,family INTEGER,packets INTEGER,PRIMARY KEY(minute,country,family));"
 	    "CREATE TABLE minute_stats(minute INTEGER PRIMARY KEY,packets INTEGER);") == 0);
 	if (malformed) {
@@ -245,7 +245,7 @@ concurrent_fixture(void)
 	assert(db_write_job(&first) == 0);
 	db_writer_job_destroy(&first);
 	sqlite3 *reader = NULL;
-	assert(sqlite3_open_v2(db_path, &reader, SQLITE_OPEN_READONLY, NULL) == SQLITE_OK);
+	assert(sqlite3_open_v2(options.db_path, &reader, SQLITE_OPEN_READONLY, NULL) == SQLITE_OK);
 	assert(sqlite3_exec(reader, "BEGIN", NULL, NULL, NULL) == SQLITE_OK);
 	assert(scalar_on(reader, "SELECT SUM(packets) FROM traffic") == 5);
 	struct commit_gate gate = {.lock = PTHREAD_MUTEX_INITIALIZER, .condition = PTHREAD_COND_INITIALIZER};
@@ -297,8 +297,8 @@ main(int argc, char **argv)
 	if (!legacy && !malformed && !partial && !failure && strcmp(scenario, "empty") != 0 &&
 	    strcmp(scenario, "schema-v2") != 0 && strcmp(scenario, "concurrent") != 0) return 2;
 	alarm(30);
-	strlcpy(db_path, "fixture.db", sizeof(db_path));
-	int descriptor = open(db_path, O_WRONLY | O_CREAT | O_EXCL, 0600);
+	strlcpy(options.db_path, "fixture.db", sizeof(options.db_path));
+	int descriptor = open(options.db_path, O_WRONLY | O_CREAT | O_EXCL, 0600);
 	assert(descriptor >= 0 && close(descriptor) == 0);
 	db_writer_context_init(&db_writer_context);
 	diagnostic_init(&diagnostic_events);
@@ -307,7 +307,7 @@ main(int argc, char **argv)
 		if (malformed) {
 			db_close();
 			assert(db_open() == -1);
-			assert(sqlite3_open(db_path, &db) == SQLITE_OK);
+			assert(sqlite3_open(options.db_path, &db) == SQLITE_OK);
 			assert(scalar("SELECT COUNT(*) FROM sqlite_master WHERE name='schema_version'") == 0);
 			assert(scalar("SELECT COUNT(*) FROM sqlite_master WHERE name='capture_minute'") == 0);
 			assert(scalar("SELECT COUNT(*) FROM source_minute") == 1);
