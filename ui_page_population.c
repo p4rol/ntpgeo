@@ -1,16 +1,8 @@
 #include "ui_render.h"
 
-static void
-page5_count_pair(struct ui_render_context *ctx, const char *label, uint64_t value, const char *other, uint64_t second)
-{
-	(void)ctx;
-	char first[32], last[32];
-	ui_format_count(first, sizeof(first), value); ui_format_count(last, sizeof(last), second);
-	page1_pair(ctx, label, first, other, last);
-}
 
 static void
-page5_warnings(struct ui_render_context *ctx, const struct analysis_result *snapshot)
+population_warnings(struct ui_render_context *ctx, const struct analysis_result *snapshot)
 {
 	(void)ctx;
 	const struct poll_summary *summary = &snapshot->polling;
@@ -20,23 +12,23 @@ page5_warnings(struct ui_render_context *ctx, const struct analysis_result *snap
 		ui_format_count(overflow, sizeof(overflow), summary->overflows);
 		snprintf(line, sizeof(line), "Inference PARTIAL/stale: pending=%s overflow=%s rescan=%d", pending, overflow, summary->rescan);
 		if (strlen(line) <= (size_t)ctx->view->environment.width) live_text(ctx, line);
-		else { live_text(ctx, "Inference PARTIAL/stale (mixed snapshot ages)"); page1_pair(ctx, "Pending", pending, "overflow", overflow); }
+		else { live_text(ctx, "Inference PARTIAL/stale (mixed snapshot ages)"); ui_pair(ctx, "Pending", pending, "overflow", overflow); }
 	}
 	if (snapshot->source_tracking_alloc_failures != 0)
-		page5_count_pair(ctx, "Tracking loss", snapshot->source_tracking_alloc_failures, NULL, 0);
+		ui_count_pair(ctx, "Tracking loss", snapshot->source_tracking_alloc_failures, NULL, 0);
 	if (snapshot->source_limit_rejections != 0)
-		page5_count_pair(ctx, "Source limit rejections (attempts)", snapshot->source_limit_rejections, NULL, 0);
+		ui_count_pair(ctx, "Source limit rejections (attempts)", snapshot->source_limit_rejections, NULL, 0);
 	if (!analysis_sources_complete(snapshot))
 		live_text(ctx, "N/A: source tracking incomplete; activity describes only retained sources.");
-	if (summary->gap_epoch != 0) page5_count_pair(ctx, "Known capture-loss epochs", summary->gap_epoch, NULL, 0);
+	if (summary->gap_epoch != 0) ui_count_pair(ctx, "Known capture-loss epochs", summary->gap_epoch, NULL, 0);
 }
 
 static void
-page5_window(struct ui_render_context *ctx, struct live_frame *parent, struct live_frame *body)
+population_window(struct ui_render_context *ctx, struct live_frame *parent, struct live_frame *body)
 {
 	(void)ctx;
 	int height = ctx->view->environment.height > 0 ? ctx->view->environment.height : 24;
-	int limit = height - 3 - page1_rows(ctx, parent), count = page1_rows(ctx, body), shown = 0;
+	int limit = height - 3 - ui_rows(ctx, parent), count = ui_rows(ctx, body), shown = 0;
 	size_t offset = ctx->ui->population_row_offset;
 	char *line = body->data, *end, first[32], last[32], all[32];
 	ctx->frame = parent;
@@ -56,7 +48,7 @@ page5_window(struct ui_render_context *ctx, struct live_frame *parent, struct li
 }
 
 static void
-page5_methods(struct ui_render_context *ctx)
+population_methods(struct ui_render_context *ctx)
 {
 	(void)ctx;
 	live_text(ctx, ""); live_text(ctx, "METHODOLOGY / LIMITS");
@@ -72,22 +64,22 @@ page5_methods(struct ui_render_context *ctx)
 }
 
 static void
-page5_poll_metadata(struct ui_render_context *ctx, const struct analysis_result *snapshot)
+population_poll_metadata(struct ui_render_context *ctx, const struct analysis_result *snapshot)
 {
 	(void)ctx;
 	const struct poll_summary *summary = &snapshot->polling;
-	page5_count_pair(ctx, "Tracked mode3 sources", summary->client_sources, "Observations", summary->observations);
-	page5_count_pair(ctx, "Accepted intervals", snapshot->intervals, "Track-fail", snapshot->source_tracking_alloc_failures);
-	page5_count_pair(ctx, "Late exclusions", summary->late, "Reversed", summary->reversed);
-	page5_count_pair(ctx, "Over 24h", summary->overlong, "First requests", summary->first);
-	page5_count_pair(ctx, "Known gap epochs", summary->gap_epoch, "Excluded gaps", summary->gap);
-	page5_count_pair(ctx, "Subsecond low-confidence", summary->same_second, "Pending", summary->pending);
-	page5_count_pair(ctx, "Queue overflow", summary->overflows, "Reanalysis passes", summary->reanalysis_passes);
+	ui_count_pair(ctx, "Tracked mode3 sources", summary->client_sources, "Observations", summary->observations);
+	ui_count_pair(ctx, "Accepted intervals", snapshot->intervals, "Track-fail", snapshot->source_tracking_alloc_failures);
+	ui_count_pair(ctx, "Late exclusions", summary->late, "Reversed", summary->reversed);
+	ui_count_pair(ctx, "Over 24h", summary->overlong, "First requests", summary->first);
+	ui_count_pair(ctx, "Known gap epochs", summary->gap_epoch, "Excluded gaps", summary->gap);
+	ui_count_pair(ctx, "Subsecond low-confidence", summary->same_second, "Pending", summary->pending);
+	ui_count_pair(ctx, "Queue overflow", summary->overflows, "Reanalysis passes", summary->reanalysis_passes);
 	live_frame_printf(ctx, "Inference rescan=%d; mixed snapshot ages while PARTIAL/stale\n", summary->rescan);
 }
 
 void
-page5_association_format_range(struct ui_render_context *ctx, char *dst, size_t size, const struct association_range *range)
+population_association_format_range(struct ui_render_context *ctx, char *dst, size_t size, const struct association_range *range)
 {
 	(void)ctx;
 	if (range->open_upper) snprintf(dst, size, "[%.2g, open)", range->lower);
@@ -95,27 +87,27 @@ page5_association_format_range(struct ui_render_context *ctx, char *dst, size_t 
 }
 
 static void
-page5_model(struct ui_render_context *ctx, const struct analysis_result *snapshot, const struct association_result *model)
+population_model(struct ui_render_context *ctx, const struct analysis_result *snapshot, const struct association_result *model)
 {
 	(void)ctx;
 	static const char *const labels[] = {"Lower P25", "Central P50", "Upper P90"};
 	live_text(ctx, "Confidence: not quantified; scenarios, not confidence intervals.");
 	live_text(ctx, "physical devices not identifiable; no central point device estimate");
 	live_text(ctx, "Cohort: >=15m client span, >=5 mode3 requests, >=4 accepted intervals");
-	page5_count_pair(ctx, "Qualified sources", model->sources, "Mode3 requests", model->requests);
-	page5_count_pair(ctx, "Qualified intervals", model->intervals, NULL, 0);
+	ui_count_pair(ctx, "Qualified sources", model->sources, "Mode3 requests", model->requests);
+	ui_count_pair(ctx, "Qualified intervals", model->intervals, NULL, 0);
 	if (model->status == ASSOCIATION_READY) {
 		char qps[64], seconds[64], cells[3][8][64];
 		ui_format_rate(qps, sizeof(qps), model->qps, 1);
 		ui_format_duration(seconds, sizeof(seconds), model->seconds, UI_TIME_S, 1);
-		page1_pair(ctx, "Qualified QPS", qps, "Session exposure", seconds);
+		ui_pair(ctx, "Qualified QPS", qps, "Session exposure", seconds);
 		static const char *const headers[] = {"Scenario", "Poll range", "Traffic associations"};
 		for (int i = 0; i < 3; i++) {
 			strlcpy(cells[i][0], labels[i], sizeof(cells[i][0]));
 			strlcpy(cells[i][1], poll_ranges[model->scenarios[i].bin], sizeof(cells[i][1]));
-			page5_association_format_range(ctx, cells[i][2], sizeof(cells[i][2]), &model->scenarios[i]);
+			population_association_format_range(ctx, cells[i][2], sizeof(cells[i][2]), &model->scenarios[i]);
 		}
-		page5_table(ctx, headers, cells, 3, 3, 4);
+		ui_table(ctx, headers, cells, 3, 3, 4);
 	}
 	live_text(ctx, "Same-snapshot membership/requests, not all-traffic QPS x subset times.");
 	live_text(ctx, "Assumes cadence/cohort stationarity; churn and late joining distort QPS.");
@@ -125,20 +117,20 @@ page5_model(struct ui_render_context *ctx, const struct analysis_result *snapsho
 	    "Top1% exclusion not applied: all-data concentration is not cohort mode3" :
 	    "Cannot exclude top1%: concentration unavailable; no trimming applied");
 	if (ctx->ui->population_detail_visible) {
-		page5_count_pair(ctx, "Operational minimum sources", ASSOCIATION_MIN_SOURCES, NULL, 0);
+		ui_count_pair(ctx, "Operational minimum sources", ASSOCIATION_MIN_SOURCES, NULL, 0);
 		live_text(ctx, "Minimum is operational, not statistical proof; source-weighted votes.");
 		live_text(ctx, "Historical same-window scenarios: population, complete single-run only.");
-		page5_poll_metadata(ctx, snapshot); page5_methods(ctx);
+		population_poll_metadata(ctx, snapshot); population_methods(ctx);
 	}
 }
 
 static void
-page5_buckets(struct ui_render_context *ctx, const struct analysis_result *snapshot, uint64_t eligible, uint64_t requests, uint64_t age)
+population_buckets(struct ui_render_context *ctx, const struct analysis_result *snapshot, uint64_t eligible, uint64_t requests, uint64_t age)
 {
 	(void)ctx;
 	char cells[11][8][64];
 	static const char *const headers[] = {"Mode3 bucket", "Sources", "Src%", "Mode3", "M3%", "Data", "Data%"};
-	page5_count_pair(ctx, "Zero-mode3 retained sources", snapshot->source_total - eligible, NULL, 0);
+	ui_count_pair(ctx, "Zero-mode3 retained sources", snapshot->source_total - eligible, NULL, 0);
 	live_text(ctx, "Src% / eligible mode3 sources; M3% / bucket requests; Data% / ALL data.");
 	for (int i = 0; i < OBS_REQUEST_BUCKETS; i++) {
 		strlcpy(cells[i][0], obs_request_labels[i], sizeof(cells[i][0]));
@@ -149,7 +141,7 @@ page5_buckets(struct ui_render_context *ctx, const struct analysis_result *snaps
 		ui_format_count(cells[i][5], 64, snapshot->bucket_packets[i]);
 		ui_format_percent(cells[i][6], 64, snapshot->requests ? 100.0 * (double)snapshot->bucket_packets[i] / (double)snapshot->requests : 0.0, snapshot->requests != 0);
 	}
-	page5_table(ctx, headers, cells, OBS_REQUEST_BUCKETS, 7, 126);
+	ui_table(ctx, headers, cells, OBS_REQUEST_BUCKETS, 7, 126);
 	live_text(ctx, ""); live_text(ctx, "OBSERVED LIFETIME (last-first monotonic seconds, not survival)");
 	static const char *const lifetime[] = {"Lifetime", "Sources", "Retained%"};
 	for (int i = 0; i < OBS_LIFETIME_BUCKETS; i++) {
@@ -162,34 +154,34 @@ page5_buckets(struct ui_render_context *ctx, const struct analysis_result *snaps
 			    100.0 * (double)snapshot->lifetime[i] / (double)snapshot->source_total : 0.0, snapshot->source_total != 0);
 		}
 	}
-	page5_table(ctx, lifetime, cells, OBS_LIFETIME_BUCKETS, 3, 6);
+	ui_table(ctx, lifetime, cells, OBS_LIFETIME_BUCKETS, 3, 6);
 	if (ctx->ui->population_detail_visible) {
 		live_text(ctx, ""); live_text(ctx, "RAW LIFETIME OBSERVATIONS (young cells remain N/A above)");
-		for (int i = 0; i < OBS_LIFETIME_BUCKETS; i++) page5_count_pair(ctx, obs_lifetime_labels[i], snapshot->lifetime[i], NULL, 0);
-		page5_methods(ctx);
+		for (int i = 0; i < OBS_LIFETIME_BUCKETS; i++) ui_count_pair(ctx, obs_lifetime_labels[i], snapshot->lifetime[i], NULL, 0);
+		population_methods(ctx);
 	}
 }
 
 static void
-page5_primary(struct ui_render_context *ctx, const struct analysis_result *snapshot, char activity[OBS_WINDOWS][8][64], char shares[6][64])
+population_primary(struct ui_render_context *ctx, const struct analysis_result *snapshot, char activity[OBS_WINDOWS][8][64], char shares[6][64])
 {
 	(void)ctx;
 	static const char *const headers[] = {"Window", "Active", "New", "Returning", "Departed", "Churn"};
-	page5_count_pair(ctx, analysis_sources_complete(snapshot) ? "SESSION unique IPs" : "SESSION retained subset", snapshot->source_total, NULL, 0);
-	page5_count_pair(ctx, "MODE3 requests", snapshot->mode3_requests, "DATA accounted", snapshot->requests);
+	ui_count_pair(ctx, analysis_sources_complete(snapshot) ? "SESSION unique IPs" : "SESSION retained subset", snapshot->source_total, NULL, 0);
+	ui_count_pair(ctx, "MODE3 requests", snapshot->mode3_requests, "DATA accounted", snapshot->requests);
 	live_text(ctx, "MEASURED SOURCE ACTIVITY (N/A young windows; not clients)");
-	page5_table(ctx, headers, activity, OBS_WINDOWS, 6, 62);
+	ui_table(ctx, headers, activity, OBS_WINDOWS, 6, 62);
 	live_text(ctx, ""); live_text(ctx, "DATA CONCENTRATION / ALL accounted data");
-	page1_pair(ctx, "Data share: top10", shares[0], "top100", shares[1]);
-	page1_pair(ctx, "top1%", shares[4], "bottom90%", shares[5]);
+	ui_pair(ctx, "Data share: top10", shares[0], "top100", shares[1]);
+	ui_pair(ctx, "top1%", shares[4], "bottom90%", shares[5]);
 	live_text(ctx, "p observed/cohort polling; m experimental associations; d raw/methods");
 	if (ctx->ui->population_detail_visible) {
-		page1_pair(ctx, "top1000", shares[2], "top10000", shares[3]);
-		page5_count_pair(ctx, "Countries", snapshot->country_count, NULL, 0);
+		ui_pair(ctx, "top1000", shares[2], "top10000", shares[3]);
+		ui_count_pair(ctx, "Countries", snapshot->country_count, NULL, 0);
 		char first[64], second[64];
 		ui_format_percent(first, sizeof(first), snapshot->requests ? 100.0 * (double)snapshot->country_top2 / (double)snapshot->requests : 0.0, snapshot->requests != 0);
 		ui_format_percent(second, sizeof(second), snapshot->requests ? 100.0 * (double)snapshot->country_top5 / (double)snapshot->requests : 0.0, snapshot->requests != 0);
-		page1_pair(ctx, "Country top2 data", first, "top5", second);
+		ui_pair(ctx, "Country top2 data", first, "top5", second);
 	}
 }
 
@@ -205,11 +197,11 @@ render_live_polling_page(struct ui_render_context *ctx, const struct analysis_re
 	}
 	const struct poll_summary *summary = &snapshot->polling;
 	uint64_t now = ctx->view->environment.monotonic_now;
-	page5_warnings(ctx, snapshot);
+	population_warnings(ctx, snapshot);
 	ctx->frame = &body;
 	live_text(ctx, "Retained source IP observations: no device counts.");
-	page5_count_pair(ctx, "Tracked mode3 sources", summary->client_sources, "Observations", summary->observations);
-	page5_count_pair(ctx, "Accepted intervals", snapshot->intervals, NULL, 0);
+	ui_count_pair(ctx, "Tracked mode3 sources", summary->client_sources, "Observations", summary->observations);
+	ui_count_pair(ctx, "Accepted intervals", snapshot->intervals, NULL, 0);
 	if (ctx->ui->population_poll_view == 1) {
 		char ranges[5][40];
 		static const unsigned int percent[] = {50, 75, 90, 95, 99};
@@ -220,8 +212,8 @@ render_live_polling_page(struct ui_render_context *ctx, const struct analysis_re
 		char mean[64], cells[11][8][64];
 		ui_format_duration(mean, sizeof(mean), snapshot->intervals ?
 		    snapshot->interval_sum / (double)snapshot->intervals : 0.0, UI_TIME_S, snapshot->intervals != 0);
-		page1_pair(ctx, "Packet-weighted P50", ranges[0], "P90", ranges[2]);
-		page1_pair(ctx, "Observed packet mean", mean, NULL, NULL);
+		ui_pair(ctx, "Packet-weighted P50", ranges[0], "P90", ranges[2]);
+		ui_pair(ctx, "Observed packet mean", mean, NULL, NULL);
 		live_text(ctx, "Accepted interval ranges, not invented medians; overflow <=24h.");
 		static const char *const headers[] = {"Accepted interval range", "Count", "Accepted%"};
 		for (int i = 0; i < HIST_BINS; i++) {
@@ -230,15 +222,15 @@ render_live_polling_page(struct ui_render_context *ctx, const struct analysis_re
 			ui_format_percent(cells[i][2], 64, snapshot->intervals ?
 			    100.0 * (double)snapshot->hist[i] / (double)snapshot->intervals : 0.0, snapshot->intervals != 0);
 		}
-		page5_table(ctx, headers, cells, HIST_BINS, 3, 6);
-		page1_pair(ctx, "P75", ranges[1], "P95", ranges[3]); page1_pair(ctx, "P99", ranges[4], NULL, NULL);
+		ui_table(ctx, headers, cells, HIST_BINS, 3, 6);
+		ui_pair(ctx, "P75", ranges[1], "P95", ranges[3]); ui_pair(ctx, "P99", ranges[4], NULL, NULL);
 	} else {
 		double inference_age = summary->inferred_asof_ns && now >= summary->inferred_asof_ns ?
 		    (double)(now - summary->inferred_asof_ns) / 1000000000.0 : 0.0;
 		char inference[64], cells[POLL_COHORTS][8][64];
 		ui_format_duration(inference, sizeof(inference), inference_age, UI_TIME_S, summary->inferred_asof_ns != 0);
 		char analyzed[32]; ui_format_count(analyzed, sizeof(analyzed), summary->analyzed_sources);
-		page1_pair(ctx, "Analyzed sources", analyzed, "Latest copy age", inference);
+		ui_pair(ctx, "Analyzed sources", analyzed, "Latest copy age", inference);
 		live_text(ctx, "Source-weighted: one median-bucket vote/eligible source; >=4 intervals.");
 		live_text(ctx, "Cohort Mean N/A: source-weighted mean is not retained.");
 		for (int c = 0; c < POLL_COHORTS; c++) {
@@ -255,22 +247,22 @@ render_live_polling_page(struct ui_render_context *ctx, const struct analysis_re
 			for (int i = 0; i < POLL_COMMON; i++)
 				if (summary->common[c][i] && (leader < 0 || summary->common[c][i] > summary->common[c][leader])) leader = i;
 			if (ctx->ui->population_detail_visible) {
-				page1_pair(ctx, "Cohort", poll_cohort_labels[c], NULL, NULL);
-				if (leader < 0) page5_count_pair(ctx, "Common: none; unmatched", summary->common[c][POLL_COMMON], NULL, 0);
+				ui_pair(ctx, "Cohort", poll_cohort_labels[c], NULL, NULL);
+				if (leader < 0) ui_count_pair(ctx, "Common: none; unmatched", summary->common[c][POLL_COMMON], NULL, 0);
 				else {
 					char label[64]; snprintf(label, sizeof(label), "Nominal %us (+/-10%%)", poll_nominal[leader]);
-					page5_count_pair(ctx, label, summary->common[c][leader], "Unmatched", summary->common[c][POLL_COMMON]);
+					ui_count_pair(ctx, label, summary->common[c][leader], "Unmatched", summary->common[c][POLL_COMMON]);
 				}
 			}
 		}
 		static const char *const headers[] = {"Cohort", "Eligible", "Low", "Mean", "P50 range", "P90 range"};
-		page5_table(ctx, headers, cells, POLL_COHORTS, 6, 6);
+		ui_table(ctx, headers, cells, POLL_COHORTS, 6, 6);
 		int bin = poll_quantile(snapshot->hist, snapshot->intervals, 50);
-		page1_pair(ctx, "Packet-weighted comparison P50", bin < 0 ? "N/A" : poll_ranges[bin], NULL, NULL);
+		ui_pair(ctx, "Packet-weighted comparison P50", bin < 0 ? "N/A" : poll_ranges[bin], NULL, NULL);
 		live_text(ctx, "Common 16..2048s matching approximate, not a protocol fingerprint.");
 	}
-	if (ctx->ui->population_detail_visible) { page5_poll_metadata(ctx, snapshot); page5_methods(ctx); }
-	page5_window(ctx, parent, &body);
+	if (ctx->ui->population_detail_visible) { population_poll_metadata(ctx, snapshot); population_methods(ctx); }
+	population_window(ctx, parent, &body);
 }
 
 void
@@ -291,9 +283,9 @@ render_live_model_page(struct ui_render_context *ctx, const struct analysis_resu
 		live_frame_printf(ctx, "N/A: %s\n", association_reasons[model.status]);
 	}
 	ctx->frame = &body;
-	page5_warnings(ctx, snapshot);
-	page5_model(ctx, snapshot, &model);
-	page5_window(ctx, parent, &body);
+	population_warnings(ctx, snapshot);
+	population_model(ctx, snapshot, &model);
+	population_window(ctx, parent, &body);
 }
 
 void
@@ -312,7 +304,7 @@ render_live_population_page(struct ui_render_context *ctx, const struct analysis
 	uint64_t start_tick = snapshot->start_ns / 1000000000ULL;
 	uint64_t age = tick >= start_tick ? tick - start_tick : 0;
 	double elapsed = (double)(snapshot->asof_ns - snapshot->start_ns) / 1000000000.0;
-	page5_warnings(ctx, snapshot);
+	population_warnings(ctx, snapshot);
 	ctx->frame = &body;
 	if (ctx->ui->population_bucket_view) {
 		uint64_t eligible = 0, requests = 0;
@@ -320,7 +312,7 @@ render_live_population_page(struct ui_render_context *ctx, const struct analysis
 			eligible += snapshot->request_buckets[i];
 			requests += snapshot->bucket_requests[i];
 		}
-		page5_buckets(ctx, snapshot, eligible, requests, age);
+		population_buckets(ctx, snapshot, eligible, requests, age);
 	} else {
 		uint64_t full_start = snapshot->start_ns / 1000000000ULL +
 		    (snapshot->start_ns % 1000000000ULL != 0);
@@ -350,7 +342,7 @@ render_live_population_page(struct ui_render_context *ctx, const struct analysis
 				    100.0 * (double)snapshot->source_concentration[k] / (double)snapshot->requests, 1);
 			else strlcpy(shares[k], "N/A", sizeof(shares[k]));
 		}
-		page5_primary(ctx, snapshot, activity, shares);
+		population_primary(ctx, snapshot, activity, shares);
 		if (ctx->ui->population_detail_visible) {
 			live_text(ctx, ""); live_text(ctx, "RAW RATE WINDOWS (completed seconds; unchanged eligibility)");
 			for (int lane = 0; lane < 2; lane++) {
@@ -360,23 +352,23 @@ render_live_population_page(struct ui_render_context *ctx, const struct analysis
 					if (coverage < obs_windows[i]) strlcpy(rates[i], "N/A(young)", sizeof(rates[i]));
 					else ui_format_rate(rates[i], sizeof(rates[i]), (double)rate->counts[i] / obs_windows[i], 1);
 					snprintf(label, sizeof(label), "%s counts %um", lane ? "Data" : "Mode3", obs_windows[i] / 60);
-					ui_format_count(count, sizeof(count), rate->counts[i]); page1_pair(ctx, label, count, "Rate", rates[i]);
+					ui_format_count(count, sizeof(count), rate->counts[i]); ui_pair(ctx, label, count, "Rate", rates[i]);
 				}
 				ui_format_rate(count, sizeof(count), elapsed > 0.0 ? (double)rate->total / elapsed : 0.0, elapsed > 0.0);
-				page1_pair(ctx, lane ? "Data session rate" : "Mode3 session rate", count, NULL, NULL);
+				ui_pair(ctx, lane ? "Data session rate" : "Mode3 session rate", count, NULL, NULL);
 				if (rate->peak_minute) {
-					page5_count_pair(ctx, lane ? "Data peak1m" : "Mode3 peak1m", rate->peak_minute, NULL, 0);
+					ui_count_pair(ctx, lane ? "Data peak1m" : "Mode3 peak1m", rate->peak_minute, NULL, 0);
 					ui_format_rate(count, sizeof(count), (double)rate->peak_minute / 60.0, 1);
 					ui_format_duration(seconds, sizeof(seconds),
 					    (double)rate->peak_tick - (double)snapshot->start_ns / 1000000000.0, UI_TIME_S, 1);
-					page1_pair(ctx, "Peak rate", count, "end+", seconds);
+					ui_pair(ctx, "Peak rate", count, "end+", seconds);
 					if (rate->peak_tick < full_start + 60) live_text(ctx, "[partial-start] peak includes the partial starting minute.");
 				} else live_text(ctx, lane ? "Data peak1m=0; time=N/A" : "Mode3 peak1m=0; time=N/A");
 			}
-			page5_methods(ctx);
+			population_methods(ctx);
 		}
 	}
-	page5_window(ctx, parent, &body);
+	population_window(ctx, parent, &body);
 }
 
 int

@@ -10,7 +10,7 @@ cmp_row_desc(const void *a, const void *b)
 }
 
 void
-page1_country_cells(struct ui_render_context *ctx, const struct row *row, uint64_t total, int sources_complete, char cells[5][128])
+traffic_country_cells(struct ui_render_context *ctx, const struct row *row, uint64_t total, int sources_complete, char cells[5][128])
 {
 	(void)ctx;
 	ui_format_sanitize(cells[0], 128, row->country);
@@ -22,7 +22,7 @@ page1_country_cells(struct ui_render_context *ctx, const struct row *row, uint64
 }
 
 void
-page1_source_cells(struct ui_render_context *ctx, const struct live_source *source, uint64_t total, char cells[6][128])
+traffic_source_cells(struct ui_render_context *ctx, const struct live_source *source, uint64_t total, char cells[6][128])
 {
 	(void)ctx;
 	ui_format_sanitize(cells[0], 128, source->text);
@@ -37,7 +37,7 @@ page1_source_cells(struct ui_render_context *ctx, const struct live_source *sour
 }
 
 static uint64_t
-page1_rate_coverage(struct ui_render_context *ctx, const struct analysis_result *snapshot)
+traffic_rate_coverage(struct ui_render_context *ctx, const struct analysis_result *snapshot)
 {
 	(void)ctx;
 	if (snapshot == NULL || snapshot->start_ns == 0) return 0;
@@ -48,7 +48,7 @@ page1_rate_coverage(struct ui_render_context *ctx, const struct analysis_result 
 }
 
 static void
-page1_original(struct ui_render_context *ctx, const char *label, const char *original)
+traffic_original(struct ui_render_context *ctx, const char *label, const char *original)
 {
 	(void)ctx;
 	char escaped[ASN_ORG_LEN * 4 + 1], line[512];
@@ -84,17 +84,17 @@ render_page1_detail(struct ui_render_context *ctx, const struct analysis_result 
 	if (!sources_complete) live_text(ctx, "N/A: source tracking incomplete; source counts are a retained subset.");
 	if (ctx->ui->traffic_detail_view == 1) {
 		for (int i = 0; i < 10; i++) {
-			ui_format_count(number, sizeof(number), diagnostics[i]); page1_pair(ctx, labels[i], number, NULL, NULL);
+			ui_format_count(number, sizeof(number), diagnostics[i]); ui_pair(ctx, labels[i], number, NULL, NULL);
 		}
 		if (snapshot != NULL && snapshot->start_ns != 0) {
 			ui_format_count(number, sizeof(number), snapshot->country_count);
-			page1_pair(ctx, "Snapshot countries", number, NULL, NULL);
+			ui_pair(ctx, "Snapshot countries", number, NULL, NULL);
 			ui_format_percent(cells[0], 128, total ? 100.0 * (double)snapshot->country_top2 / (double)total : 0.0, total != 0);
 			ui_format_percent(cells[1], 128, total ? 100.0 * (double)snapshot->country_top5 / (double)total : 0.0, total != 0);
-			page1_pair(ctx, "Country top2 data", cells[0], "top5 data", cells[1]);
+			ui_pair(ctx, "Country top2 data", cells[0], "top5 data", cells[1]);
 		}
 		ui_format_count(number, sizeof(number), (uint64_t)nsources);
-		page1_pair(ctx, "Snapshot source rows", number, NULL, NULL);
+		ui_pair(ctx, "Snapshot source rows", number, NULL, NULL);
 		live_text(ctx, "GeoIP unknown is a lookup/accounting diagnostic, not source cardinality.");
 		live_text(ctx, "d: source detail, then country detail; [/] selects records");
 	} else if (ctx->ui->traffic_detail_view == 2) {
@@ -104,12 +104,12 @@ render_page1_detail(struct ui_render_context *ctx, const struct analysis_result 
 		ui_format_count(index, sizeof(index), ctx->ui->traffic_detail_offset + 1);
 		ui_format_count(count, sizeof(count), (uint64_t)nsources);
 		live_frame_printf(ctx, "Source row %s of %s; [/] select; d country detail\n", index, count);
-		page1_source_cells(ctx, source, total, cells);
-		page1_original(ctx, "Address", source->text);
-		page1_pair(ctx, "ASN", cells[2], "Country", cells[5]);
-		page1_pair(ctx, "DataPkts", cells[3], "Share", cells[4]);
+		traffic_source_cells(ctx, source, total, cells);
+		traffic_original(ctx, "Address", source->text);
+		ui_pair(ctx, "ASN", cells[2], "Country", cells[5]);
+		ui_pair(ctx, "DataPkts", cells[3], "Share", cells[4]);
 		live_text(ctx, "Share denominator: all accounted data; ASN 0 means unknown.");
-		if (source->asn_org[0] != '\0') page1_original(ctx, "Organization", source->asn_org);
+		if (source->asn_org[0] != '\0') traffic_original(ctx, "Organization", source->asn_org);
 		else live_text(ctx, "Organization unavailable: empty stored text.");
 	} else {
 		if (nrows == 0) { live_text(ctx, "No accounted country rows."); goto detail_done; }
@@ -118,16 +118,16 @@ render_page1_detail(struct ui_render_context *ctx, const struct analysis_result 
 		ui_format_count(index, sizeof(index), ctx->ui->traffic_detail_offset + 1);
 		ui_format_count(count, sizeof(count), (uint64_t)nrows);
 		live_frame_printf(ctx, "Country row %s of %s; [/] select; d overview\n", index, count);
-		page1_country_cells(ctx, country, total, sources_complete, cells);
-		page1_pair(ctx, "Country", ui_country_name(country->country), "Code", cells[0]);
+		traffic_country_cells(ctx, country, total, sources_complete, cells);
+		ui_pair(ctx, "Country", ui_country_name(country->country), "Code", cells[0]);
 		static const char *const fields[] = {"DataPkts", "Sources", "M3/src", "Share"};
-		for (int i = 1; i < 5; i++) page1_pair(ctx, fields[i - 1], cells[i], NULL, NULL);
+		for (int i = 1; i < 5; i++) ui_pair(ctx, fields[i - 1], cells[i], NULL, NULL);
 		ui_format_count(number, sizeof(number), country->requests_mode3);
-		page1_pair(ctx, "Retained mode3", number, NULL, NULL);
+		ui_pair(ctx, "Retained mode3", number, NULL, NULL);
 		live_text(ctx, "M3/src = retained mode3 / sources; Share = all accounted data.");
 	}
 detail_done:
-	page1_window_at(ctx, parent, &body, &ctx->ui->traffic_detail_scroll, "; {/} scroll");
+	ui_window_at(ctx, parent, &body, &ctx->ui->traffic_detail_scroll, "; {/} scroll");
 }
 
 void
@@ -147,7 +147,7 @@ render_page1_primary(struct ui_render_context *ctx, const struct analysis_result
 	int cw[] = {4, 8, 8, 7, 6, 6}, sw[] = {16, 8, 7, 8, 6, 2};
 	int source_columns_omitted = 0, country_columns_omitted = 0, numeric, space;
 	int country_shown, source_shown, rows_left, org_width;
-	uint64_t coverage = page1_rate_coverage(ctx, snapshot);
+	uint64_t coverage = traffic_rate_coverage(ctx, snapshot);
 	int sources_complete = source_tracking_complete(diagnostics[4], diagnostics[9]);
 	const struct obs_rate_view *rate = snapshot != NULL ? &snapshot->rates[0] : NULL;
 	if (ctx->ui->traffic_detail_view != 0) { render_page1_detail(ctx, snapshot, rows, nrows, sources, nsources, total, diagnostics); return; }
@@ -173,46 +173,46 @@ render_page1_primary(struct ui_render_context *ctx, const struct analysis_result
 	ui_format_count(data, sizeof(data), total);
 	ui_format_rate(sample, sizeof(sample), data_sample, 1);
 	ui_format_rate(data_avg, sizeof(data_avg), elapsed > 0.0 ? (double)total / elapsed : 0.0, elapsed > 0.0);
-	page1_pair(ctx, "REQUESTS (UDP123)", request, "SOURCES (retained)", retained);
-	page1_pair(ctx, "RATE (last 1s)", current, "RATE (session avg)", average);
-	page1_pair(ctx, "DATA packets", data, "DATA rate (last 1s)", sample);
-	page1_pair(ctx, "DATA rate (session avg)", data_avg, NULL, NULL);
+	ui_pair(ctx, "REQUESTS (UDP123)", request, "SOURCES (retained)", retained);
+	ui_pair(ctx, "RATE (last 1s)", current, "RATE (session avg)", average);
+	ui_pair(ctx, "DATA packets", data, "DATA rate (last 1s)", sample);
+	ui_pair(ctx, "DATA rate (session avg)", data_avg, NULL, NULL);
 	live_text(ctx, "Requests = recognized UDP123 requests; sources = retained source records.");
 	live_text(ctx, "Data = accounted packets; rates are packets per second; M3/src = retained mode3 / sources.");
 	if (snapshot == NULL) live_text(ctx, "Source rows N/A: awaiting immutable snapshot; request rates N/A.");
 	else if ((uint64_t)nsources < diagnostics[3]) {
 		ui_format_count(count, sizeof(count), (uint64_t)nsources);
-		page1_pair(ctx, nsources == UI_SOURCE_CACHE_MAX ? "Partial source cache" : "Partial source snapshot", count, "retained", retained);
+		ui_pair(ctx, nsources == UI_SOURCE_CACHE_MAX ? "Partial source cache" : "Partial source snapshot", count, "retained", retained);
 	}
 	if (diagnostics[4] != 0) live_text(ctx, "Source allocation loss recorded; d diagnostics for exact failure counts.");
 	if (!sources_complete) live_text(ctx, "N/A: source tracking incomplete; M3/src unavailable; data totals remain accounted.");
 	for (int i = 0; i < nrows; i++) {
-		page1_country_cells(ctx, &rows[i], total, sources_complete, cells + 1);
+		traffic_country_cells(ctx, &rows[i], total, sources_complete, cells + 1);
 		for (int c = 1; c < 6; c++) if ((int)strlen(cells[c]) > cw[c]) cw[c] = (int)strlen(cells[c]);
 	}
 	for (int i = 0; i < nsources; i++) {
-		page1_source_cells(ctx, &sources[i], total, cells);
+		traffic_source_cells(ctx, &sources[i], total, cells);
 		for (int c = 0; c < 6; c++) if (c != 1 && (int)strlen(cells[c]) > sw[c]) sw[c] = (int)strlen(cells[c]);
 	}
 	static const int country_drop[] = {4, 5, 3, 2}, source_drop[] = {5, 4, 1, 2};
-	for (size_t i = 0; i < sizeof(country_drop) / sizeof(country_drop[0]) && page1_columns_width(ctx, cw, 6) > left; i++) {
+	for (size_t i = 0; i < sizeof(country_drop) / sizeof(country_drop[0]) && ui_columns_width(ctx, cw, 6) > left; i++) {
 		cw[country_drop[i]] = 0; country_columns_omitted = 1;
 	}
-	numeric = page1_columns_width(ctx, cw, 6) - cw[1];
+	numeric = ui_columns_width(ctx, cw, 6) - cw[1];
 	cw[1] = left > numeric ? left - numeric : 1;
-	for (size_t i = 0; i < sizeof(source_drop) / sizeof(source_drop[0]) && page1_columns_width(ctx, sw, 6) > right; i++) {
+	for (size_t i = 0; i < sizeof(source_drop) / sizeof(source_drop[0]) && ui_columns_width(ctx, sw, 6) > right; i++) {
 		sw[source_drop[i]] = 0; source_columns_omitted = 1;
 	}
-	if (page1_columns_width(ctx, sw, 6) > right) sw[0] -= page1_columns_width(ctx, sw, 6) - right;
+	if (ui_columns_width(ctx, sw, 6) > right) sw[0] -= ui_columns_width(ctx, sw, 6) - right;
 	if (sw[0] < 1) sw[0] = 1;
-	space = right - page1_columns_width(ctx, sw, 6);
+	space = right - ui_columns_width(ctx, sw, 6);
 	if (sw[1] != 0 && space > 0) { org_width = sw[1] + space; sw[1] = org_width > 32 ? 32 : org_width; }
 	if (source_columns_omitted || country_columns_omitted)
 		live_text(ctx, "Lower-priority columns omitted for width; d shows complete row details.");
-	rows_left = height - 2 - page1_rows(ctx, ctx->frame) - (wide ? 3 : 6);
+	rows_left = height - 2 - ui_rows(ctx, ctx->frame) - (wide ? 3 : 6);
 	if (!wide) rows_left -= (nrows == 0) + (nsources == 0);
 	if (rows_left < 0) rows_left = 0;
-	ctx->frame->focus_row = (size_t)page1_rows(ctx, ctx->frame) + 2;
+	ctx->frame->focus_row = (size_t)ui_rows(ctx, ctx->frame) + 2;
 	ctx->frame->focus_row_set = ctx->ui->traffic_row_count != 0;
 	if (wide) {
 		country_shown = nrows > (int)ctx->ui->traffic_row_offset ? nrows - (int)ctx->ui->traffic_row_offset : 0;
@@ -229,8 +229,8 @@ render_page1_primary(struct ui_render_context *ctx, const struct analysis_result
 		if (wide) live_frame_printf(ctx, "%-*s | %s\n", left, "Country ranking", "Top source addresses");
 		else live_text(ctx, panel == 0 ? "Country ranking" : "Top source addresses");
 		const char *ch[] = {country_headers[0], cw[1] >= 7 ? country_headers[1] : "CC", country_headers[2], country_headers[3], country_headers[4], country_headers[5]};
-		page1_table_row(ctx, left_line, sizeof(left_line), ch, cw, 6, 60);
-		page1_table_row(ctx, right_line, sizeof(right_line), source_headers, sw, 6, 28);
+		ui_table_row(ctx, left_line, sizeof(left_line), ch, cw, 6, 60);
+		ui_table_row(ctx, right_line, sizeof(right_line), source_headers, sw, 6, 28);
 		if (wide) live_frame_printf(ctx, "%-*s | %s\n", left, left_line, right_line);
 		else live_text(ctx, panel == 0 ? left_line : right_line);
 		int limit = wide ? (country_shown > source_shown ? country_shown : source_shown) : panel == 0 ? country_shown : source_shown;
@@ -243,15 +243,15 @@ render_page1_primary(struct ui_render_context *ctx, const struct analysis_result
 			left_line[0] = right_line[0] = '\0';
 			if (i < country_shown) {
 				ui_format_count(rank, sizeof(rank), (uint64_t)ctx->ui->traffic_row_offset + (uint64_t)i + 1);
-				page1_country_cells(ctx, &rows[ctx->ui->traffic_row_offset + (size_t)i], total, sources_complete, cells + 1);
+				traffic_country_cells(ctx, &rows[ctx->ui->traffic_row_offset + (size_t)i], total, sources_complete, cells + 1);
 				const char *name = ui_country_name(cells[1]);
 				const char *values[] = {rank, strlen(name) <= (size_t)cw[1] ? name : cells[1], cells[2], cells[3], cells[4], cells[5]};
-				page1_table_row(ctx, left_line, sizeof(left_line), values, cw, 6, 60);
+				ui_table_row(ctx, left_line, sizeof(left_line), values, cw, 6, 60);
 			}
 			if (i < source_shown) {
-				page1_source_cells(ctx, &sources[ctx->ui->traffic_row_offset + (size_t)i], total, cells);
+				traffic_source_cells(ctx, &sources[ctx->ui->traffic_row_offset + (size_t)i], total, cells);
 				const char *values[] = {cells[0], cells[1], cells[2], cells[3], cells[4], cells[5]};
-				page1_table_row(ctx, right_line, sizeof(right_line), values, sw, 6, 28);
+				ui_table_row(ctx, right_line, sizeof(right_line), values, sw, 6, 28);
 			}
 			if (wide) live_frame_printf(ctx, "%-*s | %s\n", left, left_line, right_line);
 			else live_text(ctx, panel == 0 ? left_line : right_line);
@@ -260,7 +260,7 @@ render_page1_primary(struct ui_render_context *ctx, const struct analysis_result
 	}
 	ui_format_count(count, sizeof(count), (uint64_t)(nrows - country_shown));
 	ui_format_count(other, sizeof(other), (uint64_t)(nsources - source_shown));
-	page1_pair(ctx, "Countries omitted", count, "Source rows omitted", other);
+	ui_pair(ctx, "Countries omitted", count, "Source rows omitted", other);
 }
 
 void
@@ -288,17 +288,17 @@ render_country_alternate(struct ui_render_context *ctx, const struct analysis_re
 	if (count == 0) live_text(ctx, "No attributed country rows.");
 	if (ctx->ui->country_view == 2) {
 		live_text(ctx, "Invalid% = invalid / recognized UDP123; unsafe pre-IP rejects excluded");
-		page1_validation(ctx, "UNATTR", &snapshot->phase4.unattributable[ATTR_COUNTRY]);
+		ui_validation_rows(ctx, "UNATTR", &snapshot->phase4.unattributable[ATTR_COUNTRY]);
 	} else live_text(ctx, "DataPkts=accounted; distinct sources=first-country owner, overlap");
 	int shown = 0;
 	for (; shown < count; shown++) {
 		const struct obs_country *country = &snapshot->country_stats[groups[shown].sources];
 		char label[128];
 		snprintf(label, sizeof(label), "%s [%s]", ui_country_name(groups[shown].country), groups[shown].country);
-		if (ctx->ui->country_view == 1) page1_versions(ctx, label, &country->versions, analysis_sources_complete(snapshot));
-		else page1_validation(ctx, label, &country->validation);
+		if (ctx->ui->country_view == 1) ui_version_rows(ctx, label, &country->versions, analysis_sources_complete(snapshot));
+		else ui_validation_rows(ctx, label, &country->validation);
 	}
-	page1_window(ctx, parent, &body);
+	ui_window(ctx, parent, &body);
 }
 
 void
@@ -324,29 +324,29 @@ render_live_rates_page(struct ui_render_context *ctx, const struct analysis_resu
 	if (coverage >= 1) {
 		ui_format_count(number, sizeof(number), rate->current_count);
 		snprintf(value, sizeof(value), "%s/s", number);
-		page1_pair(ctx, "Current (completed 1s)", value, NULL, NULL);
+		ui_pair(ctx, "Current (completed 1s)", value, NULL, NULL);
 	} else live_text(ctx, "Current N/A (young session)");
 	for (int i = 0; i < 3; i++) {
 		ui_format_count(number, sizeof(number), obs_windows[i] / 60);
 		snprintf(label, sizeof(label), "%sm average", number);
 		if (coverage >= obs_windows[i]) {
 			ui_format_rate(value, sizeof(value), (double)rate->counts[i] / obs_windows[i], 1);
-			page1_pair(ctx, label, value, NULL, NULL);
-		} else page1_pair(ctx, label, "N/A (young session)", NULL, NULL);
+			ui_pair(ctx, label, value, NULL, NULL);
+		} else ui_pair(ctx, label, "N/A (young session)", NULL, NULL);
 	}
 	if (elapsed > 0.0) {
 		ui_format_rate(value, sizeof(value), (double)rate->total / elapsed, 1);
-		page1_pair(ctx, "Session average", value, NULL, NULL);
+		ui_pair(ctx, "Session average", value, NULL, NULL);
 	} else live_text(ctx, "Session average N/A (young session)");
 	if (coverage >= 60 && rate->peak_tick * 1000000000ULL >= snapshot->start_ns + 60000000000ULL) {
 		ui_format_rate(value, sizeof(value), (double)rate->peak_minute / 60.0, 1);
 		ui_format_duration(when, sizeof(when),
 		    (double)rate->peak_tick - (double)snapshot->start_ns / 1000000000.0, UI_TIME_S, 1);
-		page1_pair(ctx, "Peak 1m", value, "at +", when);
+		ui_pair(ctx, "Peak 1m", value, "at +", when);
 	} else live_text(ctx, "Peak 1m N/A (no full minute)");
 	live_text(ctx, "");
 	ui_format_count(number, sizeof(number), snapshot->source_total);
-	page1_pair(ctx, "Session retained sources", number, NULL, NULL);
+	ui_pair(ctx, "Session retained sources", number, NULL, NULL);
 	if (!analysis_sources_complete(snapshot))
 		live_text(ctx, "N/A: source tracking incomplete; activity describes only retained sources.");
 	static const char *const headers[] = {"Window", "Active", "New", "Returning"};
@@ -364,12 +364,12 @@ render_live_rates_page(struct ui_render_context *ctx, const struct analysis_resu
 		ui_format_count(activity[i][2], sizeof(activity[i][2]), fresh);
 		ui_format_count(activity[i][3], sizeof(activity[i][3]), active >= fresh ? active - fresh : 0);
 	}
-	page5_table(ctx, headers, activity, OBS_WINDOWS, 4, 14);
+	ui_table(ctx, headers, activity, OBS_WINDOWS, 4, 14);
 	if (elapsed >= 60) {
 		ui_format_count(number, sizeof(number), snapshot->new_windows[0]);
-		page1_pair(ctx, "New sources/minute (trailing 1m)", number, NULL, NULL);
+		ui_pair(ctx, "New sources/minute (trailing 1m)", number, NULL, NULL);
 	} else live_text(ctx, "New sources/minute: N/A (young session)");
-	page1_window(ctx, parent, &body);
+	ui_window(ctx, parent, &body);
 }
 
 int

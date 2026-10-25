@@ -245,7 +245,7 @@ test_capacity_quality(int limited)
 		terminal_width = 120; terminal_height = 60; output_mode = OUTPUT_PLAIN;
 		struct row country = {.sources = r->source_total, .requests_mode3 = 5};
 		char cells[6][128];
-		page1_country_cells(&test_render, &country, 5, analysis_sources_complete(r), cells);
+		traffic_country_cells(&test_render, &country, 5, analysis_sources_complete(r), cells);
 		assert((strcmp(cells[3], "N/A") == 0) == limited);
 		for (int page = 1; page <= 5; page++) {
 			struct live_frame frame = {0};

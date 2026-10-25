@@ -189,7 +189,7 @@ validation_total(struct ui_render_context *ctx, const struct validation_stats *s
 }
 
 int
-page1_rows(struct ui_render_context *ctx, const struct live_frame *frame)
+ui_rows(struct ui_render_context *ctx, const struct live_frame *frame)
 {
 	(void)ctx;
 	int rows = 0;
@@ -199,7 +199,7 @@ page1_rows(struct ui_render_context *ctx, const struct live_frame *frame)
 }
 
 void
-page1_pair(struct ui_render_context *ctx, const char *a, const char *value_a, const char *b, const char *value_b)
+ui_pair(struct ui_render_context *ctx, const char *a, const char *value_a, const char *b, const char *value_b)
 {
 	(void)ctx;
 	int width = ctx->view->environment.width > 0 ? ctx->view->environment.width : 80;
@@ -216,7 +216,7 @@ page1_pair(struct ui_render_context *ctx, const char *a, const char *value_a, co
 }
 
 void
-page1_table_row(struct ui_render_context *ctx, char *line, size_t size, const char *const cells[],
+ui_table_row(struct ui_render_context *ctx, char *line, size_t size, const char *const cells[],
     const int widths[], int columns, unsigned int numeric)
 {
 	(void)ctx;
@@ -234,7 +234,7 @@ page1_table_row(struct ui_render_context *ctx, char *line, size_t size, const ch
 }
 
 int
-page1_columns_width(struct ui_render_context *ctx, const int widths[], int count)
+ui_columns_width(struct ui_render_context *ctx, const int widths[], int count)
 {
 	(void)ctx;
 	int total = -1;
@@ -243,13 +243,13 @@ page1_columns_width(struct ui_render_context *ctx, const int widths[], int count
 }
 
 void
-page1_window_at(struct ui_render_context *ctx, struct live_frame *parent, struct live_frame *body, size_t *position,
+ui_window_at(struct ui_render_context *ctx, struct live_frame *parent, struct live_frame *body, size_t *position,
     const char *keys)
 {
 	(void)ctx;
 	int height = ctx->view->environment.height > 0 ? ctx->view->environment.height : 24;
-	int limit = height - 3 - page1_rows(ctx, parent);
-	int count = page1_rows(ctx, body), shown = 0;
+	int limit = height - 3 - ui_rows(ctx, parent);
+	int count = ui_rows(ctx, body), shown = 0;
 	size_t offset = *position;
 	char *line = body->data, *end, first[32], last[32], all[32];
 	ctx->frame = parent;
@@ -276,14 +276,14 @@ page1_window_at(struct ui_render_context *ctx, struct live_frame *parent, struct
 }
 
 void
-page1_window(struct ui_render_context *ctx, struct live_frame *parent, struct live_frame *body)
+ui_window(struct ui_render_context *ctx, struct live_frame *parent, struct live_frame *body)
 {
 	(void)ctx;
-	page1_window_at(ctx, parent, body, &ctx->ui->traffic_detail_offset, "; [/] scroll");
+	ui_window_at(ctx, parent, body, &ctx->ui->traffic_detail_offset, "; [/] scroll");
 }
 
 void
-page1_validation(struct ui_render_context *ctx, const char *label, const struct validation_stats *stats)
+ui_validation_rows(struct ui_render_context *ctx, const char *label, const struct validation_stats *stats)
 {
 	(void)ctx;
 	uint64_t total = validation_total(ctx, stats);
@@ -300,17 +300,17 @@ page1_validation(struct ui_render_context *ctx, const char *label, const struct 
 		widths[i] = (int)(strlen(headers[i]) > strlen(values[i]) ? strlen(headers[i]) : strlen(values[i]));
 	}
 	live_frame_printf(ctx, "%s\n", label);
-	if (page1_columns_width(ctx, widths, 7) <= ctx->view->environment.width) {
-		page1_table_row(ctx, line, sizeof(line), headers, widths, 7, 127); live_text(ctx, line);
-		page1_table_row(ctx, line, sizeof(line), values, widths, 7, 127); live_text(ctx, line);
+	if (ui_columns_width(ctx, widths, 7) <= ctx->view->environment.width) {
+		ui_table_row(ctx, line, sizeof(line), headers, widths, 7, 127); live_text(ctx, line);
+		ui_table_row(ctx, line, sizeof(line), values, widths, 7, 127); live_text(ctx, line);
 	} else {
-		for (int i = 0; i < 6; i += 2) page1_pair(ctx, headers[i], values[i], headers[i + 1], values[i + 1]);
-		strlcpy(pct, values[6], sizeof(pct)); page1_pair(ctx, "Invalid%", pct, NULL, NULL);
+		for (int i = 0; i < 6; i += 2) ui_pair(ctx, headers[i], values[i], headers[i + 1], values[i + 1]);
+		strlcpy(pct, values[6], sizeof(pct)); ui_pair(ctx, "Invalid%", pct, NULL, NULL);
 	}
 }
 
 void
-page1_versions(struct ui_render_context *ctx, const char *label, const struct version_stats *stats, int ratio_available)
+ui_version_rows(struct ui_render_context *ctx, const char *label, const struct version_stats *stats, int ratio_available)
 {
 	(void)ctx;
 	static const char *const headers[] = {"V", "DataPkts", "DistSrc", "Pkt/src"};
@@ -325,24 +325,24 @@ page1_versions(struct ui_render_context *ctx, const char *label, const struct ve
 		for (int c = 1; c < 4; c++) if ((int)strlen(cells[v - 1][c]) > widths[c]) widths[c] = (int)strlen(cells[v - 1][c]);
 	}
 	live_frame_printf(ctx, "%s\n", label);
-	if (page1_columns_width(ctx, widths, 4) <= ctx->view->environment.width) {
-		page1_table_row(ctx, line, sizeof(line), headers, widths, 4, 14); live_text(ctx, line);
+	if (ui_columns_width(ctx, widths, 4) <= ctx->view->environment.width) {
+		ui_table_row(ctx, line, sizeof(line), headers, widths, 4, 14); live_text(ctx, line);
 		for (int v = 1; v < NTP_VERSION_MAX; v++) {
 			const char *values[] = {cells[v - 1][0], cells[v - 1][1], cells[v - 1][2], cells[v - 1][3]};
-			page1_table_row(ctx, line, sizeof(line), values, widths, 4, 14); live_text(ctx, line);
+			ui_table_row(ctx, line, sizeof(line), values, widths, 4, 14); live_text(ctx, line);
 		}
 	} else {
 		/* Keep complete fields, including UINT64_MAX, rather than clip a row. */
 		for (int v = 1; v < NTP_VERSION_MAX; v++) {
 			live_text(ctx, cells[v - 1][0]);
-			page1_pair(ctx, headers[1], cells[v - 1][1], headers[2], cells[v - 1][2]);
-			page1_pair(ctx, headers[3], cells[v - 1][3], NULL, NULL);
+			ui_pair(ctx, headers[1], cells[v - 1][1], headers[2], cells[v - 1][2]);
+			ui_pair(ctx, headers[3], cells[v - 1][3], NULL, NULL);
 		}
 	}
 }
 
 void
-page5_table(struct ui_render_context *ctx, const char *const headers[], char cells[][8][64], int rows, int columns, unsigned int numeric)
+ui_table(struct ui_render_context *ctx, const char *const headers[], char cells[][8][64], int rows, int columns, unsigned int numeric)
 {
 	(void)ctx;
 	int widths[8] = {0};
@@ -351,17 +351,17 @@ page5_table(struct ui_render_context *ctx, const char *const headers[], char cel
 		widths[c] = (int)strlen(headers[c]);
 		for (int r = 0; r < rows; r++) if ((int)strlen(cells[r][c]) > widths[c]) widths[c] = (int)strlen(cells[r][c]);
 	}
-	if (page1_columns_width(ctx, widths, columns) <= ctx->view->environment.width) {
-		page1_table_row(ctx, line, sizeof(line), headers, widths, columns, numeric); live_text(ctx, line);
+	if (ui_columns_width(ctx, widths, columns) <= ctx->view->environment.width) {
+		ui_table_row(ctx, line, sizeof(line), headers, widths, columns, numeric); live_text(ctx, line);
 		for (int r = 0; r < rows; r++) {
 			const char *values[8]; for (int c = 0; c < columns; c++) values[c] = cells[r][c];
-			page1_table_row(ctx, line, sizeof(line), values, widths, columns, numeric); live_text(ctx, line);
+			ui_table_row(ctx, line, sizeof(line), values, widths, columns, numeric); live_text(ctx, line);
 		}
 	} else {
 		for (int r = 0; r < rows; r++) {
 			live_text(ctx, cells[r][0]);
 			for (int c = 1; c < columns; c += 2)
-				page1_pair(ctx, headers[c], cells[r][c], c + 1 < columns ? headers[c + 1] : NULL,
+				ui_pair(ctx, headers[c], cells[r][c], c + 1 < columns ? headers[c + 1] : NULL,
 				    c + 1 < columns ? cells[r][c + 1] : NULL);
 		}
 	}
@@ -377,4 +377,14 @@ ui_search_status(struct ui_render_context *ctx, const char *summary)
 		live_frame_printf(ctx, "Search: %s_   (type a word; Enter keeps it, Esc clears)\n", text);
 	else if (text[0] != '\0')
 		live_frame_printf(ctx, "Filter \"%s\": %s   (/ change, Esc clear)\n", text, summary);
+}
+
+/* A label/value pair of counts, optionally followed by a second pair. */
+void
+ui_count_pair(struct ui_render_context *ctx, const char *label, uint64_t value, const char *other, uint64_t second)
+{
+	char a[32], b[32];
+	ui_format_count(a, sizeof(a), value);
+	ui_format_count(b, sizeof(b), second);
+	ui_pair(ctx, label, a, other, b);
 }

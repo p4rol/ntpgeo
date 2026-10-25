@@ -7,7 +7,7 @@
 #include "../ui_render.h"
 #include "../capture_schedule.h"
 
-#define VERSION "1.8.0"
+#define VERSION "1.9.0"
 enum output_mode { OUTPUT_AUTO, OUTPUT_FULL, OUTPUT_COMPACT, OUTPUT_PLAIN };
 static enum output_mode output_mode;
 static int live_stdout_tty;
@@ -60,7 +60,7 @@ test_networks_alternate(struct ui_render_context *ctx, const struct analysis_res
 	view.networks = (struct ui_networks_view){.rows = ctx->ui->sort_cache,
 	    .count = (int)ctx->ui->sort_cache_count};
 	struct ui_render_context child = {ctx->frame, ctx->ui, &view};
-	page2_alternate(&child, snapshot);
+	networks_alternate(&child, snapshot);
 	ctx->frame = child.frame;
 }
 

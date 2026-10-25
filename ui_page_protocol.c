@@ -20,7 +20,7 @@ ui_protocol_stratum_label(int stratum)
 
 
 static void
-page3_measure(struct ui_render_context *ctx, struct page3_table *table)
+protocol_measure(struct ui_render_context *ctx, struct protocol_table *table)
 {
 	(void)ctx;
 	for (int c = 0; c < table->columns; c++) {
@@ -32,8 +32,8 @@ page3_measure(struct ui_render_context *ctx, struct page3_table *table)
 }
 
 void
-page3_tables(struct ui_render_context *ctx, const struct phase4_stats *stats, const uint64_t data[NTP_VERSION_MAX],
-    uint64_t mode_total, uint64_t strata_total, struct page3_table tables[3])
+protocol_tables(struct ui_render_context *ctx, const struct phase4_stats *stats, const uint64_t data[NTP_VERSION_MAX],
+    uint64_t mode_total, uint64_t strata_total, struct protocol_table tables[3])
 {
 	(void)ctx;
 	static const int mode_order[] = {3, 4, 1, 2, 5, 6, 7, 0};
@@ -73,11 +73,11 @@ page3_tables(struct ui_render_context *ctx, const struct phase4_stats *stats, co
 			    denominator ? 100.0 * (double)value / (double)denominator : 0.0, denominator != 0);
 		}
 	}
-	for (int i = 0; i < 3; i++) page3_measure(ctx, &tables[i]);
+	for (int i = 0; i < 3; i++) protocol_measure(ctx, &tables[i]);
 }
 
 static void
-page3_table_render(struct ui_render_context *ctx, const struct page3_table *table, int width, int full)
+protocol_table_render(struct ui_render_context *ctx, const struct protocol_table *table, int width, int full)
 {
 	(void)ctx;
 	static const int version_drop[] = {5, 4, 3, 6};
@@ -86,10 +86,10 @@ page3_table_render(struct ui_render_context *ctx, const struct page3_table *tabl
 	memcpy(widths, table->widths, sizeof(widths));
 	if (!full) {
 		if (table->columns == 7) {
-			for (size_t i = 0; i < sizeof(version_drop) / sizeof(version_drop[0]) && page1_columns_width(ctx, widths, 7) > width; i++) {
+			for (size_t i = 0; i < sizeof(version_drop) / sizeof(version_drop[0]) && ui_columns_width(ctx, widths, 7) > width; i++) {
 				widths[version_drop[i]] = 0; omitted = 1;
 			}
-		} else if (page1_columns_width(ctx, widths, 3) > width) { widths[2] = 0; omitted = 1; }
+		} else if (ui_columns_width(ctx, widths, 3) > width) { widths[2] = 0; omitted = 1; }
 	}
 	ui_format_layout(text, sizeof(text), table->title, (size_t)width, 0, 0); live_frame_printf(ctx, "%s\n", text);
 	ui_format_layout(text, sizeof(text), table->legend, (size_t)width, 0, 0); live_frame_printf(ctx, "%s\n", text);
@@ -97,13 +97,13 @@ page3_table_render(struct ui_render_context *ctx, const struct page3_table *tabl
 		ui_format_layout(text, sizeof(text), "Columns omitted; d full detail", (size_t)width, 0, 0);
 		live_frame_printf(ctx, "%s\n", text);
 	}
-	if (page1_columns_width(ctx, widths, table->columns) <= width) {
-		page1_table_row(ctx, line, sizeof(line), table->headers, widths, table->columns, 126);
+	if (ui_columns_width(ctx, widths, table->columns) <= width) {
+		ui_table_row(ctx, line, sizeof(line), table->headers, widths, table->columns, 126);
 		live_frame_printf(ctx, "%s\n", line);
 		for (int row = 0; row < table->rows; row++) {
 			const char *cells[7];
 			for (int c = 0; c < table->columns; c++) cells[c] = table->cells[row][c];
-			page1_table_row(ctx, line, sizeof(line), cells, widths, table->columns, 126);
+			ui_table_row(ctx, line, sizeof(line), cells, widths, table->columns, 126);
 			live_frame_printf(ctx, "%s\n", line);
 		}
 	} else {
@@ -111,7 +111,7 @@ page3_table_render(struct ui_render_context *ctx, const struct page3_table *tabl
 		for (int row = 0; row < table->rows; row++) {
 			live_frame_printf(ctx, "%s\n", table->cells[row][0]);
 			for (int c = 1; c < table->columns; c += 2)
-				page1_pair(ctx, table->headers[c], table->cells[row][c],
+				ui_pair(ctx, table->headers[c], table->cells[row][c],
 				    c + 1 < table->columns ? table->headers[c + 1] : NULL,
 				    c + 1 < table->columns ? table->cells[row][c + 1] : NULL);
 		}
@@ -119,11 +119,11 @@ page3_table_render(struct ui_render_context *ctx, const struct page3_table *tabl
 }
 
 static void
-page3_window(struct ui_render_context *ctx, struct live_frame *parent, struct live_frame *body)
+protocol_window(struct ui_render_context *ctx, struct live_frame *parent, struct live_frame *body)
 {
 	(void)ctx;
 	int height = ctx->view->environment.height > 0 ? ctx->view->environment.height : 24;
-	int limit = height > 6 ? height - 6 : 0, count = page1_rows(ctx, body), shown = 0;
+	int limit = height > 6 ? height - 6 : 0, count = ui_rows(ctx, body), shown = 0;
 	size_t offset = ctx->ui->ntp_row_offset;
 	char *line = body->data, *end, first[32], last[32], all[32];
 	ctx->frame = parent;
@@ -143,7 +143,7 @@ page3_window(struct ui_render_context *ctx, struct live_frame *parent, struct li
 }
 
 uint64_t
-page3_matrix_value(struct ui_render_context *ctx, const struct phase4_stats *stats, int row, int col)
+protocol_matrix_value(struct ui_render_context *ctx, const struct phase4_stats *stats, int row, int col)
 {
 	(void)ctx;
 	return ctx->ui->ntp_view == 1 ? stats->cross.version_mode[row][col] :
@@ -151,7 +151,7 @@ page3_matrix_value(struct ui_render_context *ctx, const struct phase4_stats *sta
 }
 
 static void
-page3_matrix(struct ui_render_context *ctx, const struct phase4_stats *stats)
+protocol_matrix(struct ui_render_context *ctx, const struct phase4_stats *stats)
 {
 	(void)ctx;
 	int rows = ctx->ui->ntp_view == 1 ? NTP_VERSION_MAX : 17;
@@ -162,7 +162,7 @@ page3_matrix(struct ui_render_context *ctx, const struct phase4_stats *stats)
 	for (int col = 0; col < columns; col++) {
 		widths[col + 1] = 2;
 		for (int row = 0; row < rows; row++) {
-			ui_format_count(fields[0], 64, page3_matrix_value(ctx, stats, row, col));
+			ui_format_count(fields[0], 64, protocol_matrix_value(ctx, stats, row, col));
 			if ((int)strlen(fields[0]) > widths[col + 1]) widths[col + 1] = (int)strlen(fields[0]);
 		}
 	}
@@ -181,9 +181,9 @@ page3_matrix(struct ui_render_context *ctx, const struct phase4_stats *stats)
 		shown_widths[slot] = widths[col + 1];
 		snprintf(fields[slot], 64, "%c%d", ctx->ui->ntp_view == 3 ? 'v' : 'm', col); cells[slot] = fields[slot];
 	}
-	page1_table_row(ctx, line, sizeof(line), cells, shown_widths, end - first + 1, 510); live_text(ctx, line);
+	ui_table_row(ctx, line, sizeof(line), cells, shown_widths, end - first + 1, 510); live_text(ctx, line);
 	int height = ctx->view->environment.height > 0 ? ctx->view->environment.height : 24;
-	int available = height - 2 - page1_rows(ctx, ctx->frame);
+	int available = height - 2 - ui_rows(ctx, ctx->frame);
 	int paged = rows > available;
 	if (paged) available--; /* Reserve an omission/range indicator before footer. */
 	if (available < 0) available = 0;
@@ -193,8 +193,8 @@ page3_matrix(struct ui_render_context *ctx, const struct phase4_stats *stats)
 	int row_end = row_first + available < rows ? row_first + available : rows;
 	for (int row = row_first; row < row_end; row++) {
 		snprintf(fields[0], 64, "%c%d", ctx->ui->ntp_view == 1 ? 'v' : 's', row);
-		for (int col = first; col < end; col++) ui_format_count(fields[col - first + 1], 64, page3_matrix_value(ctx, stats, row, col));
-		page1_table_row(ctx, line, sizeof(line), cells, shown_widths, end - first + 1, 510); live_text(ctx, line);
+		for (int col = first; col < end; col++) ui_format_count(fields[col - first + 1], 64, protocol_matrix_value(ctx, stats, row, col));
+		ui_table_row(ctx, line, sizeof(line), cells, shown_widths, end - first + 1, 510); live_text(ctx, line);
 	}
 	if (paged)
 		live_frame_printf(ctx, "Rows %c%d-%c%d/%d; {/} rows\n", ctx->ui->ntp_view == 1 ? 'v' : 's', row_first,
@@ -207,26 +207,26 @@ render_page3(struct ui_render_context *ctx, const struct phase4_stats *stats, ui
 {
 	(void)ctx;
 	struct live_frame *parent = ctx->frame, body = {0}, panels[3] = {{0}};
-	struct page3_table tables[3] = {{0}};
+	struct protocol_table tables[3] = {{0}};
 	char value[32], second[32], third[32], line[1024], field[512];
 	int width = ctx->view->environment.width > 0 ? ctx->view->environment.width : 80, height = ctx->view->environment.height > 0 ? ctx->view->environment.height : 24;
 	(void)asof_ns; (void)start_ns;
 	if (stats == NULL) { live_page_begin(ctx, "NTP PROTOCOL OVERVIEW"); live_text(ctx, "N/A: immutable protocol snapshot unavailable"); return; }
-	if (ctx->ui->ntp_view != 0 && !ctx->ui->ntp_detail_visible) { page3_matrix(ctx, stats); return; }
+	if (ctx->ui->ntp_view != 0 && !ctx->ui->ntp_detail_visible) { protocol_matrix(ctx, stats); return; }
 	live_page_begin(ctx, ctx->ui->ntp_detail_visible ? "NTP PROTOCOL DIAGNOSTICS" : "NTP PROTOCOL OVERVIEW");
 	ctx->frame = &body;
 	if (!sources_complete)
 		live_text(ctx, "N/A: source tracking incomplete; version source counts describe retained addresses.");
 	ui_format_count(value, sizeof(value), stats->seen); ui_format_count(second, sizeof(second), stats->recognized);
-	page1_pair(ctx, "CAPTURE callbacks", value, "UDP123 recognized", second);
+	ui_pair(ctx, "CAPTURE callbacks", value, "UDP123 recognized", second);
 	uint64_t valid = stats->data + stats->control + stats->private;
 	ui_format_count(value, sizeof(value), valid); ui_format_count(second, sizeof(second), stats->mode3);
-	page1_pair(ctx, "STRUCTURAL valid", value, "MODE3 requests", second);
+	ui_pair(ctx, "STRUCTURAL valid", value, "MODE3 requests", second);
 	ui_format_count(value, sizeof(value), stats->invalid); ui_format_count(second, sizeof(second), stats->truncated);
-	page1_pair(ctx, "INVALID", value, "TRUNCATED", second);
+	ui_pair(ctx, "INVALID", value, "TRUNCATED", second);
 	ui_format_count(value, sizeof(value), stats->accounted); ui_format_count(second, sizeof(second), stats->data);
-	page1_pair(ctx, "DATA accounted", value, "DATA admitted", second);
-	page3_tables(ctx, stats, data, mode_total, strata_total, tables);
+	ui_pair(ctx, "DATA accounted", value, "DATA admitted", second);
+	protocol_tables(ctx, stats, data, mode_total, strata_total, tables);
 	int panel_widths[3], minimum[3], extra;
 	minimum[0] = tables[0].widths[0] + tables[0].widths[1] + tables[0].widths[2] + 2;
 	for (int i = 1; i < 3; i++) minimum[i] = tables[i].widths[0] + tables[i].widths[1] + 1;
@@ -239,7 +239,7 @@ render_page3(struct ui_render_context *ctx, const struct phase4_stats *stats, ui
 		panel_widths[1] = minimum[1] + (extra - extra * 42 / 100) / 2;
 		panel_widths[2] = width - 6 - panel_widths[0] - panel_widths[1];
 		for (int i = 0; i < 3; i++) {
-			ctx->frame = &panels[i]; page3_table_render(ctx, &tables[i], panel_widths[i], 0);
+			ctx->frame = &panels[i]; protocol_table_render(ctx, &tables[i], panel_widths[i], 0);
 			if (panels[i].failed) body.failed = 1;
 		}
 		ctx->frame = &body;
@@ -258,7 +258,7 @@ render_page3(struct ui_render_context *ctx, const struct phase4_stats *stats, ui
 		for (int i = 0; i < 3; i++) free(panels[i].data);
 	} else {
 		for (int i = 0; i < 3; i++) {
-			page3_table_render(ctx, &tables[i], width, ctx->ui->ntp_detail_visible);
+			protocol_table_render(ctx, &tables[i], width, ctx->ui->ntp_detail_visible);
 			if (i < 2) live_text(ctx, "");
 		}
 	}
@@ -269,24 +269,24 @@ render_page3(struct ui_render_context *ctx, const struct phase4_stats *stats, ui
 	if (ctx->ui->ntp_detail_visible) {
 		live_text(ctx, ""); live_text(ctx, "EXCLUSIVE OUTCOMES / ACCOUNTING");
 		ui_format_count(value, sizeof(value), stats->control); ui_format_count(second, sizeof(second), stats->private);
-		page1_pair(ctx, "CONTROL headers", value, "PRIVATE headers", second);
+		ui_pair(ctx, "CONTROL headers", value, "PRIVATE headers", second);
 		ui_format_count(value, sizeof(value), stats->ipv4); ui_format_count(second, sizeof(second), stats->ipv6);
-		page1_pair(ctx, "Accounted IPv4", value, "IPv6", second);
+		ui_pair(ctx, "Accounted IPv4", value, "IPv6", second);
 		live_text(ctx, "Invalid is an exclusive outcome; diagnostic reasons can overlap.");
 		live_text(ctx, "Reason counters are not in this protocol snapshot; see Page 4. No sums.");
 		live_text(ctx, ""); live_text(ctx, "VERSION POPULATION (retained addresses, not devices)");
 		for (int v = 1; v < NTP_VERSION_MAX; v++) {
 			snprintf(line, sizeof(line), "Only v%d sources", v);
-			ui_format_count(value, sizeof(value), stats->population.only[v]); page1_pair(ctx, line, value, NULL, NULL);
+			ui_format_count(value, sizeof(value), stats->population.only[v]); ui_pair(ctx, line, value, NULL, NULL);
 		}
-		ui_format_count(third, sizeof(third), stats->population.mixed); page1_pair(ctx, "Mixed version sources", third, NULL, NULL);
+		ui_format_count(third, sizeof(third), stats->population.mixed); ui_pair(ctx, "Mixed version sources", third, NULL, NULL);
 		live_text(ctx, ""); live_text(ctx, "ATTRIBUTION (recognized UDP123 outcomes; not another packet total)");
-		page1_validation(ctx, "Country attributed", &stats->attributed[ATTR_COUNTRY]);
-		page1_validation(ctx, "Country UNATTR", &stats->unattributable[ATTR_COUNTRY]);
-		page1_validation(ctx, "ASN attributed", &stats->attributed[ATTR_ASN]);
-		page1_validation(ctx, "ASN UNATTR", &stats->unattributable[ATTR_ASN]);
+		ui_validation_rows(ctx, "Country attributed", &stats->attributed[ATTR_COUNTRY]);
+		ui_validation_rows(ctx, "Country UNATTR", &stats->unattributable[ATTR_COUNTRY]);
+		ui_validation_rows(ctx, "ASN attributed", &stats->attributed[ATTR_ASN]);
+		ui_validation_rows(ctx, "ASN UNATTR", &stats->unattributable[ATTR_ASN]);
 	}
-	page3_window(ctx, parent, &body);
+	protocol_window(ctx, parent, &body);
 }
 
 void
