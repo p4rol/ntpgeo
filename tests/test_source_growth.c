@@ -261,7 +261,7 @@ reset_live(void)
 {
 	clear_jobs(); capture_close();
 	memset(mem, 0, sizeof(mem)); memset(live_mem, 0, sizeof(live_mem));
-	history_active = history_closing = history_shutdown = 0;
+	session_history.active = session_history.closing = session_history.shutdown = 0;
 	db_stop_requested = db_cancel_requested = 0;
 	source_tracking_alloc_failures = live_tracked_packets = 0;
 	strlcpy(asn_mode, "off", sizeof(asn_mode));

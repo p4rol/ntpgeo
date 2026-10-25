@@ -37,7 +37,7 @@ reset_db(void)
 	db_payload_rejections=0;
 	memset(&source_capacity, 0, sizeof(source_capacity));
 	source_tracking_alloc_failures = asn_tracking_alloc_failures = 0;
-	flush_successes=flush_failures=0; history_active=history_closing=history_shutdown=0;
+	flush_successes=flush_failures=0; session_history.active=session_history.closing=session_history.shutdown=0;
 	memset(mem,0,sizeof(mem)); memset(mem_country_index,0,sizeof(mem_country_index));
 	checks++;
 }
@@ -129,7 +129,7 @@ test_live_deltas(void)
 		strlcpy(mem[0].code,"US",CODELEN); mem[0].total=mem[0].v4=1;
 		packet_counts.seen++; packets_accounted++; packet_counts.requests++; packet_counts.data++;
 		assert(history_record("US",100,AF_INET,PACKET_DATA,4,3)==0);
-		assert(enqueue_flush(0)==0 && mem[0].total==0 && history_group_count==0);
+		assert(enqueue_flush(0)==0 && mem[0].total==0 && session_history.group_count==0);
 		struct flush_job job; assert(db_writer_queue_take(&db_writer_queue, &job) == 0);
 		assert(job.history.protocol.requests==1 && job.history.totals.accounted==1 && job.group_count==1);
 		assert(db_write_job(&job)==0); release_job(&job);
@@ -139,14 +139,14 @@ test_live_deltas(void)
 	strlcpy(mem[0].code,"US",CODELEN); mem[0].total=mem[0].v4=3;
 	history_record("US",100,AF_INET,PACKET_DATA,4,3);
 	db_queue_count=DB_QUEUE_CAPACITY;
-	assert(enqueue_flush(0)==-1 && mem[0].total==3 && history_delta.requests==1 && history_group_count==1);
-	db_queue_count=0; history_shutdown=1;
+	assert(enqueue_flush(0)==-1 && mem[0].total==3 && session_history.delta.requests==1 && session_history.group_count==1);
+	db_queue_count=0; session_history.shutdown=1;
 	assert(enqueue_flush(1)==0);
 	struct flush_job final; assert(db_writer_queue_take(&db_writer_queue, &final) == 0);
 	assert(final.history.errors!=0 && final.history.closed && final.history.session_closed);
 	assert(db_write_job(&final)==0); release_job(&final);
 	assert(scalar("SELECT closed FROM capture_session")==1 && scalar("SELECT complete FROM capture_minute")==0);
-	history_active=history_shutdown=0;
+	session_history.active=session_history.shutdown=0;
 }
 
 static void
@@ -276,7 +276,7 @@ test_source_tracking_taint(void)
 			assert(db_write_job(&job) == 0);
 			release_job(&job);
 			/* The accepted delta baseline must not erase cumulative source loss. */
-			history_errors = 0;
+			session_history.errors = 0;
 		}
 		struct flush_job clean = job_at("tracking-coverage", 1500, 1);
 		struct flush_job tainted = job_at("tracking-coverage", 1501, 1);
@@ -331,6 +331,6 @@ main(void)
 	printf("ntpgeo history tests passed: %u database scenarios; history-group=%llu period=%llu totals=%llu job=%llu result=%llu fixed-groups=%llu bytes\n",
 	    checks,(unsigned long long)sizeof(struct history_group),(unsigned long long)sizeof(struct history_period),
 	    (unsigned long long)sizeof(struct history_totals),(unsigned long long)sizeof(struct flush_job),
-	    (unsigned long long)sizeof(struct historical_result),(unsigned long long)sizeof(history_groups));
+	    (unsigned long long)sizeof(struct historical_result),(unsigned long long)sizeof(session_history.groups));
 	db_close(); return 0;
 }

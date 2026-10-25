@@ -456,11 +456,11 @@ reconcile(const struct reference *ref, int history)
 		assert(memcmp(asn->validation.outcomes, ref->asn_outcomes[a], sizeof(ref->asn_outcomes[a])) == 0);
 	}
 	if (history) {
-		assert(history_delta.requests == ref->requests && history_delta.outcomes[0] == ref->data);
-		assert(history_delta.outcomes[1] == ref->control && history_delta.outcomes[2] == ref->private);
-		assert(history_delta.outcomes[3] == ref->invalid && history_delta.outcomes[4] == ref->truncated);
-		assert(memcmp(history_delta.versions, ref->versions, sizeof(ref->versions)) == 0);
-		assert(memcmp(history_delta.modes, ref->modes, sizeof(ref->modes)) == 0);
+		assert(session_history.delta.requests == ref->requests && session_history.delta.outcomes[0] == ref->data);
+		assert(session_history.delta.outcomes[1] == ref->control && session_history.delta.outcomes[2] == ref->private);
+		assert(session_history.delta.outcomes[3] == ref->invalid && session_history.delta.outcomes[4] == ref->truncated);
+		assert(memcmp(session_history.delta.versions, ref->versions, sizeof(ref->versions)) == 0);
+		assert(memcmp(session_history.delta.modes, ref->modes, sizeof(ref->modes)) == 0);
 	}
 	assert(packets_accounting_failed == 0 && source_tracking_alloc_failures == 0 && asn_tracking_alloc_failures == 0);
 }
@@ -569,7 +569,7 @@ commit_snapshot(const struct reference *ref, unsigned int cache_kib)
 #else
 	    0ULL);
 #endif
-	history_shutdown = 1; db_stop_requested = 0;
+	session_history.shutdown = 1; db_stop_requested = 0;
 	uint64_t began = wall_ns();
 	assert(enqueue_flush(1) == 0 && db_queue_count == 1);
 	struct flush_job job;
