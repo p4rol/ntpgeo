@@ -1,8 +1,18 @@
 #!/bin/ksh
+#
+# ntpgeo capture stays in the foreground, so rc.subr runs it in the
+# background (rc_bg) and sends its messages to syslog (daemon_logger).
+# Without flags it captures on the default interface; set ntpgeo_flags
+# with rcctl to change it, for example: rcctl set ntpgeo flags capture -i em0
 
 daemon="/usr/local/sbin/ntpgeo"
-daemon_flags="capture -i pppoe0"
+daemon_flags="capture"
+daemon_logger="daemon.info"
 
 . /etc/rc.d/rc.subr
+
+rc_bg=YES
+# SIGHUP is not a reload signal for ntpgeo; stop and start instead.
+rc_reload=NO
 
 rc_cmd $1

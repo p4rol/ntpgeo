@@ -310,9 +310,9 @@ check_summary_viewport(void)
 				assert(strstr(rendered_frame, "Page 1/6 | Country ranking | Requests ") != NULL);
 				assert(strstr(rendered_frame, "AA") != NULL);
 			} else {
-				assert(strstr(rendered_frame, "Page 3/6 | Top source addresses | Requests ") != NULL);
+				assert(strstr(rendered_frame, "Page 3/6 | Busiest source addresses | Requests ") != NULL);
 				if (capped)
-					assert(strstr(rendered_frame, "Partial source cache 1,024 | retained 1,025") != NULL);
+					assert(strstr(rendered_frame, "Listed (cache full) 1,024 | kept 1,025") != NULL);
 				else
 					assert(strstr(rendered_frame, "192.0.2.1") != NULL);
 			}
@@ -337,7 +337,7 @@ check_summary_viewport(void)
 		rendered_length = 0;
 		live_redraw();
 		decode_rendered_frame();
-		if (page == UI_PAGE_COUNTRY) assert(strstr(rendered_frame, "M3/src") != NULL);
+		if (page == UI_PAGE_COUNTRY) assert(strstr(rendered_frame, "Reqs/addr") != NULL);
 		else assert(strstr(rendered_frame, "192.0.2.10") != NULL && strstr(rendered_frame, "Last seen") != NULL);
 		lines = 0;
 		for (line = rendered_frame; (end = strchr(line, '\n')) != NULL; line = end + 1) {

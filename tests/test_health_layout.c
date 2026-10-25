@@ -50,7 +50,7 @@ check_layout(int height, int width)
 	assert(lines == height - 1); /* Three header rows, footer, final safety row. */
 	assert(strstr(frame.data, "PERFORMANCE") != NULL && strstr(frame.data, "Completion age (wall)") != NULL);
 	assert(strstr(frame.data, "Dispatch time") != NULL && strstr(frame.data, "2ms") != NULL && strstr(frame.data, "3ms") != NULL);
-	assert(strstr(frame.data, "Retained sources") != NULL && strstr(frame.data, "Allocated blocks") != NULL);
+	assert(strstr(frame.data, "Addresses kept") != NULL && strstr(frame.data, "Allocated blocks") != NULL);
 	free(frame.data);
 }
 

@@ -184,7 +184,7 @@ check_layout(struct analysis_result *r)
 			test_render.frame = NULL; live_frame_finish(&test_render, &frame); assert(!frame.failed);
 			if (page <= 2 && view == 2) assert(strstr(frame.data, "Invalid%") != NULL && strstr(frame.data, "UNATTR") != NULL);
 			if (page == 3 && view >= 2) assert(strstr(frame.data, "s16") != NULL);
-			if (page == 3 && view == 0) assert(strstr(frame.data, "Version") != NULL && strstr(frame.data, "Pkts/src") != NULL);
+			if (page == 3 && view == 0) assert(strstr(frame.data, "Version") != NULL && strstr(frame.data, "Pkts/addr") != NULL);
 			int lines = 0;
 			for (const char *line = frame.data, *end; (end = strchr(line, '\n')) != NULL; line = end + 1) {
 				assert(end - line <= 80); lines++;
@@ -215,7 +215,7 @@ check_layout(struct analysis_result *r)
 	test_render.frame = &frame; test_application_sync();
 	test_application_networks(&test_render, &empty);
 	test_render.frame = NULL;
-	assert(!frame.failed && strstr(frame.data, "ASN concentration N/A") != NULL);
+	assert(!frame.failed && strstr(frame.data, "Network shares N/A") != NULL);
 	unsigned int unavailable = 0;
 	for (const char *p = frame.data; (p = strstr(p, "N/A")) != NULL; p += 3)
 		unavailable++;

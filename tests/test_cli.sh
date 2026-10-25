@@ -14,7 +14,23 @@ db=$(mktemp "${TMPDIR:-/tmp}/ntpgeo-test.XXXXXX")
 asn=$(mktemp "${TMPDIR:-/tmp}/ntpgeo-asn.XXXXXX")
 trap 'rm -f "$db" "$db-wal" "$db-shm" "$asn"' EXIT HUP INT TERM
 
-test "$("$prog" -V 2>/dev/null)" = "ntpgeo 3.4.0"
+test "$("$prog" -V 2>/dev/null)" = "ntpgeo 3.5.0"
+# Usage names every command once, in the man page's order, with no tabs, and
+# lists the capture-only options on the capture lines.
+usage=$("$prog" -h 2>&1 || true)
+test "$(printf '%s\n' "$usage" | grep -o '^  ntpgeo [A-Za-z-]*' | awk '{print $2}' | tr '\n' ' ')" = \
+    "capture live top countries country rate stats population status -V "
+if printf '%s\n' "$usage" | grep -q "$(printf '\t')"; then
+	echo "usage text contains a tab" >&2
+	exit 1
+fi
+for flag in '-b size' '-o mode' '-U' '-u url'; do
+	printf '%s\n' "$usage" | grep -qF -- "$flag" || { echo "usage lacks $flag" >&2; exit 1; }
+done
+# The rc.d script backgrounds the foreground capture and never sends SIGHUP.
+ksh -n ntpgeo.rc
+grep -qx 'rc_bg=YES' ntpgeo.rc && grep -qx 'rc_reload=NO' ntpgeo.rc ||
+    { echo "ntpgeo.rc must set rc_bg=YES and rc_reload=NO" >&2; exit 1; }
 if "$prog" rate -s nope >/dev/null 2>&1; then
 	echo "invalid hours accepted" >&2
 	exit 1
@@ -124,9 +140,9 @@ if "$prog" population -s 1 -f 5 -d "$db" >/dev/null 2>&1; then
 fi
 grep -F "Page %d/%d" ui_render.c >/dev/null
 grep -F "Tab or the Right arrow goes to the next" ui_help.c >/dev/null
-grep -F "s, P, S, a, r: sort by sources, packets, share" ui_help.c >/dev/null
+grep -F "s, P, S, a, r: sort by addresses, packets, share" ui_help.c >/dev/null
 grep -F "Finding something: the / key" ui_help.c >/dev/null
-grep -F '"Rank", "ASN", "CC", "Network", "Sources"' ui_page_networks.c >/dev/null
+grep -F '"Rank", "ASN", "CC", "Network", "Addresses"' ui_page_networks.c >/dev/null
 grep -F "DB backlog" ui_page_health.c >/dev/null
 grep -F "NTP validation reasons (% of UDP123; categories overlap)" ui_page_health.c >/dev/null
 grep -F "Version invalid" ui_page_health.c >/dev/null

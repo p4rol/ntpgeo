@@ -18,35 +18,40 @@ options_usage(FILE *f)
 {
 	fprintf(f,
 	    "Usage:\n"
-	    "  ntpgeo capture [-i interface | -F file] [-d database] [-g geoip] [-a mode]\n"
-	    "  ntpgeo top [-s hours] [-n count] [-d database]\n\tntpgeo rate [-s hours] [-d database]\n"
-	    "  ntpgeo population [-s hours] [-c country] [-A asn] [-f 4|6] [-R session-id] [-n count] [-d database]\n"
+	    "  ntpgeo capture [-v] [-i interface [-b size] | -F file] [-d database] [-g geoip]\n"
+	    "                 [-a tsv|off] [-U] [-u url]\n"
+	    "  ntpgeo live [-v] [-i interface [-b size] | -F file] [-o mode] [-r seconds]\n"
+	    "              [-d database] [-g geoip] [-a tsv|off] [-U] [-u url]\n"
+	    "  ntpgeo top [-s hours] [-n count] [-d database]\n"
 	    "  ntpgeo countries [-s hours] [-d database]\n"
 	    "  ntpgeo country CODE [-s hours] [-d database]\n"
-	    "  ntpgeo status [-d database]\n"
+	    "  ntpgeo rate [-s hours] [-d database]\n"
 	    "  ntpgeo stats WINDOW [-c country] [-A asn] [-f 4|6] [-d database]\n"
-	    "    WINDOW: 5m, 1h, 6h, 24h, 72h, 7d (new-format summaries only)\n"
-	    "  ntpgeo live [-i interface | -F file] [-r seconds] [-d database] [-g geoip] [-a mode]\n"
+	    "    WINDOW: 5m, 1h, 6h, 24h, 72h or 7d\n"
+	    "  ntpgeo population [-s hours] [-c country] [-A asn] [-f 4|6] [-R session-id]\n"
+	    "                    [-n count] [-d database]\n"
+	    "  ntpgeo status [-d database]\n"
+	    "  ntpgeo -V\n"
 	    "\n"
 	    "Options:\n"
 	    "  -i IFACE   capture interface (default: %s)\n"
-	    "  -F FILE    read packets from a capture file instead of an interface\n"
-	    "  -b SIZE    BPF buffer size, bytes or K/M/G (default: 16M)\n"
-	    "  -o MODE    live layout: auto, compact, full, or plain (default: auto)\n"
+	    "  -F FILE    read packets from a pcap file instead of an interface\n"
+	    "  -b SIZE    capture buffer size, bytes or K/M/G (default: 16M)\n"
+	    "  -o MODE    live layout: auto, compact, full or plain (default: auto)\n"
 	    "  -r SECONDS live display refresh interval (default: 2)\n"
 	    "  -d FILE    SQLite database (default: %s)\n"
-	    "  -g FILE    MaxMind country database (default: %s)\n"
-	    "  -a PATH    local IPtoASN TSV, or off (default: %s)\n"
-	    "  -U         force IPtoASN update (default path only)\n"
+	    "  -g FILE    MaxMind GeoLite2 Country database (default: %s)\n"
+	    "  -a PATH    IPtoASN TSV file, or off (default: %s)\n"
+	    "  -U         download the IPtoASN file now (default path only)\n"
 	    "  -u URL     IPtoASN download URL (default: %s)\n"
-	    "  -s HOURS   reporting interval: 1, 6, 12, 24, 48, 72\n"
-	    "  -n COUNT   report limit (top countries or population sources; default: 15)\n"
-	    "  -c CODE    population/stats country filter\n"
-	    "  -A ASN     population/stats ASN filter\n"
-	    "  -f 4|6     population/stats address family filter\n"
-	    "  -R ID      population capture run (32 lowercase hexadecimal digits)\n"
+	    "  -s HOURS   report period: 1, 6, 12, 24, 48 or 72\n"
+	    "  -n COUNT   rows to show: countries for top, addresses for population (default: 15)\n"
+	    "  -c CODE    country filter for stats and population\n"
+	    "  -A ASN     network filter for stats and population\n"
+	    "  -f 4|6     address family filter for stats and population\n"
+	    "  -R ID      population: one capture session (32 lowercase hex digits)\n"
 	    "  -v         verbose\n"
-	    "  -V         version\n",
+	    "  -V         print the version and exit\n",
 	    DEFAULT_IFACE, DEFAULT_DB, DEFAULT_GEOIP, DEFAULT_ASN_MODE, DEFAULT_ASN_URL);
 }
 
@@ -308,13 +313,13 @@ options_parse(struct options *o, int argc, char **argv, const char *version, int
 		FAIL();
 	}
 	if (seen.asn || seen.asn_update) {
-		fprintf(stderr, "ntpgeo: -a applies only to capture and live\n");
+		fprintf(stderr, "ntpgeo: -a, -U and -u apply only to capture and live\n");
 		FAIL();
 	}
 	int population = strcmp(cmd, "population") == 0;
 	if (!population && strcmp(cmd, "stats") != 0 &&
 	    (o->population_country[0] || o->population_asn >= 0 || o->population_family)) {
-		fprintf(stderr, "ntpgeo: -c, -A and -f apply only to population\n");
+		fprintf(stderr, "ntpgeo: -c, -A and -f apply only to stats and population\n");
 		FAIL();
 	}
 	if (population) {

@@ -87,7 +87,7 @@ test_precedence_and_failure(void)
 	assert(strstr(frame.data, "Country NTP versions") != NULL); free(frame.data); frame = (struct live_frame){0};
 	ui.page = UI_PAGE_HEALTH; ui.rates_view = ui.health_detail_visible = 1;
 	render(&ui, &view, &frame);
-	assert(strstr(frame.data, "Traffic rates and source activity") != NULL); free(frame.data); frame = (struct live_frame){0};
+	assert(strstr(frame.data, "Traffic rates and address activity") != NULL); free(frame.data); frame = (struct live_frame){0};
 	ui.rates_view = ui.health_detail_visible = 0;
 	ui.page = UI_PAGE_SOURCES; ui.source_detail_visible = 1;
 	render(&ui, &view, &frame);
@@ -95,13 +95,13 @@ test_precedence_and_failure(void)
 	ui.source_detail_visible = 0;
 	ui.page = UI_PAGE_NETWORKS; ui.asn_detail_visible = ui.asn_view = 1;
 	render(&ui, &view, &frame);
-	assert(strstr(frame.data, "ASN original detail") != NULL); free(frame.data); frame = (struct live_frame){0};
+	assert(strstr(frame.data, "Network detail") != NULL); free(frame.data); frame = (struct live_frame){0};
 	ui.page = UI_PAGE_POPULATION; ui.population_model_view = ui.population_poll_view = ui.population_bucket_view = 1;
 	render(&ui, &view, &frame);
-	assert(strstr(frame.data, "EXPERIMENTAL ASSOCIATIONS") != NULL); free(frame.data); frame = (struct live_frame){0};
+	assert(strstr(frame.data, "Experimental associations") != NULL); free(frame.data); frame = (struct live_frame){0};
 	ui.population_model_view = 0;
 	render(&ui, &view, &frame);
-	assert(strstr(frame.data, "OBSERVED MODE3 INTERVALS") != NULL); free(frame.data);
+	assert(strstr(frame.data, "Observed request intervals") != NULL); free(frame.data);
 	for (int page = 1; page <= UI_PAGE_COUNT; page++) {
 		ui.page = page;
 		frame = (struct live_frame){.failed = 1};

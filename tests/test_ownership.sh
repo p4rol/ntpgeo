@@ -114,6 +114,11 @@ fi
 guard 'UI code must name pages with enum ui_page, not page numbers' \
     'ui_context_search\([^,]*,[[:space:]]*[0-9]|search\[[0-9]\]|(page|search_editing)[[:space:]]*(==|!=|<=|>=|<|>|=)[[:space:]]*[2-9]([^0-9]|$)|%[[:space:]]*[56]([^0-9]|$)|1-[56] Pages|/[56] \|' \
     ui_*.c ui_*.h live_*.c ntpgeo.c
+# One vocabulary on screen (see the glossary in ui_help.c): retired labels
+# must not come back in UI strings.
+guard 'UI text must use the glossary terms (Packets, Addresses, Pkts/addr, Share)' \
+    '"[^"]*(DataPkts|Data pkts|Pkt/src|Pkts/src|PKT/SRC|M3/src|Data%|Src%|ACTIVE5|5m packets|SOURCES \(retained\)|NETWORK TRAFFIC|NTP PROTOCOL|EXPERIMENTAL ASSOCIATIONS|DistSrc)' \
+    ui_*.c ui_*.h
 # The coordinator stays small: wiring, the capture loop and report dispatch.
 if [ "$(wc -l < ntpgeo.c)" -gt 1200 ]; then
 	printf 'ownership guard failed: ntpgeo.c has grown past 1200 lines\n' >&2

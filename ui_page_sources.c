@@ -53,21 +53,21 @@ source_detail(struct ui_render_context *ctx, const struct live_source *sources, 
 	char cells[6][128], index[32], count[32], number[32], seen[64];
 	live_page_begin(ctx, "Source address detail");
 	ctx->frame = &body;
-	if (!sources_complete) live_text(ctx, "N/A: source tracking incomplete; source counts are a retained subset.");
-	if (nsources == 0 || sources == NULL) { live_text(ctx, "Source rows unavailable or empty."); goto done; }
+	if (!sources_complete) live_text(ctx, "N/A: address tracking incomplete; address counts are a retained subset.");
+	if (nsources == 0 || sources == NULL) { live_text(ctx, "No addresses to show."); goto done; }
 	ctx->ui->source_detail_offset %= (size_t)nsources;
 	const struct live_source *source = &sources[ctx->ui->source_detail_offset];
 	ui_format_count(index, sizeof(index), ctx->ui->source_detail_offset + 1);
 	ui_format_count(count, sizeof(count), (uint64_t)nsources);
-	live_frame_printf(ctx, "Source row %s of %s; [/] select; d back to the table\n", index, count);
+	live_frame_printf(ctx, "Address %s of %s; [/] select; d back to the table\n", index, count);
 	traffic_source_cells(ctx, source, total, cells);
 	source_original(ctx, "Address", source->text);
 	ui_pair(ctx, "ASN", cells[2], "Country", cells[5]);
-	ui_pair(ctx, "DataPkts", cells[3], "Share", cells[4]);
+	ui_pair(ctx, "Packets", cells[3], "Share", cells[4]);
 	ui_format_count(number, sizeof(number), source->requests_mode3);
 	source_last_seen(ctx, source, seen, sizeof(seen));
-	ui_pair(ctx, "Requests (mode 3)", number, "Last seen", seen);
-	live_text(ctx, "Share denominator: all accounted data; ASN 0 means unknown.");
+	ui_pair(ctx, "Requests", number, "Last seen", seen);
+	live_text(ctx, "Share = part of all counted packets; ASN unknown means no network matched.");
 	if (source->asn_org[0] != '\0') source_original(ctx, "Organization", source->asn_org);
 	else live_text(ctx, "Organization unavailable: empty stored text.");
 done:
@@ -78,7 +78,7 @@ void
 render_sources_page(struct ui_render_context *ctx, const struct analysis_result *snapshot,
     const struct live_source *sources, int nsources, uint64_t total, const uint64_t diagnostics[10])
 {
-	static const char *const headers[] = {"Rank", "Source address", "Org", "ASN", "CC", "DataPkts", "Share", "Requests", "Last seen"};
+	static const char *const headers[] = {"Rank", "Address", "Org", "ASN", "CC", "Packets", "Share", "Requests", "Last seen"};
 	char retained[32], rows_text[32], count[32], cells[6][128], rank[32], requests[32], seen[64], line[512];
 	int width = ctx->view->environment.width > 0 ? ctx->view->environment.width : 80;
 	int height = ctx->view->environment.height > 0 ? ctx->view->environment.height : 24;
@@ -88,7 +88,7 @@ render_sources_page(struct ui_render_context *ctx, const struct analysis_result 
 	ctx->ui->source_row_count = (size_t)nsources;
 	if (nsources != 0) ctx->ui->source_row_offset %= (size_t)nsources;
 	else ctx->ui->source_row_offset = 0;
-	live_page_begin(ctx, "Top source addresses");
+	live_page_begin(ctx, "Busiest source addresses");
 	if (ctx->ui->search_editing == UI_PAGE_SOURCES || ui_context_search(ctx->ui, UI_PAGE_SOURCES) != NULL) {
 		char shown_rows[32], all_rows[32], summary[96];
 		ui_format_count(shown_rows, sizeof(shown_rows), (uint64_t)nsources);
@@ -98,15 +98,15 @@ render_sources_page(struct ui_render_context *ctx, const struct analysis_result 
 	}
 	ui_format_count(retained, sizeof(retained), diagnostics[3]);
 	ui_format_count(rows_text, sizeof(rows_text), (uint64_t)ctx->view->traffic.nsources);
-	ui_pair(ctx, "SOURCES (retained)", retained, "Busiest shown", rows_text);
-	live_text(ctx, "Busiest first. Share = part of all accounted packets; Requests = mode-3 client requests.");
-	if (snapshot == NULL) live_text(ctx, "Source rows N/A: awaiting immutable snapshot.");
+	ui_pair(ctx, "Addresses kept", retained, "Busiest shown", rows_text);
+	live_text(ctx, "Busiest first. Share = part of all counted packets; Requests = client time requests.");
+	if (snapshot == NULL) live_text(ctx, "Addresses N/A: waiting for the first analysis.");
 	else if ((uint64_t)ctx->view->traffic.nsources < diagnostics[3]) {
 		ui_format_count(count, sizeof(count), (uint64_t)ctx->view->traffic.nsources);
-		ui_pair(ctx, ctx->view->traffic.nsources == UI_SOURCE_CACHE_MAX ? "Partial source cache" : "Partial source snapshot", count, "retained", retained);
+		ui_pair(ctx, ctx->view->traffic.nsources == UI_SOURCE_CACHE_MAX ? "Listed (cache full)" : "Listed (partial)", count, "kept", retained);
 	}
-	if (diagnostics[4] != 0) live_text(ctx, "Source allocation loss recorded; page 6 (d) has the exact failure counts.");
-	if (!sources_complete) live_text(ctx, "N/A: source tracking incomplete; source rows describe retained addresses.");
+	if (diagnostics[4] != 0) live_text(ctx, "Address tracking ran out of memory; page 6 (d) has the exact counts.");
+	if (!sources_complete) live_text(ctx, "N/A: address tracking incomplete; rows describe the addresses kept.");
 	for (int i = 0; i < nsources; i++) {
 		traffic_source_cells(ctx, &sources[i], total, cells);
 		int fields[] = {1, 2, 3, 5, 6, 4};
@@ -134,7 +134,7 @@ render_sources_page(struct ui_render_context *ctx, const struct analysis_result 
 	ctx->frame->focus_row_set = ctx->ui->source_row_count != 0;
 	ui_table_row(ctx, line, sizeof(line), headers, sw, 9, 480);
 	live_text(ctx, line);
-	if (nsources == 0) live_text(ctx, snapshot == NULL ? "Source rows unavailable." : "No source rows in snapshot.");
+	if (nsources == 0) live_text(ctx, snapshot == NULL ? "Addresses unavailable." : "No addresses yet.");
 	for (int i = 0; i < shown; i++) {
 		const struct live_source *source = &sources[ctx->ui->source_row_offset + (size_t)i];
 		ui_format_count(rank, sizeof(rank), (uint64_t)ctx->ui->source_row_offset + (uint64_t)i + 1);
@@ -146,7 +146,7 @@ render_sources_page(struct ui_render_context *ctx, const struct analysis_result 
 		live_text(ctx, line);
 	}
 	ui_format_count(count, sizeof(count), (uint64_t)(nsources - shown));
-	ui_pair(ctx, "Source rows not shown", count, NULL, NULL);
+	ui_pair(ctx, "Addresses not shown", count, NULL, NULL);
 }
 
 int

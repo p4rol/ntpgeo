@@ -332,9 +332,9 @@ void
 ui_version_rows(struct ui_render_context *ctx, const char *label, const struct version_stats *stats, int ratio_available)
 {
 	(void)ctx;
-	static const char *const headers[] = {"Version", "Packets", "Addresses", "Pkt/src"};
+	static const char *const headers[] = {"Version", "Packets", "Addresses", "Pkts/addr"};
 	char cells[NTP_VERSION_MAX - 1][4][128], line[512];
-	int widths[] = {7, 7, 9, 7};
+	int widths[] = {7, 7, 9, 9};
 	for (int v = 1; v < NTP_VERSION_MAX; v++) {
 		snprintf(cells[v - 1][0], 128, "NTPv%d", v);
 		ui_format_count(cells[v - 1][1], 128, stats->packets[v]);
@@ -409,7 +409,7 @@ void
 ui_version_table(struct ui_render_context *ctx, const struct ui_version_layout *layout, size_t count, size_t *offset)
 {
 	static const char *const version_headers[] = {"NTPv1", "NTPv2", "NTPv3", "NTPv4", "Old ver%",
-	    "v1 Pkt/src", "v2 Pkt/src", "v3 Pkt/src", "v4 Pkt/src"};
+	    "v1 Pkts/addr", "v2 Pkts/addr", "v3 Pkts/addr", "v4 Pkts/addr"};
 	enum { MAX_COLUMNS = UI_VERSION_IDS + UI_VERSION_CELLS };
 	char ids[UI_VERSION_IDS][128], cells[UI_VERSION_CELLS][32], line[1024], remaining[32];
 	const char *headers[MAX_COLUMNS], *values[MAX_COLUMNS];

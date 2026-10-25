@@ -37,9 +37,9 @@ protocol_tables(struct ui_render_context *ctx, const struct phase4_stats *stats,
 {
 	(void)ctx;
 	static const int mode_order[] = {3, 4, 1, 2, 5, 6, 7, 0};
-	static const char *const version_headers[] = {"Version", "Headers", "Data pkts", "Tracked pkts", "Sources", "Pkts/src", "Data%"};
+	static const char *const version_headers[] = {"Version", "Seen", "Packets", "Tracked", "Addresses", "Pkts/addr", "Share"};
 	tables[0].title = "VERSION";
-	tables[0].legend = "Headers include ctl/private; Data% / admitted packets";
+	tables[0].legend = "Seen includes control/private; Share = part of counted packets";
 	tables[0].columns = 7; tables[0].rows = NTP_VERSION_MAX - 1;
 	for (int c = 0; c < 7; c++) tables[0].headers[c] = version_headers[c];
 	for (int v = 1; v < NTP_VERSION_MAX; v++) {
@@ -55,13 +55,13 @@ protocol_tables(struct ui_render_context *ctx, const struct phase4_stats *stats,
 		ui_format_percent(cells[6], 64, stats->data ? 100.0 * (double)data[v] / (double)stats->data : 0.0,
 		    stats->data != 0);
 	}
-	tables[1].title = "MODE"; tables[1].legend = "Hdr% / valid m1..7; m0 reserved";
-	tables[2].title = "STRATUM"; tables[2].legend = "Data% / data strata s0..16";
+	tables[1].title = "MODE"; tables[1].legend = "Seen% = part of valid modes 1-7; mode 0 is reserved";
+	tables[2].title = "STRATUM"; tables[2].legend = "Share = part of counted packets with stratum 0-16";
 	for (int i = 1; i < 3; i++) {
 		tables[i].columns = 3; tables[i].rows = i == 1 ? NTP_MODE_MAX : 17;
 		tables[i].headers[0] = i == 1 ? "Mode" : "Stratum";
-		tables[i].headers[1] = i == 1 ? "Headers" : "Data pkts";
-		tables[i].headers[2] = i == 1 ? "Header%" : "Data%";
+		tables[i].headers[1] = i == 1 ? "Seen" : "Packets";
+		tables[i].headers[2] = i == 1 ? "Seen%" : "Share";
 		for (int row = 0; row < tables[i].rows; row++) {
 			int index = i == 1 ? mode_order[row] : row;
 			uint64_t value = i == 1 ? stats->header_modes[index] : stats->data_strata[index];
@@ -211,21 +211,21 @@ render_page3(struct ui_render_context *ctx, const struct phase4_stats *stats, ui
 	char value[32], second[32], third[32], line[1024], field[512];
 	int width = ctx->view->environment.width > 0 ? ctx->view->environment.width : 80, height = ctx->view->environment.height > 0 ? ctx->view->environment.height : 24;
 	(void)asof_ns; (void)start_ns;
-	if (stats == NULL) { live_page_begin(ctx, "NTP PROTOCOL OVERVIEW"); live_text(ctx, "N/A: immutable protocol snapshot unavailable"); return; }
+	if (stats == NULL) { live_page_begin(ctx, "Protocol overview"); live_text(ctx, "N/A: immutable protocol snapshot unavailable"); return; }
 	if (ctx->ui->ntp_view != 0 && !ctx->ui->ntp_detail_visible) { protocol_matrix(ctx, stats); return; }
-	live_page_begin(ctx, ctx->ui->ntp_detail_visible ? "NTP PROTOCOL DIAGNOSTICS" : "NTP PROTOCOL OVERVIEW");
+	live_page_begin(ctx, ctx->ui->ntp_detail_visible ? "Protocol detail" : "Protocol overview");
 	ctx->frame = &body;
 	if (!sources_complete)
-		live_text(ctx, "N/A: source tracking incomplete; version source counts describe retained addresses.");
+		live_text(ctx, "N/A: address tracking incomplete; address counts by version describe the addresses kept.");
 	ui_format_count(value, sizeof(value), stats->seen); ui_format_count(second, sizeof(second), stats->recognized);
 	ui_pair(ctx, "CAPTURE callbacks", value, "UDP123 recognized", second);
 	uint64_t valid = stats->data + stats->control + stats->private;
 	ui_format_count(value, sizeof(value), valid); ui_format_count(second, sizeof(second), stats->mode3);
-	ui_pair(ctx, "STRUCTURAL valid", value, "MODE3 requests", second);
+	ui_pair(ctx, "STRUCTURAL valid", value, "Requests", second);
 	ui_format_count(value, sizeof(value), stats->invalid); ui_format_count(second, sizeof(second), stats->truncated);
 	ui_pair(ctx, "INVALID", value, "TRUNCATED", second);
 	ui_format_count(value, sizeof(value), stats->accounted); ui_format_count(second, sizeof(second), stats->data);
-	ui_pair(ctx, "DATA accounted", value, "DATA admitted", second);
+	ui_pair(ctx, "PACKETS counted", value, "PACKETS admitted", second);
 	protocol_tables(ctx, stats, data, mode_total, strata_total, tables);
 	int panel_widths[3], minimum[3], extra;
 	minimum[0] = tables[0].widths[0] + tables[0].widths[1] + tables[0].widths[2] + 2;
@@ -265,7 +265,7 @@ render_page3(struct ui_render_context *ctx, const struct phase4_stats *stats, ui
 	live_text(ctx, "");
 	live_text(ctx, "s0: unspecified client / possible server KoD, not itself an error.");
 	live_text(ctx, "s1: primary context; s16: unsynchronized. Modes 6/7 have no data stratum.");
-	live_text(ctx, "Pkt/src = tracked data / version sources; source/version masks overlap.");
+	live_text(ctx, "Pkts/addr = tracked packets / addresses using that version; an address can use several.");
 	if (ctx->ui->ntp_detail_visible) {
 		live_text(ctx, ""); live_text(ctx, "EXCLUSIVE OUTCOMES / ACCOUNTING");
 		ui_format_count(value, sizeof(value), stats->control); ui_format_count(second, sizeof(second), stats->private);
@@ -276,10 +276,10 @@ render_page3(struct ui_render_context *ctx, const struct phase4_stats *stats, ui
 		live_text(ctx, "Reason counters are not in this protocol snapshot; see Page 4. No sums.");
 		live_text(ctx, ""); live_text(ctx, "VERSION POPULATION (retained addresses, not devices)");
 		for (int v = 1; v < NTP_VERSION_MAX; v++) {
-			snprintf(line, sizeof(line), "Only v%d sources", v);
+			snprintf(line, sizeof(line), "Only NTPv%d addresses", v);
 			ui_format_count(value, sizeof(value), stats->population.only[v]); ui_pair(ctx, line, value, NULL, NULL);
 		}
-		ui_format_count(third, sizeof(third), stats->population.mixed); ui_pair(ctx, "Mixed version sources", third, NULL, NULL);
+		ui_format_count(third, sizeof(third), stats->population.mixed); ui_pair(ctx, "Addresses using several versions", third, NULL, NULL);
 		live_text(ctx, ""); live_text(ctx, "ATTRIBUTION (recognized UDP123 outcomes; not another packet total)");
 		ui_validation_rows(ctx, "Country attributed", &stats->attributed[ATTR_COUNTRY]);
 		ui_validation_rows(ctx, "Country UNATTR", &stats->unattributable[ATTR_COUNTRY]);

@@ -17,9 +17,9 @@ population_warnings(struct ui_render_context *ctx, const struct analysis_result 
 	if (snapshot->source_tracking_alloc_failures != 0)
 		ui_count_pair(ctx, "Tracking loss", snapshot->source_tracking_alloc_failures, NULL, 0);
 	if (snapshot->source_limit_rejections != 0)
-		ui_count_pair(ctx, "Source limit rejections (attempts)", snapshot->source_limit_rejections, NULL, 0);
+		ui_count_pair(ctx, "Address limit rejections (attempts)", snapshot->source_limit_rejections, NULL, 0);
 	if (!analysis_sources_complete(snapshot))
-		live_text(ctx, "N/A: source tracking incomplete; activity describes only retained sources.");
+		live_text(ctx, "N/A: address tracking incomplete; activity covers only the addresses kept.");
 	if (summary->gap_epoch != 0) ui_count_pair(ctx, "Known capture-loss epochs", summary->gap_epoch, NULL, 0);
 }
 
@@ -52,12 +52,12 @@ population_methods(struct ui_render_context *ctx)
 {
 	(void)ctx;
 	live_text(ctx, ""); live_text(ctx, "METHODOLOGY / LIMITS");
-	live_text(ctx, "Source IP identities, not physical devices or clients.");
+	live_text(ctx, "Addresses are IP identities, not physical devices or clients.");
 	live_text(ctx, "Changing IPs, NAT, spoofing and mixed clients distort interpretation.");
 	live_text(ctx, "Returning=active-new; churn=(new+departed)/(active+departed).");
 	live_text(ctx, "Churn is not survival; departed means prior window, absent now.");
-	live_text(ctx, "Data shares use ALL accounted data, never mode3-only traffic.");
-	live_text(ctx, "Accepted interval histograms are packet weighted; cohort votes source weighted.");
+	live_text(ctx, "Shares use all counted packets, not only requests.");
+	live_text(ctx, "Accepted interval histograms are packet weighted; cohort votes are weighted by address.");
 	live_text(ctx, "Common nominal periods use approximate +/-10% matching, not fingerprints.");
 	live_text(ctx, "Confidence: not quantified. No invented cohort mean or physical-device count.");
 	live_text(ctx, "Historical/source SQL values: not queried by the live UI; see report commands.");
@@ -68,7 +68,7 @@ population_poll_metadata(struct ui_render_context *ctx, const struct analysis_re
 {
 	(void)ctx;
 	const struct poll_summary *summary = &snapshot->polling;
-	ui_count_pair(ctx, "Tracked mode3 sources", summary->client_sources, "Observations", summary->observations);
+	ui_count_pair(ctx, "Addresses sending requests", summary->client_sources, "Observations", summary->observations);
 	ui_count_pair(ctx, "Accepted intervals", snapshot->intervals, "Track-fail", snapshot->source_tracking_alloc_failures);
 	ui_count_pair(ctx, "Late exclusions", summary->late, "Reversed", summary->reversed);
 	ui_count_pair(ctx, "Over 24h", summary->overlong, "First requests", summary->first);
@@ -93,8 +93,8 @@ population_model(struct ui_render_context *ctx, const struct analysis_result *sn
 	static const char *const labels[] = {"Lower P25", "Central P50", "Upper P90"};
 	live_text(ctx, "Confidence: not quantified; scenarios, not confidence intervals.");
 	live_text(ctx, "physical devices not identifiable; no central point device estimate");
-	live_text(ctx, "Cohort: >=15m client span, >=5 mode3 requests, >=4 accepted intervals");
-	ui_count_pair(ctx, "Qualified sources", model->sources, "Mode3 requests", model->requests);
+	live_text(ctx, "Cohort: seen 15m or longer, at least 5 requests and 4 accepted intervals");
+	ui_count_pair(ctx, "Qualifying addresses", model->sources, "Requests", model->requests);
 	ui_count_pair(ctx, "Qualified intervals", model->intervals, NULL, 0);
 	if (model->status == ASSOCIATION_READY) {
 		char qps[64], seconds[64], cells[3][8][64];
@@ -114,10 +114,10 @@ population_model(struct ui_render_context *ctx, const struct analysis_result *sn
 	live_text(ctx, "NAT/spoofing/mixed clients: associations are not device identities.");
 	live_text(ctx, "High-volume outliers distort QPS despite one median vote per source.");
 	live_text(ctx, (snapshot->source_concentration_mask & (1U << 4)) != 0 ?
-	    "Top1% exclusion not applied: all-data concentration is not cohort mode3" :
+	    "Top 1% exclusion not applied: packet concentration is not measured per cohort" :
 	    "Cannot exclude top1%: concentration unavailable; no trimming applied");
 	if (ctx->ui->population_detail_visible) {
-		ui_count_pair(ctx, "Operational minimum sources", ASSOCIATION_MIN_SOURCES, NULL, 0);
+		ui_count_pair(ctx, "Minimum addresses for the model", ASSOCIATION_MIN_SOURCES, NULL, 0);
 		live_text(ctx, "Minimum is operational, not statistical proof; source-weighted votes.");
 		live_text(ctx, "Historical same-window scenarios: population, complete single-run only.");
 		population_poll_metadata(ctx, snapshot); population_methods(ctx);
@@ -129,9 +129,9 @@ population_buckets(struct ui_render_context *ctx, const struct analysis_result *
 {
 	(void)ctx;
 	char cells[11][8][64];
-	static const char *const headers[] = {"Mode3 bucket", "Sources", "Src%", "Mode3", "M3%", "Data", "Data%"};
-	ui_count_pair(ctx, "Zero-mode3 retained sources", snapshot->source_total - eligible, NULL, 0);
-	live_text(ctx, "Src% / eligible mode3 sources; M3% / bucket requests; Data% / ALL data.");
+	static const char *const headers[] = {"Request bucket", "Addresses", "Addr share", "Requests", "Req share", "Packets", "Share"};
+	ui_count_pair(ctx, "Addresses kept with no requests", snapshot->source_total - eligible, NULL, 0);
+	live_text(ctx, "Addr share = part of addresses with requests; Req share = part of requests; Share = part of all packets.");
 	for (int i = 0; i < OBS_REQUEST_BUCKETS; i++) {
 		strlcpy(cells[i][0], obs_request_labels[i], sizeof(cells[i][0]));
 		ui_format_count(cells[i][1], 64, snapshot->request_buckets[i]);
@@ -143,7 +143,7 @@ population_buckets(struct ui_render_context *ctx, const struct analysis_result *
 	}
 	ui_table(ctx, headers, cells, OBS_REQUEST_BUCKETS, 7, 126);
 	live_text(ctx, ""); live_text(ctx, "OBSERVED LIFETIME (last-first monotonic seconds, not survival)");
-	static const char *const lifetime[] = {"Lifetime", "Sources", "Retained%"};
+	static const char *const lifetime[] = {"Lifetime", "Addresses", "Addr share"};
 	for (int i = 0; i < OBS_LIFETIME_BUCKETS; i++) {
 		strlcpy(cells[i][0], obs_lifetime_labels[i], sizeof(cells[i][0]));
 		if (age < obs_lifetime_min[i]) {
@@ -167,16 +167,16 @@ population_primary(struct ui_render_context *ctx, const struct analysis_result *
 {
 	(void)ctx;
 	static const char *const headers[] = {"Window", "Active", "New", "Returning", "Departed", "Churn"};
-	ui_count_pair(ctx, analysis_sources_complete(snapshot) ? "SESSION unique IPs" : "SESSION retained subset", snapshot->source_total, NULL, 0);
-	ui_count_pair(ctx, "MODE3 requests", snapshot->mode3_requests, "DATA accounted", snapshot->requests);
-	live_text(ctx, "MEASURED SOURCE ACTIVITY (N/A young windows; not clients)");
+	ui_count_pair(ctx, analysis_sources_complete(snapshot) ? "SESSION addresses" : "SESSION addresses kept", snapshot->source_total, NULL, 0);
+	ui_count_pair(ctx, "Requests", snapshot->mode3_requests, "Packets", snapshot->requests);
+	live_text(ctx, "MEASURED ADDRESS ACTIVITY (N/A for young windows; addresses are not clients)");
 	ui_table(ctx, headers, activity, OBS_WINDOWS, 6, 62);
-	live_text(ctx, ""); live_text(ctx, "DATA CONCENTRATION / ALL accounted data");
-	ui_pair(ctx, "Data share: top10", shares[0], "top100", shares[1]);
+	live_text(ctx, ""); live_text(ctx, "PACKET CONCENTRATION (all counted packets)");
+	ui_pair(ctx, "Share: top 10 addresses", shares[0], "top 100", shares[1]);
 	ui_pair(ctx, "top1%", shares[4], "bottom90%", shares[5]);
 	live_text(ctx, "p observed/cohort polling; m experimental associations; d raw/methods");
 	if (ctx->ui->population_detail_visible) {
-		ui_pair(ctx, "top1000", shares[2], "top10000", shares[3]);
+		ui_pair(ctx, "top 1,000", shares[2], "top 10,000", shares[3]);
 		ui_count_pair(ctx, "Countries", snapshot->country_count, NULL, 0);
 		char first[64], second[64];
 		ui_format_percent(first, sizeof(first), snapshot->requests ? 100.0 * (double)snapshot->country_top2 / (double)snapshot->requests : 0.0, snapshot->requests != 0);
@@ -190,7 +190,7 @@ render_live_polling_page(struct ui_render_context *ctx, const struct analysis_re
 {
 	(void)ctx;
 	struct live_frame *parent = ctx->frame, body = {0};
-	live_page_begin(ctx, ctx->ui->population_poll_view == 1 ? "OBSERVED MODE3 INTERVALS" : "INFERRED SOURCE-WEIGHTED COHORTS");
+	live_page_begin(ctx, ctx->ui->population_poll_view == 1 ? "Observed request intervals" : "Inferred polling groups");
 	if (snapshot == NULL || snapshot->start_ns == 0) {
 		live_text(ctx, "N/A: waiting for snapshot; p cycles observed/cohorts/overview");
 		return;
@@ -199,8 +199,8 @@ render_live_polling_page(struct ui_render_context *ctx, const struct analysis_re
 	uint64_t now = ctx->view->environment.monotonic_now;
 	population_warnings(ctx, snapshot);
 	ctx->frame = &body;
-	live_text(ctx, "Retained source IP observations: no device counts.");
-	ui_count_pair(ctx, "Tracked mode3 sources", summary->client_sources, "Observations", summary->observations);
+	live_text(ctx, "Observations from kept addresses: no device counts.");
+	ui_count_pair(ctx, "Addresses sending requests", summary->client_sources, "Observations", summary->observations);
 	ui_count_pair(ctx, "Accepted intervals", snapshot->intervals, NULL, 0);
 	if (ctx->ui->population_poll_view == 1) {
 		char ranges[5][40];
@@ -230,7 +230,7 @@ render_live_polling_page(struct ui_render_context *ctx, const struct analysis_re
 		char inference[64], cells[POLL_COHORTS][8][64];
 		ui_format_duration(inference, sizeof(inference), inference_age, UI_TIME_S, summary->inferred_asof_ns != 0);
 		char analyzed[32]; ui_format_count(analyzed, sizeof(analyzed), summary->analyzed_sources);
-		ui_pair(ctx, "Analyzed sources", analyzed, "Latest copy age", inference);
+		ui_pair(ctx, "Addresses analysed", analyzed, "Latest copy age", inference);
 		live_text(ctx, "Source-weighted: one median-bucket vote/eligible source; >=4 intervals.");
 		live_text(ctx, "Cohort Mean N/A: source-weighted mean is not retained.");
 		for (int c = 0; c < POLL_COHORTS; c++) {
@@ -270,7 +270,7 @@ render_live_model_page(struct ui_render_context *ctx, const struct analysis_resu
 {
 	(void)ctx;
 	struct live_frame *parent = ctx->frame, body = {0};
-	live_page_begin(ctx, "EXPERIMENTAL ASSOCIATIONS");
+	live_page_begin(ctx, "Experimental associations");
 	if (snapshot == NULL) {
 		live_text(ctx, "N/A: waiting for immutable qualified-cohort snapshot");
 		live_text(ctx, "Confidence: not quantified; physical devices not identifiable.");
@@ -295,7 +295,7 @@ render_live_population_page(struct ui_render_context *ctx, const struct analysis
 	if (ctx->ui->population_model_view) { render_live_model_page(ctx, snapshot); return; }
 	if (ctx->ui->population_poll_view) { render_live_polling_page(ctx, snapshot); return; }
 	struct live_frame *parent = ctx->frame, body = {0};
-	live_page_begin(ctx, ctx->ui->population_bucket_view ? "MEASURED REQUEST/LIFETIME BUCKETS" : "SOURCE POPULATION");
+	live_page_begin(ctx, ctx->ui->population_bucket_view ? "Request and lifetime buckets" : "Address population");
 	if (snapshot == NULL || snapshot->start_ns == 0) {
 		live_text(ctx, "N/A: awaiting a post-start immutable snapshot; b toggles buckets");
 		return;

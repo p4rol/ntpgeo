@@ -12,8 +12,8 @@ static const char *
 networks_sort_label(struct ui_render_context *ctx)
 {
 	(void)ctx;
-	static const char *const labels[] = {"Rank", "ASN", "CC", "Network", "SOURCES", "ACTIVE5", "DATA",
-	    "NTPv1", "NTPv2", "NTPv3", "NTPv4", "PKT/SRC", "SHARE"};
+	static const char *const labels[] = {"Rank", "ASN", "CC", "Network", "Addresses", "Packets 5m", "Packets",
+	    "NTPv1", "NTPv2", "NTPv3", "NTPv4", "Pkts/addr", "Share"};
 	return labels[networks_sort_column(ctx)];
 }
 
@@ -40,7 +40,7 @@ networks_diagnostics(struct ui_render_context *ctx, const struct analysis_result
 {
 	(void)ctx;
 	char value[32];
-	static const char *const labels[] = {"Unknown sources", "Allocation failures", "Malformed rows", "Unrouted rows"};
+	static const char *const labels[] = {"Addresses with no network", "Allocation failures", "Malformed rows", "Unrouted rows"};
 	const uint64_t values[] = {unknown, failures, snapshot != NULL ? snapshot->asn_malformed_rows : 0,
 	    snapshot != NULL ? snapshot->asn_unrouted_rows : 0};
 	for (int i = 0; i < 4; i++) {
@@ -102,24 +102,24 @@ networks_detail(struct ui_render_context *ctx, const struct analysis_result *sna
 	(void)ctx;
 	struct live_frame *parent = ctx->frame, body = {0};
 	char cells[NETWORKS_CELLS][128], count[32];
-	live_page_begin(ctx, "ASN original detail");
-	if (ctx->view->networks.count == 0) { live_text(ctx, "ASN rows unavailable/empty; no original organization is available."); return; }
+	live_page_begin(ctx, "Network detail");
+	if (ctx->view->networks.count == 0) { live_text(ctx, "No networks to show."); return; }
 	ctx->ui->asn_row_offset %= (size_t)ctx->view->networks.count;
 	const struct live_asn *asn = &ctx->view->networks.rows[ctx->ui->asn_row_offset];
 	ctx->frame = &body;
 	if (snapshot != NULL && !analysis_sources_complete(snapshot))
-		live_text(ctx, "N/A: source tracking incomplete; source-derived ASN totals are a retained subset.");
+		live_text(ctx, "N/A: address tracking incomplete; address-based network totals are a retained subset.");
 	networks_cells(ctx, asn, ctx->ui->asn_row_offset, total, cells);
 	ui_pair(ctx, "ASN", cells[1], "Rank", cells[0]);
 	ui_format_count(count, sizeof(count), (uint64_t)ctx->view->networks.count);
-	ui_pair(ctx, "Cached ASN rows", count, NULL, NULL);
+	ui_pair(ctx, "Networks listed", count, NULL, NULL);
 	ui_pair(ctx, "Range CC", cells[2], "Name", ui_country_name(cells[2]));
-	live_text(ctx, "CC/MIXED is ASN range metadata, not physical geography.");
+	live_text(ctx, "CC is where the network is registered (MIXED: several), not where its users are.");
 	if (ctx->ui->aliases_enabled) ui_pair(ctx, "Cosmetic display name", cells[3], NULL, NULL);
-	ui_pair(ctx, "Sources", cells[4], "5m packets", cells[5]);
-	ui_pair(ctx, "Data", cells[6], "Share", cells[8]);
-	ui_pair(ctx, "Pkt/src", cells[7], NULL, NULL);
-	live_text(ctx, "Pkt/src = tracked data / sources; Share = all accounted data.");
+	ui_pair(ctx, "Addresses", cells[4], "Packets 5m", cells[5]);
+	ui_pair(ctx, "Packets", cells[6], "Share", cells[8]);
+	ui_pair(ctx, "Pkts/addr", cells[7], NULL, NULL);
+	live_text(ctx, "Pkts/addr = tracked packets / addresses; Share = part of all counted packets.");
 	ui_version_rows(ctx, "By NTP version:", &asn->versions, 1);
 	networks_original(ctx, asn->org);
 	networks_diagnostics(ctx, snapshot, unknown, failures);
@@ -159,15 +159,15 @@ networks_versions(struct ui_render_context *ctx, const struct analysis_result *s
 	static const char *const headers[] = {"Rank", "ASN", "CC", "Network"};
 	int complete = snapshot != NULL && analysis_sources_complete(snapshot);
 	const struct ui_version_layout layout = {.headers = headers, .ids = 4, .numeric_ids = 3,
-	    .name = 3, .fallback = -1, .optional = 2, .sources_complete = 1, /* Pkt/src as in the main table */
-	    .empty = ui_context_search(ctx->ui, UI_PAGE_NETWORKS) != NULL ? "No networks match the search." : "No cached ASN rows.",
+	    .name = 3, .fallback = -1, .optional = 2, .sources_complete = 1, /* Pkts/addr as in the main table */
+	    .empty = ui_context_search(ctx->ui, UI_PAGE_NETWORKS) != NULL ? "No networks match the search." : "No networks yet.",
 	    .not_shown = "Networks not shown", .data = ctx->view->networks.rows, .identity = networks_version_identity};
-	live_page_begin(ctx, "ASN NTP versions");
+	live_page_begin(ctx, "Network NTP versions");
 	networks_search_status(ctx, snapshot);
 	live_frame_printf(ctx, "Sort: %s descending | Addresses seen using each NTP version\n", networks_sort_label(ctx));
-	live_text(ctx, "Old ver% = share of a network's data packets sent as NTPv1 to NTPv3.");
+	live_text(ctx, "Old ver% = share of a network's packets sent as NTPv1 to NTPv3.");
 	if (snapshot == NULL) { live_text(ctx, "N/A: waiting for immutable snapshot"); return; }
-	if (!complete) live_text(ctx, "N/A: source tracking incomplete; address counts are a retained subset.");
+	if (!complete) live_text(ctx, "N/A: address tracking incomplete; address counts are a retained subset.");
 	ui_version_table(ctx, &layout, (size_t)ctx->view->networks.count, &ctx->ui->asn_row_offset);
 }
 
@@ -177,14 +177,14 @@ networks_alternate(struct ui_render_context *ctx, const struct analysis_result *
 	(void)ctx;
 	char id[32], label[64], count[32], first[32], shown_text[32], order[128];
 	if (ctx->ui->asn_view == 1) { networks_versions(ctx, snapshot); return; }
-	live_page_begin(ctx, "ASN validation outcomes");
+	live_page_begin(ctx, "Network validation outcomes");
 	snprintf(order, sizeof(order), "Sort: %s descending; same primary comparator", networks_sort_label(ctx));
 	ui_format_layout(label, sizeof(label), order, (size_t)(ctx->view->environment.width > 0 ? ctx->view->environment.width : 80), 0, 0);
 	live_text(ctx, label);
 	if (snapshot == NULL) { live_text(ctx, "N/A: waiting for immutable snapshot"); return; }
 	if (!analysis_sources_complete(snapshot))
-		live_text(ctx, "N/A: source-derived ASN totals are a retained subset; validation outcomes are separate.");
-	live_text(ctx, "Invalid% denominator: recognized UDP123, not only accounted data.");
+		live_text(ctx, "N/A: address-based network totals are a retained subset; validation outcomes are separate.");
+	live_text(ctx, "Invalid% = invalid / recognised UDP 123 packets, not only counted ones.");
 	ui_validation_rows(ctx, "UNATTR", &snapshot->phase4.unattributable[ATTR_ASN]);
 	live_text(ctx, "ASN polling means/churn: N/A (not collected as ASN cohorts)");
 	int height = ctx->view->environment.height > 0 ? ctx->view->environment.height : 24, shown = 0;
@@ -207,19 +207,19 @@ networks_alternate(struct ui_render_context *ctx, const struct analysis_result *
 		}
 		live_frame_append(ctx, parent, group.data, group.length); free(group.data); shown++;
 	}
-	if (ctx->view->networks.count == 0) live_text(ctx, "No cached ASN rows.");
+	if (ctx->view->networks.count == 0) live_text(ctx, "No networks yet.");
 	ui_format_count(first, sizeof(first), shown ? ctx->ui->asn_row_offset + 1 : 0);
 	ui_format_count(shown_text, sizeof(shown_text), ctx->ui->asn_row_offset + (size_t)shown);
 	ui_format_count(count, sizeof(count), (uint64_t)ctx->view->networks.count);
-	live_frame_printf(ctx, "ASN rows %s-%s of %s; [/] select; d original detail\n", first, shown_text, count);
+	live_frame_printf(ctx, "Networks %s-%s of %s; [/] select; d detail\n", first, shown_text, count);
 }
 
 static void
 networks_primary(struct ui_render_context *ctx, const struct analysis_result *snapshot, uint64_t total, uint64_t unknown, uint64_t failures)
 {
 	(void)ctx;
-	static const char *const labels[] = {"Rank", "ASN", "CC", "Network", "Sources", "5m packets", "Data",
-	    "NTPv1", "NTPv2", "NTPv3", "NTPv4", "Pkt/src", "Share"};
+	static const char *const labels[] = {"Rank", "ASN", "CC", "Network", "Addresses", "Packets 5m", "Packets",
+	    "NTPv1", "NTPv2", "NTPv3", "NTPv4", "Pkts/addr", "Share"};
 	/* Table column -> networks_cells index: the version counts sit beside Data. */
 	static const int cell[] = {0, 1, 2, 3, 4, 5, 6, 9, 10, 11, 12, 7, 8};
 	static const int drop[] = {12, 11, 5, 2, 7, 8, 9, 10, 4, 6};
@@ -228,30 +228,30 @@ networks_primary(struct ui_render_context *ctx, const struct analysis_result *sn
 	int width = ctx->view->environment.width > 0 ? ctx->view->environment.width : 80, height = ctx->view->environment.height > 0 ? ctx->view->environment.height : 24;
 	char cells[NETWORKS_CELLS][128], line[1024], headers[13][32], count[32], concentration[3][32];
 	const char *header_values[13];
-	live_page_begin(ctx, "NETWORK TRAFFIC");
+	live_page_begin(ctx, "Network ranking");
 	networks_search_status(ctx, snapshot);
 	ui_format_count(count, sizeof(count), snapshot != NULL ? snapshot->asn_total : 0);
 	int complete = snapshot != NULL && analysis_sources_complete(snapshot) &&
 	    snapshot->asn_tracking_alloc_failures == 0 && snapshot->asn_count == snapshot->asn_total && total != 0;
 	for (int i = 0; i < 3; i++) ui_format_percent(concentration[i], sizeof(concentration[i]), complete ?
 	    100.0 * (double)snapshot->asn_concentration[i] / (double)total : 0.0, complete);
-	ui_pair(ctx, "ASNs (retained aggregates)", snapshot != NULL ? count : "N/A", "Known top3 data share", concentration[0]);
-	if (complete) ui_pair(ctx, "Known top5 data share", concentration[1], "top10", concentration[2]);
-	else live_text(ctx, "ASN concentration N/A (no accounted data or complete ASN snapshot)");
+	ui_pair(ctx, "Networks (kept)", snapshot != NULL ? count : "N/A", "Top 3 share", concentration[0]);
+	if (complete) ui_pair(ctx, "Top 5 share", concentration[1], "Top 10 share", concentration[2]);
+	else live_text(ctx, "Network shares N/A (no packets yet, or the network list is incomplete)");
 	live_frame_printf(ctx, "Sort: %s descending | %s\n", networks_sort_label(ctx),
 	    ctx->ui->aliases_enabled ? "n: cosmetic names ON" : "n: cosmetics OFF; stored text");
-	live_text(ctx, "Share: accounted data; Pkt/src: tracked data / sources.");
-	live_text(ctx, "5m packets: accounted packets in the last five minutes.");
-	if (snapshot == NULL) live_text(ctx, "N/A: waiting for immutable ASN snapshot");
+	live_text(ctx, "Share = part of all counted packets; Pkts/addr = tracked packets / addresses.");
+	live_text(ctx, "Packets 5m = packets counted in the last five minutes.");
+	if (snapshot == NULL) live_text(ctx, "N/A: waiting for the first analysis");
 	else if (ui_context_search(ctx->ui, UI_PAGE_NETWORKS) == NULL && (size_t)ctx->view->networks.count < snapshot->asn_count)
-		live_text(ctx, "ASN display cache unavailable (allocation/capacity); snapshot unchanged.");
+		live_text(ctx, "Network list unavailable (out of memory); counts are unaffected.");
 	else if (snapshot->asn_count < snapshot->asn_total) {
 		ui_format_count(cells[0], 128, snapshot->asn_count);
-		ui_pair(ctx, "Partial ASN snapshot", cells[0], "retained", count);
+		ui_pair(ctx, "Listed (partial)", cells[0], "kept", count);
 	}
-	if (failures != 0) live_text(ctx, "ASN allocation failures recorded; d detail for exact counts.");
+	if (failures != 0) live_text(ctx, "Network tracking ran out of memory; d shows the exact counts.");
 	if (snapshot != NULL && !analysis_sources_complete(snapshot))
-		live_text(ctx, "N/A: source tracking incomplete; source-derived ASN totals are a retained subset.");
+		live_text(ctx, "N/A: address tracking incomplete; address-based network totals are a retained subset.");
 	for (int c = 0; c < 13; c++) {
 		snprintf(headers[c], sizeof(headers[c]), "%s%s", labels[c], c == sort ? "*" : "");
 		header_values[c] = headers[c];
@@ -300,11 +300,11 @@ networks_primary(struct ui_render_context *ctx, const struct analysis_result *sn
 		    cells[3], cells[4], cells[5], cells[6], cells[9], cells[10], cells[11], cells[12], cells[7], cells[8]};
 		ui_table_row(ctx, line, sizeof(line), values, widths, 13, 8179); live_text(ctx, line);
 	}
-	if (ctx->view->networks.count == 0) live_text(ctx, snapshot == NULL ? "ASN rows unavailable." : ui_context_search(ctx->ui, UI_PAGE_NETWORKS) != NULL ? "No networks match the search." : "No cached ASN rows.");
+	if (ctx->view->networks.count == 0) live_text(ctx, snapshot == NULL ? "Networks unavailable." : ui_context_search(ctx->ui, UI_PAGE_NETWORKS) != NULL ? "No networks match the search." : "No networks yet.");
 	ui_format_count(cells[0], 128, shown ? ctx->ui->asn_row_offset + 1 : 0);
 	ui_format_count(cells[1], 128, ctx->ui->asn_row_offset + (size_t)shown);
 	ui_format_count(cells[2], 128, (uint64_t)ctx->view->networks.count);
-	live_frame_printf(ctx, "ASN rows %s-%s of %s; [/] select; d detail\n", cells[0], cells[1], cells[2]);
+	live_frame_printf(ctx, "Networks %s-%s of %s; [/] select; d detail\n", cells[0], cells[1], cells[2]);
 	if (height - 2 - ui_rows(ctx, ctx->frame) >= 4) networks_diagnostics(ctx, snapshot, unknown, failures);
 }
 

@@ -65,9 +65,9 @@ health_start(struct ui_render_context *ctx, const struct ui_health_view *view)
 	health_ipv6(ctx, view);
 	int sources_complete = source_tracking_complete(view->source_failures, view->source_rejections);
 	if (view->source_limit != 0)
-		ui_count_pair(ctx, "Source record limit", view->source_limit, "Rejected tracking attempts", view->source_rejections);
+		ui_count_pair(ctx, "Address limit", view->source_limit, "Rejected tracking attempts", view->source_rejections);
 	if (!sources_complete)
-		live_text(ctx, "N/A: source tracking incomplete; aggregate packet accounting continues.");
+		live_text(ctx, "N/A: address tracking incomplete; packet totals are still complete.");
 	if (ctx->ui->health_detail_visible) {
 		live_text(ctx, ""); live_text(ctx, "PACKET OUTCOMES / ACCOUNTING");
 		ui_count_pair(ctx, "Packets seen", view->seen, NULL, 0);
@@ -84,12 +84,12 @@ health_start(struct ui_render_context *ctx, const struct ui_health_view *view)
 		live_text(ctx, "Successful memory accounting is not DB durability.");
 	} else {
 		ui_count_pair(ctx, "Accounting failures", view->accounting_failed, "DB write failures", view->commits_failed);
-		ui_count_pair(ctx, "Source allocation failures", view->source_failures, "DB jobs dropped", view->dropped);
+		ui_count_pair(ctx, "Address tracking failures", view->source_failures, "DB jobs dropped", view->dropped);
 	}
 	static const char *const first[] = {"seen", "UDP123", "data"}, *const second[] = {"country", "family", "source"}, *const third[] = {"mode/version", "data-strata"};
 	health_gap_rows(ctx, view->gaps, 3, "Reconciliation gaps", first);
 	health_gap_rows(ctx, view->gaps + 3, sources_complete ? 3 : 2, "Accounting gaps", second);
-	if (!sources_complete) ui_count_pair(ctx, "Retained-source gap", view->gaps[5], NULL, 0);
+	if (!sources_complete) ui_count_pair(ctx, "Kept-address gap", view->gaps[5], NULL, 0);
 	health_gap_rows(ctx, view->gaps + 6, 2, "Table gaps", third);
 	if (ctx->ui->health_detail_visible) live_text(ctx, "All reconciliation gaps are absolute counts.");
 	/* Current analysis formatting remains before the existing highwater write. */
@@ -156,11 +156,11 @@ health_finish(struct ui_render_context *ctx, const struct ui_health_view *view)
 	if (view->blocks <= UINT64_MAX / view->block_bytes)
 		ui_format_bytes(bytes, sizeof(bytes), view->blocks * view->block_bytes);
 	else strlcpy(bytes, ">=2^64 B", sizeof(bytes));
-	ui_pair(ctx, "Retained sources", count, "Allocated blocks", bytes);
+	ui_pair(ctx, "Addresses kept", count, "Allocated blocks", bytes);
 	ui_format_bytes(bytes, sizeof(bytes), view->index_bytes); ui_format_bytes(second, sizeof(second), view->retired_bytes);
 	ui_pair(ctx, "Index", bytes, "Retired", second);
 	if (!ctx->ui->health_detail_visible) return;
-	live_text(ctx, "Allocated source blocks/index/retired are not measured RSS.");
+	live_text(ctx, "Allocated address blocks/index/retired are not measured RSS.");
 	live_text(ctx, "Times use supplied units. DB/dispatch integer ms are coarse; zero quantized.");
 	live_text(ctx, "Completion age uses wall clock, not monotonic snapshot age.");
 	live_text(ctx, ""); live_text(ctx, "DB DIAGNOSTICS (no additional SQL queries)");
@@ -168,7 +168,7 @@ health_finish(struct ui_render_context *ctx, const struct ui_health_view *view)
 	ui_count_pair(ctx, "Commits OK", view->commits_ok, "Failed", view->commits_failed);
 	ui_count_pair(ctx, "Dropped jobs", view->dropped, "Lost accounted packets", view->lost_packets);
 	ui_count_pair(ctx, "Enqueue rejections", view->rejected, NULL, 0);
-	live_text(ctx, ""); live_text(ctx, "CAPTURE / SOURCE GROWTH (technical)");
+	live_text(ctx, ""); live_text(ctx, "CAPTURE / ADDRESS GROWTH (technical)");
 	live_frame_printf(ctx, "Mode: nonblocking/%s; wait=%dms; snaplen=512\n", view->wait_mode, view->wait_ms);
 	ui_format_bytes(bytes, sizeof(bytes), view->buffer_req); ui_format_bytes(second, sizeof(second), view->buffer_eff);
 	ui_pair(ctx, "BPF buffer requested", bytes, "Effective", second);
@@ -179,7 +179,7 @@ health_finish(struct ui_render_context *ctx, const struct ui_health_view *view)
 	ui_format_duration(duration, sizeof(duration), (double)view->lock_wait_max_ns, UI_TIME_NS, 1);
 	ui_format_duration(peak, sizeof(peak), (double)view->lock_hold_max_ns, UI_TIME_NS, 1);
 	ui_pair(ctx, "State lock wait peak", duration, "Hold peak (sampled)", peak);
-	ui_count_pair(ctx, "Source growth backlog", view->growth_backlog, "Units (bound 64)", view->growth_units);
+	ui_count_pair(ctx, "Address growth backlog", view->growth_backlog, "Units (bound 64)", view->growth_units);
 	ui_format_duration(duration, sizeof(duration), (double)view->growth_last_ns, UI_TIME_NS, 1);
 	ui_format_duration(peak, sizeof(peak), (double)view->growth_max_ns, UI_TIME_NS, 1);
 	ui_pair(ctx, "Growth chunk current", duration, "Peak", peak);
@@ -203,9 +203,9 @@ health_finish(struct ui_render_context *ctx, const struct ui_health_view *view)
 	ui_count_pair(ctx, "IPv4 data packets", ctx->view->traffic.diagnostics[0], "IPv6 data packets", ctx->view->traffic.diagnostics[1]);
 	ui_count_pair(ctx, "Unknown country (GeoIP lookups)", ctx->view->traffic.diagnostics[2], NULL, 0);
 	live_text(ctx, "A lookup diagnostic, not a count of addresses.");
-	live_text(ctx, ""); live_text(ctx, "ASN/source diagnostics (secondary, not accounting outcomes)");
-	ui_count_pair(ctx, "Source allocation", view->source_failures, NULL, 0); live_text(ctx, "Source record could not be retained.");
-	ui_count_pair(ctx, "ASN unknown", view->asn_unknown, NULL, 0); live_text(ctx, "Source has no matching range.");
+	live_text(ctx, ""); live_text(ctx, "Network and address diagnostics (secondary, not packet outcomes)");
+	ui_count_pair(ctx, "Address tracking failures", view->source_failures, NULL, 0); live_text(ctx, "Address could not be kept.");
+	ui_count_pair(ctx, "ASN unknown", view->asn_unknown, NULL, 0); live_text(ctx, "Address has no matching network range.");
 	ui_count_pair(ctx, "ASN allocation", view->asn_failures, NULL, 0); live_text(ctx, "ASN aggregate could not grow.");
 	ui_count_pair(ctx, "ASN malformed", view->asn_malformed, NULL, 0); live_text(ctx, "Database row skipped.");
 	ui_count_pair(ctx, "ASN unrouted", view->asn_unrouted, NULL, 0); live_text(ctx, "Valid ASN 0 ranges.");
@@ -241,13 +241,13 @@ render_live_rates_page(struct ui_render_context *ctx, const struct analysis_resu
 	(void)ctx;
 	struct live_frame *parent = ctx->frame, body = {0};
 	char number[64], value[64], when[64], label[64];
-	live_page_begin(ctx, "Traffic rates and source activity");
+	live_page_begin(ctx, "Traffic rates and address activity");
 	if (snapshot == NULL || snapshot->start_ns == 0) {
 		live_text(ctx, "N/A: awaiting capture snapshot");
 		return;
 	}
 	ctx->frame = &body;
-	live_text(ctx, "Mode3 request rates; completed 1s ticks; sources are not devices.");
+	live_text(ctx, "Request rates over completed seconds; addresses are not devices.");
 	double elapsed = snapshot->asof_ns >= snapshot->start_ns ?
 	    (double)(snapshot->asof_ns - snapshot->start_ns) / 1000000000.0 : 0.0;
 	uint64_t coverage = snapshot->asof_ns / 1000000000ULL >=
@@ -280,9 +280,9 @@ render_live_rates_page(struct ui_render_context *ctx, const struct analysis_resu
 	} else live_text(ctx, "Peak 1m N/A (no full minute)");
 	live_text(ctx, "");
 	ui_format_count(number, sizeof(number), snapshot->source_total);
-	ui_pair(ctx, "Session retained sources", number, NULL, NULL);
+	ui_pair(ctx, "Addresses kept this session", number, NULL, NULL);
 	if (!analysis_sources_complete(snapshot))
-		live_text(ctx, "N/A: source tracking incomplete; activity describes only retained sources.");
+		live_text(ctx, "N/A: address tracking incomplete; activity covers only the addresses kept.");
 	static const char *const headers[] = {"Window", "Active", "New", "Returning"};
 	char activity[OBS_WINDOWS][8][64] = {{{0}}};
 	for (int i = 0; i < OBS_WINDOWS; i++) {
@@ -301,8 +301,8 @@ render_live_rates_page(struct ui_render_context *ctx, const struct analysis_resu
 	ui_table(ctx, headers, activity, OBS_WINDOWS, 4, 14);
 	if (elapsed >= 60) {
 		ui_format_count(number, sizeof(number), snapshot->new_windows[0]);
-		ui_pair(ctx, "New sources/minute (trailing 1m)", number, NULL, NULL);
-	} else live_text(ctx, "New sources/minute: N/A (young session)");
+		ui_pair(ctx, "New addresses per minute (last 1m)", number, NULL, NULL);
+	} else live_text(ctx, "New addresses per minute: N/A (session too young)");
 	ui_window_at(ctx, parent, &body, &ctx->ui->rates_offset, "; [/] scroll; r health");
 }
 

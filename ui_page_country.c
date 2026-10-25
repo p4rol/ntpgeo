@@ -42,7 +42,7 @@ country_detail(struct ui_render_context *ctx, const struct row *rows, int nrows,
 	char number[128], cells[5][128], index[32], count[32];
 	live_page_begin(ctx, "Country detail");
 	ctx->frame = &body;
-	if (!sources_complete) live_text(ctx, "N/A: source tracking incomplete; source counts are a retained subset.");
+	if (!sources_complete) live_text(ctx, "N/A: address tracking incomplete; address counts are a retained subset.");
 	if (nrows == 0) { live_text(ctx, "No accounted country rows."); goto done; }
 	ctx->ui->traffic_detail_offset %= (size_t)nrows;
 	const struct row *country = &rows[ctx->ui->traffic_detail_offset];
@@ -51,11 +51,11 @@ country_detail(struct ui_render_context *ctx, const struct row *rows, int nrows,
 	live_frame_printf(ctx, "Country row %s of %s; [/] select; d back to the ranking\n", index, count);
 	traffic_country_cells(ctx, country, total, sources_complete, cells);
 	ui_pair(ctx, "Country", ui_country_name(country->country), "Code", cells[0]);
-	static const char *const fields[] = {"DataPkts", "Sources", "M3/src", "Share"};
+	static const char *const fields[] = {"Packets", "Addresses", "Reqs/addr", "Share"};
 	for (int i = 1; i < 5; i++) ui_pair(ctx, fields[i - 1], cells[i], NULL, NULL);
 	ui_format_count(number, sizeof(number), country->requests_mode3);
-	ui_pair(ctx, "Retained mode3", number, NULL, NULL);
-	live_text(ctx, "M3/src = retained mode3 / sources; Share = all accounted data.");
+	ui_pair(ctx, "Requests", number, NULL, NULL);
+	live_text(ctx, "Reqs/addr = requests / addresses; Share = part of all counted packets.");
 	ui_version_rows(ctx, "By NTP version:", &country->versions, sources_complete);
 done:
 	ui_window_at(ctx, parent, &body, &ctx->ui->traffic_detail_scroll, "; {/} scroll");
@@ -65,12 +65,12 @@ void
 render_country_page(struct ui_render_context *ctx, const struct row *rows, int nrows, uint64_t total,
     const uint64_t diagnostics[10])
 {
-	static const char *const headers[] = {"Rank", "Country", "Code", "DataPkts", "NTPv1", "NTPv2", "NTPv3", "NTPv4",
-	    "Sources", "M3/src", "Share"};
+	static const char *const headers[] = {"Rank", "Country", "CC", "Packets", "NTPv1", "NTPv2", "NTPv3", "NTPv4",
+	    "Addresses", "Reqs/addr", "Share"};
 	char data[32], countries[32], unknown[32], cells[5][128], rank[32], line[512], count[32], versions[4][32];
 	int width = ctx->view->environment.width > 0 ? ctx->view->environment.width : 80;
 	int height = ctx->view->environment.height > 0 ? ctx->view->environment.height : 24;
-	int cw[] = {4, 7, 4, 8, 5, 5, 5, 5, 7, 6, 6}, omitted = 0, shown, rows_left;
+	int cw[] = {4, 7, 2, 7, 5, 5, 5, 5, 9, 9, 5}, omitted = 0, shown, rows_left;
 	int sources_complete = source_tracking_complete(diagnostics[4], diagnostics[9]);
 	if (ctx->ui->traffic_detail_view != 0) { country_detail(ctx, rows, nrows, total, sources_complete); return; }
 	ctx->ui->traffic_row_count = (size_t)nrows;
@@ -81,10 +81,10 @@ render_country_page(struct ui_render_context *ctx, const struct row *rows, int n
 	ui_format_count(data, sizeof(data), total);
 	ui_format_count(countries, sizeof(countries), (uint64_t)ctx->view->traffic.nrows);
 	ui_format_count(unknown, sizeof(unknown), diagnostics[2]);
-	ui_pair(ctx, "DATA packets", data, "Countries", countries);
+	ui_pair(ctx, "Packets", data, "Countries", countries);
 	ui_pair(ctx, "Unknown country", unknown, NULL, NULL);
-	live_text(ctx, "Share = part of all accounted packets; M3/src = mode-3 requests per source address.");
-	if (!sources_complete) live_text(ctx, "N/A: source tracking incomplete; M3/src unavailable; data totals remain accounted.");
+	live_text(ctx, "Share = part of all counted packets; Reqs/addr = requests per address.");
+	if (!sources_complete) live_text(ctx, "N/A: address tracking incomplete; Reqs/addr unavailable; packet totals are complete.");
 	for (int i = 0; i < nrows; i++) {
 		traffic_country_cells(ctx, &rows[i], total, sources_complete, cells);
 		int fields[] = {2, 3, 8, 9, 10};
@@ -146,7 +146,7 @@ country_version_identity(struct ui_render_context *ctx, const void *data, size_t
 void
 render_country_versions(struct ui_render_context *ctx, const struct row *rows, int nrows, int sources_complete)
 {
-	static const char *const headers[] = {"Rank", "Country", "Code"};
+	static const char *const headers[] = {"Rank", "Country", "CC"};
 	const struct ui_version_layout layout = {.headers = headers, .ids = 3, .numeric_ids = 0,
 	    .name = 1, .fallback = 2, .optional = 2, .sources_complete = sources_complete,
 	    .empty = "No accounted country rows.", .not_shown = "Countries not shown",
@@ -155,8 +155,8 @@ render_country_versions(struct ui_render_context *ctx, const struct row *rows, i
 	live_page_begin(ctx, "Country NTP versions");
 	country_search_status(ctx, nrows);
 	live_text(ctx, "Addresses seen using each NTP version; one address can use several.");
-	live_text(ctx, "Old ver% = share of a country's data packets sent as NTPv1 to NTPv3.");
-	if (!sources_complete) live_text(ctx, "N/A: source tracking incomplete; address counts are a retained subset.");
+	live_text(ctx, "Old ver% = share of a country's packets sent as NTPv1 to NTPv3.");
+	if (!sources_complete) live_text(ctx, "N/A: address tracking incomplete; address counts are a retained subset.");
 	ui_version_table(ctx, &layout, (size_t)nrows, &ctx->ui->traffic_row_offset);
 }
 
@@ -175,7 +175,7 @@ render_country_alternate(struct ui_render_context *ctx, const struct analysis_re
 	if (snapshot == NULL) { live_text(ctx, "N/A: waiting for immutable snapshot; v=next"); return; }
 	ctx->frame = &body;
 	if (!analysis_sources_complete(snapshot))
-		live_text(ctx, "N/A: source tracking incomplete; source columns describe retained addresses.");
+		live_text(ctx, "N/A: address tracking incomplete; address columns describe the addresses kept.");
 	struct row groups[NCOUNTRY];
 	int count = 0;
 	for (int i = 0; i < NCOUNTRY; i++) {

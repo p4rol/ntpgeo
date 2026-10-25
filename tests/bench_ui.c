@@ -217,6 +217,8 @@ check_immutable(void)
 }
 
 struct bench_view { int page, view; const char *name; };
+/* Views before the UI_PRESENTATION_H block: the default benchmark set. */
+#define BENCH_BASE_VIEWS 18
 static const struct bench_view views[] = {
 	{UI_PAGE_COUNTRY,0,"country"}, {UI_PAGE_NETWORKS,0,"networks"}, {UI_PAGE_SOURCES,0,"sources"},
 	{UI_PAGE_PROTOCOL,0,"protocol"}, {UI_PAGE_POPULATION,0,"population"}, {UI_PAGE_HEALTH,0,"health"},
@@ -383,7 +385,7 @@ main(int argc, char **argv)
 				preview[j] = strtoul(argv[++i], &end, 10);
 				if (errno != 0 || *end != '\0') return 2;
 			}
-			if (preview[0] < 1 || preview[0] > 5 || preview[1] < 20 ||
+			if (preview[0] < 1 || preview[0] > UI_PAGE_COUNT || preview[1] < 20 ||
 			    preview[1] > 512 || preview[2] < 12 || preview[2] > 128) return 2;
 		}
 		else if (strcmp(argv[i], "--iterations") == 0 && i + 1 < argc) {
@@ -395,7 +397,7 @@ main(int argc, char **argv)
 			return 2;
 		}
 	}
-	size_t view_count = extended ? sizeof(views) / sizeof(views[0]) : 17;
+	size_t view_count = extended ? sizeof(views) / sizeof(views[0]) : BENCH_BASE_VIEWS;
 	if (iterations == 0) iterations = self_test ? 1 : extended ? 3 : 5;
 	if (iterations > BENCH_FRAMES / (view_count * 10)) {
 		fprintf(stderr, "aggregate frame limit %d; maximum iterations %zu\n",

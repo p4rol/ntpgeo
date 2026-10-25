@@ -47,14 +47,11 @@ ui_presentation_row_style(int page, const char *row)
 {
 	while (*row == ' ' || *row == '\t') row++;
 	if (page == UI_PAGE_COUNTRY || page == UI_PAGE_SOURCES || page == UI_PAGE_HEALTH) {
-		if (strncmp(row, "REQUESTS ", 9) == 0 || strncmp(row, "REQS/s ", 7) == 0 ||
-		    strncmp(row, "RATE ", 5) == 0 || strncmp(row, "DATA ", 5) == 0 ||
-		    strncmp(row, "SOURCES ", 8) == 0 || strncmp(row, "Window ", 7) == 0)
+		if (strncmp(row, "Packets ", 8) == 0 || strncmp(row, "Addresses kept ", 15) == 0 ||
+		    strncmp(row, "Window ", 7) == 0 || strncmp(row, "UDP123 ", 7) == 0)
 			return UI_STYLE_HEADING;
-		if (strncmp(row, "UDP123 ", 7) == 0 || strncmp(row, "V DataPkts ", 11) == 0)
-			return UI_STYLE_HEADING;
-		if (strncmp(row, "Partial source ", 15) == 0 ||
-		    strncmp(row, "Source allocation loss recorded", 31) == 0)
+		if (strncmp(row, "Listed (", 8) == 0 ||
+		    strncmp(row, "Address tracking ran out of memory", 34) == 0)
 			return UI_STYLE_WARNING;
 	}
 	if (page == UI_PAGE_PROTOCOL && (strcmp(row, "VERSION") == 0 || strcmp(row, "MODE") == 0 ||
@@ -79,10 +76,10 @@ ui_presentation_row_style(int page, const char *row)
 		if (strncmp(row, "Inference PARTIAL/stale", 22) == 0 ||
 		    strncmp(row, "Tracking loss ", 14) == 0 || strncmp(row, "Known capture-loss epochs ", 26) == 0)
 			return UI_STYLE_WARNING;
-		if (strncmp(row, "MEASURED SOURCE ACTIVITY", 24) == 0 ||
-		    strncmp(row, "DATA CONCENTRATION", 18) == 0 || strncmp(row, "SESSION unique IPs ", 19) == 0)
+		if (strncmp(row, "MEASURED ADDRESS ACTIVITY", 25) == 0 ||
+		    strncmp(row, "PACKET CONCENTRATION", 20) == 0 || strncmp(row, "SESSION addresses ", 18) == 0)
 			return UI_STYLE_HEADING;
-		if (strncmp(row, "Scenario ", 9) == 0 || strncmp(row, "Mode3 bucket ", 13) == 0 ||
+		if (strncmp(row, "Scenario ", 9) == 0 || strncmp(row, "Request bucket ", 15) == 0 ||
 		    strncmp(row, "Lifetime ", 9) == 0 || strncmp(row, "Window ", 7) == 0 ||
 		    strncmp(row, "Accepted interval range ", 24) == 0 ||
 		    strncmp(row, "Cohort ", 7) == 0)
@@ -92,7 +89,7 @@ ui_presentation_row_style(int page, const char *row)
 	    strcmp(row, "BPF capture health: unavailable") == 0)
 		return UI_STYLE_WARNING;
 	if (strcmp(row, "Country ranking") == 0 ||
-	    strcmp(row, "Top source addresses") == 0 ||
+	    strcmp(row, "Busiest source addresses") == 0 ||
 	    strncmp(row, "Statistic ", 10) == 0 || strncmp(row, "Rank ", 5) == 0 ||
 	    strncmp(row, "BPF capture health:", 19) == 0)
 		return UI_STYLE_HEADING;

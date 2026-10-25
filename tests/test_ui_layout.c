@@ -138,11 +138,11 @@ test_capabilities_help(void)
 	assert(ui_presentation_row_style(UI_PAGE_HEALTH, "Organization: health=OK;") == UI_STYLE_NONE);
 	assert(ui_presentation_row_style(UI_PAGE_NETWORKS, "Rank ASN Country Network") == UI_STYLE_HEADING);
 	assert(ui_presentation_row_style(UI_PAGE_NETWORKS, "  Rank ASN Country Network") == UI_STYLE_HEADING);
-	assert(ui_presentation_row_style(UI_PAGE_PROTOCOL, "Version Headers Data pkts Tracked pkts Sources Pkts/src Data%") == UI_STYLE_HEADING);
-	assert(ui_presentation_row_style(UI_PAGE_PROTOCOL, "Mode Headers Header%") == UI_STYLE_HEADING);
+	assert(ui_presentation_row_style(UI_PAGE_PROTOCOL, "Version Seen Packets Tracked Addresses Pkts/addr Share") == UI_STYLE_HEADING);
+	assert(ui_presentation_row_style(UI_PAGE_PROTOCOL, "Mode Seen Seen%") == UI_STYLE_HEADING);
 	assert(ui_presentation_row_style(UI_PAGE_HEALTH, "Metric Current Peak") == UI_STYLE_HEADING);
 	assert(ui_presentation_row_style(UI_PAGE_POPULATION, "Window Active New Returning") == UI_STYLE_HEADING);
-	assert(ui_presentation_row_style(UI_PAGE_POPULATION, "Mode3 bucket Sources Src%") == UI_STYLE_HEADING);
+	assert(ui_presentation_row_style(UI_PAGE_POPULATION, "Request bucket Addresses Addr share") == UI_STYLE_HEADING);
 	assert(ui_presentation_row_style(UI_PAGE_POPULATION, "Accepted interval range Count") == UI_STYLE_HEADING);
 	for (int state = 0; state < 3; state++) {
 		static const char *const labels[] = {"OK", "WAITING/UNKNOWN", "LOSS/FAILURE"};
@@ -347,19 +347,19 @@ test_country_page(void)
 					assert(strstr(plain, "capture loss") == NULL);
 					if (detail == 0) {
 						assert(strstr(plain, "Country ranking") != NULL);
-						assert(strstr(plain, "DATA packets ") != NULL && strstr(plain, "Countries ") != NULL);
+						assert(strstr(plain, "Packets ") != NULL && strstr(plain, "Countries ") != NULL);
 						assert(strstr(plain, "Unknown country ") != NULL && strstr(plain, "Countries not shown ") != NULL);
 						assert(strstr(plain, "v Views d Detail") != NULL);
-						/* The version columns outrank Sources, M3/src and Code for width. */
-						if (state == 1) assert(strstr(plain, " DataPkts NTPv1 NTPv2 NTPv3 NTPv4 ") != NULL);
+						/* The version columns outrank Addresses, Reqs/addr and CC for width. */
+						if (state == 1) assert(strstr(plain, " Packets NTPv1 NTPv2 NTPv3 NTPv4 ") != NULL);
 						if (state == 1) assert(strstr(plain, " 1,000     2     7    13   978 ") != NULL);
 						if (state != 0) assert(strstr(plain, "United States") != NULL || strstr(plain, " US ") != NULL);
 						if (state == 2) assert(strstr(plain, "18,446,744,073,709,551,615") != NULL);
 					} else {
 						assert(strstr(plain, "Country detail") != NULL);
-						if (state != 0) assert(strstr(plain, "United States") != NULL && strstr(plain, "Retained mode3") != NULL);
+						if (state != 0) assert(strstr(plain, "United States") != NULL && strstr(plain, "Reqs/addr") != NULL);
 						else assert(strstr(plain, "No accounted country rows.") != NULL);
-						if (state == 1) assert(strstr(plain, "By NTP version:") != NULL && strstr(plain, "NTPv4       978         5  195.60") != NULL);
+						if (state == 1) assert(strstr(plain, "By NTP version:") != NULL && strstr(plain, "NTPv4       978         5    195.60") != NULL);
 						if (state == 2) assert(strstr(plain, "18,446,744,073,709,551,614") != NULL);
 					}
 					free(frame.data);
@@ -374,15 +374,15 @@ test_country_page(void)
 				check_frame(&frame, plain, sizeof(plain));
 				if (view == 2) { assert(strstr(plain, "Rows ") != NULL); free(frame.data); continue; }
 				/* One row per country, in ranking order, with the same ranks. */
-				int wide = test_view.environment.width >= 100; /* the Pkt/src group needs 100 columns here */
+				int wide = test_view.environment.width >= 120; /* the Pkts/addr group needs 108 columns here */
 				assert(strstr(plain, "Country NTP versions") != NULL && strstr(plain, "Countries not shown 0") != NULL);
-				if (state == 1) assert((strstr(plain, "v1 Pkt/src") != NULL) == wide);
+				if (state == 1) assert((strstr(plain, "v1 Pkts/addr") != NULL) == wide);
 				if (state == 0) assert(strstr(plain, "No accounted country rows.") != NULL);
 				if (state == 1) {
-					assert(strstr(plain, "Rank Country       Code NTPv1 NTPv2 NTPv3 NTPv4 Old ver%") != NULL);
-					assert(strstr(plain, "1    United States US       1     1     2     5     2.2%") != NULL);
-					assert(strstr(plain, "2    Germany       DE       1     1     2     5     2.2%") != NULL);
-					assert(strstr(plain, "3    ZZ            ZZ       -     1     2     5     2.0%") != NULL);
+					assert(strstr(plain, "Rank Country       CC NTPv1 NTPv2 NTPv3 NTPv4 Old ver%") != NULL);
+					assert(strstr(plain, "1    United States US     1     1     2     5     2.2%") != NULL);
+					assert(strstr(plain, "2    Germany       DE     1     1     2     5     2.2%") != NULL);
+					assert(strstr(plain, "3    ZZ            ZZ     -     1     2     5     2.0%") != NULL);
 					if (wide) assert(strstr(plain, "195.60") != NULL && strstr(plain, "2.00") != NULL);
 				}
 				if (state == 2 && test_view.environment.width == 80)
@@ -475,23 +475,23 @@ test_sources_page(void)
 					check_frame(&frame, plain, sizeof(plain));
 					assert(strstr(plain, "Page 3/6 | ") != NULL && strstr(plain, " | Requests ") != NULL);
 					if (detail == 0) {
-						assert(strstr(plain, "Top source addresses") != NULL);
-						assert(strstr(plain, "SOURCES (retained) ") != NULL && strstr(plain, "Busiest shown ") != NULL);
-						assert(strstr(plain, "Source rows not shown ") != NULL && strstr(plain, "  d Detail") != NULL);
+						assert(strstr(plain, "Busiest source addresses") != NULL);
+						assert(strstr(plain, "Addresses kept ") != NULL && strstr(plain, "Busiest shown ") != NULL);
+						assert(strstr(plain, "Addresses not shown ") != NULL && strstr(plain, "  d Detail") != NULL);
 						if (state != 0) assert(strstr(plain, fixture_ipv6) != NULL);
 						if (state != 0 && test_view.environment.width >= 160) assert(strstr(plain, "Last seen") != NULL && strstr(plain, "Requests") != NULL);
 						if (state == 2) {
 							assert(strstr(plain, "18,446,744,073,709,551,615") != NULL);
-							assert(strstr(plain, "Partial source snapshot 3 | retained 18,446,744,073,709,551,615") != NULL);
-							assert(strstr(plain, "allocation loss") != NULL);
+							assert(strstr(plain, "Listed (partial) 3 | kept 18,446,744,073,709,551,615") != NULL);
+							assert(strstr(plain, "ran out of memory") != NULL);
 						}
 					} else {
 						assert(strstr(plain, "Source address detail") != NULL && strstr(plain, "d Back [/] Source") != NULL);
 						if (state != 0) {
 							assert(strstr(plain, fixture_ipv6) != NULL);
 							assert(strstr(plain, "\\x1B]0;unsafe\\x07\\xC3\\xA9\\\\raw") != NULL);
-							assert(strstr(plain, "Requests (mode 3) ") != NULL && strstr(plain, "Last seen 5") != NULL);
-						} else assert(strstr(plain, "Source rows unavailable or empty.") != NULL);
+							assert(strstr(plain, "Requests ") != NULL && strstr(plain, "Last seen 5") != NULL);
+						} else assert(strstr(plain, "No addresses to show.") != NULL);
 					}
 					free(frame.data);
 				}
@@ -518,7 +518,7 @@ test_sources_page(void)
 		test_render.frame = &frame; test_sync();
 		test_sources(&test_render, NULL, NULL, 0, 0, empty);
 		check_frame(&frame, plain, sizeof(plain));
-		assert(strstr(plain, "Source rows N/A: awaiting immutable snapshot") != NULL);
+		assert(strstr(plain, "Addresses N/A: waiting for the first analysis") != NULL);
 		free(frame.data);
 	}
 	/* The address column is clipped only after every other column has gone;
@@ -745,21 +745,21 @@ test_page2(void)
 							assert(end - line <= test_view.environment.width);
 						if (view == 0) {
 							assert(frame.sort_length != 0 && frame.sort_start + frame.sort_length <= (size_t)test_view.environment.width);
-							assert(strstr(frame.data, "NETWORK TRAFFIC") != NULL);
+							assert(strstr(frame.data, "Network ranking") != NULL);
 							assert(strstr(frame.data, "descending") != NULL);
 						}
 						live_frame_finish(&test_render, &frame); test_render.frame = NULL;
 						assert(!frame.failed && decode_frame(plain, sizeof(plain), frame.data, test_view.environment.width) == test_view.environment.height - 1);
 						if (view == 2) assert(strstr(plain, "UNATTR") != NULL && strstr(plain, "Invalid%") != NULL);
 						if (view == 1) {
-							assert(strstr(plain, "ASN NTP versions") != NULL && strstr(plain, "Networks not shown ") != NULL);
+							assert(strstr(plain, "Network NTP versions") != NULL && strstr(plain, "Networks not shown ") != NULL);
 							assert(strstr(plain, "NTPv1") != NULL && strstr(plain, "Old ver%") != NULL);
 							assert(strstr(plain, "v Views [/] Rows d Detail") != NULL);
 						}
 						if (view == 0 && !extreme && sort == 0 && test_view.environment.width >= 120)
-							assert(strstr(plain, " Data  NTPv1  NTPv2  NTPv3  NTPv4 ") != NULL);
+							assert(strstr(plain, " Packets  NTPv1  NTPv2  NTPv3  NTPv4 ") != NULL);
 						if (view == 0 && names && sort == 0)
-							assert(strstr(frame.data, "\033[1;36mSources*\033[0m") != NULL);
+							assert(strstr(frame.data, "\033[1;36mAddresses*\033[0m") != NULL);
 						free(frame.data);
 					}
 					for (size_t row = 0; row < 8; row++) {
@@ -771,7 +771,7 @@ test_page2(void)
 						assert(decode_frame(plain, sizeof(plain), frame.data, test_view.environment.width) == test_view.environment.height - 1);
 						assert(strstr(plain, "Original organization") != NULL && strstr(plain, "By NTP version:") != NULL);
 						if (ui_context.sort_cache[row].asn == UINT32_MAX) assert(strstr(plain, "ASN 4294967295") != NULL);
-						if (ui_context.sort_cache[row].sources == 0) assert(strstr(plain, "Pkt/src N/A") != NULL);
+						if (ui_context.sort_cache[row].sources == 0) assert(strstr(plain, "Pkts/addr N/A") != NULL);
 						if (ui_context.sort_cache[row].multi_country) assert(strstr(plain, "Range CC MIXED") != NULL);
 						free(frame.data);
 					}
@@ -819,8 +819,8 @@ test_page2(void)
 		test_render.frame = &frame; test_sync(); test_networks(&test_render, kind == 0 ? NULL : &empty, total, 0, 0);
 		assert(ui_rows(&test_render, &frame) <= 22); live_frame_finish(&test_render, &frame); test_render.frame = NULL;
 		assert(decode_frame(plain, sizeof(plain), frame.data, 80) == 23);
-		assert(strstr(plain, kind == 0 ? "waiting for immutable ASN snapshot" :
-		    kind == 2 ? "Partial ASN snapshot 0 | retained 10" : kind == 3 ? "ASN display cache unavailable" : "No cached ASN rows") != NULL);
+		assert(strstr(plain, kind == 0 ? "waiting for the first analysis" :
+		    kind == 2 ? "Listed (partial) 0 | kept 10" : kind == 3 ? "Network list unavailable" : "No networks yet") != NULL);
 		free(frame.data);
 	}
 	ui_context.aliases_enabled = 1; ui_context.asn_detail_visible = ui_context.asn_view = 0; ui_context.asn_row_offset = ui_context.asn_detail_scroll = 0;
@@ -899,8 +899,8 @@ test_page3(void)
 						live_frame_finish(&test_render, &frame); test_render.frame = NULL;
 						assert(!frame.failed && decode_frame(plain, sizeof(plain), frame.data, test_view.environment.width) == test_view.environment.height - 1);
 						if (view == 0) {
-							assert(strstr(plain, "NTP PROTOCOL OVERVIEW") != NULL && strstr(plain, "CAPTURE callbacks ") != NULL);
-							assert(strstr(plain, "STRUCTURAL valid ") != NULL && strstr(plain, "DATA accounted ") != NULL);
+							assert(strstr(plain, "Protocol overview") != NULL && strstr(plain, "CAPTURE callbacks ") != NULL);
+							assert(strstr(plain, "STRUCTURAL valid ") != NULL && strstr(plain, "PACKETS counted ") != NULL);
 							assert(strstr(plain, "VERSION") != NULL);
 							if (size >= 3) { assert(strstr(plain, "MODE") != NULL && strstr(plain, "STRATUM") != NULL); }
 						} else {
@@ -1025,7 +1025,7 @@ test_page4(void)
 						assert(strstr(plain, "RAW_BPF_DROPS") != NULL && strstr(plain, "NTP loss fraction N/A") != NULL);
 						assert(strstr(plain, "Completion age (wall)") != NULL);
 						assert(strstr(plain, "0ms (coarse)") != NULL && strstr(plain, "13.3ms") != NULL);
-						assert(strstr(plain, "Retained sources 1,000") != NULL);
+						assert(strstr(plain, "Addresses kept 1,000") != NULL);
 					}
 					free(frame.data);
 				}
@@ -1256,7 +1256,7 @@ test_narrow_review_regressions(void)
 			if (mode) test_networks(&test_render, &snapshot, UINT64_MAX, 0, 0);
 			else test_country(&test_render, &snapshot, &detail_row, 1, UINT64_MAX, diagnostics);
 			live_frame_finish(&test_render, &frame); test_render.frame = NULL; assert(decode_frame(plain, sizeof(plain), frame.data, 40) == 23);
-			found |= strstr(plain, "18,446,744,073,709,551,615") != NULL; ratio |= strstr(plain, "Pkt/src 1.00") != NULL;
+			found |= strstr(plain, "18,446,744,073,709,551,615") != NULL; ratio |= strstr(plain, "Pkts/addr 1.00") != NULL;
 			assert(ui_context.asn_row_offset == 0); free(frame.data);
 		}
 		assert(found && ratio);
@@ -1355,9 +1355,9 @@ test_page5(void)
 					assert(!frame.failed && decode_frame(plain, sizeof(plain), frame.data, test_view.environment.width) == test_view.environment.height - 1);
 					if (scenario == 0) assert(strstr(plain, "N/A:") != NULL);
 					else if (view == 0) {
-						assert(strstr(plain, "SOURCE POPULATION") != NULL);
-						assert(strstr(plain, analysis_sources_complete(&snapshot) ? "SESSION unique IPs" : "SESSION retained subset") != NULL);
-						assert(strstr(plain, "MODE3 requests") != NULL);
+						assert(strstr(plain, "Address population") != NULL);
+						assert(strstr(plain, analysis_sources_complete(&snapshot) ? "SESSION addresses" : "SESSION addresses kept") != NULL);
+						assert(strstr(plain, "Requests ") != NULL);
 						if (scenario == 2 && !detail) assert(strstr(plain, "N/A(young)") != NULL);
 					}
 					if (view == 4 && scenario != 0) {

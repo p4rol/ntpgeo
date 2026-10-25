@@ -132,14 +132,14 @@ check_ui(struct analysis_result *r, int bucket_view)
 	test_render.frame = NULL;
 	assert(!frame.failed && strstr(frame.data, "Page 5/6") != NULL);
 	if (bucket_view) {
-		assert(strstr(frame.data, "Mode3 bucket") != NULL || strstr(frame.data, "Zero-mode3 retained sources") != NULL);
+		assert(strstr(frame.data, "Request bucket") != NULL || strstr(frame.data, "Addresses kept with no requests") != NULL);
 	} else {
 		char sources[32], expected[64];
 		ui_format_count(sources, sizeof(sources), r->source_total);
-		snprintf(expected, sizeof(expected), "SESSION unique IPs %s", sources);
+		snprintf(expected, sizeof(expected), "SESSION addresses %s", sources);
 		assert(strstr(frame.data, expected) != NULL);
-		assert(strstr(frame.data, "MODE3 requests") != NULL && strstr(frame.data, "DATA accounted") != NULL);
-		assert(strstr(frame.data, "Data share: top10") != NULL);
+		assert(strstr(frame.data, "Requests ") != NULL && strstr(frame.data, "Packets ") != NULL);
+		assert(strstr(frame.data, "Share: top 10 addresses") != NULL);
 	}
 	int lines = 0;
 	for (const char *line = frame.data, *end; (end = strchr(line, '\n')) != NULL; line = end + 1) {
@@ -254,10 +254,10 @@ test_capacity_quality(int limited)
 			else render_live_population_page(&test_render, r);
 			test_render.frame = NULL;
 			assert(!frame.failed && frame.data != NULL);
-			assert((strstr(frame.data, "source tracking incomplete") != NULL) == limited);
-			if (limited && page == 2) assert(strstr(frame.data, "Known top3 data share N/A") != NULL);
+			assert((strstr(frame.data, "address tracking incomplete") != NULL) == limited);
+			if (limited && page == 2) assert(strstr(frame.data, "Top 3 share N/A") != NULL);
 			if (limited && page == 4) assert(strstr(frame.data, "Health: LOSS/FAILURE") != NULL);
-			if (limited && page == 5) assert(strstr(frame.data, "SESSION retained subset 2") != NULL);
+			if (limited && page == 5) assert(strstr(frame.data, "SESSION addresses kept 2") != NULL);
 			free(frame.data);
 		}
 		ui_context.rates_view = 0;
@@ -305,7 +305,7 @@ test_capacity_quality(int limited)
 		if (limited) {
 			struct live_frame frame = {0};
 			test_render.frame = &frame; test_application_sync(); render_live_model_page(&test_render, r); test_render.frame = NULL;
-			assert(strstr(frame.data, "source tracking incomplete") != NULL);
+			assert(strstr(frame.data, "address tracking incomplete") != NULL);
 			free(frame.data);
 			/* Retrying after removing the cap cannot repair a session's missing history. */
 			accounting.source_capacity.record_limit = 0; emit(3, 3);
