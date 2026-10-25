@@ -24,11 +24,11 @@ UI_OBJECTS= ui_page_dispatch.o ui_page_traffic.o ui_page_networks.o ui_page_prot
 UI_HEADERS= ui_view_input.h ui_context.h ui_frame.h ui_help.h ui_render.h ui_row.h ui_format.h ui_presentation.h ui_catalog.h analysis_snapshot.h analysis_types.h db_value_types.h observability_stats.h polling_stats.h association_model.h
 STANDALONE_HEADERS= capture_schedule.h observability_stats.h polling_stats.h association_model.h historical_stats.h source_capacity.h analysis_types.h analysis_snapshot.h snapshot_store.h analysis_service.h analysis_worker.h db_writer_sql.h ui_view_input.h shutdown_result.h shutdown_report.h history_query.h ui_format.h ui_presentation.h ui_catalog.h
 
-SRCS+= database.c analysis.c packet_parse.c capture_channel.c capture_child.c asn_table.c asn_fetch.c packet_counters.c owned_lock.c options.c sandbox.c reports.c live_terminal.c live_view.c accounting.c state_lock.c geoip.c
-APPLICATION_HEADERS+= database.h source_persist_types.h analysis.h packet_parse.h capture_channel.h capture_child.h asn_table.h asn_fetch.h owned_lock.h thread_safety.h packet_counters.h options.h sandbox.h reports.h live_terminal.h live_view.h accounting.h state_lock.h geoip.h
+SRCS+= database.c analysis.c packet_parse.c capture_channel.c capture_child.c asn_table.c asn_fetch.c packet_counters.c owned_lock.c options.c sandbox.c reports.c live_terminal.c live_view.c accounting.c state_lock.c geoip.c poll_scheduler.c
+APPLICATION_HEADERS+= database.h source_persist_types.h analysis.h packet_parse.h capture_channel.h capture_child.h asn_table.h asn_fetch.h owned_lock.h thread_safety.h packet_counters.h options.h sandbox.h reports.h live_terminal.h live_view.h accounting.h state_lock.h geoip.h poll_scheduler.h
 APPLICATION_HEADERS+= tests/ui_application_fixture.h tests/source_store_faults.h
-APPLICATION_OBJECTS+= database.o analysis.o packet_parse.o capture_channel.o capture_child.o asn_table.o asn_fetch.o packet_counters.o owned_lock.o options.o sandbox.o reports.o live_terminal.o live_view.o accounting.o state_lock.o geoip.o
-STANDALONE_HEADERS+= database.h source_persist_types.h analysis.h packet_parse.h capture_channel.h capture_child.h asn_table.h asn_fetch.h owned_lock.h thread_safety.h packet_counters.h options.h sandbox.h reports.h live_terminal.h live_view.h accounting.h state_lock.h geoip.h
+APPLICATION_OBJECTS+= database.o analysis.o packet_parse.o capture_channel.o capture_child.o asn_table.o asn_fetch.o packet_counters.o owned_lock.o options.o sandbox.o reports.o live_terminal.o live_view.o accounting.o state_lock.o geoip.o poll_scheduler.o
+STANDALONE_HEADERS+= database.h source_persist_types.h analysis.h packet_parse.h capture_channel.h capture_child.h asn_table.h asn_fetch.h owned_lock.h thread_safety.h packet_counters.h options.h sandbox.h reports.h live_terminal.h live_view.h accounting.h state_lock.h geoip.h poll_scheduler.h
 
 ntpgeo.o ${APPLICATION_TESTS}: ${APPLICATION_HEADERS}
 ${APPLICATION_TESTS}: ntpgeo.c ${APPLICATION_OBJECTS}
@@ -394,7 +394,7 @@ test: test-fuzz-drivers
 # Fast feedback: build, guards and unit-level tests in well under a minute.
 # The full suite takes about a minute with `make -j4 test` (it is parallel
 # safe) and under three sequentially; validation adds golden replay and stress.
-QUICK_TESTS= test-ownership test-thread-safety test-headers test-ui-contracts test-ui-pages test-ui-layout test-ui-page-link test-capture-channel test-asn-fetch test-packet-parse test-history-query test-history-status test-history-stats test-history-rank test-history-legacy test-db-sql-context test-db-writer-sql test-analysis-runtime test-snapshot-store test-parser test-cli test-reports test-accounting test-live-terminal test-sandbox test-capture-e2e
+QUICK_TESTS= test-ownership test-thread-safety test-headers test-ui-contracts test-ui-pages test-ui-layout test-ui-page-link test-capture-channel test-asn-fetch test-packet-parse test-history-query test-history-status test-history-stats test-history-rank test-history-legacy test-db-sql-context test-db-writer-sql test-analysis-runtime test-snapshot-store test-parser test-cli test-reports test-accounting test-poll-scheduler test-live-terminal test-sandbox test-capture-e2e
 test-quick: ${PROG} ${QUICK_TESTS}
 	@echo "quick tests passed"
 
@@ -586,6 +586,17 @@ tests/test_accounting: tests/test_accounting.c accounting.o packet_counters.o st
 
 test-accounting: tests/test_accounting
 	@./tests/test_accounting
+
+# The poll scheduler on its own, fed by accounting through the poll hook.
+tests/test_poll_scheduler: tests/test_poll_scheduler.c poll_scheduler.o accounting.o packet_counters.o state_lock.o owned_lock.o poll_scheduler.h accounting.h
+	${CC} ${CFLAGS} ${CPPFLAGS} -o ${.TARGET} tests/test_poll_scheduler.c poll_scheduler.o accounting.o packet_counters.o state_lock.o owned_lock.o -pthread
+
+test-poll-scheduler: tests/test_poll_scheduler
+	@./tests/test_poll_scheduler
+
+CLEANFILES+= tests/test_poll_scheduler
+test: test-poll-scheduler
+.PHONY: test-poll-scheduler
 
 CLEANFILES+= tests/test_accounting
 test: test-accounting

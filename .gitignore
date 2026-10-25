@@ -36,3 +36,4 @@ ntpgeo.c.before-*
 /tests/test_live_terminal
 /tests/test_accounting
 /tests/accounting_*.o
+/tests/test_poll_scheduler

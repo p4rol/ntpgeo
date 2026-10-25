@@ -123,7 +123,7 @@ static void
 emit(struct fixture *f, enum packet_outcome expected, int failure)
 {
 	uint64_t seen = accounting.packet_counts.seen, accounted = accounting.packets_accounted, failed = accounting.packets_accounting_failed;
-	uint64_t clients = live_polling.observations, pending = live_polling.pending;
+	uint64_t clients = polls.live_polling.observations, pending = polls.live_polling.pending;
 	uint64_t sources = accounting.live_source_store.count, tracked = accounting.live_tracked_packets;
 	unsigned int lookups = lookup_calls;
 	struct live_source *src = accounting_source_for(&accounting, (struct sockaddr *)&f->source);
@@ -138,7 +138,7 @@ emit(struct fixture *f, enum packet_outcome expected, int failure)
 	assert(lookup_calls == lookups + (expected == PACKET_DATA || (recognized && !geo_cached)));
 	if (expected != PACKET_DATA || failure) {
 		assert(accounting.live_source_store.count == sources && accounting.live_tracked_packets == tracked);
-		assert(live_polling.observations == clients && live_polling.pending == pending);
+		assert(polls.live_polling.observations == clients && polls.live_polling.pending == pending);
 		src = accounting_source_for(&accounting, (struct sockaddr *)&f->source);
 		assert((src ? src->version_mask : 0) == mask);
 	}

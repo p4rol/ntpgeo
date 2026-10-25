@@ -289,7 +289,7 @@ test_minute_fields(void)
 	strlcpy(options.asn_mode,"off",sizeof(options.asn_mode)); accounting.mem_minute=now_minute();
 	int slot=accounting_live_country_slot(&accounting, "US"); assert(slot>=0); accounting.live_mem[slot].total=1;
 	capture_io.handle=pcap_open_dead(DLT_EN10MB,512); assert(capture_io.handle!=NULL); capture_io.dlt=DLT_EN10MB;
-	accounting.packet_mono_tick=1000; accounting.packet_timestamp=100; packet_poll_late=0;
+	accounting.packet_mono_tick=1000; accounting.packet_timestamp=100; polls.packet_poll_late=0;
 	accounting_track_source(&accounting, (struct sockaddr *)&sa,"US",time(NULL),1,4);
 	struct live_source *source=accounting_source_for(&accounting, (struct sockaddr *)&sa); assert(source && source->minute_client_requests==1 && source->minute_version_mask==8);
 	accounting.packet_mono_tick=1064; accounting.packet_timestamp=164;

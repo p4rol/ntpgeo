@@ -343,13 +343,13 @@ reconcile(const struct reference *ref, int history)
 	assert(accounting.packet_counts.truncated == ref->truncated && accounting.packet_counts.ignored == ref->ignored && accounting.packet_counts.rejected == ref->rejected);
 	assert(accounting.packet_counts.capture_truncated == ref->pre_truncated && accounting.packet_counts.requests == ref->requests);
 	assert(accounting.packets_ipv4 == ref->ipv4 && accounting.packets_ipv6 == ref->ipv6 && accounting.live_source_store.count == ref->population);
-	assert(live_polling.observations == ref->requests && live_polling.client_sources == ref->clients);
-	assert(live_polling.first == ref->clients && live_polling.same_second == ref->same_second);
-	assert(live_polling.reversed == 0 && live_polling.late == 0 && live_polling.gap == 0 && live_polling.overlong == 0);
-	assert(live_interval_count == ref->intervals);
+	assert(polls.live_polling.observations == ref->requests && polls.live_polling.client_sources == ref->clients);
+	assert(polls.live_polling.first == ref->clients && polls.live_polling.same_second == ref->same_second);
+	assert(polls.live_polling.reversed == 0 && polls.live_polling.late == 0 && polls.live_polling.gap == 0 && polls.live_polling.overlong == 0);
+	assert(polls.live_interval_count == ref->intervals);
 	assert(accounting.live_observation.rates[0].total == ref->requests && accounting.live_observation.rates[1].total == ref->data);
-	assert(live_interval_sum >= ref->interval_sum - 0.001 && live_interval_sum <= ref->interval_sum + 0.001);
-	assert(memcmp(live_interval_hist, ref->hist, sizeof(ref->hist)) == 0);
+	assert(polls.live_interval_sum >= ref->interval_sum - 0.001 && polls.live_interval_sum <= ref->interval_sum + 0.001);
+	assert(memcmp(polls.live_interval_hist, ref->hist, sizeof(ref->hist)) == 0);
 	assert(memcmp(accounting.packet_counts.versions, ref->versions, sizeof(ref->versions)) == 0);
 	assert(memcmp(accounting.packet_counts.modes, ref->modes, sizeof(ref->modes)) == 0);
 	assert(memcmp(accounting.packet_counts.strata, ref->strata, sizeof(ref->strata)) == 0);
@@ -411,8 +411,8 @@ reconcile(const struct reference *ref, int history)
 			for (int n = 0; n < 8; n++) if (mean >= 0.9 * nominal[n] && mean <= 1.1 * nominal[n]) { common = n; break; }
 			oracle_votes[b]++; oracle_common[common]++; oracle_low += (uint64_t)expected->same_second;
 			oracle_requests += expected->requests; oracle_intervals += expected->intervals;
-			if (!live_polling.pending) assert(src->poll.vote_mask == 1 && src->poll.vote_bin == b && src->poll.vote_common == (common == 8 ? -1 : common));
-		} else if (!live_polling.pending) assert(src->poll.vote_mask == 0);
+			if (!polls.live_polling.pending) assert(src->poll.vote_mask == 1 && src->poll.vote_bin == b && src->poll.vote_common == (common == 8 ? -1 : common));
+		} else if (!polls.live_polling.pending) assert(src->poll.vote_mask == 0);
 	}
 	assert(total == ref->data && intervals == ref->intervals && client_sources == ref->clients);
 #ifdef SOURCE_STORE_H
@@ -434,14 +434,14 @@ reconcile(const struct reference *ref, int history)
 	assert(memcmp(requests, accounting.live_bucket_requests, sizeof(requests)) == 0);
 	assert(memcmp(packets, accounting.live_bucket_packets, sizeof(packets)) == 0);
 	assert(memcmp(lifetime, accounting.live_lifetime, sizeof(lifetime)) == 0);
-	assert(memcmp(cohort_requests, live_polling.requests, sizeof(cohort_requests)) == 0);
-	assert(memcmp(cohort_intervals, live_polling.intervals, sizeof(cohort_intervals)) == 0);
-	if (!live_polling.pending) {
-		assert(live_polling.analyzed_sources == ref->clients);
-		assert(memcmp(oracle_votes, live_polling.votes[0], sizeof(oracle_votes)) == 0);
-		assert(memcmp(oracle_common, live_polling.common[0], sizeof(oracle_common)) == 0);
-		assert(live_polling.low_confidence[0] == oracle_low && live_polling.requests[0] == oracle_requests && live_polling.intervals[0] == oracle_intervals);
-		for (int c = 1; c < POLL_COHORTS; c++) assert(live_polling.requests[c] == 0 && live_polling.intervals[c] == 0);
+	assert(memcmp(cohort_requests, polls.live_polling.requests, sizeof(cohort_requests)) == 0);
+	assert(memcmp(cohort_intervals, polls.live_polling.intervals, sizeof(cohort_intervals)) == 0);
+	if (!polls.live_polling.pending) {
+		assert(polls.live_polling.analyzed_sources == ref->clients);
+		assert(memcmp(oracle_votes, polls.live_polling.votes[0], sizeof(oracle_votes)) == 0);
+		assert(memcmp(oracle_common, polls.live_polling.common[0], sizeof(oracle_common)) == 0);
+		assert(polls.live_polling.low_confidence[0] == oracle_low && polls.live_polling.requests[0] == oracle_requests && polls.live_polling.intervals[0] == oracle_intervals);
+		for (int c = 1; c < POLL_COHORTS; c++) assert(polls.live_polling.requests[c] == 0 && polls.live_polling.intervals[c] == 0);
 	}
 	for (int c = 0; c < COUNTRIES; c++) {
 		int slot = accounting_live_country_slot(&accounting, country_codes[c]); assert(slot >= 0);
@@ -811,9 +811,9 @@ main(int argc, char **argv)
 		}
 		reference_add(&ref, id, &f, mono_start + offset);
 #ifndef BENCH_BASELINE
-		if (live_polling.pending > pending_peak) pending_peak = live_polling.pending;
-		if (poll_queue_count > dirty_peak) dirty_peak = poll_queue_count;
-		if (!opt.basic && opt.poll_every && (id + 1) % opt.poll_every == 0) poll_analyze_bounded(work);
+		if (polls.live_polling.pending > pending_peak) pending_peak = polls.live_polling.pending;
+		if (polls.poll_queue_count > dirty_peak) dirty_peak = polls.poll_queue_count;
+		if (!opt.basic && opt.poll_every && (id + 1) % opt.poll_every == 0) poll_scheduler_analyze(&polls, &accounting, work);
 #endif
 	}
 	uint64_t seed_done = wall_ns(); assert(getrusage(RUSAGE_SELF, &seed_after) == 0);
@@ -872,10 +872,10 @@ main(int argc, char **argv)
 		}
 		reference_add(&ref, id, &f, mono);
 #ifndef BENCH_BASELINE
-		if (live_polling.pending > pending_peak) pending_peak = live_polling.pending;
-		if (poll_queue_count > dirty_peak) dirty_peak = poll_queue_count;
+		if (polls.live_polling.pending > pending_peak) pending_peak = polls.live_polling.pending;
+		if (polls.poll_queue_count > dirty_peak) dirty_peak = polls.poll_queue_count;
 		if (!opt.basic && opt.poll_every && (i + 1) % opt.poll_every == 0) {
-			uint64_t started = wall_ns(); poll_analyze_bounded(work); poll_ns += wall_ns() - started;
+			uint64_t started = wall_ns(); poll_scheduler_analyze(&polls, &accounting, work); poll_ns += wall_ns() - started;
 		}
 #endif
 	}
@@ -908,8 +908,8 @@ main(int argc, char **argv)
 			struct fixture f = make_fixture(id, 99, 0, real_start + offset);
 			packet_cb(NULL, &f.header, f.bytes); reference_add(&ref, id, &f, mono_start + offset);
 #ifndef BENCH_BASELINE
-			if (live_polling.pending > pending_peak) pending_peak = live_polling.pending;
-			if (poll_queue_count > dirty_peak) dirty_peak = poll_queue_count;
+			if (polls.live_polling.pending > pending_peak) pending_peak = polls.live_polling.pending;
+			if (polls.poll_queue_count > dirty_peak) dirty_peak = polls.poll_queue_count;
 #endif
 		}
 		assert(ref.sources[id].requests == 5 && ref.sources[id].hist[1] == 4 && !ref.sources[id].same_second);
@@ -927,8 +927,8 @@ main(int argc, char **argv)
 #else
 	    (double)accounting.live_source_store.capacity * sizeof(struct live_source) / 1048576.0,
 #endif
-	    U64(ref.population - opt.population), U64(accounting.source_tracking_alloc_failures + accounting.asn_tracking_alloc_failures), poll_queue_count,
-	    U64(dirty_peak), U64(live_polling.pending), U64(pending_peak), U64(live_polling.overflows), live_polling.rescan);
+	    U64(ref.population - opt.population), U64(accounting.source_tracking_alloc_failures + accounting.asn_tracking_alloc_failures), polls.poll_queue_count,
+	    U64(dirty_peak), U64(polls.live_polling.pending), U64(pending_peak), U64(polls.live_polling.overflows), polls.live_polling.rescan);
 #ifdef SOURCE_STORE_H
 	printf("source_store node_size=%zu block_size=%zu blocks=%zu index_bytes=%zu retired_bytes=%zu growth_backlog=%zu last_units=%zu max_units=%zu growths=%llu allocation_failures=%llu release_failures=%llu\n",
 	    sizeof(struct source_node), sizeof(struct source_block), accounting.live_source_store.blocks, accounting.live_source_store.index_bytes, accounting.live_source_store.retired_bytes, source_store_backlog(&accounting.live_source_store),
@@ -941,10 +941,10 @@ main(int argc, char **argv)
 #endif
 	take_snapshot(&ref, "before-drain", 0);
 	uint64_t drained_at = wall_ns(), rounds = 0;
-	while (live_polling.pending) { poll_analyze_bounded(work); assert(++rounds < accounting.live_source_store.capacity * 4 + 100); }
+	while (polls.live_polling.pending) { poll_scheduler_analyze(&polls, &accounting, work); assert(++rounds < accounting.live_source_store.capacity * 4 + 100); }
 	printf("poll_drain wall_ms=%.3f calls=%llu pending=%llu queue=%zu rescan=%d\n", (double)(wall_ns() - drained_at) / 1000000.0,
-	    U64(rounds), U64(live_polling.pending), poll_queue_count, live_polling.rescan);
-	assert(poll_queue_count == 0 && !live_polling.rescan);
+	    U64(rounds), U64(polls.live_polling.pending), polls.poll_queue_count, polls.live_polling.rescan);
+	assert(polls.poll_queue_count == 0 && !polls.live_polling.rescan);
 	reconcile(&ref, !opt.basic); take_snapshot(&ref, "drained", 1);
 #ifdef SOURCE_STORE_H
 	{

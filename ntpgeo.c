@@ -62,6 +62,7 @@
 #include "live_view.h"
 #include "accounting.h"
 #include "geoip.h"
+#include "poll_scheduler.h"
 
 #ifndef ETHERTYPE_IP
 #define ETHERTYPE_IP 0x0800
@@ -82,7 +83,7 @@
 #define DLT_EN10MB 1
 #endif
 
-#define VERSION "2.5.0"
+#define VERSION "2.6.0"
 #define CODELEN 3
 #define NCOUNTRY 256
 #define ASN_REFRESH_SECONDS (24 * 60 * 60)
@@ -155,8 +156,6 @@ static int accounting_history_hook(void *, const char *, uint32_t, int, enum pac
     unsigned int, unsigned int) REQUIRES(state_lock);
 static int accounting_rollover_hook(void *) REQUIRES(state_lock);
 static void accounting_poll_hook(void *, struct live_source *) REQUIRES(state_lock);
-static void poll_record_source(struct live_source *) REQUIRES(state_lock);
-static void poll_enqueue_source(struct live_source *) REQUIRES(state_lock);
 static struct accounting accounting = {.hooks = {
 	.country = accounting_country_hook, .asn_enabled = accounting_asn_enabled_hook,
 	.asn = accounting_asn_hook, .tracking = accounting_tracking_hook,
@@ -164,27 +163,12 @@ static struct accounting accounting = {.hooks = {
 	.history = accounting_history_hook, .rollover = accounting_rollover_hook,
 	.poll_client = accounting_poll_hook
 }};
+static uint64_t monotonic_ns(void);
+static struct poll_scheduler polls = {.monotonic_ns = monotonic_ns};
 static struct database database_state;
 #define db database_state.handle
 #define db_readonly database_state.readonly
 #define db_writer_sql_context database_state.status
-static uint64_t live_interval_count;
-static double live_interval_sum;
-static uint64_t live_interval_hist[HIST_BINS];
-static struct poll_summary live_polling;
-struct poll_key { int family; unsigned char address[16]; };
-static struct live_source *poll_find(const struct poll_key *) REQUIRES(state_lock);
-struct poll_work {
-	struct poll_key key;
-	struct poll_input input;
-	struct poll_vote vote;
-	uint64_t asof_ns;
-};
-static struct poll_key poll_dirty_queue[POLL_DIRTY_CAPACITY];
-static size_t poll_queue_head, poll_queue_tail, poll_queue_count;
-static size_t poll_scan_cursor, poll_scan_capacity;
-static struct source_cursor poll_source_cursor;
-static int packet_poll_late;
 static uint32_t poll_last_drop, poll_last_ifdrop;
 static uint64_t poll_last_capture_check;
 static uint64_t asn_malformed_rows;
@@ -517,9 +501,9 @@ history_totals_current(struct history_totals *totals)
 	totals->seen = accounting.packet_counts.seen; totals->rejected = accounting.packet_counts.rejected;
 	totals->ignored = accounting.packet_counts.ignored; totals->pre_truncated = accounting.packet_counts.capture_truncated;
 	totals->accounted = accounting.packets_accounted; totals->account_errors = accounting.packets_accounting_failed;
-	totals->source_errors = accounting.source_tracking_alloc_failures + accounting.asn_tracking_alloc_failures; totals->gap_epoch = live_polling.gap_epoch;
-	totals->intervals = live_interval_count; totals->interval_sum = live_interval_sum;
-	memcpy(totals->hist, live_interval_hist, sizeof(totals->hist));
+	totals->source_errors = accounting.source_tracking_alloc_failures + accounting.asn_tracking_alloc_failures; totals->gap_epoch = polls.live_polling.gap_epoch;
+	totals->intervals = polls.live_interval_count; totals->interval_sum = polls.live_interval_sum;
+	memcpy(totals->hist, polls.live_interval_hist, sizeof(totals->hist));
 }
 
 static void
@@ -914,89 +898,7 @@ asn_lookup(const struct sockaddr *sa)
 
 
 
-static void
-poll_enqueue_source(struct live_source *src)
-{
-	if (src->poll.queued || src->poll.processing) return;
-	if (poll_queue_count == POLL_DIRTY_CAPACITY) {
-		live_polling.overflows++;
-		live_polling.rescan = 1;
-		return;
-	}
-	struct poll_key *key = &poll_dirty_queue[poll_queue_tail];
-	memset(key, 0, sizeof(*key));
-	key->family = src->family;
-	memcpy(key->address, src->family == AF_INET ? (const void *)&src->addr4 :
-	    (const void *)&src->addr6, src->family == AF_INET ? 4 : 16);
-	poll_queue_tail = (poll_queue_tail + 1) % POLL_DIRTY_CAPACITY;
-	poll_queue_count++;
-	src->poll.queued = 1;
-}
 
-static void
-poll_record_source(struct live_source *src)
-{
-	struct poll_source *profile = &src->poll;
-	live_polling.observations++;
-	if (!profile->seen_client) {
-		profile->seen_client = 1;
-		profile->first_tick = accounting.packet_mono_tick;
-		live_polling.client_sources++;
-	}
-	profile->last_tick = accounting.packet_mono_tick;
-	if (packet_poll_late) {
-		live_polling.late++;
-		profile->flags |= POLL_LATE;
-		profile->have_previous = 0;
-	} else if (!profile->have_previous) {
-		live_polling.first++;
-		profile->previous_client = accounting.packet_timestamp;
-		profile->gap_epoch = live_polling.gap_epoch;
-		profile->have_previous = 1;
-	} else if (accounting.packet_timestamp < profile->previous_client) {
-		live_polling.reversed++;
-		profile->flags |= POLL_REVERSED;
-	} else {
-		double interval = accounting.packet_timestamp - profile->previous_client;
-		if (profile->gap_epoch != live_polling.gap_epoch) {
-			live_polling.gap++;
-			profile->flags |= POLL_CAPTURE_GAP;
-		} else if (interval > POLL_MAX_SECONDS) {
-			live_polling.overlong++;
-			profile->flags |= POLL_OVERLONG;
-		} else {
-			int bin = poll_bin(interval);
-			if(src->interval_count==0) {
-				src->minute_first_interval_prev=profile->previous_client;
-				src->minute_first_interval=interval;
-			}
-			if (interval < 1.0) {
-				live_polling.same_second++;
-				profile->flags |= POLL_SAME_SECOND;
-			}
-			profile->count++;
-			profile->sum += interval;
-			profile->hist[bin]++;
-			profile->sums[bin] += interval;
-			src->interval_count++;
-			src->interval_sum += interval;
-			if (src->interval_count == 1 || interval < src->interval_min) src->interval_min = interval;
-			if (src->interval_count == 1 || interval > src->interval_max) src->interval_max = interval;
-			src->interval_hist[bin]++;
-			live_interval_count++;
-			live_interval_sum += interval;
-			live_interval_hist[bin]++;
-		}
-		profile->previous_client = accounting.packet_timestamp;
-		profile->gap_epoch = live_polling.gap_epoch;
-	}
-	profile->revision++;
-	if (!profile->dirty) {
-		profile->dirty = 1;
-		live_polling.pending++;
-		poll_enqueue_source(src);
-	}
-}
 
 static int
 accounting_country_hook(void *context, const struct sockaddr *sa, char country[CODELEN])
@@ -1063,7 +965,7 @@ static void
 accounting_poll_hook(void *context, struct live_source *src)
 {
 	(void)context;
-	poll_record_source(src);
+	poll_scheduler_record(&polls, src, accounting.packet_mono_tick, accounting.packet_timestamp);
 }
 
 /* Sources and the poll cursors that walk them go together. */
@@ -1073,135 +975,15 @@ live_source_dispose(void)
 	owned_lock_acquire(&state_lock);
 	accounting_dispose_sources(&accounting);
 	owned_lock_release(&state_lock);
-	memset(&poll_source_cursor, 0, sizeof(poll_source_cursor));
-	poll_scan_cursor = poll_scan_capacity = 0;
-}
-
-static struct live_source *
-poll_find(const struct poll_key *key)
-{
-	size_t len = key->family == AF_INET ? 4 : 16;
-	return accounting_find_source(&accounting, key->family, key->address, len);
-}
-
-static void
-poll_copy_work(struct poll_work *work, struct live_source *src, uint64_t asof_ns)
-{
-	memset(work, 0, sizeof(*work));
-	work->key.family = src->family;
-	memcpy(work->key.address, src->family == AF_INET ? (const void *)&src->addr4 :
-	    (const void *)&src->addr6, src->family == AF_INET ? 4 : 16);
-	memcpy(work->input.hist, src->poll.hist, sizeof(work->input.hist));
-	memcpy(work->input.sums, src->poll.sums, sizeof(work->input.sums));
-	work->input.count = src->poll.count;
-	work->input.requests = src->requests_mode3;
-	work->input.first_tick = src->poll.first_tick;
-	work->input.last_tick = src->poll.last_tick;
-	work->input.revision = src->poll.revision;
-	work->input.flags = src->poll.flags;
-	work->asof_ns = asof_ns;
-	src->poll.processing = 1;
-}
-
-/* Short, bounded copies under state_lock. Stable address keys survive source
- * rehashing. Overflow recovery scans bounded chunks; it never drops votes. */
-static size_t
-poll_take_work(struct poll_work work[POLL_WORK_BATCH])
-{
-	size_t count = 0;
-	accounting_service_sources(&accounting);
 	owned_lock_acquire(&state_lock);
-	uint64_t asof_ns = monotonic_ns();
-	while (poll_queue_count != 0 && count < POLL_WORK_BATCH) {
-		struct poll_key key = poll_dirty_queue[poll_queue_head];
-		poll_queue_head = (poll_queue_head + 1) % POLL_DIRTY_CAPACITY;
-		poll_queue_count--;
-		struct live_source *src = poll_find(&key);
-		if (src == NULL) continue;
-		src->poll.queued = 0;
-		if (src->poll.dirty && !src->poll.processing) poll_copy_work(&work[count++], src, asof_ns);
-	}
-	if (live_polling.rescan && accounting.live_source_store.count != 0) {
-		poll_scan_capacity = accounting.live_source_store.count;
-		if (poll_source_cursor.block == NULL)
-			poll_source_cursor = source_store_cursor(&accounting.live_source_store);
-		for (size_t n = 0; n < POLL_SCAN_SLOTS && count < POLL_WORK_BATCH; n++) {
-			struct live_source *src = source_census_next(&poll_source_cursor);
-			if (src == NULL) {
-				poll_source_cursor = source_store_cursor(&accounting.live_source_store);
-				poll_scan_cursor = 0;
-				live_polling.reanalysis_passes++;
-				continue;
-			}
-			poll_scan_cursor++;
-			if (src->poll.dirty && !src->poll.queued && !src->poll.processing)
-				poll_copy_work(&work[count++], src, asof_ns);
-		}
-	}
-	live_polling.scan_cursor = poll_scan_cursor;
-	owned_lock_release(&state_lock);
-	return count;
-}
-
-static void
-poll_apply_work(struct poll_work *work, size_t count)
-{
-	owned_lock_acquire(&state_lock);
-	for (size_t i = 0; i < count; i++) {
-		struct live_source *src = poll_find(&work[i].key);
-		if (src == NULL) continue;
-		struct poll_source *profile = &src->poll;
-		struct poll_vote vote = work[i].vote;
-		for (int c = 0; c < POLL_COHORTS; c++) {
-			if (profile->vote_mask & (1U << c)) {
-				live_polling.requests[c] -= profile->vote_requests;
-				live_polling.intervals[c] -= profile->vote_intervals;
-				live_polling.votes[c][(int)profile->vote_bin]--;
-				live_polling.common[c][profile->vote_common < 0 ? POLL_COMMON : (int)profile->vote_common]--;
-				if (profile->vote_flags) live_polling.low_confidence[c]--;
-			}
-			if (vote.mask & (1U << c)) {
-				live_polling.requests[c] += work[i].input.requests;
-				live_polling.intervals[c] += work[i].input.count;
-				live_polling.votes[c][(int)vote.bin]++;
-				live_polling.common[c][vote.common < 0 ? POLL_COMMON : (int)vote.common]++;
-				if (vote.flags) live_polling.low_confidence[c]++;
-			}
-		}
-		if (!profile->analyzed) { profile->analyzed = 1; live_polling.analyzed_sources++; }
-		profile->vote_mask = vote.mask;
-		profile->vote_bin = vote.bin;
-		profile->vote_common = vote.common;
-		profile->vote_flags = vote.flags;
-		profile->vote_requests = work[i].input.requests;
-		profile->vote_intervals = work[i].input.count;
-		profile->analyzed_ns = work[i].asof_ns;
-		live_polling.inferred_asof_ns = work[i].asof_ns;
-		profile->processing = 0;
-		if (profile->revision == work[i].input.revision) {
-			profile->dirty = 0;
-			live_polling.pending--;
-		} else poll_enqueue_source(src);
-	}
-	if (live_polling.pending == 0) {
-		live_polling.rescan = 0;
-		poll_scan_cursor = 0;
-		memset(&poll_source_cursor, 0, sizeof(poll_source_cursor));
-	}
+	poll_scheduler_forget_sources(&polls);
 	owned_lock_release(&state_lock);
 }
 
-static void
-poll_analyze_bounded(struct poll_work work[POLL_WORK_BATCH])
-{
-	for (int round = 0; round < POLL_WORK_ROUNDS; round++) {
-		size_t count = poll_take_work(work);
-		/* No source median, cohort selection, or nominal matching under lock. */
-		for (size_t i = 0; i < count; i++) work[i].vote = poll_infer(&work[i].input);
-		poll_apply_work(work, count);
-		if (count == 0) break;
-	}
-}
+
+
+
+
 
 
 
@@ -1213,15 +995,14 @@ poll_analyze_bounded(struct poll_work work[POLL_WORK_BATCH])
 
 /* Shared per-packet bookkeeping around the outcome; delivered and captured
  * are wall-clock seconds (delivered <= 0 when unknown). */
-static void
+static int
 packet_lag(double delivered, double captured)
 {
-	packet_poll_late = 0;
-	if (delivered <= 0.0) return;
+	if (delivered <= 0.0) return 0;
 	capture_lag_ms = capture_delivery_lag_ms(delivered, captured);
 	if (capture_lag_ms > capture_max_lag_ms)
 		capture_max_lag_ms = capture_lag_ms;
-	packet_poll_late = capture_lag_ms > POLL_LATE_SECONDS * 1000.0;
+	return capture_lag_ms > POLL_LATE_SECONDS * 1000.0;
 }
 
 static void
@@ -1242,9 +1023,10 @@ packet_record(void *context, const struct capture_record *record)
 	struct packet_parse r;
 	(void)context;
 	capture_record_to_parse(record, &r);
-	packet_lag(record->delivered_usec > 0 ? (double)record->delivered_usec / 1000000.0 : 0.0,
+	int late = packet_lag(record->delivered_usec > 0 ? (double)record->delivered_usec / 1000000.0 : 0.0,
 	    (double)record->ts_sec + (double)record->ts_usec / 1000000.0);
 	owned_lock_acquire(&state_lock);
+	polls.packet_poll_late = late;
 	packet_begin(record->caplen < record->wirelen);
 	accounting.packet_timestamp = (double)record->ts_sec + (double)record->ts_usec / 1000000.0;
 	accounting_finish_packet(&accounting, accounting_apply(&accounting, &r));
@@ -1353,7 +1135,7 @@ poll_capture_check(uint64_t now)
 	if (!capture_io_is_open(&capture_io) || capture_io_stats(&capture_io, &ps) != 0) return;
 	if (ps.ps_drop != poll_last_drop || ps.ps_ifdrop != poll_last_ifdrop) {
 		owned_lock_acquire(&state_lock);
-		live_polling.gap_epoch++;
+		polls.live_polling.gap_epoch++;
 		owned_lock_release(&state_lock);
 	}
 	poll_last_drop = ps.ps_drop;
@@ -1499,12 +1281,9 @@ capture_close(void)
 	owned_lock_acquire(&state_lock);
 	accounting_reset(&accounting);
 	owned_lock_release(&state_lock);
-	live_interval_count = 0;
-	live_interval_sum = 0.0;
-	memset(live_interval_hist, 0, sizeof(live_interval_hist));
-	memset(&live_polling, 0, sizeof(live_polling));
-	poll_queue_head = poll_queue_tail = poll_queue_count = 0;
-	poll_scan_cursor = poll_scan_capacity = 0;
+	owned_lock_acquire(&state_lock);
+	poll_scheduler_reset(&polls);
+	owned_lock_release(&state_lock);
 	poll_last_drop = poll_last_ifdrop = 0;
 	poll_last_capture_check = 0;
 	free(ui_context.sort_cache);
@@ -1785,7 +1564,7 @@ run_capture(int live)
 				if (rc < 0) {
 					fprintf(stderr, "ntpgeo: %s\n", capture_channel.error);
 					owned_lock_acquire(&state_lock);
-					live_polling.gap_epoch++;
+					polls.live_polling.gap_epoch++;
 					owned_lock_release(&state_lock);
 					fatal = 1;
 					break;
@@ -1888,7 +1667,7 @@ analysis_poll_adapter(void *context, void *scratch, size_t size)
 {
 	(void)context;
 	if (size != POLL_WORK_BATCH * sizeof(struct poll_work)) return -1;
-	poll_analyze_bounded(scratch);
+	poll_scheduler_analyze(&polls, &accounting, scratch);
 	return 0;
 }
 
@@ -1951,10 +1730,10 @@ analysis_copy_adapter(void *context, struct analysis_result *r,
 	memcpy(r->bucket_requests, accounting.live_bucket_requests, sizeof(r->bucket_requests));
 	memcpy(r->bucket_packets, accounting.live_bucket_packets, sizeof(r->bucket_packets));
 	memcpy(r->lifetime, accounting.live_lifetime, sizeof(r->lifetime));
-	r->intervals = live_interval_count;
-	r->interval_sum = live_interval_sum;
-	memcpy(r->hist, live_interval_hist, sizeof(r->hist));
-	r->polling = live_polling;
+	r->intervals = polls.live_interval_count;
+	r->interval_sum = polls.live_interval_sum;
+	memcpy(r->hist, polls.live_interval_hist, sizeof(r->hist));
+	r->polling = polls.live_polling;
 	r->polling.observed_asof_ns = r->asof_ns;
 	r->source_count = r->sources == NULL ? 0 : accounting.live_top_heap_count;
 	for (size_t i = 0; i < r->source_count; i++) r->sources[i] = *accounting.live_top_heap[i];

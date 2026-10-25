@@ -162,7 +162,7 @@ emit(struct fixture *f, enum packet_outcome expected, int accounting_failure)
 {
 	uint64_t before[8], after[8], seen = accounting.packet_counts.seen, recognized = accounting.packet_counts.recognized;
 	uint64_t accounted = accounting.packets_accounted, failed = accounting.packets_accounting_failed;
-	uint64_t tracked = accounting.live_tracked_packets, intervals = live_interval_count;
+	uint64_t tracked = accounting.live_tracked_packets, intervals = polls.live_interval_count;
 	uint64_t request_count = accounting.packet_counts.requests;
 	unsigned int calls = lookup_calls;
 	int index = (int)expected + 1;
@@ -178,7 +178,7 @@ emit(struct fixture *f, enum packet_outcome expected, int accounting_failure)
 	assert(lookup_calls == calls + (expected == PACKET_DATA));
 	if (expected != PACKET_DATA) {
 		assert(accounting.live_tracked_packets == tracked);
-		assert(live_interval_count == intervals);
+		assert(polls.live_interval_count == intervals);
 		assert(accounting.packet_counts.requests == request_count);
 	}
 	pcap_close(capture_io.handle);

@@ -308,13 +308,13 @@ test_production_fidelity(void)
 		if (round == 0) assert(accounting.live_source_store.old != NULL);
 		check_heap();
 	}
-	assert(accounting.live_source_store.count == population && live_polling.pending == population && live_polling.rescan);
+	assert(accounting.live_source_store.count == population && polls.live_polling.pending == population && polls.live_polling.rescan);
 	for (int i = 0; i < 64; i++) emit_source(population, 0, 4, 300);
 	emit_source(4, 1, 4, 320); emit_source(4, 1, 4, 384);
 	check_heap();
 	assert(saved[population]->packets == 69 && saved[4]->packets == 7);
 	assert(source_store_grow(&accounting.live_source_store, accounting.live_source_store.capacity * 2) == 0);
-	size_t taken = poll_take_work(work);
+	size_t taken = poll_scheduler_take(&polls, &accounting, work);
 	assert(taken == POLL_WORK_BATCH && accounting.live_source_store.old != NULL);
 	uint32_t id;
 	memcpy(&id, work[0].key.address, sizeof(id)); id = ntohl(id) - 0xc0000000U;
@@ -323,12 +323,12 @@ test_production_fidelity(void)
 	accounting_service_sources(&accounting);
 	assert(saved[id] == live_lookup(id));
 	for (size_t i = 0; i < taken; i++) work[i].vote = poll_infer(&work[i].input);
-	poll_apply_work(work, taken);
+	poll_scheduler_apply(&polls, &accounting, work, taken);
 	assert(saved[id]->poll.dirty && saved[id]->poll.queued && !saved[id]->poll.processing);
-	for (int pass = 0; live_polling.pending != 0; pass++) {
-		assert(pass < 100); poll_analyze_bounded(work);
+	for (int pass = 0; polls.live_polling.pending != 0; pass++) {
+		assert(pass < 100); poll_scheduler_analyze(&polls, &accounting, work);
 	}
-	assert(!live_polling.rescan && poll_queue_count == 0 && accounting.live_source_store.old != NULL);
+	assert(!polls.live_polling.rescan && polls.poll_queue_count == 0 && accounting.live_source_store.old != NULL);
 	for (uint32_t n = 1; n <= population; n++) {
 		assert(live_lookup(n) == saved[n]);
 		assert(!saved[n]->poll.dirty && !saved[n]->poll.queued && !saved[n]->poll.processing);
@@ -336,10 +336,10 @@ test_production_fidelity(void)
 		assert(saved[n]->poll.vote_intervals == saved[n]->poll.count);
 		assert(saved[n]->version_mask == 15 && saved[n]->minute_version_mask == 15);
 	}
-	assert(live_polling.requests[0] == 35003 && live_polling.intervals[0] == 28003);
-	assert(live_polling.votes[0][poll_bin(64)] == population);
-	assert(live_polling.requests[1] == 13 && live_polling.intervals[1] == 11);
-	assert(live_polling.votes[1][poll_bin(64)] == 2);
+	assert(polls.live_polling.requests[0] == 35003 && polls.live_polling.intervals[0] == 28003);
+	assert(polls.live_polling.votes[0][poll_bin(64)] == population);
+	assert(polls.live_polling.requests[1] == 13 && polls.live_polling.intervals[1] == 11);
+	assert(polls.live_polling.votes[1][poll_bin(64)] == 2);
 	assert(obs_bin_sum(accounting.live_observation.last, OBS_LAST_SLOTS, 3000, 300) == 0);
 	check_heap();
 	uint64_t minute = accounting.mem_minute;

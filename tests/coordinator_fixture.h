@@ -111,13 +111,13 @@ static void __attribute__((unused))
 packet_cb(u_char *user, const struct pcap_pkthdr *h, const u_char *p)
 {
 	struct timespec delivered;
+	int late = 0;
 	(void)user;
 	if (h != NULL && clock_gettime(CLOCK_REALTIME, &delivered) == 0)
-		packet_lag((double)delivered.tv_sec + (double)delivered.tv_nsec / 1000000000.0,
+		late = packet_lag((double)delivered.tv_sec + (double)delivered.tv_nsec / 1000000000.0,
 		    (double)h->ts.tv_sec + (double)h->ts.tv_usec / 1000000.0);
-	else
-		packet_poll_late = 0;
 	owned_lock_acquire(&state_lock);
+	polls.packet_poll_late = late;
 	packet_begin(h != NULL && h->caplen < h->len);
 	accounting_finish_packet(&accounting, packet_apply(h, p));
 	owned_lock_release(&state_lock);

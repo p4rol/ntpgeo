@@ -38,6 +38,10 @@ guard 'per-packet accounting belongs to accounting.c' \
     '^(account_packet|track_source|attribute_udp123|attribute_nondata|country_slot(_live)?|live_top_[a-z_]+|live_asn_[a-z_]+|asn_index_[a-z_]+|cached_source|packet_apply_result)\(' ntpgeo.c
 guard 'accounting reaches the rest of the program only through its hooks' \
     'options\.|session_history|flush_counters|capture_io\b|MMDB_|asn_table\b|history_record' accounting.c
+guard 'poll scheduling belongs to poll_scheduler.c' \
+    '^(poll_enqueue_source|poll_record_source|poll_find|poll_copy_work|poll_take_work|poll_apply_work|poll_analyze_bounded)\(' ntpgeo.c
+guard 'the poll scheduler sees sources only through accounting' \
+    'options\.|session_history|capture_io\b|polls\.|\baccounting\.' poll_scheduler.c
 guard 'GeoIP lookups belong to geoip.c' \
     '\bMMDB_[a-z_]+\(' ntpgeo.c accounting.c
 guard 'terminal control belongs to live_terminal.c' \
