@@ -50,8 +50,8 @@ void render_sources_page(struct ui_render_context *ctx, const struct analysis_re
     const struct live_source *sources, int nsources, uint64_t total, const uint64_t diagnostics[10]);
 void render_country_alternate(struct ui_render_context *ctx, const struct analysis_result *snapshot);
 void render_live_rates_page(struct ui_render_context *ctx, const struct analysis_result *snapshot);
-/* Cells 0-8 are the original columns; 9 and 10 are NTPv4 and NTPv3 packets. */
-#define NETWORKS_CELLS 11
+/* Cells 0-8 are the original columns; 9 to 12 are NTPv1 to NTPv4 packets. */
+#define NETWORKS_CELLS 13
 void networks_cells(struct ui_render_context *ctx, const struct live_asn *asn, size_t rank, uint64_t total, char cells[NETWORKS_CELLS][128]);
 void networks_original(struct ui_render_context *ctx, const char *original);
 void networks_alternate(struct ui_render_context *ctx, const struct analysis_result *snapshot);

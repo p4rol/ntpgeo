@@ -15,6 +15,14 @@ traffic_country_cells(struct ui_render_context *ctx, const struct row *row, uint
 	ui_format_percent(cells[4], 128, row->pct, total != 0);
 }
 
+/* NTPv1 to NTPv4 data packets, in version order. */
+static void
+country_version_cells(const struct row *row, char versions[4][32])
+{
+	const uint64_t counts[] = {row->v1, row->v2, row->v3, row->v4};
+	for (int v = 0; v < 4; v++) ui_format_count(versions[v], sizeof(versions[v]), counts[v]);
+}
+
 static void
 country_detail(struct ui_render_context *ctx, const struct row *rows, int nrows, uint64_t total, int sources_complete)
 {
@@ -33,10 +41,10 @@ country_detail(struct ui_render_context *ctx, const struct row *rows, int nrows,
 	ui_pair(ctx, "Country", ui_country_name(country->country), "Code", cells[0]);
 	static const char *const fields[] = {"DataPkts", "Sources", "M3/src", "Share"};
 	for (int i = 1; i < 5; i++) ui_pair(ctx, fields[i - 1], cells[i], NULL, NULL);
-	char v4[32], v3[32];
-	ui_format_count(v4, sizeof(v4), country->v4);
-	ui_format_count(v3, sizeof(v3), country->v3);
-	ui_pair(ctx, "NTPv4 packets", v4, "NTPv3 packets", v3);
+	char versions[4][32];
+	country_version_cells(country, versions);
+	ui_pair(ctx, "NTPv1 packets", versions[0], "NTPv2 packets", versions[1]);
+	ui_pair(ctx, "NTPv3 packets", versions[2], "NTPv4 packets", versions[3]);
 	ui_format_count(number, sizeof(number), country->requests_mode3);
 	ui_pair(ctx, "Retained mode3", number, NULL, NULL);
 	live_text(ctx, "M3/src = retained mode3 / sources; Share = all accounted data.");
@@ -48,11 +56,12 @@ void
 render_country_page(struct ui_render_context *ctx, const struct row *rows, int nrows, uint64_t total,
     const uint64_t diagnostics[10])
 {
-	static const char *const headers[] = {"Rank", "Country", "Code", "DataPkts", "NTPv4", "NTPv3", "Sources", "M3/src", "Share"};
-	char data[32], countries[32], unknown[32], cells[5][128], rank[32], line[512], count[32], v4[32], v3[32];
+	static const char *const headers[] = {"Rank", "Country", "Code", "DataPkts", "NTPv1", "NTPv2", "NTPv3", "NTPv4",
+	    "Sources", "M3/src", "Share"};
+	char data[32], countries[32], unknown[32], cells[5][128], rank[32], line[512], count[32], versions[4][32];
 	int width = ctx->view->environment.width > 0 ? ctx->view->environment.width : 80;
 	int height = ctx->view->environment.height > 0 ? ctx->view->environment.height : 24;
-	int cw[] = {4, 7, 4, 8, 5, 5, 7, 6, 6}, omitted = 0, shown, rows_left;
+	int cw[] = {4, 7, 4, 8, 5, 5, 5, 5, 7, 6, 6}, omitted = 0, shown, rows_left;
 	int sources_complete = source_tracking_complete(diagnostics[4], diagnostics[9]);
 	if (ctx->ui->traffic_detail_view != 0) { country_detail(ctx, rows, nrows, total, sources_complete); return; }
 	ctx->ui->traffic_row_count = (size_t)nrows;
@@ -75,22 +84,20 @@ render_country_page(struct ui_render_context *ctx, const struct row *rows, int n
 	if (!sources_complete) live_text(ctx, "N/A: source tracking incomplete; M3/src unavailable; data totals remain accounted.");
 	for (int i = 0; i < nrows; i++) {
 		traffic_country_cells(ctx, &rows[i], total, sources_complete, cells);
-		int fields[] = {2, 3, 6, 7, 8};
+		int fields[] = {2, 3, 8, 9, 10};
 		for (int c = 0; c < 5; c++) if ((int)strlen(cells[c]) > cw[fields[c]]) cw[fields[c]] = (int)strlen(cells[c]);
-		ui_format_count(v4, sizeof(v4), rows[i].v4);
-		ui_format_count(v3, sizeof(v3), rows[i].v3);
-		if ((int)strlen(v4) > cw[4]) cw[4] = (int)strlen(v4);
-		if ((int)strlen(v3) > cw[5]) cw[5] = (int)strlen(v3);
+		country_version_cells(&rows[i], versions);
+		for (int v = 0; v < 4; v++) if ((int)strlen(versions[v]) > cw[4 + v]) cw[4 + v] = (int)strlen(versions[v]);
 		if ((int)strlen(ui_country_name(rows[i].country)) > cw[1]) cw[1] = (int)strlen(ui_country_name(rows[i].country));
 	}
 	if (cw[1] > 32) cw[1] = 32;
 	/* Narrow terminals drop the least important columns first. */
-	static const int drop[] = {7, 6, 2, 5, 4};
-	for (size_t i = 0; i < sizeof(drop) / sizeof(drop[0]) && ui_columns_width(ctx, cw, 9) > width; i++) {
+	static const int drop[] = {9, 8, 2, 4, 5, 6, 7};
+	for (size_t i = 0; i < sizeof(drop) / sizeof(drop[0]) && ui_columns_width(ctx, cw, 11) > width; i++) {
 		cw[drop[i]] = 0; omitted = 1;
 	}
-	if (ui_columns_width(ctx, cw, 9) > width) {
-		cw[1] -= ui_columns_width(ctx, cw, 9) - width;
+	if (ui_columns_width(ctx, cw, 11) > width) {
+		cw[1] -= ui_columns_width(ctx, cw, 11) - width;
 		if (cw[1] < 2) cw[1] = 2;
 	}
 	if (omitted) live_text(ctx, "Lower-priority columns omitted for width; d shows a country in full.");
@@ -100,7 +107,7 @@ render_country_page(struct ui_render_context *ctx, const struct row *rows, int n
 	if (shown > rows_left) shown = rows_left;
 	ctx->frame->focus_row = (size_t)ui_rows(ctx, ctx->frame) + 1;
 	ctx->frame->focus_row_set = ctx->ui->traffic_row_count != 0;
-	ui_table_row(ctx, line, sizeof(line), headers, cw, 9, 504);
+	ui_table_row(ctx, line, sizeof(line), headers, cw, 11, 2040);
 	live_text(ctx, line);
 	if (nrows == 0) live_text(ctx, "No accounted country rows.");
 	for (int i = 0; i < shown; i++) {
@@ -108,10 +115,10 @@ render_country_page(struct ui_render_context *ctx, const struct row *rows, int n
 		ui_format_count(rank, sizeof(rank), (uint64_t)ctx->ui->traffic_row_offset + (uint64_t)i + 1);
 		traffic_country_cells(ctx, row, total, sources_complete, cells);
 		const char *name = ui_country_name(cells[0]);
-		ui_format_count(v4, sizeof(v4), row->v4);
-		ui_format_count(v3, sizeof(v3), row->v3);
-		const char *values[] = {rank, (int)strlen(name) <= cw[1] ? name : cells[0], cells[0], cells[1], v4, v3, cells[2], cells[3], cells[4]};
-		ui_table_row(ctx, line, sizeof(line), values, cw, 9, 504);
+		country_version_cells(row, versions);
+		const char *values[] = {rank, (int)strlen(name) <= cw[1] ? name : cells[0], cells[0], cells[1],
+		    versions[0], versions[1], versions[2], versions[3], cells[2], cells[3], cells[4]};
+		ui_table_row(ctx, line, sizeof(line), values, cw, 11, 2040);
 		live_text(ctx, line);
 	}
 	ui_format_count(count, sizeof(count), (uint64_t)(nrows - shown));

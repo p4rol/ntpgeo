@@ -5,14 +5,15 @@ networks_sort_column(struct ui_render_context *ctx)
 {
 	(void)ctx;
 	return ctx->ui->sort_mode == ASN_SORT_SOURCES ? 4 : ctx->ui->sort_mode == ASN_SORT_ACTIVE5 ? 5 :
-	    ctx->ui->sort_mode == ASN_SORT_PACKET_SOURCE ? 9 : ctx->ui->sort_mode == ASN_SORT_SHARE ? 10 : 6;
+	    ctx->ui->sort_mode == ASN_SORT_PACKET_SOURCE ? 11 : ctx->ui->sort_mode == ASN_SORT_SHARE ? 12 : 6;
 }
 
 static const char *
 networks_sort_label(struct ui_render_context *ctx)
 {
 	(void)ctx;
-	static const char *const labels[] = {"Rank", "ASN", "CC", "Network", "SOURCES", "ACTIVE5", "DATA", "NTPv4", "NTPv3", "PKT/SRC", "SHARE"};
+	static const char *const labels[] = {"Rank", "ASN", "CC", "Network", "SOURCES", "ACTIVE5", "DATA",
+	    "NTPv1", "NTPv2", "NTPv3", "NTPv4", "PKT/SRC", "SHARE"};
 	return labels[networks_sort_column(ctx)];
 }
 
@@ -31,8 +32,7 @@ networks_cells(struct ui_render_context *ctx, const struct live_asn *asn, size_t
 	    (double)asn->packets / (double)asn->sources : 0.0, asn->sources != 0);
 	ui_format_percent(cells[8], 128, total != 0 ?
 	    100.0 * (double)asn->packets / (double)total : 0.0, total != 0);
-	ui_format_count(cells[9], 128, asn->versions.packets[4]);
-	ui_format_count(cells[10], 128, asn->versions.packets[3]);
+	for (int v = 1; v <= 4; v++) ui_format_count(cells[8 + v], 128, asn->versions.packets[v]);
 }
 
 static void
@@ -118,7 +118,8 @@ networks_detail(struct ui_render_context *ctx, const struct analysis_result *sna
 	if (ctx->ui->aliases_enabled) ui_pair(ctx, "Cosmetic display name", cells[3], NULL, NULL);
 	ui_pair(ctx, "Sources", cells[4], "5m packets", cells[5]);
 	ui_pair(ctx, "Data", cells[6], "Share", cells[8]);
-	ui_pair(ctx, "NTPv4 packets", cells[9], "NTPv3 packets", cells[10]);
+	ui_pair(ctx, "NTPv1 packets", cells[9], "NTPv2 packets", cells[10]);
+	ui_pair(ctx, "NTPv3 packets", cells[11], "NTPv4 packets", cells[12]);
 	ui_pair(ctx, "Pkt/src", cells[7], NULL, NULL);
 	live_text(ctx, "Pkt/src = tracked data / sources; Share = all accounted data.");
 	networks_original(ctx, asn->org);
@@ -175,15 +176,16 @@ static void
 networks_primary(struct ui_render_context *ctx, const struct analysis_result *snapshot, uint64_t total, uint64_t unknown, uint64_t failures)
 {
 	(void)ctx;
-	static const char *const labels[] = {"Rank", "ASN", "CC", "Network", "Sources", "5m packets", "Data", "NTPv4", "NTPv3", "Pkt/src", "Share"};
+	static const char *const labels[] = {"Rank", "ASN", "CC", "Network", "Sources", "5m packets", "Data",
+	    "NTPv1", "NTPv2", "NTPv3", "NTPv4", "Pkt/src", "Share"};
 	/* Table column -> networks_cells index: the version counts sit beside Data. */
-	static const int cell[] = {0, 1, 2, 3, 4, 5, 6, 9, 10, 7, 8};
-	static const int drop[] = {10, 9, 5, 2, 8, 7, 4, 6};
-	int widths[] = {4, 3, 2, 8, 7, 7, 4, 5, 5, 7, 5};
+	static const int cell[] = {0, 1, 2, 3, 4, 5, 6, 9, 10, 11, 12, 7, 8};
+	static const int drop[] = {12, 11, 5, 2, 7, 8, 9, 10, 4, 6};
+	int widths[] = {4, 3, 2, 8, 7, 7, 4, 5, 5, 5, 5, 7, 5};
 	int sort = networks_sort_column(ctx), omitted = 0, numeric = 0;
 	int width = ctx->view->environment.width > 0 ? ctx->view->environment.width : 80, height = ctx->view->environment.height > 0 ? ctx->view->environment.height : 24;
-	char cells[NETWORKS_CELLS][128], line[1024], headers[11][32], count[32], concentration[3][32];
-	const char *header_values[11];
+	char cells[NETWORKS_CELLS][128], line[1024], headers[13][32], count[32], concentration[3][32];
+	const char *header_values[13];
 	live_page_begin(ctx, "NETWORK TRAFFIC");
 	if (ctx->ui->search_editing == UI_PAGE_NETWORKS || ui_context_search(ctx->ui, UI_PAGE_NETWORKS) != NULL) {
 		char shown_rows[32], all_rows[32], summary[128];
@@ -214,36 +216,36 @@ networks_primary(struct ui_render_context *ctx, const struct analysis_result *sn
 	if (failures != 0) live_text(ctx, "ASN allocation failures recorded; d detail for exact counts.");
 	if (snapshot != NULL && !analysis_sources_complete(snapshot))
 		live_text(ctx, "N/A: source tracking incomplete; source-derived ASN totals are a retained subset.");
-	for (int c = 0; c < 11; c++) {
+	for (int c = 0; c < 13; c++) {
 		snprintf(headers[c], sizeof(headers[c]), "%s%s", labels[c], c == sort ? "*" : "");
 		header_values[c] = headers[c];
 		if ((int)strlen(headers[c]) > widths[c]) widths[c] = (int)strlen(headers[c]);
 	}
 	for (int i = 0; i < ctx->view->networks.count; i++) {
 		networks_cells(ctx, &ctx->view->networks.rows[i], (size_t)i, total, cells);
-		for (int c = 0; c < 11; c++) if (c != 3 && (int)strlen(cells[cell[c]]) > widths[c]) widths[c] = (int)strlen(cells[cell[c]]);
+		for (int c = 0; c < 13; c++) if (c != 3 && (int)strlen(cells[cell[c]]) > widths[c]) widths[c] = (int)strlen(cells[cell[c]]);
 	}
-	for (size_t i = 0; i < sizeof(drop) / sizeof(drop[0]) && ui_columns_width(ctx, widths, 11) > width; i++) {
+	for (size_t i = 0; i < sizeof(drop) / sizeof(drop[0]) && ui_columns_width(ctx, widths, 13) > width; i++) {
 		if (drop[i] == sort) continue;
 		widths[drop[i]] = 0; omitted = 1;
 	}
-	if (ui_columns_width(ctx, widths, 11) > width) {
+	if (ui_columns_width(ctx, widths, 13) > width) {
 		widths[3] = 0; omitted = 1;
 	}
-	if (ui_columns_width(ctx, widths, 11) > width) {
+	if (ui_columns_width(ctx, widths, 13) > width) {
 		live_text(ctx, "Exact numeric columns do not fit; d shows all values without rounding.");
 		return;
 	}
-	int space = width - ui_columns_width(ctx, widths, 11);
+	int space = width - ui_columns_width(ctx, widths, 13);
 	if (widths[3] != 0 && space > 0) { int network = widths[3] + space; widths[3] = network > 80 ? 80 : network; }
-	space = width - ui_columns_width(ctx, widths, 11);
+	space = width - ui_columns_width(ctx, widths, 13);
 	if (widths[2] != 0 && space > 0) { int cc = widths[2] + space; widths[2] = cc > 20 ? 20 : cc; }
 	if (widths[2] >= 7) {
 		strlcpy(headers[2], "Country", sizeof(headers[2]));
 		header_values[2] = headers[2];
 	}
 	if (omitted) live_text(ctx, "Optional columns omitted for width; d complete values/original organization.");
-	ui_table_row(ctx, line, sizeof(line), header_values, widths, 11, 2035);
+	ui_table_row(ctx, line, sizeof(line), header_values, widths, 13, 8179);
 	ctx->frame->sort_row = (size_t)ui_rows(ctx, ctx->frame);
 	for (int c = 0; c < sort; c++) if (widths[c] != 0) numeric += widths[c] + 1;
 	ctx->frame->sort_start = (size_t)(numeric + widths[sort] - (int)strlen(headers[sort]));
@@ -259,8 +261,8 @@ networks_primary(struct ui_render_context *ctx, const struct analysis_result *sn
 		networks_cells(ctx, &ctx->view->networks.rows[i], i, total, cells);
 		const char *name = ui_country_name(cells[2]);
 		const char *values[] = {cells[0], cells[1], widths[2] >= 7 && strlen(name) <= (size_t)widths[2] ? name : cells[2],
-		    cells[3], cells[4], cells[5], cells[6], cells[9], cells[10], cells[7], cells[8]};
-		ui_table_row(ctx, line, sizeof(line), values, widths, 11, 2035); live_text(ctx, line);
+		    cells[3], cells[4], cells[5], cells[6], cells[9], cells[10], cells[11], cells[12], cells[7], cells[8]};
+		ui_table_row(ctx, line, sizeof(line), values, widths, 13, 8179); live_text(ctx, line);
 	}
 	if (ctx->view->networks.count == 0) live_text(ctx, snapshot == NULL ? "ASN rows unavailable." : ui_context_search(ctx->ui, UI_PAGE_NETWORKS) != NULL ? "No networks match the search." : "No cached ASN rows.");
 	ui_format_count(cells[0], 128, shown ? ctx->ui->asn_row_offset + 1 : 0);
