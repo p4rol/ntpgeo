@@ -44,7 +44,10 @@ void ui_table(struct ui_render_context *ctx, const char *const headers[], char c
 
 void traffic_country_cells(struct ui_render_context *ctx, const struct row *row, uint64_t total, int sources_complete, char cells[5][128]);
 void traffic_source_cells(struct ui_render_context *ctx, const struct live_source *source, uint64_t total, char cells[6][128]);
-void render_page1_primary(struct ui_render_context *ctx, const struct analysis_result *snapshot, const struct row *rows,     int nrows, const struct live_source *sources, int nsources, uint64_t total,     uint64_t requests, double elapsed, double data_sample, int wide,     const uint64_t diagnostics[10]);
+void render_country_page(struct ui_render_context *ctx, const struct row *rows, int nrows, uint64_t total,
+    const uint64_t diagnostics[10]);
+void render_sources_page(struct ui_render_context *ctx, const struct analysis_result *snapshot,
+    const struct live_source *sources, int nsources, uint64_t total, const uint64_t diagnostics[10]);
 void render_country_alternate(struct ui_render_context *ctx, const struct analysis_result *snapshot);
 void render_live_rates_page(struct ui_render_context *ctx, const struct analysis_result *snapshot);
 void networks_cells(struct ui_render_context *ctx, const struct live_asn *asn, size_t rank, uint64_t total, char cells[9][128]);

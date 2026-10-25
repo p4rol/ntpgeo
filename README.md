@@ -153,12 +153,15 @@ IPv4/IPv6 ranges and do not perform DNS or worker-thread I/O.
 
 Capture and live startup report each preparation stage on stderr, then print
 `startup complete; starting capture in 1 second` before entering the capture
-loop. Live is a five-page interface: traffic/source summary with adaptive
-country and source tables, ASN information, NTP version/mode/stratum tables,
-capture health with exclusive outcomes and reconciliation, and a session-live
-source-population dashboard with session rates, activity/churn windows and bucket
-detail (`b` toggles overview/detail on page 5).
-Press `1`-`5` to select a page, Tab or Right Arrow for next, Shift-Tab or Left
+loop. Live is a six-page interface: 1 Country (the country ranking),
+2 Networks (ASN information), 3 Sources (the busiest source addresses),
+4 Protocol (NTP version/mode/stratum tables), 5 Population (a session-live
+source-population dashboard with activity/churn windows and bucket detail; `b`
+toggles overview/detail), and 6 Health (capture health with exclusive outcomes
+and reconciliation; `r` shows traffic rates). Every page header carries the
+request count and latest one-second request rate and, away from Health, a
+capture-loss warning.
+Press `1`-`6` to select a page, Tab or Right Arrow for next, Shift-Tab or Left
 Arrow for previous, and `q` or Ctrl-C to quit. Keyboard input is nonblocking
 and terminal settings are restored on every exit path. All layouts remain
 adaptive to terminal width and height.
@@ -223,16 +226,19 @@ capture/statistical code. Small samples and a mock sink do not establish actual
 terminal/network tail latency or unchanged live BPF loss. No new dependency,
 packet-path formatting, statistical calculation, or database operation is added.
 
-Page 1 separates mode-3 `REQUESTS`, completed-second `REQS/s`, and the existing
-request session average from accounted `DATA` and its latest rate sample.
-Count columns are exact comma-grouped integers; share and ratio denominators
-are unchanged, with unavailable denominators displayed as `N/A`. Country names
-use a static common-code catalog with code fallback, not additional lookups.
-`d` cycles diagnostics, source detail, country detail, and the overview;
-`[`/`]` select detail records or scroll the `r`/`v` views; `{`/`}` scroll detail
-text independently of record selection, including on 40x24 screens. Detail preserves full
-addresses and reversibly escaped stored organization bytes. Narrow tables hide
-lower-priority columns before shortening addresses or clipping text.
+Page 1 ranks countries by accounted `DATA` packets, with sources, mode-3
+requests per source and share. Count columns are exact comma-grouped integers;
+share and ratio denominators are unchanged, with unavailable denominators
+displayed as `N/A`. Country names use a static common-code catalog with code
+fallback, not additional lookups. `d` toggles country detail, `v` cycles the
+version and validation views, `[`/`]` select detail records or scroll the `v`
+views, and `{`/`}` scroll detail text independently of record selection.
+
+Page 3 lists the busiest retained source addresses full width: organization,
+ASN, country, data packets, share, mode-3 requests and time since last seen.
+`/` searches, Up/Down scroll, and `d` shows one address in full, preserving the
+full address and reversibly escaped stored organization bytes. Narrow tables
+hide lower-priority columns before shortening addresses or clipping text.
 
 Page 2 keeps the existing descending `s/P/S/a/r` sorts and `v` views. The selected
 column has `*` plus a trusted color span when color is enabled. `n` toggles the
@@ -244,7 +250,7 @@ Narrow version tables fold into complete per-value rows rather than clip counts.
 CC/MIXED is ASN range metadata,
 not physical geography. Known top-3/5/10 shares retain their original denominator.
 
-Page 3 presents protocol outcomes separately from accounted data, with VERSION,
+Page 4 presents protocol outcomes separately from accounted data, with VERSION,
 MODE, and STRATUM tables. Wide screens use three panels when exact fields fit;
 otherwise tables stack. `[`/`]` scroll overview/diagnostics or page existing
 cross-tab columns, `{`/`}` page matrix rows independently, and `d` opens full
@@ -256,7 +262,7 @@ data and overlapping version-source masks. Stratum 0 is context-dependent
 (unspecified client / possible server KoD), not inherently an error. Reason
 counters can overlap and are not summed into invalid outcomes.
 
-Page 4 keeps the original health predicate and highwater update. `d` toggles the
+Page 6 keeps the original health predicate and highwater update. `d` toggles the
 complete technical view; `[`/`]` scroll, including rows that cannot fit the
 overview. BPF drops/receive are raw platform counters, with NTP loss fraction
 explicitly `N/A`; the delta is since the capture-stat baseline, not the last UI
@@ -284,9 +290,8 @@ resetting it; `-r` changes display cadence, not the sampling interval.
 
 Live output accepts `-o auto|compact|full|plain` (default `auto`). Auto uses a
 terminal layout when stdout is a terminal and plain output otherwise. Terminal
-width is read with `TIOCGWINSZ`; window changes are handled safely. Traffic page 1
-places country and source tables side by side at widths of at least 110 columns
-when not in compact mode; narrower or short auto layouts stack them. Top source rows are
+width is read with `TIOCGWINSZ`; window changes are handled safely. The Country
+and Sources tables use the full terminal width. Top source rows are
 cached and refreshed less often than scalar counters; ASN rows are refreshed
 on every ASN-page render. Tables truncate organizations to terminal width and
 use available height. Population values are session

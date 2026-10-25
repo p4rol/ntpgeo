@@ -32,7 +32,7 @@ classified separately and never enter source/inter-arrival inference. Admission
 is structural only: checksums, authentication, extensions, opcode semantics,
 and full protocol validity are not verified.
 
-Page 4 prioritizes monotonic capture uptime, exclusive outcome counts, valid/
+Page 6 (Health) prioritizes monotonic capture uptime, exclusive outcome counts, valid/
 invalid/truncated percentages (denominator: recognized UDP123), and absolute
 reconciliation gaps. Its equations are:
 
@@ -116,7 +116,7 @@ floor(0.9*N); concentration describes accounted data, not qualified mode-3 QPS.
 Activity/unique-source metrics describe retained addresses, not devices; source
 allocation failures explicitly disclose incomplete tracking.
 
-Page 4 reports IPv6 decoder availability, DLT, filter installation, and observed
+Page 6 (Health) reports IPv6 decoder availability, DLT, filter installation, and observed
 IPv6 data separately. Zero observed IPv6 packets does not mean IPv6 is disabled.
 The BPF filter remains `udp dst port 123`; IPv6 extension-header inclusion in the
 filter is not guaranteed even when the decoder supports those headers.

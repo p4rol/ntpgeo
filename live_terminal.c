@@ -143,32 +143,28 @@ live_terminal_key(struct live_terminal *t, unsigned char c)
 	if (action & UI_ACTION_STOP) { if (t->on_stop != NULL) t->on_stop(); }
 }
 
+/* Up/Down and Page Up/Down move the first visible row of the current page's
+ * main table; detail and alternate views keep their own keys. */
 static void
-networks_scroll(struct live_terminal *t, int direction)
+table_scroll(struct live_terminal *t, int direction)
 {
-	size_t step, max;
-	if (t->ui->page != 2 || t->ui->asn_view != 0 || t->ui->asn_detail_visible || t->ui->sort_cache_count == 0)
+	struct ui_context *ui = t->ui;
+	size_t *offset, count, step, max;
+	if (ui->page == UI_PAGE_COUNTRY && ui->country_view == 0 && ui->traffic_detail_view == 0) {
+		offset = &ui->traffic_row_offset; count = ui->traffic_row_count;
+	} else if (ui->page == UI_PAGE_NETWORKS && ui->asn_view == 0 && !ui->asn_detail_visible) {
+		offset = &ui->asn_row_offset; count = ui->sort_cache_count;
+	} else if (ui->page == UI_PAGE_SOURCES && !ui->source_detail_visible) {
+		offset = &ui->source_row_offset; count = ui->source_row_count;
+	} else
+		return;
+	if (count == 0)
 		return;
 	step = direction == 2 || direction == -2 ?
 	    (size_t)(t->height > 6 ? t->height - 6 : 1) : 1;
-	max = (size_t)t->ui->sort_cache_count - 1;
-	if (direction < 0) t->ui->asn_row_offset = t->ui->asn_row_offset > step ? t->ui->asn_row_offset - step : 0;
-	else if (t->ui->asn_row_offset < max) t->ui->asn_row_offset = t->ui->asn_row_offset + step < max ? t->ui->asn_row_offset + step : max;
-	t->redraw_requested = 1;
-}
-
-static void
-traffic_scroll(struct live_terminal *t, int direction)
-{
-	size_t step, max;
-	if (t->ui->page != 1 || t->ui->traffic_rates_view || t->ui->country_view != 0 || t->ui->traffic_detail_view != 0 || t->ui->traffic_row_count == 0)
-		return;
-	step = direction == 2 || direction == -2 ?
-	    (size_t)(t->height > 6 ? t->height - 6 : 1) : 1;
-	max = t->ui->traffic_row_count - 1;
-	if (direction < 0) t->ui->traffic_row_offset = t->ui->traffic_row_offset > step ? t->ui->traffic_row_offset - step : 0;
-	else if (t->ui->traffic_row_offset < max)
-		t->ui->traffic_row_offset = t->ui->traffic_row_offset + step < max ? t->ui->traffic_row_offset + step : max;
+	max = count - 1;
+	if (direction < 0) *offset = *offset > step ? *offset - step : 0;
+	else if (*offset < max) *offset = *offset + step < max ? *offset + step : max;
 	t->redraw_requested = 1;
 }
 
@@ -215,16 +211,16 @@ live_terminal_keyboard_poll(struct live_terminal *t, uint64_t now_ns)
 				ui_context_scroll_help(t->ui, key == UI_KEY_UP ? -1 : key == UI_KEY_DOWN ? 1 :
 				    key == UI_KEY_PAGE_UP ? -2 : 2, (size_t)(t->height > 6 ? t->height - 6 : 1));
 				t->redraw_requested = 1;
-			} else if (key == UI_KEY_UP) { traffic_scroll(t, -1); networks_scroll(t, -1); }
-			else if (key == UI_KEY_DOWN) { traffic_scroll(t, 1); networks_scroll(t, 1); }
-			else if (key == UI_KEY_PAGE_UP) { traffic_scroll(t, -2); networks_scroll(t, -2); }
-			else if (key == UI_KEY_PAGE_DOWN) { traffic_scroll(t, 2); networks_scroll(t, 2); }
+			} else if (key == UI_KEY_UP) table_scroll(t, -1);
+			else if (key == UI_KEY_DOWN) table_scroll(t, 1);
+			else if (key == UI_KEY_PAGE_UP) table_scroll(t, -2);
+			else if (key == UI_KEY_PAGE_DOWN) table_scroll(t, 2);
 			else if (key == UI_KEY_NEXT || key == UI_KEY_PREVIOUS) {
 				if (t->ui->escape_help)
 					t->ui->help_visible = 1;
 				t->ui->escape_help = 0;
-				t->ui->page = key == UI_KEY_NEXT ? t->ui->page % 5 + 1 :
-				    t->ui->page > 1 ? t->ui->page - 1 : 5;
+				t->ui->page = key == UI_KEY_NEXT ? ui_page_next(t->ui->page) :
+				    ui_page_previous(t->ui->page);
 				t->ui->help_scroll = 0;
 				t->redraw_requested = 1;
 			} else if (key == UI_KEY_ESCAPE)

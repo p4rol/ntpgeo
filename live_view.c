@@ -89,7 +89,7 @@ live_view_render(struct live_terminal *t, const struct live_view_sample *sample,
 	    .terminal_controls = ui_presentation_terminal(t->stdout_tty, sample->plain, getenv("TERM")),
 	    .colors = ui_presentation_color(t->stdout_tty, sample->plain,
 	        getenv("TERM"), getenv("NO_COLOR"), ui->monochrome)};
-	if (ui->page == 2 && !ui->help_visible) {
+	if (ui->page == UI_PAGE_NETWORKS && !ui->help_visible) {
 		uint64_t asn_total;
 		ui_context_prepare_networks(ui, snapshot, &asn_total);
 		view.networks = (struct ui_networks_view){ui->sort_cache,

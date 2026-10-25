@@ -109,6 +109,11 @@ if grep -nE 'COORDINATOR_TEST_CFLAGS\}' Makefile | grep -vE 'tests/(test_parser|
 	printf 'ownership guard failed: only the coordinator tests may skip the lock analysis\n' >&2
 	fail=1
 fi
+# UI code names pages (enum ui_page) instead of numbering them, so reordering
+# the pages is a change to the enum alone. 0 and 1 stay legal as bounds.
+guard 'UI code must name pages with enum ui_page, not page numbers' \
+    'ui_context_search\([^,]*,[[:space:]]*[0-9]|search\[[0-9]\]|(page|search_editing)[[:space:]]*(==|!=|<=|>=|<|>|=)[[:space:]]*[2-9]([^0-9]|$)|%[[:space:]]*[56]([^0-9]|$)|1-[56] Pages|/[56] \|' \
+    ui_*.c ui_*.h live_*.c ntpgeo.c
 # The coordinator stays small: wiring, the capture loop and report dispatch.
 if [ "$(wc -l < ntpgeo.c)" -gt 1200 ]; then
 	printf 'ownership guard failed: ntpgeo.c has grown past 1200 lines\n' >&2

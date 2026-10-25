@@ -2,6 +2,7 @@
 #define UI_PRESENTATION_H
 
 #include "ui_format.h"
+#include "ui_context.h"
 
 /* Capabilities use cached tty status. NO_COLOR presence includes an empty value;
  * monochrome never overrides the environment, and neither changes the locale.
@@ -45,10 +46,10 @@ static inline enum ui_style
 ui_presentation_row_style(int page, const char *row)
 {
 	while (*row == ' ' || *row == '\t') row++;
-	if (page == 1) {
+	if (page == UI_PAGE_COUNTRY || page == UI_PAGE_SOURCES || page == UI_PAGE_HEALTH) {
 		if (strncmp(row, "REQUESTS ", 9) == 0 || strncmp(row, "REQS/s ", 7) == 0 ||
 		    strncmp(row, "RATE ", 5) == 0 || strncmp(row, "DATA ", 5) == 0 ||
-		    strncmp(row, "Window ", 7) == 0)
+		    strncmp(row, "SOURCES ", 8) == 0 || strncmp(row, "Window ", 7) == 0)
 			return UI_STYLE_HEADING;
 		if (strncmp(row, "UDP123 ", 7) == 0 || strncmp(row, "V DataPkts ", 11) == 0)
 			return UI_STYLE_HEADING;
@@ -56,25 +57,25 @@ ui_presentation_row_style(int page, const char *row)
 		    strncmp(row, "Source allocation loss recorded", 31) == 0)
 			return UI_STYLE_WARNING;
 	}
-	if (page == 3 && (strcmp(row, "VERSION") == 0 || strcmp(row, "MODE") == 0 ||
+	if (page == UI_PAGE_PROTOCOL && (strcmp(row, "VERSION") == 0 || strcmp(row, "MODE") == 0 ||
 	    strcmp(row, "STRATUM") == 0 || strncmp(row, "CAPTURE callbacks ", 18) == 0 ||
 	    strncmp(row, "STRUCTURAL valid ", 17) == 0 || strncmp(row, "Version ", 8) == 0 ||
 	    strncmp(row, "Mode ", 5) == 0 || strncmp(row, "Stratum ", 8) == 0 ||
 	    strncmp(row, "v0 ", 3) == 0 || strncmp(row, "m0 ", 3) == 0 ||
 	    strncmp(row, "s0 ", 3) == 0))
 		return UI_STYLE_HEADING;
-	if (page == 4 && strncmp(row, "Health: ", 8) == 0) {
+	if (page == UI_PAGE_HEALTH && strncmp(row, "Health: ", 8) == 0) {
 		if (strstr(row, "Health: LOSS/FAILURE") != NULL) return UI_STYLE_FAILURE;
 		if (strstr(row, "Health: WAITING/UNKNOWN") != NULL) return UI_STYLE_WARNING;
 		if (strstr(row, "Health: OK") != NULL) return UI_STYLE_HEALTHY;
 	}
-	if (page == 4 && strncmp(row, "RAW_BPF_DROPS ", 14) == 0) {
+	if (page == UI_PAGE_HEALTH && strncmp(row, "RAW_BPF_DROPS ", 14) == 0) {
 		if (strncmp(row + 14, "N/A", 3) == 0) return UI_STYLE_WARNING;
 		return row[14] == '0' && (row[15] == '\0' || row[15] == ' ') ? UI_STYLE_HEALTHY : UI_STYLE_FAILURE;
 	}
-	if (page == 4 && strcmp(row, "PERFORMANCE") == 0) return UI_STYLE_HEADING;
-	if (page == 4 && strncmp(row, "Metric ", 7) == 0) return UI_STYLE_HEADING;
-	if (page == 5) {
+	if (page == UI_PAGE_HEALTH && strcmp(row, "PERFORMANCE") == 0) return UI_STYLE_HEADING;
+	if (page == UI_PAGE_HEALTH && strncmp(row, "Metric ", 7) == 0) return UI_STYLE_HEADING;
+	if (page == UI_PAGE_POPULATION) {
 		if (strncmp(row, "Inference PARTIAL/stale", 22) == 0 ||
 		    strncmp(row, "Tracking loss ", 14) == 0 || strncmp(row, "Known capture-loss epochs ", 26) == 0)
 			return UI_STYLE_WARNING;

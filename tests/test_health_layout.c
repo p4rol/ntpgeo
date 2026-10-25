@@ -19,7 +19,7 @@ check_layout(int height, int width)
 	test_view.environment.height = height;
 	test_view.environment.width = width;
 	output_mode = OUTPUT_PLAIN;
-	ui_context.page = 4;
+	ui_context.page = UI_PAGE_HEALTH;
 	ui_context.health_detail_visible = 0; ui_context.health_row_offset = 0;
 	test_render.frame = &frame; test_sync();
 	
@@ -31,8 +31,8 @@ check_layout(int height, int width)
 	
 	assert(!frame.failed && frame.data != NULL);
 	assert(strstr(frame.data, "ntpgeo " VERSION " | local ") == frame.data);
-	assert(strstr(frame.data, "Page 4/5 | Capture health") != NULL);
-	assert(strstr(frame.data, "1-5 Pages  Tab Next  ? Help  q Quit") != NULL);
+	assert(strstr(frame.data, "Page 6/6 | Capture health") != NULL);
+	assert(strstr(frame.data, "1-6 Pages  Tab Next  ? Help  q Quit") != NULL);
 	assert(strstr(frame.data, "Health: WAITING/UNKNOWN") != NULL);
 	assert(strstr(frame.data, "IPv6 decoder=enabled DLT=1 BPF=udp dst 123 observed data=0") != NULL);
 	assert(strstr(frame.data, "Accounting failures 0") != NULL);
@@ -73,7 +73,7 @@ check_rates_view(void)
 		snapshot.active_windows[i] = 100;
 		snapshot.new_windows[i] = 10;
 	}
-	test_view.environment.width = 80; test_view.environment.height = 24; ui_context.page = 1;
+	test_view.environment.width = 80; test_view.environment.height = 24; ui_context.page = UI_PAGE_HEALTH; ui_context.rates_view = 1;
 	output_mode = OUTPUT_PLAIN;
 	test_render.frame = &frame; test_sync();
 	render_live_rates_page(&test_render, &snapshot);
@@ -93,10 +93,11 @@ check_rates_view(void)
 	}
 	assert(lines == 23);
 	free(frame.data);
-	ui_context_key(&ui_context, 'r'); assert(ui_context.traffic_rates_view);
-	ui_context_key(&ui_context, 'r'); assert(!ui_context.traffic_rates_view);
-	ui_context_key(&ui_context, 'r'); ui_context_key(&ui_context, 'v'); assert(!ui_context.traffic_rates_view);
-	ui_context.country_view = 0;
+	ui_context_key(&ui_context, 'r'); assert(!ui_context.rates_view);
+	ui_context_key(&ui_context, 'r'); assert(ui_context.rates_view);
+	ui_context_key(&ui_context, 'd'); assert(!ui_context.rates_view && ui_context.health_detail_visible);
+	ui_context.page = UI_PAGE_COUNTRY; ui_context_key(&ui_context, 'r'); assert(!ui_context.rates_view);
+	ui_context.health_detail_visible = 0;
 }
 
 int

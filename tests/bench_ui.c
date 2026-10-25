@@ -218,16 +218,21 @@ check_immutable(void)
 
 struct bench_view { int page, view; const char *name; };
 static const struct bench_view views[] = {
-	{1,0,"summary"}, {2,0,"networks"}, {3,0,"protocol"}, {4,0,"health"}, {5,0,"population"},
-	{1,1,"rates"}, {1,2,"country-versions"}, {1,3,"country-validation"},
-	{2,1,"asn-versions"}, {2,2,"asn-validation"},
-	{3,1,"version-mode"}, {3,2,"stratum-mode"}, {3,3,"stratum-version"},
-	{5,1,"buckets"}, {5,2,"poll-observed"}, {5,3,"poll-inferred"}, {5,4,"model"},
+	{UI_PAGE_COUNTRY,0,"country"}, {UI_PAGE_NETWORKS,0,"networks"}, {UI_PAGE_SOURCES,0,"sources"},
+	{UI_PAGE_PROTOCOL,0,"protocol"}, {UI_PAGE_POPULATION,0,"population"}, {UI_PAGE_HEALTH,0,"health"},
+	{UI_PAGE_HEALTH,2,"rates"}, {UI_PAGE_COUNTRY,2,"country-versions"}, {UI_PAGE_COUNTRY,3,"country-validation"},
+	{UI_PAGE_NETWORKS,1,"asn-versions"}, {UI_PAGE_NETWORKS,2,"asn-validation"},
+	{UI_PAGE_PROTOCOL,1,"version-mode"}, {UI_PAGE_PROTOCOL,2,"stratum-mode"}, {UI_PAGE_PROTOCOL,3,"stratum-version"},
+	{UI_PAGE_POPULATION,1,"buckets"}, {UI_PAGE_POPULATION,2,"poll-observed"},
+	{UI_PAGE_POPULATION,3,"poll-inferred"}, {UI_PAGE_POPULATION,4,"model"},
 #ifdef UI_PRESENTATION_H
-	{1,4,"diagnostics"}, {1,5,"source-detail"}, {1,6,"country-detail"},
-	{2,3,"asn-detail"}, {3,4,"protocol-detail"}, {4,1,"health-detail"}, {5,5,"methods"},
-	{1,9,"help"}, {2,9,"help"}, {3,9,"help"}, {4,9,"help"}, {5,9,"help"},
-	{2,4,"sort-packets"}, {2,5,"sort-share"}, {2,6,"sort-active5"}, {2,7,"sort-pkt-src"},
+	{UI_PAGE_COUNTRY,4,"country-detail"}, {UI_PAGE_SOURCES,1,"source-detail"},
+	{UI_PAGE_NETWORKS,3,"asn-detail"}, {UI_PAGE_PROTOCOL,4,"protocol-detail"},
+	{UI_PAGE_HEALTH,1,"health-detail"}, {UI_PAGE_POPULATION,5,"methods"},
+	{UI_PAGE_COUNTRY,9,"help"}, {UI_PAGE_NETWORKS,9,"help"}, {UI_PAGE_SOURCES,9,"help"},
+	{UI_PAGE_PROTOCOL,9,"help"}, {UI_PAGE_POPULATION,9,"help"}, {UI_PAGE_HEALTH,9,"help"},
+	{UI_PAGE_NETWORKS,4,"sort-packets"}, {UI_PAGE_NETWORKS,5,"sort-share"},
+	{UI_PAGE_NETWORKS,6,"sort-active5"}, {UI_PAGE_NETWORKS,7,"sort-pkt-src"},
 #endif
 };
 
@@ -236,29 +241,29 @@ static void
 select_view(const struct bench_view *view)
 {
 	ui_context.page = view->page;
-	ui_context.country_view = ui_context.traffic_rates_view = ui_context.asn_view = ui_context.ntp_view = 0;
+	ui_context.country_view = ui_context.rates_view = ui_context.asn_view = ui_context.ntp_view = 0;
 	ui_context.population_bucket_view = ui_context.population_poll_view = ui_context.population_model_view = 0;
 	ui_context.sort_mode = ASN_SORT_SOURCES;
-	if (view->page == 1) {
-		ui_context.traffic_rates_view = view->view == 1;
-		ui_context.country_view = view->view == 2 ? 1 : view->view == 3 ? 2 : 0;
-	} else if (view->page == 2 && view->view <= 2) ui_context.asn_view = view->view;
-	else if (view->page == 3 && view->view <= 3) ui_context.ntp_view = view->view;
-	else if (view->page == 5) {
+	if (view->page == UI_PAGE_COUNTRY) ui_context.country_view = view->view == 2 ? 1 : view->view == 3 ? 2 : 0;
+	else if (view->page == UI_PAGE_HEALTH) ui_context.rates_view = view->view == 2;
+	else if (view->page == UI_PAGE_NETWORKS && view->view <= 2) ui_context.asn_view = view->view;
+	else if (view->page == UI_PAGE_PROTOCOL && view->view <= 3) ui_context.ntp_view = view->view;
+	else if (view->page == UI_PAGE_POPULATION) {
 		ui_context.population_bucket_view = view->view == 1;
 		ui_context.population_poll_view = view->view == 2 ? 1 : view->view == 3 ? 2 : 0;
 		ui_context.population_model_view = view->view == 4;
 	}
 #ifdef UI_PRESENTATION_H
-	ui_context.traffic_detail_view = view->page == 1 && view->view >= 4 && view->view <= 6 ? view->view - 3 : 0;
-	ui_context.asn_detail_visible = view->page == 2 && view->view == 3;
-	ui_context.ntp_detail_visible = view->page == 3 && view->view == 4;
-	ui_context.health_detail_visible = view->page == 4 && view->view == 1;
-	ui_context.population_detail_visible = view->page == 5 && view->view == 5;
+	ui_context.traffic_detail_view = view->page == UI_PAGE_COUNTRY && view->view == 4;
+	ui_context.source_detail_visible = view->page == UI_PAGE_SOURCES && view->view == 1;
+	ui_context.asn_detail_visible = view->page == UI_PAGE_NETWORKS && view->view == 3;
+	ui_context.ntp_detail_visible = view->page == UI_PAGE_PROTOCOL && view->view == 4;
+	ui_context.health_detail_visible = view->page == UI_PAGE_HEALTH && view->view == 1;
+	ui_context.population_detail_visible = view->page == UI_PAGE_POPULATION && view->view == 5;
 	ui_context.help_visible = view->view == 9;
-	ui_context.traffic_detail_offset = ui_context.asn_row_offset = ui_context.asn_detail_scroll = 0;
+	ui_context.traffic_detail_offset = ui_context.source_detail_offset = ui_context.asn_row_offset = ui_context.asn_detail_scroll = 0;
 	ui_context.ntp_row_offset = ui_context.ntp_col_offset = ui_context.health_row_offset = ui_context.population_row_offset = 0;
-	if (view->page == 2 && view->view >= 4 && view->view <= 7) {
+	if (view->page == UI_PAGE_NETWORKS && view->view >= 4 && view->view <= 7) {
 		static const enum asn_sort_mode sorts[] = {ASN_SORT_PACKETS, ASN_SORT_SHARE, ASN_SORT_ACTIVE5, ASN_SORT_PACKET_SOURCE};
 		ui_context.sort_mode = sorts[view->view - 4];
 	}
@@ -298,8 +303,8 @@ compare_ns(const void *a, const void *b)
 }
 
 struct samples { uint64_t ns[BENCH_FRAMES], sum; size_t count; };
-static struct samples page_samples[5];
-static struct samples primary_samples[5];
+static struct samples page_samples[UI_PAGE_COUNT];
+static struct samples primary_samples[UI_PAGE_COUNT];
 
 static void
 print_times(struct samples *samples)
@@ -340,7 +345,7 @@ bench_render(void)
 	    .elapsed = 3600.0, .data_sample = 12345.625,
 	    .wide = output_mode != OUTPUT_PLAIN && test_view.environment.height >= 40 && test_view.environment.width >= 110,
 	    .diagnostics = {fixture.live_v4, fixture.live_v6, fixture.live_unknown, BENCH_SOURCES, 0, 0, 0, 0, 0, 0}};
-	if (ui_context.page == 2 && !ui_context.help_visible) {
+	if (ui_context.page == UI_PAGE_NETWORKS && !ui_context.help_visible) {
 		uint64_t total; ui_context_prepare_networks(&ui_context, &fixture, &total);
 		view.networks = (struct ui_networks_view){ui_context.sort_cache, (int)ui_context.sort_cache_count, total, 0, 0};
 	}
@@ -464,7 +469,7 @@ main(int argc, char **argv)
 			size_t max_columns, rows = visible_rows(&max_columns);
 			if (mode == 0) assert(strchr(sink, '\033') == NULL);
 			else assert(strncmp(sink, "\033[2J\033[H", 7) == 0);
-			int asn_render = views[v].page == 2 && views[v].view != 9;
+			int asn_render = views[v].page == UI_PAGE_NETWORKS && views[v].view != 9;
 			assert(asn_sorts == (size_t)asn_render);
 			if (asn_render) {
 				assert(asn_comparisons >= BENCH_ASNS && ui_context.sort_cache_count == BENCH_ASNS);
@@ -486,7 +491,7 @@ main(int argc, char **argv)
 			samples.ns[samples.count++] = duration; samples.sum += duration;
 			struct samples *page = &page_samples[views[v].page - 1];
 			page->ns[page->count++] = duration; page->sum += duration;
-			if (v < 5) {
+			if (v < UI_PAGE_COUNT) {
 				struct samples *primary = &primary_samples[views[v].page - 1];
 				primary->ns[primary->count++] = duration; primary->sum += duration;
 			}
@@ -499,7 +504,7 @@ main(int argc, char **argv)
 		}
 	}
 	check_immutable();
-	if (!self_test) for (int page = 0; page < 5; page++) {
+	if (!self_test) for (int page = 0; page < UI_PAGE_COUNT; page++) {
 		printf("# page=%d frames=%zu mean_us,p95_us,max_us=", page + 1, page_samples[page].count);
 		print_times(&page_samples[page]); putchar('\n');
 		printf("# primary-page=%d frames=%zu mean_us,p95_us,max_us=", page + 1, primary_samples[page].count);

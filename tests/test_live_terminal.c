@@ -188,7 +188,7 @@ test_keys(void)
 	memset(&t.key_decoder, 0, sizeof(t.key_decoder));
 	memset(input, '\t', 4201); memcpy(input + 4201, "C5", 2);
 	input_length = 4203; input_position = 0;
-	live_terminal_keyboard_poll(&t, clock_ns); assert(input_position == 4096 && ui.page == 2 && !ui.monochrome);
+	live_terminal_keyboard_poll(&t, clock_ns); assert(input_position == 4096 && ui.page == 1 + 4096 % UI_PAGE_COUNT && !ui.monochrome);
 	live_terminal_keyboard_poll(&t, clock_ns); assert(input_position == input_length && ui.page == 5 && ui.monochrome);
 	feed("1?", 2); live_terminal_keyboard_poll(&t, clock_ns); assert(ui.page == 1 && ui.help_visible);
 	static const char arrow[] = "\033[1;5C";
@@ -199,9 +199,9 @@ test_keys(void)
 	assert(ui.page == 2);
 	feed("\033O", 2); live_terminal_keyboard_poll(&t, clock_ns); assert(ui.page == 2 && !ui.help_visible);
 	feed("D", 1); live_terminal_keyboard_poll(&t, clock_ns); assert(ui.page == 1 && ui.help_visible);
-	feed("\033[Z", 3); live_terminal_keyboard_poll(&t, clock_ns); assert(ui.page == 5);
+	feed("\033[Z", 3); live_terminal_keyboard_poll(&t, clock_ns); assert(ui.page == UI_PAGE_HEALTH);
 	feed("\033[C\033OD", 6); read_chunk = 1; live_terminal_keyboard_poll(&t, clock_ns); read_chunk = sizeof(input);
-	assert(ui.page == 5 && ui.help_visible);
+	assert(ui.page == UI_PAGE_HEALTH && ui.help_visible);
 	feed("\033", 1); live_terminal_keyboard_poll(&t, clock_ns); assert(!ui.help_visible);
 	feed("", 0); clock_ns += 100000000ULL; live_terminal_keyboard_poll(&t, clock_ns); assert(!ui.help_visible);
 	feed("?\033[", 3); live_terminal_keyboard_poll(&t, clock_ns); assert(!ui.help_visible);
@@ -209,8 +209,10 @@ test_keys(void)
 	feed("2", 1); live_terminal_keyboard_poll(&t, clock_ns); assert(ui.page == 2 && !ui.help_visible);
 	feed("??", 2); live_terminal_keyboard_poll(&t, clock_ns); assert(!ui.help_visible);
 	feed("\033X5", 3); live_terminal_keyboard_poll(&t, clock_ns); assert(ui.page == 5);
-	ui.page = 1; ui.country_view = ui.traffic_rates_view = 0;
-	live_terminal_key(&t, 'r'); assert(ui.traffic_rates_view); live_terminal_key(&t, 'v'); assert(!ui.traffic_rates_view && ui.country_view == 1);
+	feed("6", 1); live_terminal_keyboard_poll(&t, clock_ns); assert(ui.page == UI_PAGE_HEALTH);
+	ui.rates_view = 0; live_terminal_key(&t, 'r'); assert(ui.rates_view); live_terminal_key(&t, 'r'); assert(!ui.rates_view);
+	ui.page = UI_PAGE_COUNTRY; ui.country_view = 0;
+	live_terminal_key(&t, 'r'); assert(!ui.rates_view); live_terminal_key(&t, 'v'); assert(ui.country_view == 1);
 	live_terminal_key(&t, 'v'); assert(ui.country_view == 2); live_terminal_key(&t, 'v'); assert(ui.country_view == 0);
 	ui.page = 2; ui.asn_view = 0;
 	live_terminal_key(&t, 'v'); assert(ui.asn_view == 1); live_terminal_key(&t, 'v'); live_terminal_key(&t, 'v'); assert(ui.asn_view == 0);
@@ -220,14 +222,21 @@ test_keys(void)
 	feed("\033[5~", 4); live_terminal_keyboard_poll(&t, clock_ns); assert(ui.asn_row_offset == 0);
 	feed("\033[6~", 4); live_terminal_keyboard_poll(&t, clock_ns); assert(ui.asn_row_offset > 0);
 	ui.sort_cache_count = 0;
-	ui.page = 1; ui.traffic_rates_view = ui.country_view = ui.traffic_detail_view = 0;
+	ui.page = UI_PAGE_COUNTRY; ui.country_view = ui.traffic_detail_view = 0;
 	ui.traffic_row_count = 100; ui.traffic_row_offset = 5;
 	feed("\033[A", 3); live_terminal_keyboard_poll(&t, clock_ns); assert(ui.traffic_row_offset == 4);
 	feed("\033[B", 3); live_terminal_keyboard_poll(&t, clock_ns); assert(ui.traffic_row_offset == 5);
 	feed("\033[5~", 4); live_terminal_keyboard_poll(&t, clock_ns); assert(ui.traffic_row_offset == 0);
 	feed("\033[6~", 4); live_terminal_keyboard_poll(&t, clock_ns); assert(ui.traffic_row_offset > 0);
 	ui.traffic_row_count = 0;
-	ui.page = 2;
+	ui.page = UI_PAGE_SOURCES; ui.source_detail_visible = 0;
+	ui.source_row_count = 100; ui.source_row_offset = 5;
+	feed("\033[A", 3); live_terminal_keyboard_poll(&t, clock_ns); assert(ui.source_row_offset == 4);
+	feed("\033[B", 3); live_terminal_keyboard_poll(&t, clock_ns); assert(ui.source_row_offset == 5);
+	feed("\033[5~", 4); live_terminal_keyboard_poll(&t, clock_ns); assert(ui.source_row_offset == 0);
+	feed("\033[6~", 4); live_terminal_keyboard_poll(&t, clock_ns); assert(ui.source_row_offset > 0);
+	ui.source_row_count = ui.source_row_offset = 0;
+	ui.page = UI_PAGE_NETWORKS;
 	static const unsigned char sorts[] = {'s', 'P', 'S', 'a', 'r'};
 	static const enum asn_sort_mode modes[] = {ASN_SORT_SOURCES, ASN_SORT_PACKETS,
 	    ASN_SORT_SHARE, ASN_SORT_ACTIVE5, ASN_SORT_PACKET_SOURCE};
@@ -236,9 +245,9 @@ test_keys(void)
 		ui.sort_cache_count = 10;
 		live_terminal_key(&t, sorts[i]); assert(ui.sort_mode == modes[i] && !ui.sort_cache_count && ui.cache_generation == generation + 1);
 	}
-	ui.page = 3; ui.ntp_view = 0;
+	ui.page = UI_PAGE_PROTOCOL; ui.ntp_view = 0;
 	for (int i = 1; i <= 4; i++) { live_terminal_key(&t, 'v'); assert(ui.ntp_view == i % 4); }
-	ui.page = 5; ui.population_bucket_view = ui.population_poll_view = ui.population_model_view = 0;
+	ui.page = UI_PAGE_POPULATION; ui.population_bucket_view = ui.population_poll_view = ui.population_model_view = 0;
 	live_terminal_key(&t, 'b'); assert(ui.population_bucket_view);
 	live_terminal_key(&t, 'p'); assert(!ui.population_bucket_view && ui.population_poll_view == 1);
 	live_terminal_key(&t, 'p'); assert(ui.population_poll_view == 2); live_terminal_key(&t, 'p'); assert(!ui.population_poll_view);

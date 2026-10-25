@@ -7,11 +7,12 @@ ui_page_dispatch(struct ui_render_context *ctx)
 		return -1;
 	if (ctx->frame->failed) return -1;
 	if (ctx->ui->help_visible) live_help_page(ctx);
-	else if (ctx->ui->page == 1) return ui_page_traffic_render(ctx);
-	else if (ctx->ui->page == 2) return ui_page_networks_render(ctx);
-	else if (ctx->ui->page == 3) return ui_page_protocol_render(ctx);
-	else if (ctx->ui->page == 4) return ui_page_health_render(ctx);
-	else if (ctx->ui->page == 5) return ui_page_population_render(ctx);
+	else if (ctx->ui->page == UI_PAGE_COUNTRY) return ui_page_country_render(ctx);
+	else if (ctx->ui->page == UI_PAGE_NETWORKS) return ui_page_networks_render(ctx);
+	else if (ctx->ui->page == UI_PAGE_SOURCES) return ui_page_sources_render(ctx);
+	else if (ctx->ui->page == UI_PAGE_PROTOCOL) return ui_page_protocol_render(ctx);
+	else if (ctx->ui->page == UI_PAGE_POPULATION) return ui_page_population_render(ctx);
+	else if (ctx->ui->page == UI_PAGE_HEALTH) return ui_page_health_render(ctx);
 	else return -1;
 	return ctx->frame->failed ? -1 : 0;
 }

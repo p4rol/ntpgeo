@@ -81,7 +81,8 @@ ui_view_input_init(struct ui_view_input *view)
 	if (view != NULL) *view = (struct ui_view_input){0};
 }
 
-int ui_page_traffic_render(struct ui_render_context *);
+int ui_page_country_render(struct ui_render_context *);
+int ui_page_sources_render(struct ui_render_context *);
 int ui_page_networks_render(struct ui_render_context *);
 int ui_page_protocol_render(struct ui_render_context *);
 int ui_page_health_render(struct ui_render_context *);

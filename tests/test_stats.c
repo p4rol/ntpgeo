@@ -130,7 +130,7 @@ check_ui(struct analysis_result *r, int bucket_view)
 	render_live_population_page(&test_render, r);
 	live_frame_finish(&test_render, &frame);
 	test_render.frame = NULL;
-	assert(!frame.failed && strstr(frame.data, "Page 5/5") != NULL);
+	assert(!frame.failed && strstr(frame.data, "Page 5/6") != NULL);
 	if (bucket_view) {
 		assert(strstr(frame.data, "Mode3 bucket") != NULL || strstr(frame.data, "Zero-mode3 retained sources") != NULL);
 	} else {
@@ -242,9 +242,11 @@ test_capacity_quality(int limited)
 		char cells[6][128];
 		traffic_country_cells(&test_render, &country, 5, analysis_sources_complete(r), cells);
 		assert((strcmp(cells[3], "N/A") == 0) == limited);
+		/* page 1 here is the rates view, now under Health. */
+		static const int shown[] = {0, UI_PAGE_HEALTH, UI_PAGE_NETWORKS, UI_PAGE_PROTOCOL, UI_PAGE_HEALTH, UI_PAGE_POPULATION};
 		for (int page = 1; page <= 5; page++) {
 			struct live_frame frame = {0};
-			ui_context.page = page; test_render.frame = &frame; test_application_sync();
+			ui_context.page = shown[page]; ui_context.rates_view = page == 1; test_render.frame = &frame; test_application_sync();
 			if (page == 1) render_live_rates_page(&test_render, r);
 			else if (page == 2) test_application_networks(&test_render, r);
 			else if (page == 3) render_live_ntp_page(&test_render, &r->phase4, r->asof_ns, r->start_ns, analysis_sources_complete(r));
@@ -258,15 +260,16 @@ test_capacity_quality(int limited)
 			if (limited && page == 5) assert(strstr(frame.data, "SESSION retained subset 2") != NULL);
 			free(frame.data);
 		}
+		ui_context.rates_view = 0;
 		{
 			struct live_frame frame = {0};
-			ui_context.page = 1; ui_context.country_view = 1; ui_context.traffic_detail_offset = 0;
+			ui_context.page = UI_PAGE_COUNTRY; ui_context.country_view = 1; ui_context.traffic_detail_offset = 0;
 			test_render.frame = &frame; test_application_sync(); render_country_alternate(&test_render, r); test_render.frame = NULL;
 			assert(!frame.failed);
 			check_version_row(frame.data, "[GB]", "4", limited ? "1" : "2", limited ? "N/A" : "2.00");
 			free(frame.data);
 			memset(&frame, 0, sizeof(frame));
-			ui_context.page = 2; ui_context.asn_view = 1; ui_context.asn_row_offset = 0;
+			ui_context.page = UI_PAGE_NETWORKS; ui_context.asn_view = 1; ui_context.asn_row_offset = 0;
 			test_render.frame = &frame; test_application_sync(); test_application_networks(&test_render, r); test_render.frame = NULL;
 			assert(!frame.failed);
 			check_version_row(frame.data, "ASN 100", limited ? "3" : "5", limited ? "2" : "3", limited ? "1.50" : "1.67");

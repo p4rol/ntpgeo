@@ -12,13 +12,13 @@ void
 ui_context_init(struct ui_context *c)
 {
 	memset(c, 0, sizeof(*c));
-	c->page = 1;
+	c->page = UI_PAGE_COUNTRY;
 	c->aliases_enabled = 1;
 	c->sort_mode = ASN_SORT_SHARE;
 }
 
-int ui_context_next_page(struct ui_context *c) { return c->page = c->page % 5 + 1; }
-int ui_context_previous_page(struct ui_context *c) { return c->page = c->page > 1 ? c->page - 1 : 5; }
+int ui_context_next_page(struct ui_context *c) { return c->page = ui_page_next(c->page); }
+int ui_context_previous_page(struct ui_context *c) { return c->page = ui_page_previous(c->page); }
 
 int
 ui_asn_compare(enum asn_sort_mode mode, const struct live_asn *aa, const struct live_asn *bb)
@@ -55,6 +55,14 @@ ui_asn_sort(struct ui_context *c, struct live_asn *rows, size_t count)
 
 static int asn_match(const char *, const struct live_asn *);
 
+/* The row offset a page's search and scrolling move. */
+static size_t *
+search_offset(struct ui_context *c, int page)
+{
+	return page == UI_PAGE_NETWORKS ? &c->asn_row_offset :
+	    page == UI_PAGE_SOURCES ? &c->source_row_offset : &c->traffic_row_offset;
+}
+
 void
 ui_context_prepare_networks(struct ui_context *c, const struct analysis_result *snapshot, uint64_t *total)
 {
@@ -75,10 +83,10 @@ ui_context_prepare_networks(struct ui_context *c, const struct analysis_result *
 		c->sort_cache_capacity = capacity;
 	}
 	if (count != 0) memcpy(c->sort_cache, snapshot->asns, count * sizeof(*c->sort_cache));
-	if (ui_context_search(c, 2) != NULL) {
+	if (ui_context_search(c, UI_PAGE_NETWORKS) != NULL) {
 		size_t kept = 0;
 		for (size_t i = 0; i < count; i++)
-			if (asn_match(c->search[2], &c->sort_cache[i])) c->sort_cache[kept++] = c->sort_cache[i];
+			if (asn_match(c->search[UI_PAGE_NETWORKS], &c->sort_cache[i])) c->sort_cache[kept++] = c->sort_cache[i];
 		count = kept;
 	}
 	c->sort_cache_count = count;
@@ -106,7 +114,7 @@ ui_search_match(const char *needle, const char *text)
 const char *
 ui_context_search(const struct ui_context *c, int page)
 {
-	if (c == NULL || page < 1 || page > 2 || c->search[page][0] == '\0') return NULL;
+	if (c == NULL || !ui_page_searchable(page) || c->search[page][0] == '\0') return NULL;
 	return c->search[page];
 }
 
@@ -139,7 +147,7 @@ asn_match(const char *needle, const struct live_asn *a)
 int
 ui_context_filter_rows(const struct ui_context *c, const struct row *rows, int count, struct row *out)
 {
-	const char *needle = ui_context_search(c, 1);
+	const char *needle = ui_context_search(c, UI_PAGE_COUNTRY);
 	int kept = 0;
 	for (int i = 0; i < count; i++)
 		if (needle == NULL || country_match(needle, rows[i].country)) out[kept++] = rows[i];
@@ -152,7 +160,7 @@ int
 ui_context_filter_sources(struct ui_context *c, const struct live_source *sources, int count,
     const struct live_source **out)
 {
-	const char *needle = ui_context_search(c, 1);
+	const char *needle = ui_context_search(c, UI_PAGE_SOURCES);
 	int kept = 0;
 	*out = sources;
 	if (needle == NULL || sources == NULL || count <= 0) return count;
@@ -179,7 +187,7 @@ ui_context_escape_begin(struct ui_context *c)
 	c->escape_was_editing = c->search_editing != 0;
 	if (page == 0) return;
 	memcpy(c->escape_text, c->search[page], sizeof(c->escape_text));
-	c->escape_offset = page == 1 ? c->traffic_row_offset : c->asn_row_offset;
+	c->escape_offset = *search_offset(c, page);
 }
 
 /* Returns 1 when the restored search was being typed: the arrow is then ignored. */
@@ -190,8 +198,7 @@ ui_context_escape_sequence(struct ui_context *c)
 	c->escape_search = 0;
 	if (page == 0) return 0;
 	memcpy(c->search[page], c->escape_text, sizeof(c->search[page]));
-	if (page == 1) c->traffic_row_offset = c->escape_offset;
-	else c->asn_row_offset = c->escape_offset;
+	*search_offset(c, page) = c->escape_offset;
 	c->search_editing = c->escape_was_editing ? page : 0;
 	return c->escape_was_editing;
 }
@@ -215,8 +222,9 @@ search_key(struct ui_context *c, unsigned char ch)
 	else if (ch == 0x15) text[0] = '\0'; /* Ctrl-U clears the line */
 	else if (ch >= 0x20 && ch <= 0x7e && length + 1 < UI_SEARCH_MAX) { text[length] = (char)ch; text[length + 1] = '\0'; }
 	else return UI_ACTION_REDRAW;
-	if (c->search_editing == 2 || c->page == 2) { c->asn_row_offset = c->asn_detail_scroll = 0; c->cache_generation++; }
-	else { c->traffic_row_offset = c->traffic_detail_offset = c->traffic_detail_scroll = 0; }
+	if (c->search_editing == UI_PAGE_NETWORKS) { c->asn_row_offset = c->asn_detail_scroll = 0; c->cache_generation++; }
+	else if (c->search_editing == UI_PAGE_SOURCES) c->source_row_offset = c->source_detail_offset = c->source_detail_scroll = 0;
+	else c->traffic_row_offset = c->traffic_detail_offset = c->traffic_detail_scroll = 0;
 	return UI_ACTION_REDRAW | UI_ACTION_INVALIDATE;
 }
 void
@@ -249,13 +257,14 @@ ui_context_key(struct ui_context *cxt, unsigned char c)
 			result |= UI_ACTION_REDRAW;
 		} else if (ui_context_search(cxt, cxt->page) != NULL) {
 			cxt->search[cxt->page][0] = '\0';
-			cxt->traffic_row_offset = cxt->asn_row_offset = 0;
+			*search_offset(cxt, cxt->page) = 0;
 			cxt->cache_generation++;
 			result |= UI_ACTION_REDRAW | UI_ACTION_INVALIDATE;
 		}
-	} else if (c == '/' && !cxt->help_visible && (cxt->page == 1 || cxt->page == 2)) {
+	} else if (c == '/' && !cxt->help_visible && ui_page_searchable(cxt->page)) {
 		/* Search filters the main tables, so leave alternate and detail views. */
-		if (cxt->page == 1) cxt->traffic_rates_view = cxt->country_view = cxt->traffic_detail_view = 0;
+		if (cxt->page == UI_PAGE_COUNTRY) cxt->country_view = cxt->traffic_detail_view = 0;
+		else if (cxt->page == UI_PAGE_SOURCES) cxt->source_detail_visible = 0;
 		else cxt->asn_view = cxt->asn_detail_visible = 0;
 		cxt->search_editing = cxt->page;
 		result |= UI_ACTION_REDRAW;
@@ -263,23 +272,22 @@ ui_context_key(struct ui_context *cxt, unsigned char c)
 		cxt->monochrome = !cxt->monochrome;
 		result |= UI_ACTION_REDRAW;
 	} else if (c == '\t') {
-		cxt->page = cxt->page % 5 + 1;
+		cxt->page = ui_page_next(cxt->page);
 		cxt->help_scroll = 0;
 		result |= UI_ACTION_REDRAW;
-	} else if (c >= '1' && c <= '5') {
+	} else if (c >= '1' && c < '1' + UI_PAGE_COUNT) {
 		cxt->page = c - '0';
 		cxt->help_scroll = 0;
 		result |= UI_ACTION_REDRAW;
 	}
-	else if (c == 'v' && cxt->page >= 1 && cxt->page <= 3) {
-		if (cxt->page == 1) {
+	else if (c == 'v' && (cxt->page == UI_PAGE_COUNTRY || cxt->page == UI_PAGE_NETWORKS || cxt->page == UI_PAGE_PROTOCOL)) {
+		if (cxt->page == UI_PAGE_COUNTRY) {
 			cxt->traffic_detail_view = 0;
 			cxt->traffic_detail_offset = 0;
 			cxt->traffic_detail_scroll = 0;
-			cxt->traffic_rates_view = 0;
 			cxt->country_view = (cxt->country_view + 1) % 3;
 		}
-		else if (cxt->page == 2) {
+		else if (cxt->page == UI_PAGE_NETWORKS) {
 			cxt->asn_view = (cxt->asn_view + 1) % 3;
 			cxt->asn_detail_visible = 0;
 			cxt->asn_row_offset = cxt->asn_detail_scroll = 0;
@@ -291,109 +299,132 @@ ui_context_key(struct ui_context *cxt, unsigned char c)
 		}
 		result |= UI_ACTION_REDRAW;
 	}
-	else if (cxt->page == 1 && c == 'r') {
-		cxt->traffic_detail_view = 0;
-		cxt->traffic_detail_offset = 0;
-		cxt->traffic_detail_scroll = 0;
+	else if (cxt->page == UI_PAGE_COUNTRY && c == 'd') {
+		cxt->traffic_detail_view = !cxt->traffic_detail_view;
 		cxt->country_view = 0;
-		cxt->traffic_rates_view = !cxt->traffic_rates_view;
-		result |= UI_ACTION_REDRAW;
-	}
-	else if (cxt->page == 1 && c == 'd') {
-		cxt->traffic_detail_view = (cxt->traffic_detail_view + 1) % 4;
 		cxt->traffic_detail_offset = 0;
 		cxt->traffic_detail_scroll = 0;
 		result |= UI_ACTION_REDRAW;
 	}
-	else if (cxt->page == 1 && (c == '[' || c == ']') &&
-	    (cxt->traffic_detail_view >= 2 || cxt->traffic_rates_view || cxt->country_view != 0)) {
+	else if (cxt->page == UI_PAGE_COUNTRY && (c == '[' || c == ']') &&
+	    (cxt->traffic_detail_view != 0 || cxt->country_view != 0)) {
 		if (c == ']' && cxt->traffic_detail_offset < SIZE_MAX) cxt->traffic_detail_offset++;
 		else if (c == '[' && cxt->traffic_detail_offset != 0) cxt->traffic_detail_offset--;
 		cxt->traffic_detail_scroll = 0;
 		result |= UI_ACTION_REDRAW;
 	}
-	else if (cxt->page == 1 && cxt->traffic_detail_view != 0 && (c == '{' || c == '}')) {
+	else if (cxt->page == UI_PAGE_COUNTRY && cxt->traffic_detail_view != 0 && (c == '{' || c == '}')) {
 		if (c == '}' && cxt->traffic_detail_scroll < SIZE_MAX) cxt->traffic_detail_scroll++;
 		else if (c == '{' && cxt->traffic_detail_scroll != 0) cxt->traffic_detail_scroll--;
 		result |= UI_ACTION_REDRAW;
 	}
-	else if (cxt->page == 2 && c == 'n') {
+	else if (cxt->page == UI_PAGE_NETWORKS && c == 'n') {
 		cxt->aliases_enabled = !cxt->aliases_enabled;
 		result |= UI_ACTION_REDRAW;
 	}
-	else if (cxt->page == 2 && c == 'd') {
+	else if (cxt->page == UI_PAGE_NETWORKS && c == 'd') {
 		cxt->asn_detail_visible = !cxt->asn_detail_visible;
 		cxt->asn_detail_scroll = 0;
 		result |= UI_ACTION_REDRAW;
 	}
-	else if (cxt->page == 2 && (c == '[' || c == ']')) {
+	else if (cxt->page == UI_PAGE_NETWORKS && (c == '[' || c == ']')) {
 		if (c == ']' && cxt->asn_row_offset < SIZE_MAX) cxt->asn_row_offset++;
 		else if (c == '[' && cxt->asn_row_offset != 0) cxt->asn_row_offset--;
 		cxt->asn_detail_scroll = 0;
 		result |= UI_ACTION_REDRAW;
 	}
-	else if (cxt->page == 2 && (cxt->asn_detail_visible || cxt->asn_view != 0) && (c == '{' || c == '}')) {
+	else if (cxt->page == UI_PAGE_NETWORKS && (cxt->asn_detail_visible || cxt->asn_view != 0) && (c == '{' || c == '}')) {
 		if (c == '}' && cxt->asn_detail_scroll < SIZE_MAX) cxt->asn_detail_scroll++;
 		else if (c == '{' && cxt->asn_detail_scroll != 0) cxt->asn_detail_scroll--;
 		result |= UI_ACTION_REDRAW;
 	}
-	else if (cxt->page == 3 && c == 'd') {
+	else if (cxt->page == UI_PAGE_PROTOCOL && c == 'd') {
 		cxt->ntp_detail_visible = !cxt->ntp_detail_visible;
 		cxt->ntp_row_offset = 0;
 		result |= UI_ACTION_REDRAW;
 	}
-	else if (cxt->page == 3 && (c == '[' || c == ']')) {
+	else if (cxt->page == UI_PAGE_PROTOCOL && (c == '[' || c == ']')) {
 		size_t *offset = cxt->ntp_view != 0 && !cxt->ntp_detail_visible ? &cxt->ntp_col_offset : &cxt->ntp_row_offset;
 		if (c == ']' && *offset < SIZE_MAX) (*offset)++;
 		else if (c == '[' && *offset != 0) (*offset)--;
 		result |= UI_ACTION_REDRAW;
 	}
-	else if (cxt->page == 3 && cxt->ntp_view != 0 && !cxt->ntp_detail_visible && (c == '{' || c == '}')) {
+	else if (cxt->page == UI_PAGE_PROTOCOL && cxt->ntp_view != 0 && !cxt->ntp_detail_visible && (c == '{' || c == '}')) {
 		if (c == '}' && cxt->ntp_row_offset < SIZE_MAX) cxt->ntp_row_offset++;
 		else if (c == '{' && cxt->ntp_row_offset != 0) cxt->ntp_row_offset--;
 		result |= UI_ACTION_REDRAW;
 	}
-	else if (cxt->page == 4 && c == 'd') {
+	else if (cxt->page == UI_PAGE_SOURCES && c == 'd') {
+		cxt->source_detail_visible = !cxt->source_detail_visible;
+		cxt->source_detail_offset = cxt->source_row_offset;
+		cxt->source_detail_scroll = 0;
+		result |= UI_ACTION_REDRAW;
+	}
+	else if (cxt->page == UI_PAGE_SOURCES && cxt->source_detail_visible && (c == '[' || c == ']')) {
+		if (c == ']' && cxt->source_detail_offset < SIZE_MAX) cxt->source_detail_offset++;
+		else if (c == '[' && cxt->source_detail_offset != 0) cxt->source_detail_offset--;
+		cxt->source_detail_scroll = 0;
+		result |= UI_ACTION_REDRAW;
+	}
+	else if (cxt->page == UI_PAGE_SOURCES && cxt->source_detail_visible && (c == '{' || c == '}')) {
+		if (c == '}' && cxt->source_detail_scroll < SIZE_MAX) cxt->source_detail_scroll++;
+		else if (c == '{' && cxt->source_detail_scroll != 0) cxt->source_detail_scroll--;
+		result |= UI_ACTION_REDRAW;
+	}
+	else if (cxt->page == UI_PAGE_HEALTH && c == 'r') {
+		cxt->rates_view = !cxt->rates_view;
+		cxt->rates_offset = 0;
+		cxt->health_detail_visible = 0;
+		cxt->health_row_offset = 0;
+		result |= UI_ACTION_REDRAW;
+	}
+	else if (cxt->page == UI_PAGE_HEALTH && cxt->rates_view && (c == '[' || c == ']')) {
+		if (c == ']' && cxt->rates_offset < SIZE_MAX) cxt->rates_offset++;
+		else if (c == '[' && cxt->rates_offset != 0) cxt->rates_offset--;
+		result |= UI_ACTION_REDRAW;
+	}
+	else if (cxt->page == UI_PAGE_HEALTH && c == 'd') {
+		cxt->rates_view = 0;
 		cxt->health_detail_visible = !cxt->health_detail_visible;
 		cxt->health_row_offset = 0;
 		result |= UI_ACTION_REDRAW;
 	}
-	else if (cxt->page == 4 && (c == '[' || c == ']')) {
+	else if (cxt->page == UI_PAGE_HEALTH && (c == '[' || c == ']')) {
 		if (c == ']' && cxt->health_row_offset < SIZE_MAX) cxt->health_row_offset++;
 		else if (c == '[' && cxt->health_row_offset != 0) cxt->health_row_offset--;
 		result |= UI_ACTION_REDRAW;
 	}
-	else if (cxt->page == 5 && c == 'b') {
+	else if (cxt->page == UI_PAGE_POPULATION && c == 'b') {
 		cxt->population_detail_visible = 0; cxt->population_row_offset = 0;
 		cxt->population_model_view = 0;
 		cxt->population_poll_view = 0;
 		cxt->population_bucket_view = !cxt->population_bucket_view;
 		result |= UI_ACTION_REDRAW;
 	}
-	else if (cxt->page == 5 && c == 'p') {
+	else if (cxt->page == UI_PAGE_POPULATION && c == 'p') {
 		cxt->population_detail_visible = 0; cxt->population_row_offset = 0;
 		cxt->population_model_view = 0;
 		cxt->population_bucket_view = 0;
 		cxt->population_poll_view = (cxt->population_poll_view + 1) % 3;
 		result |= UI_ACTION_REDRAW;
 	}
-	else if (cxt->page == 5 && c == 'm') {
+	else if (cxt->page == UI_PAGE_POPULATION && c == 'm') {
 		cxt->population_detail_visible = 0; cxt->population_row_offset = 0;
 		cxt->population_poll_view = cxt->population_bucket_view = 0;
 		cxt->population_model_view = !cxt->population_model_view;
 		result |= UI_ACTION_REDRAW;
 	}
-	else if (cxt->page == 5 && c == 'd') {
+	else if (cxt->page == UI_PAGE_POPULATION && c == 'd') {
 		cxt->population_detail_visible = !cxt->population_detail_visible;
 		cxt->population_row_offset = 0;
 		result |= UI_ACTION_REDRAW;
 	}
-	else if (cxt->page == 5 && (c == '[' || c == ']')) {
+	else if (cxt->page == UI_PAGE_POPULATION && (c == '[' || c == ']')) {
 		if (c == ']' && cxt->population_row_offset < SIZE_MAX) cxt->population_row_offset++;
 		else if (c == '[' && cxt->population_row_offset != 0) cxt->population_row_offset--;
 		result |= UI_ACTION_REDRAW;
 	}
-	else if (cxt->page == 2 && (c == 's' || c == 'P' || c == 'S' || c == 'a' || c == 'r')) {
+	else if (cxt->page == UI_PAGE_NETWORKS && (c == 's' || c == 'P' || c == 'S' || c == 'a' || c == 'r')) {
 		cxt->sort_mode = c == 's' ? ASN_SORT_SOURCES :
 		    c == 'P' ? ASN_SORT_PACKETS : c == 'S' ? ASN_SORT_SHARE :
 		    c == 'a' ? ASN_SORT_ACTIVE5 : ASN_SORT_PACKET_SOURCE;

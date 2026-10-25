@@ -73,6 +73,8 @@ attempt(const struct ui_context *initial, const struct ui_view_input *view, size
 	if (failure == 0) assert(rc == 0 && !frame.failed && frame.data != NULL);
 	else assert(frame.failed && count >= failure);
 	free(frame.data);
+	/* A Sources search owns its filtered copy in the context. */
+	if (ui.source_filter != initial->source_filter) free(ui.source_filter);
 	assert(outstanding == 0);
 	return count;
 }
@@ -103,15 +105,18 @@ main(void)
 	    .filter = "udp dst 123", .wait_mode = "poll+timer", .block_bytes = 24592};
 	before = snapshot;
 	size_t injected = 0;
-	for (int page = 1; page <= 5; page++) for (int variant = 0; variant < 7; variant++) {
+	for (int page = 1; page <= UI_PAGE_COUNT; page++) for (int variant = 0; variant < 7; variant++) {
 		struct ui_context ui; ui_context_init(&ui); ui.page = page;
-		if (page == 1) {
-			ui.traffic_detail_view = variant <= 3 ? variant : 0;
-			ui.traffic_rates_view = variant == 4;
-			ui.country_view = variant >= 5 ? variant - 4 : 0;
-		} else if (page == 2) { ui.asn_view = variant % 3; ui.asn_detail_visible = variant == 3; }
-		else if (page == 3) { ui.ntp_view = variant % 4; ui.ntp_detail_visible = variant >= 4; }
-		else if (page == 4) ui.health_detail_visible = variant % 2;
+		if (page == UI_PAGE_COUNTRY) {
+			ui.traffic_detail_view = variant == 1;
+			ui.country_view = variant >= 2 && variant <= 3 ? variant - 1 : 0;
+			if (variant == 4) strlcpy(ui.search[UI_PAGE_COUNTRY], "us", sizeof(ui.search[UI_PAGE_COUNTRY]));
+		} else if (page == UI_PAGE_NETWORKS) { ui.asn_view = variant % 3; ui.asn_detail_visible = variant == 3; }
+		else if (page == UI_PAGE_SOURCES) {
+			ui.source_detail_visible = variant == 1;
+			if (variant == 2) strlcpy(ui.search[UI_PAGE_SOURCES], "192", sizeof(ui.search[UI_PAGE_SOURCES]));
+		} else if (page == UI_PAGE_PROTOCOL) { ui.ntp_view = variant % 4; ui.ntp_detail_visible = variant >= 4; }
+		else if (page == UI_PAGE_HEALTH) { ui.health_detail_visible = variant % 2; ui.rates_view = variant == 2; }
 		else {
 			ui.population_bucket_view = variant == 1;
 			ui.population_poll_view = variant == 2 ? 1 : variant == 3 ? 2 : 0;

@@ -165,8 +165,10 @@ static void
 check_layout(struct analysis_result *r)
 {
 	terminal.width = 80; terminal.height = 24; options.output_mode = OUTPUT_PLAIN;
+	/* page 3 here is Protocol; Sources has no alternate views. */
+	static const int shown[] = {0, UI_PAGE_COUNTRY, UI_PAGE_NETWORKS, UI_PAGE_PROTOCOL};
 	for (int page = 1; page <= 3; page++) {
-		ui_context.page = page;
+		ui_context.page = shown[page];
 		int views = page == 3 ? 4 : 3;
 		for (int view = page == 1 ? 1 : 0; view < views; view++) {
 			struct live_frame frame = {0}; test_render.frame = &frame; test_application_sync();
@@ -186,7 +188,7 @@ check_layout(struct analysis_result *r)
 	}
 	ui_context.country_view = ui_context.asn_view = ui_context.ntp_view = 0;
 	for (int page = 1; page <= 3; page++) {
-		ui_context.page = page;
+		ui_context.page = shown[page];
 		for (int i = 0; i < (page == 3 ? 4 : 3); i++) live_terminal_key(&terminal, 'v');
 		assert(ui_context.country_view == 0 && ui_context.asn_view == 0 && ui_context.ntp_view == 0);
 	}

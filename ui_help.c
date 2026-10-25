@@ -1,59 +1,88 @@
 #include "ui_help.h"
+#include "ui_context.h"
 
 #include <string.h>
 
 /* Help is written for a reader new to NTP and network measurement. Entries:
  * "# Title" is a heading, "- text" a list item, "" a blank line, anything
  * else a paragraph. Text is wrapped to the terminal width when drawn. */
-static const char *const traffic_help[] = {
+static const char *const country_help[] = {
 	"# What this page shows",
-	"This page answers a simple question: who is asking this machine for the time, and how often?",
+	"This page answers a simple question: which countries are asking this machine for the time, and how much?",
 	"",
 	"# A little background",
 	"Computers keep their clocks correct using NTP, the Network Time Protocol. A computer that wants the time sends a small request to a time server on network port 123, and the server sends the time back. ntpgeo quietly watches the network and counts these packets. It never answers, changes or blocks anything.",
 	"",
-	"# The numbers at the top",
-	"- REQUESTS: how many time requests clients have sent since ntpgeo started. In NTP terms these are \"mode 3\" packets, the kind a client sends when it asks for the time.",
-	"- SOURCES: how many different sending addresses (IP addresses) ntpgeo is keeping a record of.",
-	"- RATE (last 1s): requests that arrived during the most recent full second. RATE (session avg) is the average per second since ntpgeo started.",
-	"- DATA packets: every well-formed NTP packet that was counted, not only requests. It also includes replies and other kinds of NTP message. DATA rate is the same, per second.",
+	"# The line at the top of every page",
+	"- Requests: how many time requests clients have sent since ntpgeo started. In NTP terms these are \"mode 3\" packets, the kind a client sends when it asks for the time.",
+	"- The rate after it is the number of requests in the most recent full second.",
+	"- If ntpgeo is losing packets, the line also says so and points to page 6.",
+	"",
+	"# The numbers above the table",
+	"- DATA packets: every well-formed NTP packet that was counted, not only requests. It also includes replies and other kinds of NTP message.",
+	"- Countries: how many countries have sent at least one packet.",
+	"- Unknown country: packets whose sender could not be placed in a country.",
 	"",
 	"# The country table",
 	"Each row is a country. ntpgeo works out the country by looking up each sender's address in a location (GeoIP) database.",
 	"- Rank: position, from most packets to fewest.",
+	"- Code: the two-letter country code, for example CN for China or US for the United States.",
 	"- DataPkts: how many counted packets came from that country.",
 	"- Sources: how many different addresses in that country sent them.",
 	"- M3/src: the average number of time requests per address. A high number means each address asks very often.",
 	"- Share: that country's percentage of all counted packets.",
 	"",
-	"# The source table",
-	"Each row is one sending address, busiest first.",
-	"- Org: the organisation that runs the network the address belongs to, such as an internet provider or a cloud company.",
-	"- ASN: that network's identifying number. Page 2 explains these.",
-	"- DataPkts and Share: packets from this address, and its percentage of everything counted.",
-	"- CC: the two-letter country code, for example CN for China or US for the United States.",
-	"",
 	"# Finding something: the / key",
-	"Press / and type a word to show only the rows that contain it. For example, type china, US, part of an address such as 192.0.2, or a company name. Upper and lower case do not matter, and full country names work as well as two-letter codes.",
+	"Press / and type a word to show only the countries that match. Type a two-letter code such as US, or a name such as china. Upper and lower case do not matter.",
 	"Press Enter to keep the filter while you look around, / again to change it, and Esc to remove it. Percentages still describe all traffic, not just the rows that match.",
 	"",
 	"# Good to know",
-	"- An address is not the same as a device. A whole household or office can share one address, and one phone can use many addresses in a day.",
-	"- Country and organisation details come from databases and are a best guess. They are often wrong for mobile, VPN and cloud addresses.",
+	"- Country details come from a database and are a best guess. They are often wrong for mobile, VPN and cloud addresses.",
 	"- N/A means there is not enough information yet. This is common for the first seconds or minutes after starting.",
+	"- Request rates over 1, 5 and 15 minutes are on page 6: press 6, then r.",
 	"",
 	"# Keys on this page",
-	"- r: show request rates over 1, 5 and 15 minutes, and how many addresses are new or returning.",
 	"- v: cycle through extra country tables showing the NTP versions used and how many packets were valid.",
-	"- d: step through detail views. These are diagnostics, then one address at a time, then one country at a time.",
-	"- Up/Down and Page Up/Page Down: scroll the tables.",
-	"- [ and ]: choose the previous or next record in a detail view. { and } scroll long detail text.",
+	"- d: show one country at a time in full. [ and ] choose the previous or next country, and { and } scroll.",
+	"- Up/Down and Page Up/Page Down: scroll the table.",
+	NULL
+};
+
+static const char *const sources_help[] = {
+	"# What this page shows",
+	"The individual addresses sending the most traffic, busiest first. Use it to spot one machine, or one small group, causing a large share of the load.",
+	"",
+	"# The numbers above the table",
+	"- SOURCES (retained): how many different sending addresses ntpgeo is keeping a record of.",
+	"- Busiest shown: how many of them the table can list. Only the busiest are kept for display, so on a busy server this is smaller than the number retained.",
+	"",
+	"# The source table",
+	"Each row is one sending address.",
+	"- Org: the organisation that runs the network the address belongs to, such as an internet provider or a cloud company.",
+	"- ASN: that network's identifying number. Page 2 explains these.",
+	"- CC: the two-letter country code of the address.",
+	"- DataPkts and Share: packets from this address, and its percentage of everything counted.",
+	"- Requests: how many time requests (mode 3) the address sent.",
+	"- Last seen: how long ago its most recent packet arrived.",
+	"Narrow terminals hide Last seen and Requests first; press d to see every field for one address.",
+	"",
+	"# Finding something: the / key",
+	"Press / and type a word to show only the addresses that match. Part of an address such as 192.0.2, a company name, an ASN or a country all work. Upper and lower case do not matter.",
+	"Press Enter to keep the filter, / again to change it, and Esc to remove it.",
+	"",
+	"# Good to know",
+	"- An address is not the same as a device. A whole household or office can share one address, and one phone can use many addresses in a day.",
+	"- Organisation details come from a database and can be out of date.",
+	"",
+	"# Keys on this page",
+	"- d: show one address at a time in full, including its original organisation text. [ and ] choose the previous or next address, and { and } scroll.",
+	"- Up/Down and Page Up/Page Down: scroll the table.",
 	NULL
 };
 
 static const char *const networks_help[] = {
 	"# What this page shows",
-	"The same time requests as page 1, grouped by the network they came from.",
+	"The same time requests, grouped by the network they came from. Page 1 groups them by country and page 3 lists single addresses.",
 	"",
 	"# A little background",
 	"The internet is made of tens of thousands of separately run networks: internet providers, mobile carriers, universities, businesses and cloud companies. Each one has a number called an Autonomous System Number, or ASN. ntpgeo looks up which network each address belongs to and adds up the traffic for each one.",
@@ -153,8 +182,12 @@ static const char *const health_help[] = {
 	"# Reconciliation gaps",
 	"ntpgeo checks that its own totals agree with each other. A gap above zero means an internal mismatch worth reporting. Zero is good, but it cannot show packets that the system dropped before ntpgeo saw them.",
 	"",
+	"# Traffic rates: the r key",
+	"Press r for request rates over the last second, 1, 5 and 15 minutes and the whole session, with the busiest minute so far. Below them, a table shows how many addresses were active, new and returning in each window. Press r again to come back.",
+	"",
 	"# Keys on this page",
-	"- d: show technical detail such as memory, buffers and per-reason counters.",
+	"- r: show or hide the traffic rates.",
+	"- d: show technical detail such as memory, buffers, per-reason counters, and packets by address family and unknown country.",
 	"- [ and ]: scroll the rows.",
 	NULL
 };
@@ -195,7 +228,7 @@ static const char *const population_help[] = {
 
 static const char *const moving_help[] = {
 	"# Moving around",
-	"- 1 to 5: jump straight to a page. Tab or the Right arrow goes to the next page, and Shift-Tab or the Left arrow goes back. With help open, these show the help for that page.",
+	"- 1 to 6: jump straight to a page: 1 Country, 2 Networks, 3 Sources, 4 Protocol, 5 Population, 6 Health. Tab or the Right arrow goes to the next page, and Shift-Tab or the Left arrow goes back. With help open, these show the help for that page.",
 	"- ?: show or hide this help. Esc also closes it.",
 	"- C: switch colour on or off.",
 	"- q or Ctrl-C: quit ntpgeo.",
@@ -268,8 +301,12 @@ help_section(struct help_writer *w, const char *const *entries)
 static void
 help_content(struct help_writer *w, int page)
 {
-	const char *const *pages[] = {traffic_help, networks_help, protocol_help, health_help, population_help};
-	help_section(w, pages[page >= 1 && page <= 5 ? page - 1 : 0]);
+	const char *const *pages[UI_PAGE_COUNT + 1] = {
+		[UI_PAGE_COUNTRY] = country_help, [UI_PAGE_NETWORKS] = networks_help,
+		[UI_PAGE_SOURCES] = sources_help, [UI_PAGE_PROTOCOL] = protocol_help,
+		[UI_PAGE_POPULATION] = population_help, [UI_PAGE_HEALTH] = health_help
+	};
+	help_section(w, pages[page >= 1 && page <= UI_PAGE_COUNT ? page : UI_PAGE_COUNTRY]);
 	help_line(w, "", 0);
 	help_section(w, moving_help);
 }

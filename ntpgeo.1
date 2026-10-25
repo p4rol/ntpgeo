@@ -120,14 +120,17 @@ is loaded before capture and lookups are binary searches over in-memory ranges.
 Capture and live startup print each preparation stage on stderr and then print
 .Dq startup complete; starting capture in 1 second
 before entering the capture loop.
-Live has five adaptive pages: Traffic/source summary with country and
-source tables, ASN information, NTP version/mode/stratum tables, Capture health
-with exclusive outcomes and reconciliation, and a session-live source-population
-dashboard with rates, activity/churn, and bucket detail (press b on page 5).
-On page 1 press r to toggle rate/activity detail;
+Live has six adaptive pages: 1 Country (country ranking), 2 Networks (ASN
+information), 3 Sources (the busiest source addresses), 4 Protocol (NTP
+version/mode/stratum tables), 5 Population (a session-live source-population
+dashboard with activity/churn and bucket detail; press b), and 6 Health
+(capture health with exclusive outcomes and reconciliation).
+Every page header shows the request count and latest one-second request rate,
+and, away from page 6, flags capture loss.
+On page 6 press r to toggle rate/activity detail;
 page 2 r retains packets/source
 sorting.
-Press 1--5 to select a page, Tab or Right Arrow for next, Shift-Tab
+Press 1--6 to select a page, Tab or Right Arrow for next, Shift-Tab
 or Left Arrow for previous, and q or Ctrl-C to quit.  Keyboard input is
 nonblocking and terminal settings are restored on exit; rows and fields are
 clipped to terminal dimensions and available height.
@@ -168,7 +171,7 @@ Monochrome retains literal statuses and the selected-sort marker.
 The standard ANSI subset also works on 256-color terminals.
 Plain and redirected output contain no color or cursor-control sequences.
 .Pp
-Presentation tests cover all five pages and their views at 80x24, 100x30,
+Presentation tests cover all six pages and their views at 80x24, 100x30,
 120x40, 160x45 and 200x60, plus narrower detail-recovery cases.
 The UI benchmark uses immutable fixture values and a mock write sink,
 including existing ASN copy/sorting, but no packet acquisition, workers,
@@ -178,19 +181,22 @@ Sampled redesigned primary redraw means ranged from approximately
 Small samples do not establish live BPF loss or terminal/network tail latency.
 Capture and statistical calculations are unchanged.
 .Pp
-Page 1 separates mode-3 requests and completed-second request rates from
-accounted data and its existing latest rate sample.
+Page 1 ranks countries by accounted data.
 Count columns use exact comma grouping; unknown denominators display N/A.
-Press d to cycle diagnostics, source detail, country detail, and the overview.
-The [ and ] keys select detail records or scroll the r and v views.
+Press d to toggle country detail and v to cycle the version and validation views.
+The [ and ] keys select detail records or scroll the v views.
 The { and } keys scroll detail text independently, including on narrow screens.
-Source detail preserves full addresses and reversibly escaped organization bytes.
 Country names come from a static common-code catalog, with code fallback.
+.Pp
+Page 3 lists the busiest retained source addresses, with organization, ASN,
+country, data packets, share, mode-3 requests and time since last seen.
+Press d for one address in full; [ and ] select the address.
+Source detail preserves full addresses and reversibly escaped organization bytes.
 .Pp
 Page 2 retains descending s/P/S/a/r sorts; * marks the selected column.
 Press n to toggle the user-provided cosmetic ASN-name catalog, enabled by default.
 These names are not ASN database facts; off/unmapped rows use stored text.
-On the Traffic and Networks pages, press Up/Down to scroll one row (the first
+On the Country, Networks and Sources pages, press Up/Down to scroll one row (the first
 visible row is underlined), Page Up/Page Down to scroll a page, and d for
 full escaped original organization detail; [ or ] select a row,
 and { or } to scroll long detail or oversized version groups.
@@ -198,7 +204,7 @@ Narrow version tables fold into complete per-value rows instead of clipping coun
 CC/MIXED is range metadata, not physical geography.
 Known top-3/5/10 shares keep their existing accounted-data denominator.
 .Pp
-Page 3 separates protocol outcomes from accounted data in VERSION, MODE,
+Page 4 separates protocol outcomes from accounted data in VERSION, MODE,
 and STRATUM tables. Press d for full protocol diagnostics; [ and ] scroll
 the overview/detail or page existing cross-tab columns.
 The { and } keys page matrix rows independently, with visible omission indicators.
@@ -207,8 +213,9 @@ Version source masks overlap; ratios use tracked data, not all header packets.
 Stratum 0 is unspecified-client / possible server KoD context, not itself an error.
 Diagnostic reasons may overlap and are not added to invalid outcomes.
 .Pp
-Page 4 retains its original health predicate and highwater operation.
+Page 6 retains its original health predicate and highwater operation.
 Press d for full technical detail; [ and ] scroll all diagnostic rows.
+Press r for traffic rates and source activity windows.
 Raw BPF platform counters do not measure an NTP loss fraction (displayed N/A).
 The BPF delta is since the capture-stat baseline, not the previous UI frame.
 Dispatch/DB integer milliseconds are coarse, including quantized zero values.
@@ -458,7 +465,7 @@ They never enter source or inter-arrival inference.
 Checksums, authentication, extensions, opcode semantics, and full protocol
 validity are not verified.
 .Pp
-Page 4 displays capture health and exclusive valid/invalid/truncated
+Page 6 displays capture health and exclusive valid/invalid/truncated
 counts and percentages of recognized UDP destination port 123 packets.
 Reconciliation checks seen callbacks against pre-NTP rejects, pre-NTP capture
 truncation, ignored traffic, and recognized UDP123; recognized UDP123 against
@@ -644,7 +651,7 @@ Current memory budgets are described under SOURCE STORAGE.
 No authoritative physical-device counts are provided.
 Phase 4 version/validation correlation tables are described below.
 .Ss Phase 4 Version And Validation Tables
-On NTP page 3 press v to cycle the original vertical summary,
+On Protocol page 4 press v to cycle the original vertical summary,
 version by mode, stratum by mode, and stratum by version tables.
 Fixed uint64_t arrays have dimensions 5 by 8, 17 by 8, and 17 by 5.
 They count structurally admitted data modes 1-5 before accounting.

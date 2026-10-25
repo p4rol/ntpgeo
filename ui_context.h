@@ -9,6 +9,23 @@ struct live_source;
 struct analysis_result;
 struct row;
 
+/* The live display's pages, in key and tab order. Code names pages, never
+ * numbers, so reordering them is a change here only. */
+enum ui_page {
+	UI_PAGE_COUNTRY = 1,
+	UI_PAGE_NETWORKS,
+	UI_PAGE_SOURCES,
+	UI_PAGE_PROTOCOL,
+	UI_PAGE_POPULATION,
+	UI_PAGE_HEALTH,
+	UI_PAGE_COUNT = UI_PAGE_HEALTH
+};
+
+static inline int ui_page_next(int page) { return page % UI_PAGE_COUNT + 1; }
+static inline int ui_page_previous(int page) { return page > 1 ? page - 1 : UI_PAGE_COUNT; }
+/* Pages with a / search over their main table. */
+static inline int ui_page_searchable(int page) { return page == UI_PAGE_COUNTRY || page == UI_PAGE_NETWORKS || page == UI_PAGE_SOURCES; }
+
 enum { UI_SEARCH_MAX = 48 };
 enum asn_sort_mode { ASN_SORT_PACKETS, ASN_SORT_SOURCES, ASN_SORT_SHARE,
     ASN_SORT_ACTIVE5, ASN_SORT_PACKET_SOURCE };
@@ -18,7 +35,14 @@ struct ui_context {
 	enum asn_sort_mode sort_mode;
 	int aliases_enabled;
 	int ntp_view, asn_view, country_view;
-	int traffic_rates_view, traffic_detail_view;
+	/* Country page: traffic_* scroll the ranking; traffic_detail_view shows one country. */
+	int traffic_detail_view;
+	/* Sources page */
+	int source_detail_visible;
+	size_t source_row_offset, source_row_count, source_detail_offset, source_detail_scroll;
+	/* Health page: traffic rates and source activity */
+	int rates_view;
+	size_t rates_offset;
 	int asn_detail_visible, ntp_detail_visible, health_detail_visible;
 	int population_detail_visible, population_bucket_view, population_poll_view, population_model_view;
 	size_t selected_row, scroll_row, selected_column, detail_scroll;
@@ -29,8 +53,8 @@ struct ui_context {
 	struct live_asn *sort_cache;
 	size_t sort_cache_count, sort_cache_capacity;
 	uint64_t cache_generation;
-	/* / search: [1] traffic, [2] networks; editing names the page being typed. */
-	char search[3][UI_SEARCH_MAX];
+	/* / search, indexed by page; editing names the page being typed. */
+	char search[UI_PAGE_COUNT + 1][UI_SEARCH_MAX];
 	int search_editing, escape_search, escape_was_editing;
 	char escape_text[UI_SEARCH_MAX];
 	size_t escape_offset;

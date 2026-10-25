@@ -9,7 +9,7 @@
 
 #include "coordinator.h"
 
-#define VERSION "3.0.0"
+#define VERSION "3.1.0"
 
 struct coordinator_clock coordinator_clock = {clock_gettime, time};
 const char coordinator_version[] = VERSION;
@@ -49,7 +49,7 @@ struct geoip geoip;
 struct asn_table asn_table;
 static int live_mode;
 
-struct ui_context ui_context = {.page = 1, .aliases_enabled = 1, .sort_mode = ASN_SORT_SHARE};
+struct ui_context ui_context = {.page = UI_PAGE_COUNTRY, .aliases_enabled = 1, .sort_mode = ASN_SORT_SHARE};
 static enum shutdown_report_style capture_report_style;
 struct diagnostic_sink diagnostic_events;
 
@@ -984,7 +984,6 @@ live_redraw(void)
 	struct live_view_sample sample_storage = {0}, *sample = &sample_storage;
 	struct ui_health_view health;
 	const struct analysis_result *snapshot;
-	int show_health = ui_context.page == 4 && !ui_context.help_visible;
 
 	sample->wall_now = coordinator_clock.time(NULL);
 	/* Capture one short-lived live snapshot; never format while state_lock is held. */
@@ -1013,13 +1012,13 @@ live_redraw(void)
 	sample->auto_layout = options.output_mode == OUTPUT_AUTO;
 	sample->compact_layout = options.output_mode == OUTPUT_COMPACT || options.output_mode == OUTPUT_PLAIN;
 	sample->version = VERSION;
-	if (show_health)
-		collect_ui_health(&health);
+	/* Every page shows a loss warning in its header, so health is always collected. */
+	collect_ui_health(&health);
 	sample->monotonic_now = monotonic_ns();
 
 	/* Hold an immutable snapshot reference; rendering does not hold analysis_state.analysis_lock. */
 	snapshot = analysis_bridge_acquire(&analysis_state);
-	live_view_render(&terminal, sample, snapshot, show_health ? &health : NULL);
+	live_view_render(&terminal, sample, snapshot, &health);
 	analysis_bridge_release((struct analysis_result *)snapshot);
 }
 

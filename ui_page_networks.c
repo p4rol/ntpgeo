@@ -180,7 +180,7 @@ networks_primary(struct ui_render_context *ctx, const struct analysis_result *sn
 	char cells[9][128], line[1024], headers[9][32], count[32], concentration[3][32];
 	const char *header_values[9];
 	live_page_begin(ctx, "NETWORK TRAFFIC");
-	if (ctx->ui->search_editing == 2 || ui_context_search(ctx->ui, 2) != NULL) {
+	if (ctx->ui->search_editing == UI_PAGE_NETWORKS || ui_context_search(ctx->ui, UI_PAGE_NETWORKS) != NULL) {
 		char shown_rows[32], all_rows[32], summary[128];
 		ui_format_count(shown_rows, sizeof(shown_rows), (uint64_t)ctx->view->networks.count);
 		ui_format_count(all_rows, sizeof(all_rows), snapshot != NULL ? snapshot->asn_count : 0);
@@ -200,7 +200,7 @@ networks_primary(struct ui_render_context *ctx, const struct analysis_result *sn
 	live_text(ctx, "Share: accounted data; Pkt/src: tracked data / sources.");
 	live_text(ctx, "5m packets: accounted packets in the last five minutes.");
 	if (snapshot == NULL) live_text(ctx, "N/A: waiting for immutable ASN snapshot");
-	else if (ui_context_search(ctx->ui, 2) == NULL && (size_t)ctx->view->networks.count < snapshot->asn_count)
+	else if (ui_context_search(ctx->ui, UI_PAGE_NETWORKS) == NULL && (size_t)ctx->view->networks.count < snapshot->asn_count)
 		live_text(ctx, "ASN display cache unavailable (allocation/capacity); snapshot unchanged.");
 	else if (snapshot->asn_count < snapshot->asn_total) {
 		ui_format_count(cells[0], 128, snapshot->asn_count);
@@ -257,7 +257,7 @@ networks_primary(struct ui_render_context *ctx, const struct analysis_result *sn
 		    cells[3], cells[4], cells[5], cells[6], cells[7], cells[8]};
 		ui_table_row(ctx, line, sizeof(line), values, widths, 9, 499); live_text(ctx, line);
 	}
-	if (ctx->view->networks.count == 0) live_text(ctx, snapshot == NULL ? "ASN rows unavailable." : ui_context_search(ctx->ui, 2) != NULL ? "No networks match the search." : "No cached ASN rows.");
+	if (ctx->view->networks.count == 0) live_text(ctx, snapshot == NULL ? "ASN rows unavailable." : ui_context_search(ctx->ui, UI_PAGE_NETWORKS) != NULL ? "No networks match the search." : "No cached ASN rows.");
 	ui_format_count(cells[0], 128, shown ? ctx->ui->asn_row_offset + 1 : 0);
 	ui_format_count(cells[1], 128, ctx->ui->asn_row_offset + (size_t)shown);
 	ui_format_count(cells[2], 128, (uint64_t)ctx->view->networks.count);

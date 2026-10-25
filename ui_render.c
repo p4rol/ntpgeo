@@ -23,8 +23,13 @@ void
 live_page_header(struct ui_render_context *ctx, const char *name, time_t now, uint64_t uptime, int available)
 {
 	(void)ctx;
-	static const char *const tabs[] = {"Traffic", "Networks", "Protocol", "Health", "Population"};
-	char clock[16] = "N/A", elapsed[40] = "N/A", line[256], tab[32];
+	static const char *const tabs[UI_PAGE_COUNT + 1] = {
+		[UI_PAGE_COUNTRY] = "Country", [UI_PAGE_NETWORKS] = "Networks", [UI_PAGE_SOURCES] = "Sources",
+		[UI_PAGE_PROTOCOL] = "Protocol", [UI_PAGE_POPULATION] = "Population", [UI_PAGE_HEALTH] = "Health"
+	};
+	char clock[16] = "N/A", elapsed[40] = "N/A", line[256], tab[32], requests[32], rate[32];
+	const struct analysis_result *snapshot = ctx->view->analysis;
+	const char *health = ctx->view->health.health;
 	struct tm local;
 	if (localtime_r(&now, &local) != NULL)
 		snprintf(clock, sizeof(clock), "%02d:%02d:%02d", local.tm_hour, local.tm_min, local.tm_sec);
@@ -33,13 +38,22 @@ live_page_header(struct ui_render_context *ctx, const char *name, time_t now, ui
 	ctx->frame->chrome = 1;
 	live_frame_printf(ctx, "ntpgeo %s | local %s | runtime %s\n", ctx->view->environment.version, clock, elapsed);
 	line[0] = '\0';
-	for (int i = 0; i < 5; i++) {
-		snprintf(tab, sizeof(tab), i + 1 == ctx->ui->page ? "[%d %s]" : "%d %s", i + 1, tabs[i]);
-		strlcat(line, i == 0 ? "" : "  ", sizeof(line));
+	for (int page = 1; page <= UI_PAGE_COUNT; page++) {
+		snprintf(tab, sizeof(tab), page == ctx->ui->page ? "[%d %s]" : "%d %s", page, tabs[page]);
+		strlcat(line, page == 1 ? "" : "  ", sizeof(line));
 		strlcat(line, tab, sizeof(line));
 	}
 	live_frame_printf(ctx, "%s\n", line);
-	live_frame_printf(ctx, "Page %d/5 | %s\n", ctx->ui->page, name);
+	/* Every page carries the request summary, and a loss warning when the
+	 * Health page would report one, so neither depends on the page shown. */
+	ui_format_count(requests, sizeof(requests), ctx->view->traffic.requests);
+	ui_format_rate(rate, sizeof(rate), snapshot != NULL ? (double)snapshot->rates[0].current_count : 0.0,
+	    snapshot != NULL && snapshot->start_ns != 0 &&
+	    snapshot->asof_ns / 1000000000ULL > (snapshot->start_ns + 999999999ULL) / 1000000000ULL);
+	snprintf(line, sizeof(line), "Page %d/%d | %s | Requests %s | %s", ctx->ui->page, UI_PAGE_COUNT, name, requests, rate);
+	if (ctx->ui->page != UI_PAGE_HEALTH && health != NULL && strcmp(health, "LOSS/FAILURE") == 0)
+		strlcat(line, " | ! capture loss: see 6 Health", sizeof(line));
+	live_frame_printf(ctx, "%s\n", line);
 }
 
 void
@@ -89,15 +103,13 @@ void
 live_frame_finish(struct ui_render_context *ctx, struct live_frame *frame)
 {
 	(void)ctx;
-	static const char *const context[] = {
-	    "  r Rates v Views d Details", "  s/P/S/a/r Sort  v Views", "  v Views", "", "  b Buckets  p Polling  m Model"
-	};
 	struct live_frame laid_out = {0};
 	int width = ctx->view->environment.width > 0 ? ctx->view->environment.width : 80;
 	int height = ctx->view->environment.height > 0 ? ctx->view->environment.height : 24;
 	int limit = height > 1 ? height - 2 : 0, rows = 0;
 	int colors = ctx->view->environment.colors;
-	char *row, *start, *end, footer[128] = "1-5 Pages  Tab Next  ? Help  q Quit";
+	char *row, *start, *end, footer[128];
+	snprintf(footer, sizeof(footer), "1-%d Pages  Tab Next  ? Help  q Quit", UI_PAGE_COUNT);
 	if (frame->failed || !frame->chrome)
 		return;
 	row = malloc((size_t)width + 1);
@@ -118,10 +130,10 @@ live_frame_finish(struct ui_render_context *ctx, struct live_frame *frame)
 			live_frame_append(ctx, &laid_out, "\033[0m", 4);
 			live_frame_append(ctx, &laid_out, close + 1, strlen(close + 1));
 			live_frame_append(ctx, &laid_out, "\n", 1);
-		} else if ((ctx->ui->page == 1 || ctx->ui->page == 2) && colors && frame->focus_row_set &&
+		} else if (ui_page_searchable(ctx->ui->page) && colors && frame->focus_row_set &&
 		    (size_t)rows == frame->focus_row) {
 			live_styled_row(ctx, &laid_out, row, UI_STYLE_FOCUS, colors);
-		} else if (ctx->ui->page == 2 && colors && frame->sort_length != 0 &&
+		} else if (ctx->ui->page == UI_PAGE_NETWORKS && colors && frame->sort_length != 0 &&
 		    (size_t)rows == frame->sort_row && frame->sort_start <= strlen(row) &&
 		    frame->sort_length <= strlen(row) - frame->sort_start) {
 			/* Header span is UI-owned metadata, applied only after plain clipping. */
@@ -139,26 +151,30 @@ live_frame_finish(struct ui_render_context *ctx, struct live_frame *frame)
 			live_frame_append(ctx, &laid_out, "\n", 1);
 		} else
 			live_styled_row(ctx, &laid_out, row, rows == 0 ? UI_STYLE_SELECTED :
-			    rows == 2 ? UI_STYLE_HEADING : ui_presentation_row_style(ctx->ui->page, row), colors);
+			    rows == 2 ? (strstr(row, "! capture loss") != NULL ? UI_STYLE_FAILURE : UI_STYLE_HEADING) :
+			    ui_presentation_row_style(ctx->ui->page, row), colors);
 		rows++;
 		if (last) break;
 	}
 	while (rows++ < limit)
 		live_frame_append(ctx, &laid_out, "\n", 1);
-	const char *keys = ctx->ui->page == 1 && ctx->ui->traffic_detail_view != 0 ? "  d Next [/] Record {/} Scroll" :
-	    ctx->ui->page == 1 && (ctx->ui->traffic_rates_view || ctx->ui->country_view != 0) ? "  r Rates v Views d Details [/] Rows" :
-	    ctx->ui->page == 2 && ctx->ui->asn_detail_visible ? "  d Back [/] Row {/} Scroll n Names" :
-	    ctx->ui->page == 2 && ctx->ui->asn_view != 0 ? "  v Views [/] ASN {/} Rows d Detail" :
-	    ctx->ui->page == 2 ? "  s/P/S/a/r Sort v Views n Names d Detail" :
-	    ctx->ui->page == 3 && ctx->ui->ntp_detail_visible ? "  d Back [/] Scroll v Views" :
-	    ctx->ui->page == 3 && ctx->ui->ntp_view != 0 ? "  v Views [/] Cols {/} Rows d Detail" :
-	    ctx->ui->page == 3 ? "  v Views [/] Scroll d Detail" :
-	    ctx->ui->page == 4 ? "  d Technical [/] Scroll" :
-	    ctx->ui->page == 5 ? "  b Buckets p Poll m Model d Detail [/]" :
-	    ctx->ui->page >= 1 && ctx->ui->page <= 5 ? context[ctx->ui->page - 1] : "";
+	const char *keys = ctx->ui->page == UI_PAGE_COUNTRY && ctx->ui->traffic_detail_view != 0 ? "  d Back [/] Country {/} Scroll" :
+	    ctx->ui->page == UI_PAGE_COUNTRY && ctx->ui->country_view != 0 ? "  v Views [/] Rows d Detail" :
+	    ctx->ui->page == UI_PAGE_COUNTRY ? "  v Views d Detail" :
+	    ctx->ui->page == UI_PAGE_NETWORKS && ctx->ui->asn_detail_visible ? "  d Back [/] Row {/} Scroll n Names" :
+	    ctx->ui->page == UI_PAGE_NETWORKS && ctx->ui->asn_view != 0 ? "  v Views [/] ASN {/} Rows d Detail" :
+	    ctx->ui->page == UI_PAGE_NETWORKS ? "  s/P/S/a/r Sort v Views n Names d Detail" :
+	    ctx->ui->page == UI_PAGE_SOURCES && ctx->ui->source_detail_visible ? "  d Back [/] Source {/} Scroll" :
+	    ctx->ui->page == UI_PAGE_SOURCES ? "  d Detail" :
+	    ctx->ui->page == UI_PAGE_PROTOCOL && ctx->ui->ntp_detail_visible ? "  d Back [/] Scroll v Views" :
+	    ctx->ui->page == UI_PAGE_PROTOCOL && ctx->ui->ntp_view != 0 ? "  v Views [/] Cols {/} Rows d Detail" :
+	    ctx->ui->page == UI_PAGE_PROTOCOL ? "  v Views [/] Scroll d Detail" :
+	    ctx->ui->page == UI_PAGE_POPULATION ? "  b Buckets p Poll m Model d Detail [/]" :
+	    ctx->ui->page == UI_PAGE_HEALTH && ctx->ui->rates_view ? "  r Health [/] Scroll" :
+	    ctx->ui->page == UI_PAGE_HEALTH ? "  r Rates d Technical [/] Scroll" : "";
 	if (strlen(footer) + strlen(keys) <= (size_t)width)
 		strlcat(footer, keys, sizeof(footer));
-	if ((ctx->ui->page == 1 || ctx->ui->page == 2) && !ctx->ui->help_visible && strlen(footer) + 10 <= (size_t)width)
+	if (ui_page_searchable(ctx->ui->page) && !ctx->ui->help_visible && strlen(footer) + 10 <= (size_t)width)
 		strlcat(footer, "  / Search", sizeof(footer));
 	if (ctx->ui->help_visible && strlen(footer) + 11 <= (size_t)width)
 		strlcat(footer, "  Esc Close", sizeof(footer));
@@ -372,7 +388,7 @@ void
 ui_search_status(struct ui_render_context *ctx, const char *summary)
 {
 	int page = ctx->ui->page;
-	const char *text = page == 1 || page == 2 ? ctx->ui->search[page] : "";
+	const char *text = ui_page_searchable(page) ? ctx->ui->search[page] : "";
 	if (ctx->ui->search_editing == page)
 		live_frame_printf(ctx, "Search: %s_   (type a word; Enter keeps it, Esc clears)\n", text);
 	else if (text[0] != '\0')

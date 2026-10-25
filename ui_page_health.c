@@ -199,6 +199,10 @@ health_finish(struct ui_render_context *ctx, const struct ui_health_view *view)
 	static const char *const parser[] = {"DLT/link", "IPv4 header", "IPv4 length", "IPv4 non-UDP", "IPv4 UDP", "IPv6 header", "IPv6 extension", "IPv6 fragment", "IPv6 UDP"};
 	static const char *const parser_notes[] = {"unsupported/bad wire framing", "bad wire header/version", "declared length exceeds wire frame", "ignored, not malformed", "bad wire UDP header/length", "bad wire header/payload length", "bad declared extension bounds", "bad fragment; complete fragments ignored", "bad wire UDP header/length"};
 	for (int i = 0; i < 9; i++) health_reason(ctx, parser[i], view->parser_reasons[i], view->seen, parser_notes[i]);
+	live_text(ctx, ""); live_text(ctx, "Accounted traffic by family and country lookup");
+	ui_count_pair(ctx, "IPv4 data packets", ctx->view->traffic.diagnostics[0], "IPv6 data packets", ctx->view->traffic.diagnostics[1]);
+	ui_count_pair(ctx, "Unknown country (GeoIP lookups)", ctx->view->traffic.diagnostics[2], NULL, 0);
+	live_text(ctx, "A lookup diagnostic, not a count of addresses.");
 	live_text(ctx, ""); live_text(ctx, "ASN/source diagnostics (secondary, not accounting outcomes)");
 	ui_count_pair(ctx, "Source allocation", view->source_failures, NULL, 0); live_text(ctx, "Source record could not be retained.");
 	ui_count_pair(ctx, "ASN unknown", view->asn_unknown, NULL, 0); live_text(ctx, "Source has no matching range.");
@@ -230,9 +234,85 @@ health_window(struct ui_render_context *ctx, struct live_frame *parent, struct l
 	free(body->data);
 }
 
+/* r: request rates and source activity, moved here from the old Traffic page. */
+void
+render_live_rates_page(struct ui_render_context *ctx, const struct analysis_result *snapshot)
+{
+	(void)ctx;
+	struct live_frame *parent = ctx->frame, body = {0};
+	char number[64], value[64], when[64], label[64];
+	live_page_begin(ctx, "Traffic rates and source activity");
+	if (snapshot == NULL || snapshot->start_ns == 0) {
+		live_text(ctx, "N/A: awaiting capture snapshot");
+		return;
+	}
+	ctx->frame = &body;
+	live_text(ctx, "Mode3 request rates; completed 1s ticks; sources are not devices.");
+	double elapsed = snapshot->asof_ns >= snapshot->start_ns ?
+	    (double)(snapshot->asof_ns - snapshot->start_ns) / 1000000000.0 : 0.0;
+	uint64_t coverage = snapshot->asof_ns / 1000000000ULL >=
+	    (snapshot->start_ns + 999999999ULL) / 1000000000ULL ?
+	    snapshot->asof_ns / 1000000000ULL -
+	    (snapshot->start_ns + 999999999ULL) / 1000000000ULL : 0;
+	const struct obs_rate_view *rate = &snapshot->rates[0];
+	if (coverage >= 1) {
+		ui_format_count(number, sizeof(number), rate->current_count);
+		snprintf(value, sizeof(value), "%s/s", number);
+		ui_pair(ctx, "Current (completed 1s)", value, NULL, NULL);
+	} else live_text(ctx, "Current N/A (young session)");
+	for (int i = 0; i < 3; i++) {
+		ui_format_count(number, sizeof(number), obs_windows[i] / 60);
+		snprintf(label, sizeof(label), "%sm average", number);
+		if (coverage >= obs_windows[i]) {
+			ui_format_rate(value, sizeof(value), (double)rate->counts[i] / obs_windows[i], 1);
+			ui_pair(ctx, label, value, NULL, NULL);
+		} else ui_pair(ctx, label, "N/A (young session)", NULL, NULL);
+	}
+	if (elapsed > 0.0) {
+		ui_format_rate(value, sizeof(value), (double)rate->total / elapsed, 1);
+		ui_pair(ctx, "Session average", value, NULL, NULL);
+	} else live_text(ctx, "Session average N/A (young session)");
+	if (coverage >= 60 && rate->peak_tick * 1000000000ULL >= snapshot->start_ns + 60000000000ULL) {
+		ui_format_rate(value, sizeof(value), (double)rate->peak_minute / 60.0, 1);
+		ui_format_duration(when, sizeof(when),
+		    (double)rate->peak_tick - (double)snapshot->start_ns / 1000000000.0, UI_TIME_S, 1);
+		ui_pair(ctx, "Peak 1m", value, "at +", when);
+	} else live_text(ctx, "Peak 1m N/A (no full minute)");
+	live_text(ctx, "");
+	ui_format_count(number, sizeof(number), snapshot->source_total);
+	ui_pair(ctx, "Session retained sources", number, NULL, NULL);
+	if (!analysis_sources_complete(snapshot))
+		live_text(ctx, "N/A: source tracking incomplete; activity describes only retained sources.");
+	static const char *const headers[] = {"Window", "Active", "New", "Returning"};
+	char activity[OBS_WINDOWS][8][64] = {{{0}}};
+	for (int i = 0; i < OBS_WINDOWS; i++) {
+		ui_format_count(number, sizeof(number), obs_windows[i] / 60);
+		snprintf(label, sizeof(label), "%sm", number);
+		strlcpy(activity[i][0], label, sizeof(activity[i][0]));
+		if (elapsed < obs_windows[i]) {
+			for (int c = 1; c < 4; c++) strlcpy(activity[i][c], "N/A", sizeof(activity[i][c]));
+			continue;
+		}
+		uint64_t active = snapshot->active_windows[i], fresh = snapshot->new_windows[i];
+		ui_format_count(activity[i][1], sizeof(activity[i][1]), active);
+		ui_format_count(activity[i][2], sizeof(activity[i][2]), fresh);
+		ui_format_count(activity[i][3], sizeof(activity[i][3]), active >= fresh ? active - fresh : 0);
+	}
+	ui_table(ctx, headers, activity, OBS_WINDOWS, 4, 14);
+	if (elapsed >= 60) {
+		ui_format_count(number, sizeof(number), snapshot->new_windows[0]);
+		ui_pair(ctx, "New sources/minute (trailing 1m)", number, NULL, NULL);
+	} else live_text(ctx, "New sources/minute: N/A (young session)");
+	ui_window_at(ctx, parent, &body, &ctx->ui->rates_offset, "; [/] scroll; r health");
+}
+
 int
 ui_page_health_render(struct ui_render_context *ctx)
 {
+	if (ctx->ui->rates_view) {
+		render_live_rates_page(ctx, ctx->view->analysis);
+		return ctx->frame->failed ? -1 : 0;
+	}
 	struct live_frame *parent = ctx->frame, body = {0};
 	const struct ui_health_view *view = &ctx->view->health;
 	live_page_begin(ctx, ctx->ui->health_detail_visible ? "Capture health technical" : "Capture health");

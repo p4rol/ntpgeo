@@ -94,7 +94,7 @@ check_validation_telemetry(void)
 	struct live_frame frame = {0};
 	terminal.width = 120;
 	terminal.height = 60;
-	ui_context.page = 4;
+	ui_context.page = UI_PAGE_HEALTH;
 	options.output_mode = OUTPUT_PLAIN; terminal.plain = options.output_mode == OUTPUT_PLAIN;
 	ui_context.health_detail_visible = 1; ui_context.health_row_offset = 0;
 	accounting.packet_counts.seen = accounting.packet_counts.recognized = 20;
@@ -166,7 +166,7 @@ check_health_predicate_and_highwater(void)
 				struct capture_schedule schedule_before = capture_schedule;
 				uint64_t before[8], after[8]; accounting_discrepancies(&accounting, before);
 				unsigned int calls = bpf_calls;
-				ui_context.health_detail_visible = detail; ui_context.health_row_offset = 0; ui_context.page = 4; options.output_mode = OUTPUT_PLAIN; terminal.plain = options.output_mode == OUTPUT_PLAIN;
+				ui_context.health_detail_visible = detail; ui_context.health_row_offset = 0; ui_context.page = UI_PAGE_HEALTH; options.output_mode = OUTPUT_PLAIN; terminal.plain = options.output_mode == OUTPUT_PLAIN;
 						capture_state.io.handle = (pcap_t *)&frame; capture_state.io.stats_override = health_test_pcap_stats; test_render.frame = &frame; test_application_sync();
 				test_application_health(&test_render);
 				assert(bpf_calls == calls + 1 && analysis_age_highwater == 1000.0);
@@ -204,7 +204,7 @@ check_terminal_access(void)
 		for (size_t m = 0; m < sizeof(modes) / sizeof(modes[0]); m++) {
 			options.output_mode = modes[m]; terminal.plain = options.output_mode == OUTPUT_PLAIN;
 			assert(live_terminal_setup(&terminal) == 0);
-			for (int page = 1; page <= 5; page++) {
+			for (int page = 1; page <= UI_PAGE_COUNT; page++) {
 				ui_context.page = page;
 				terminal.width = 120;
 				terminal.height = 60;
@@ -222,12 +222,12 @@ check_terminal_access(void)
 	assert(terminal_ioctl_calls == 0 && isatty_calls == 0);
 	/* Auto must honor redirected stdout even if dimensions are already cached. */
 	options.output_mode = OUTPUT_AUTO; terminal.plain = options.output_mode == OUTPUT_PLAIN;
-	ui_context.page = 1;
+	ui_context.page = UI_PAGE_COUNTRY;
 	terminal.width = 120;
 	terminal.height = 60;
 	rendered_length = 0;
 	live_redraw();
-	assert(strstr(rendered_frame, "Country ranking\n") != NULL);
+	assert(strstr(rendered_frame, "| Country ranking |") != NULL);
 
 	/* A terminal stdout still sizes and clears frames with redirected stdin. */
 	terminal.stdin_tty = 0;
@@ -260,7 +260,7 @@ check_summary_viewport(void)
 {
 	struct analysis_result snapshot = {0};
 	struct live_source *source_rows;
-	const char *line, *end, *country_heading;
+	const char *line, *end;
 	int lines;
 	source_rows = calloc(LIVE_SOURCE_CACHE_MAX, sizeof(*source_rows));
 	assert(source_rows != NULL);
@@ -288,62 +288,65 @@ check_summary_viewport(void)
 	snapshot.sources = source_rows;
 	analysis_state.published_analysis = &snapshot;
 	terminal.stdout_tty = 1;
-	ui_context.page = 1;
 	options.output_mode = OUTPUT_AUTO; terminal.plain = options.output_mode == OUTPUT_PLAIN;
 	for (int capped = 0; capped <= 1; capped++) {
 		snapshot.source_count = capped ? LIVE_SOURCE_CACHE_MAX : 10;
 		accounting.live_source_store.count = snapshot.source_count + (size_t)capped;
 		snapshot.source_total = accounting.live_source_store.count;
-		test_terminal_width = 80;
-		test_terminal_height = 24;
-		terminal.resize_requested = 1;
-		rendered_length = 0;
-		live_redraw();
-		assert(terminal.width == 80 && terminal.height == 24 && !terminal.resize_requested);
-		assert(strstr(rendered_frame, "\033[2J\033[H") == rendered_frame);
-		decode_rendered_frame();
-		char header[64];
-		snprintf(header, sizeof(header), "ntpgeo %s | local ", coordinator_version);
-		assert(strstr(rendered_frame, header) == rendered_frame);
-		assert(strstr(rendered_frame, "Page 1/5 | Traffic/source summary") != NULL);
-		assert(strstr(rendered_frame, "Country ranking\n") != NULL);
-		assert(strstr(rendered_frame, "Top source addresses\n") != NULL);
-		assert(strstr(rendered_frame, "AA") != NULL);
-		if (capped)
-			assert(strstr(rendered_frame, "Partial source cache 1,024 | retained 1,025") != NULL);
-		else
-			assert(strstr(rendered_frame, "192.0.2.1") != NULL);
-		lines = 0;
-		for (line = rendered_frame; (end = strchr(line, '\n')) != NULL; line = end + 1) {
-			assert(end - line <= terminal.width);
-			lines++;
+		for (int page = UI_PAGE_COUNTRY; page <= UI_PAGE_SOURCES; page += UI_PAGE_SOURCES - UI_PAGE_COUNTRY) {
+			ui_context.page = page;
+			test_terminal_width = 80;
+			test_terminal_height = 24;
+			terminal.resize_requested = 1;
+			rendered_length = 0;
+			live_redraw();
+			assert(terminal.width == 80 && terminal.height == 24 && !terminal.resize_requested);
+			assert(strstr(rendered_frame, "\033[2J\033[H") == rendered_frame);
+			decode_rendered_frame();
+			char header[64];
+			snprintf(header, sizeof(header), "ntpgeo %s | local ", coordinator_version);
+			assert(strstr(rendered_frame, header) == rendered_frame);
+			if (page == UI_PAGE_COUNTRY) {
+				assert(strstr(rendered_frame, "Page 1/6 | Country ranking | Requests ") != NULL);
+				assert(strstr(rendered_frame, "AA") != NULL);
+			} else {
+				assert(strstr(rendered_frame, "Page 3/6 | Top source addresses | Requests ") != NULL);
+				if (capped)
+					assert(strstr(rendered_frame, "Partial source cache 1,024 | retained 1,025") != NULL);
+				else
+					assert(strstr(rendered_frame, "192.0.2.1") != NULL);
+			}
+			lines = 0;
+			for (line = rendered_frame; (end = strchr(line, '\n')) != NULL; line = end + 1) {
+				assert(end - line <= terminal.width);
+				lines++;
+			}
+			assert(lines < 24);
 		}
-		assert(lines < 24);
 	}
-	/* Wide mode keeps the side-by-side table and the same populated row budget. */
+	/* A wide terminal shows every country column and the source ranking in full. */
 	snapshot.source_count = 10;
 	accounting.live_source_store.count = 10;
 	snapshot.source_total = 10;
 	test_terminal_width = 120;
 	test_terminal_height = 40;
 	terminal.resize_requested = 1;
-	rendered_length = 0;
-	live_redraw();
-	decode_rendered_frame();
-	country_heading = strstr(rendered_frame, "Country ranking");
-	assert(country_heading != NULL);
-	end = strchr(country_heading, '\n');
-	assert(end != NULL);
-	line = strstr(country_heading, "Top source addresses");
-	assert(line != NULL && line < end);
-	assert(strstr(rendered_frame, "192.0.2.10") != NULL);
-	lines = 0;
-	for (line = rendered_frame; (end = strchr(line, '\n')) != NULL; line = end + 1) {
-		assert(end - line <= terminal.width);
-		lines++;
+	for (int page = UI_PAGE_COUNTRY; page <= UI_PAGE_SOURCES; page += UI_PAGE_SOURCES - UI_PAGE_COUNTRY) {
+		ui_context.page = page;
+		terminal.resize_requested = 1;
+		rendered_length = 0;
+		live_redraw();
+		decode_rendered_frame();
+		if (page == UI_PAGE_COUNTRY) assert(strstr(rendered_frame, "M3/src") != NULL);
+		else assert(strstr(rendered_frame, "192.0.2.10") != NULL && strstr(rendered_frame, "Last seen") != NULL);
+		lines = 0;
+		for (line = rendered_frame; (end = strchr(line, '\n')) != NULL; line = end + 1) {
+			assert(end - line <= terminal.width);
+			lines++;
+		}
+		assert(lines < 40);
 	}
-	assert(lines < 40);
-	assert(strstr(rendered_frame, "M3/src") != NULL);
+	ui_context.page = UI_PAGE_COUNTRY;
 	analysis_state.published_analysis = NULL;
 	accounting.live_source_store.count = 0;
 	accounting.packets_accounted = 0;

@@ -44,11 +44,12 @@ test_isolation(void)
 	assert(a.sort_cache != b.sort_cache && a.sort_cache[0].asn == 1 && b.sort_cache[0].asn == 2);
 	va.networks = (struct ui_networks_view){a.sort_cache, 2, 3, 0, 0};
 	vb.networks = (struct ui_networks_view){b.sort_cache, 2, 3, 0, 0};
-	for (int page = 1; page <= 5; page++) for (int detail = 0; detail < 2; detail++) {
+	for (int page = 1; page <= UI_PAGE_COUNT; page++) for (int detail = 0; detail < 2; detail++) {
 		struct live_frame fa = {0}, fb = {0}, repeated = {0};
 		a.page = b.page = page;
 		a.traffic_detail_view = b.traffic_detail_view = detail;
 		a.asn_detail_visible = b.asn_detail_visible = detail;
+		a.source_detail_visible = b.source_detail_visible = detail;
 		a.ntp_detail_visible = b.ntp_detail_visible = detail;
 		a.health_detail_visible = b.health_detail_visible = detail;
 		a.population_detail_visible = b.population_detail_visible = detail;
@@ -78,25 +79,30 @@ test_precedence_and_failure(void)
 	ui_context_init(&ui);
 	view.environment = (struct ui_environment){.width = 80, .height = 24, .version = "test"};
 	view.health = (struct ui_health_view){.health = "WAITING/UNKNOWN", .ipv6 = "enabled", .filter = "none", .wait_mode = "timer"};
-	ui.traffic_detail_view = ui.traffic_rates_view = ui.country_view = 1;
+	ui.traffic_detail_view = ui.country_view = 1;
 	render(&ui, &view, &frame);
-	assert(strstr(frame.data, "Traffic diagnostics") != NULL); free(frame.data); frame = (struct live_frame){0};
+	assert(strstr(frame.data, "Country detail") != NULL); free(frame.data); frame = (struct live_frame){0};
 	ui.traffic_detail_view = 0;
 	render(&ui, &view, &frame);
-	assert(strstr(frame.data, "Traffic rates and source activity") != NULL); free(frame.data); frame = (struct live_frame){0};
-	ui.traffic_rates_view = 0;
-	render(&ui, &view, &frame);
 	assert(strstr(frame.data, "Country data versions") != NULL); free(frame.data); frame = (struct live_frame){0};
-	ui.page = 2; ui.asn_detail_visible = ui.asn_view = 1;
+	ui.page = UI_PAGE_HEALTH; ui.rates_view = ui.health_detail_visible = 1;
+	render(&ui, &view, &frame);
+	assert(strstr(frame.data, "Traffic rates and source activity") != NULL); free(frame.data); frame = (struct live_frame){0};
+	ui.rates_view = ui.health_detail_visible = 0;
+	ui.page = UI_PAGE_SOURCES; ui.source_detail_visible = 1;
+	render(&ui, &view, &frame);
+	assert(strstr(frame.data, "Source address detail") != NULL); free(frame.data); frame = (struct live_frame){0};
+	ui.source_detail_visible = 0;
+	ui.page = UI_PAGE_NETWORKS; ui.asn_detail_visible = ui.asn_view = 1;
 	render(&ui, &view, &frame);
 	assert(strstr(frame.data, "ASN original detail") != NULL); free(frame.data); frame = (struct live_frame){0};
-	ui.page = 5; ui.population_model_view = ui.population_poll_view = ui.population_bucket_view = 1;
+	ui.page = UI_PAGE_POPULATION; ui.population_model_view = ui.population_poll_view = ui.population_bucket_view = 1;
 	render(&ui, &view, &frame);
 	assert(strstr(frame.data, "EXPERIMENTAL ASSOCIATIONS") != NULL); free(frame.data); frame = (struct live_frame){0};
 	ui.population_model_view = 0;
 	render(&ui, &view, &frame);
 	assert(strstr(frame.data, "OBSERVED MODE3 INTERVALS") != NULL); free(frame.data);
-	for (int page = 1; page <= 5; page++) {
+	for (int page = 1; page <= UI_PAGE_COUNT; page++) {
 		ui.page = page;
 		frame = (struct live_frame){.failed = 1};
 		struct ui_render_context ctx = {&frame, &ui, &view};
@@ -147,22 +153,35 @@ test_search(void)
 	type(&ui, "\x7f\x7f\x7f\x7f\x7f");
 	assert(ui.search[1][0] == '\0');
 	type(&ui, "China\r");
-	assert(!ui.search_editing && strcmp(ui_context_search(&ui, 1), "China") == 0);
+	assert(!ui.search_editing && strcmp(ui_context_search(&ui, UI_PAGE_COUNTRY), "China") == 0);
 	assert(ui_context_filter_rows(&ui, rows, 2, kept) == 1 && strcmp(kept[0].country, "CN") == 0);
-	assert(ui_context_filter_sources(&ui, sources, 3, &filtered) == 2 && filtered == ui.source_filter);
-	assert(strcmp(filtered[0].text, "192.0.2.1") == 0 && strcmp(filtered[1].text, "2001:db8::9") == 0);
 
-	/* Page 1 renders the filtered tables and the filter status. */
+	/* Page 1 renders the filtered ranking and the filter status. */
 	view.environment = (struct ui_environment){.width = 120, .height = 40, .version = "test", .monotonic_now = 1};
 	view.analysis = &snapshot; view.phase4 = &snapshot.phase4; view.sources_complete = 1;
 	view.traffic = (struct ui_traffic_view){.rows = rows, .nrows = 2, .sources = sources, .nsources = 3, .total = 40, .wide = 1};
 	struct ui_render_context ctx = {&frame, &ui, &view};
 	assert(ui_page_dispatch(&ctx) == 0);
 	live_frame_finish(&ctx, &frame);
-	assert(strstr(frame.data, "Filter \"China\": 1 of 2 countries, 2 of 3 sources match") != NULL);
-	assert(strstr(frame.data, "198.51.100.7") == NULL && strstr(frame.data, "2001:db8::9") != NULL);
+	assert(strstr(frame.data, "Filter \"China\": 1 of 2 countries match") != NULL);
 	assert(strstr(frame.data, "/ Search") != NULL);
 	free(frame.data); frame = (struct live_frame){0};
+
+	/* Each searchable page keeps its own text: Sources starts empty. */
+	ui.page = UI_PAGE_SOURCES;
+	assert(ui_context_search(&ui, UI_PAGE_SOURCES) == NULL);
+	type(&ui, "/china\r");
+	assert(strcmp(ui_context_search(&ui, UI_PAGE_COUNTRY), "China") == 0);
+	assert(ui_context_filter_sources(&ui, sources, 3, &filtered) == 2 && filtered == ui.source_filter);
+	assert(strcmp(filtered[0].text, "192.0.2.1") == 0 && strcmp(filtered[1].text, "2001:db8::9") == 0);
+	assert(ui_page_dispatch(&ctx) == 0);
+	live_frame_finish(&ctx, &frame);
+	assert(strstr(frame.data, "Filter \"china\": 2 of 3 sources match") != NULL);
+	assert(strstr(frame.data, "198.51.100.7") == NULL && strstr(frame.data, "2001:db8::9") != NULL);
+	free(frame.data); frame = (struct live_frame){0};
+	assert(ui_context_key(&ui, 0x1b) & UI_ACTION_INVALIDATE);
+	assert(ui_context_search(&ui, UI_PAGE_SOURCES) == NULL);
+	ui.page = UI_PAGE_COUNTRY;
 
 	/* An Esc that begins an arrow sequence restores the text being typed. */
 	ui.search_editing = 1;
@@ -183,7 +202,7 @@ test_search(void)
 	assert(ui_context_search(&ui, 1) == NULL);
 
 	/* Networks match by name, ASN number, code or country name. */
-	ui.page = 2;
+	ui.page = UI_PAGE_NETWORKS;
 	snapshot.asns = asns; snapshot.asn_count = snapshot.asn_total = 3; snapshot.requests = 21;
 	type(&ui, "/china\r");
 	ui_context_prepare_networks(&ui, &snapshot, &total);
@@ -200,8 +219,8 @@ test_search(void)
 	assert(strstr(frame.data, "Filter \"united states\": 1 of 3 networks match") != NULL);
 	assert(strstr(frame.data, "unavailable") == NULL);
 	free(frame.data); frame = (struct live_frame){0};
-	/* / is only a search key on pages 1 and 2. */
-	ui.page = 3;
+	/* / is only a search key on Country, Networks and Sources. */
+	ui.page = UI_PAGE_PROTOCOL;
 	assert(ui_context_key(&ui, '/') == 0 && !ui.search_editing);
 	ui_context_destroy(&ui);
 }
@@ -214,7 +233,7 @@ test_help_scroll(void)
 	struct live_frame frame = {0};
 	ui_context_init(&ui);
 	view.environment = (struct ui_environment){.width = 60, .height = 20, .version = "test"};
-	ui.help_visible = 1; ui.page = 5;
+	ui.help_visible = 1; ui.page = UI_PAGE_POPULATION;
 	ui_context_scroll_help(&ui, 2, 14);
 	ui_context_scroll_help(&ui, -1, 14);
 	assert(ui.help_scroll == 12);

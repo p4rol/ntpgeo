@@ -7,7 +7,7 @@
 #include "../ui_render.h"
 #include "../capture_schedule.h"
 
-#define VERSION "3.0.0"
+#define VERSION "3.1.0"
 enum output_mode { OUTPUT_AUTO, OUTPUT_FULL, OUTPUT_COMPACT, OUTPUT_PLAIN };
 static enum output_mode output_mode;
 static int live_stdout_tty;
@@ -49,6 +49,32 @@ test_networks(struct ui_render_context *ctx, const struct analysis_result *snaps
 	    (int)ctx->ui->sort_cache_count, total, unknown, failures};
 	struct ui_render_context child = {ctx->frame, ctx->ui, &view};
 	render_page2(&child, snapshot, total, unknown, failures);
+	ctx->frame = child.frame;
+}
+
+static inline void
+test_country(struct ui_render_context *ctx, const struct analysis_result *snapshot,
+    const struct row *rows, int nrows, uint64_t total, const uint64_t diagnostics[10])
+{
+	struct ui_view_input view = *ctx->view;
+	view.analysis = snapshot;
+	view.traffic.rows = rows; view.traffic.nrows = nrows; view.traffic.total = total;
+	memcpy(view.traffic.diagnostics, diagnostics, sizeof(view.traffic.diagnostics));
+	struct ui_render_context child = {ctx->frame, ctx->ui, &view};
+	render_country_page(&child, rows, nrows, total, diagnostics);
+	ctx->frame = child.frame;
+}
+
+static inline void
+test_sources(struct ui_render_context *ctx, const struct analysis_result *snapshot,
+    const struct live_source *sources, int nsources, uint64_t total, const uint64_t diagnostics[10])
+{
+	struct ui_view_input view = *ctx->view;
+	view.analysis = snapshot;
+	view.traffic.sources = sources; view.traffic.nsources = nsources; view.traffic.total = total;
+	memcpy(view.traffic.diagnostics, diagnostics, sizeof(view.traffic.diagnostics));
+	struct ui_render_context child = {ctx->frame, ctx->ui, &view};
+	render_sources_page(&child, snapshot, sources, nsources, total, diagnostics);
 	ctx->frame = child.frame;
 }
 
