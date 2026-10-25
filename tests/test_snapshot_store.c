@@ -6,7 +6,7 @@
 int
 main(void)
 {
-	pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
+	struct ts_mutex lock = TS_MUTEX_INITIALIZER;
 	struct analysis_result *published = NULL;
 	struct analysis_publication publication = {&lock, &published, 0};
 	struct analysis_result *first = calloc(1, sizeof(*first));
@@ -28,6 +28,6 @@ main(void)
 	assert(held == second && held->requests == 22);
 	analysis_snapshot_release(held);
 	assert(analysis_snapshot_publish(&publication, NULL) == 0);
-	pthread_mutex_destroy(&lock);
+	ts_mutex_destroy(&lock);
 	return 0;
 }

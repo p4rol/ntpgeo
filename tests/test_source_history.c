@@ -255,9 +255,9 @@ test_source_transactions_retention_drain(void)
 	assert(value("SELECT source_coverage FROM capture_minute WHERE minute=(SELECT MAX(minute) FROM capture_minute)")==1);
 	fresh(); struct flush_job cancelled = source_job("cancelled",now_minute());
 	db_writer_context_set_processor(&db_writer_context, db_writer_process_adapter, NULL); assert(db_writer_start(&db_writer_queue, db_writer_worker, &db_writer_context)==0);
-	pthread_mutex_lock(&db_queue_lock);
+	ts_mutex_lock(&db_queue_lock);
 	db_cancel_requested=1; assert(db_writer_queue_enqueue(&db_writer_queue, &cancelled) == 0);
-	pthread_mutex_unlock(&db_queue_lock);
+	ts_mutex_unlock(&db_queue_lock);
 	struct db_writer_result cancellation_result;
 	int drain_rc = db_shutdown_with_result(1000, &cancellation_result);
 	if (drain_rc != 0 || cancellation_result.discarded != 1 || cancellation_result.lost_packets != 5 || db_queue_count != 0)

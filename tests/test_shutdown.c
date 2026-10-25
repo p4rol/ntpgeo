@@ -64,9 +64,9 @@ child_shutdown(enum shutdown_case scenario)
 		uint64_t deadline = monotonic_ns() + 1000000000ULL;
 		int active;
 		do {
-			pthread_mutex_lock(&db_queue_lock);
+			ts_mutex_lock(&db_queue_lock);
 			active = db_worker_busy;
-			pthread_mutex_unlock(&db_queue_lock);
+			ts_mutex_unlock(&db_queue_lock);
 			if (!active) sqlite3_sleep(1);
 		} while (!active && monotonic_ns() < deadline);
 		assert(active);

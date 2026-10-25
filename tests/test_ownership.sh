@@ -60,5 +60,19 @@ if [ "$whitebox" -gt "$whitebox_max" ]; then
 	fail=1
 fi
 
+# Compile-time lock checking stays on, and opting out of it stays confined to
+# the lock primitives themselves.
+if ! grep -qE '^CFLAGS\+=[[:space:]]+-Wthread-safety -Werror=thread-safety' Makefile; then
+	printf 'ownership guard failed: Makefile no longer builds with -Werror=thread-safety\n' >&2
+	fail=1
+fi
+guard 'only lock primitives may opt out of thread-safety analysis' \
+    'NO_THREAD_SAFETY_ANALYSIS|no_thread_safety_analysis|-Wno-thread-safety' \
+    $(ls *.c *.h | grep -vxE 'thread_safety.h|owned_lock.h')
+if grep -nE 'WHITEBOX_CFLAGS\}' Makefile | grep -vE 'tests/(test_parser|test_stats|test_polling|test_versions|test_history|test_source_history|test_source_growth|bench_replay|test_sandbox|test_ui_io|test_ui_acquisition|test_shutdown|test_characterization|fuzz_parsers)\.c'; then
+	printf 'ownership guard failed: only tests that include ntpgeo.c may skip the lock analysis\n' >&2
+	fail=1
+fi
+
 [ "$fail" -eq 0 ] || exit 1
 printf 'Coordinator ownership guards passed (source and object)\n'

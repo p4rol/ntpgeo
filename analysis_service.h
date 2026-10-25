@@ -4,12 +4,14 @@
 #include <pthread.h>
 #include <stdatomic.h>
 
+#include "thread_safety.h"
+
 typedef int (*analysis_service_step_fn)(void *, atomic_int *stop_requested);
 typedef void *(*analysis_service_thread_fn)(void *);
 
 struct analysis_service {
 	pthread_t thread;
-	pthread_mutex_t lock;
+	struct ts_mutex lock;
 	analysis_service_step_fn step;
 	analysis_service_thread_fn thread_fn;
 	void *context;

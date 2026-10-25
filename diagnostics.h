@@ -3,16 +3,18 @@
 
 #include <stdio.h>
 #include <stdint.h>
-#include <pthread.h>
+#include <stdatomic.h>
+
+#include "thread_safety.h"
 
 #define DIAGNOSTIC_QUEUE_CAPACITY 64
 #define DIAGNOSTIC_MESSAGE_SIZE 256
 
 struct diagnostic_sink {
-	pthread_mutex_t lock;
+	struct ts_mutex lock;
 	char messages[DIAGNOSTIC_QUEUE_CAPACITY][DIAGNOSTIC_MESSAGE_SIZE];
 	size_t head, count;
-	uint64_t dropped;
+	_Atomic uint64_t dropped; /* also counted when the lock is busy */
 };
 
 void diagnostic_init(struct diagnostic_sink *);

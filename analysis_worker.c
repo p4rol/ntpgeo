@@ -15,12 +15,12 @@ analysis_worker_loop(void *argument)
 			struct timespec deadline;
 			if (clock_gettime(CLOCK_REALTIME, &deadline) == -1) return worker;
 			deadline.tv_sec += (time_t)worker->interval_seconds;
-			pthread_mutex_lock(&worker->service.lock);
+			ts_mutex_lock(&worker->service.lock);
 			while (!atomic_load(&worker->service.stop_requested)) {
-				result = pthread_cond_timedwait(&worker->wake, &worker->service.lock, &deadline);
+				result = ts_cond_timedwait(&worker->wake, &worker->service.lock, &deadline);
 				if (result != 0) break;
 			}
-			pthread_mutex_unlock(&worker->service.lock);
+			ts_mutex_unlock(&worker->service.lock);
 			if (result != 0 && result != ETIMEDOUT) return worker;
 		}
 	}
@@ -70,9 +70,9 @@ analysis_worker_stop(struct analysis_worker *worker)
 	int result = analysis_service_request_stop(&worker->service);
 	if (result != 0) return result;
 	if (worker->wake_initialized) {
-		pthread_mutex_lock(&worker->service.lock);
+		ts_mutex_lock(&worker->service.lock);
 		pthread_cond_broadcast(&worker->wake);
-		pthread_mutex_unlock(&worker->service.lock);
+		ts_mutex_unlock(&worker->service.lock);
 	}
 	return analysis_service_join(&worker->service);
 }

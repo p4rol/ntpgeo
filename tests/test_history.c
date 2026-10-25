@@ -256,9 +256,9 @@ static void
 push_job(struct flush_job job)
 {
 	if (job.payload_bytes == 0) job.payload_bytes = sizeof(job);
-	pthread_mutex_lock(&db_queue_lock);
+	ts_mutex_lock(&db_queue_lock);
 	assert(db_writer_queue_enqueue(&db_writer_queue, &job) == 0);
-	pthread_cond_broadcast(&db_queue_cond); pthread_mutex_unlock(&db_queue_lock);
+	pthread_cond_broadcast(&db_queue_cond); ts_mutex_unlock(&db_queue_lock);
 }
 
 static void

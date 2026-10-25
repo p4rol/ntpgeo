@@ -52,7 +52,7 @@ __wrap_free(void *pointer)
 #endif
 
 struct fixture {
-	pthread_mutex_t lock;
+	struct ts_mutex lock;
 	struct analysis_result *published;
 	struct analysis_publication publication;
 	struct analysis_runtime runtime;
@@ -210,7 +210,7 @@ fixture_create(void)
 {
 	struct fixture *f = calloc(1, sizeof(*f));
 	assert(f != NULL);
-	assert(pthread_mutex_init(&f->lock, NULL) == 0);
+	assert(ts_mutex_init(&f->lock) == 0);
 	f->publication.lock = &f->lock;
 	f->publication.published = &f->published;
 	struct analysis_runtime_config config = {TEST_SCRATCH, ANALYSIS_SOURCE_PREFIX_CAPACITY};
@@ -272,7 +272,7 @@ fixture_destroy(struct fixture *f)
 	assert(f->runtime.observation == NULL && f->runtime.polling_scratch == NULL);
 	analysis_runtime_destroy(&f->runtime);
 	assert(analysis_snapshot_publish(&f->publication, NULL) == 0);
-	assert(pthread_mutex_destroy(&f->lock) == 0);
+	assert(ts_mutex_destroy(&f->lock) == 0);
 	free(f);
 #ifdef ANALYSIS_TEST_WRAP_ALLOCATIONS
 	assert(outstanding_allocations == 0);

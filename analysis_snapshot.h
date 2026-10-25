@@ -5,6 +5,7 @@
 #include "analysis_types.h"
 #include <pthread.h>
 #include <stdatomic.h>
+#include "thread_safety.h"
 
 struct analysis_result {
 	atomic_uint references;
@@ -47,7 +48,7 @@ analysis_sources_complete(const struct analysis_result *snapshot)
 }
 
 struct analysis_publication {
-	pthread_mutex_t *lock;
+	struct ts_mutex *lock;
 	struct analysis_result **published;
 	uint64_t generation;
 };

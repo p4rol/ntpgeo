@@ -623,3 +623,31 @@ loss, storage capacity, or latency guarantees. Minute source snapshots still
 require a census and owned copy; high-cardinality disk persistence remains
 substantial even with the larger cache.
 
+
+## Locking
+
+Three threads share state: the capture thread (owner of all live accounting),
+the analysis worker, and the SQLite writer.
+
+| Lock | Type | Guards |
+|---|---|---|
+| `state_lock` | `owned_lock` | Live accounting, sources, polling queue, session history. The capture thread writes; the analysis worker and UI take short copies. |
+| `analysis_lock` | `ts_mutex` | The published analysis snapshot pointer and generation. |
+| writer `queue.lock` | `ts_mutex` | The flush job queue, worker flags and the coordinator's loss counters. |
+| diagnostic `lock` | `ts_mutex` | The diagnostic message ring; `dropped` is atomic so a busy lock never blocks a thread. |
+
+The rules are checked at compile time. The Makefile builds with
+`-Wthread-safety -Werror=thread-safety`. Locks are clang capabilities (see
+`thread_safety.h`), data is `GUARDED_BY` its lock, and functions that need a
+lock are `REQUIRES`, so a missing lock is a build error rather than a race.
+`make test-thread-safety` proves the check is live with a file that must fail
+to compile. `owned_lock` also asserts ownership at run time and measures
+contention and hold time; these appear on the Health page.
+
+C limits what can be expressed. A struct field can be `GUARDED_BY` a global
+lock, but not by a lock in the same struct, so the module-owned locks (writer
+queue, diagnostic sink) state their rules on functions instead of fields.
+
+The capture thread never formats output while holding `state_lock`. Reports
+and the live view copy what they need under the lock, then format from the
+copy.

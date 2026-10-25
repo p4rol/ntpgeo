@@ -143,7 +143,7 @@ failure_fixture(const char *scenario)
 	mem[0].total = mem[0].v4 = 7;
 	db_writer_context_set_processor(&db_writer_context, db_writer_process_adapter, NULL);
 	/* Lock before start: cancellation and job admission cannot race the worker. */
-	pthread_mutex_lock(&db_queue_lock);
+	ts_mutex_lock(&db_queue_lock);
 	assert(db_writer_start(&db_writer_queue, db_writer_worker, &db_writer_context) == 0);
 	/* A failed statement must not discard the following valid queued job. */
 	for (uint64_t i = 0; i < submitted; i++) {
@@ -151,7 +151,7 @@ failure_fixture(const char *scenario)
 		assert(db_writer_queue_enqueue(&db_writer_queue, &job) == 0);
 	}
 	if (cancel) db_cancel_requested = 1;
-	pthread_mutex_unlock(&db_queue_lock);
+	ts_mutex_unlock(&db_queue_lock);
 	struct db_writer_result drained;
 	int drain_status = db_shutdown_with_result(5000, &drained);
 	assert(drain_status == 0 && drained.worker_stopped && drained.drain_complete);

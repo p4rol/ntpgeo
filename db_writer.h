@@ -5,6 +5,7 @@
 #include <stdint.h>
 #include <pthread.h>
 #include <stdatomic.h>
+#include "thread_safety.h"
 #include "historical_stats.h"
 #include "db_value_types.h"
 
@@ -58,7 +59,7 @@ enum db_writer_lifecycle {
 typedef int (*db_writer_process_fn)(void *, struct flush_job *);
 
 struct db_writer_queue {
-	pthread_mutex_t lock;
+	struct ts_mutex lock;
 	pthread_cond_t condition;
 	struct flush_job jobs[DB_QUEUE_CAPACITY];
 	size_t head, tail, count;

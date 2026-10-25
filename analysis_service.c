@@ -13,10 +13,10 @@ analysis_service_main(void *argument)
 		result = service->step(service->context, &service->stop_requested);
 		if (result != 0) break;
 	}
-	pthread_mutex_lock(&service->lock);
+	ts_mutex_lock(&service->lock);
 	service->result = result;
 	service->exited = 1;
-	pthread_mutex_unlock(&service->lock);
+	ts_mutex_unlock(&service->lock);
 	return NULL;
 }
 
@@ -25,10 +25,10 @@ analysis_service_legacy_main(void *argument)
 {
 	struct analysis_service *service = argument;
 	void *result = service->thread_fn(service->context);
-	pthread_mutex_lock(&service->lock);
+	ts_mutex_lock(&service->lock);
 	service->result = result == NULL ? 0 : 1;
 	service->exited = 1;
-	pthread_mutex_unlock(&service->lock);
+	ts_mutex_unlock(&service->lock);
 	return result;
 }
 
@@ -39,7 +39,7 @@ analysis_service_init(struct analysis_service *service,
 	int result;
 	if (service == NULL || step == NULL) return EINVAL;
 	memset(service, 0, sizeof(*service));
-	result = pthread_mutex_init(&service->lock, NULL);
+	result = ts_mutex_init(&service->lock);
 	if (result != 0) return result;
 	atomic_init(&service->stop_requested, 0);
 	service->step = step;
@@ -55,7 +55,7 @@ analysis_service_init_thread(struct analysis_service *service,
 	int result;
 	if (service == NULL || thread_fn == NULL) return EINVAL;
 	memset(service, 0, sizeof(*service));
-	result = pthread_mutex_init(&service->lock, NULL);
+	result = ts_mutex_init(&service->lock);
 	if (result != 0) return result;
 	atomic_init(&service->stop_requested, 0);
 	service->thread_fn = thread_fn;
@@ -106,7 +106,7 @@ analysis_service_destroy(struct analysis_service *service)
 	if (service == NULL || !service->initialized) return;
 	(void)analysis_service_request_stop(service);
 	(void)analysis_service_join(service);
-	pthread_mutex_destroy(&service->lock);
+	ts_mutex_destroy(&service->lock);
 	memset(service, 0, sizeof(*service));
 }
 

@@ -472,7 +472,7 @@ take_snapshot(const struct reference *ref, const char *label, int drained)
 	clock_anchor = began; atomic_store(&clock_runs, 1); workers_stop = 0;
 	assert(pthread_create(&analysis_thread, NULL, analysis_once, NULL) == 0);
 	for (;;) {
-		pthread_mutex_lock(&analysis_lock);
+		ts_mutex_lock(&analysis_lock);
 		const struct analysis_result *r = published_analysis;
 		if (r != NULL) {
 			assert(r->requests == ref->data && r->mode3_requests == ref->requests && r->source_total == ref->population);
@@ -522,17 +522,17 @@ take_snapshot(const struct reference *ref, const char *label, int drained)
 			    label, (double)(wall_ns() - began) / 1000000.0, r->duration_ms, r->source_count,
 			    U64(r->source_total), r->source_count < r->source_total, r->polling.pending != 0 || r->polling.rescan,
 			    U64(r->polling.pending), association_reasons[model.status]);
-			pthread_mutex_unlock(&analysis_lock); break;
+			ts_mutex_unlock(&analysis_lock); break;
 		}
-		pthread_mutex_unlock(&analysis_lock);
+		ts_mutex_unlock(&analysis_lock);
 		assert(wall_ns() - began < 10 * NS_SECOND);
 		struct timespec pause = {0, 1000000}; nanosleep(&pause, NULL);
 	}
 	workers_stop = 1; assert(pthread_join(analysis_thread, NULL) == 0);
 	atomic_store(&clock_runs, 0);
-	pthread_mutex_lock(&analysis_lock);
+	ts_mutex_lock(&analysis_lock);
 	analysis_result_free(published_analysis); published_analysis = NULL;
-	pthread_mutex_unlock(&analysis_lock);
+	ts_mutex_unlock(&analysis_lock);
 }
 
 static uint64_t

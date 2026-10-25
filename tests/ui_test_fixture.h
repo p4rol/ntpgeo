@@ -7,7 +7,7 @@
 #include "../ui_render.h"
 #include "../capture_schedule.h"
 
-#define VERSION "2.0.0"
+#define VERSION "2.1.0"
 enum output_mode { OUTPUT_AUTO, OUTPUT_FULL, OUTPUT_COMPACT, OUTPUT_PLAIN };
 static enum output_mode output_mode;
 static int live_stdout_tty;

@@ -29,3 +29,6 @@ ntpgeo.c.before-*
 /var/db/GeoIP/
 
 *.d
+/tests/thread_safety_positive
+/tests/thread_safety_negative
+/tests/thread_safety_negative.log

@@ -76,7 +76,7 @@
 #define DLT_EN10MB 1
 #endif
 
-#define VERSION "2.0.0"
+#define VERSION "2.1.0"
 #define CODELEN 3
 #define NCOUNTRY 256
 #define DEFAULT_DB "/var/db/ntpgeo/ntpgeo.db"
@@ -141,6 +141,12 @@ struct asn_index_entry {
 #include "analysis_service.h"
 #include "analysis_worker.h"
 #include "snapshot_store.h"
+
+/* Accounting, live-source and history state. Data it guards is GUARDED_BY
+ * and functions that need it are REQUIRES, so clang checks both at compile
+ * time; assert_state_locked() keeps the run-time check as a second net. */
+static struct owned_lock state_lock = OWNED_LOCK_INITIALIZER;
+#define assert_state_locked() assert(owned_lock_held(&state_lock))
 
 static volatile sig_atomic_t stop_requested;
 static volatile sig_atomic_t resize_requested;
@@ -207,7 +213,7 @@ static int packet_poll_late;
 static uint32_t poll_last_drop, poll_last_ifdrop;
 static uint64_t poll_last_capture_check;
 /* Packet outcome, reason and header counters (state_lock). */
-static struct packet_counters packet_counts;
+static struct packet_counters packet_counts GUARDED_BY(state_lock);
 static uint64_t packets_accounted;
 static uint64_t packets_accounting_failed;
 static uint64_t packets_ipv4;
@@ -337,13 +343,9 @@ live_frame_write(const struct live_frame *frame)
 }
 
 /* Capture owns live state; workers only receive copies and publish snapshots. */
-/* Accounting, live-source and history state. Functions that require it
- * assert ownership with assert_state_locked(). */
-static struct owned_lock state_lock = OWNED_LOCK_INITIALIZER;
-#define assert_state_locked() assert(owned_lock_held(&state_lock))
-static pthread_mutex_t analysis_lock = PTHREAD_MUTEX_INITIALIZER;
+static struct ts_mutex analysis_lock = TS_MUTEX_INITIALIZER;
 static struct db_writer_context db_writer_context = {
-	.queue.lock = PTHREAD_MUTEX_INITIALIZER,
+	.queue.lock = TS_MUTEX_INITIALIZER,
 	.queue.condition = PTHREAD_COND_INITIALIZER,
 	.initialized = 1
 };
@@ -353,6 +355,27 @@ static struct analysis_worker analysis_worker_state;
 static struct analysis_runtime analysis_runtime_state;
 static unsigned int analysis_reported_errors;
 static int analysis_runtime_prepare(void);
+
+/* Functions that run with state_lock held. */
+static int history_record(const char *, uint32_t, int, enum packet_outcome, unsigned int, unsigned int) REQUIRES(state_lock);
+static int enqueue_flush(int) REQUIRES(state_lock);
+static void history_discard_current(void) REQUIRES(state_lock);
+static void history_advance(uint64_t, uint64_t) REQUIRES(state_lock);
+static int flush_counters(int) REQUIRES(state_lock);
+static size_t source_growth_migrate(size_t) REQUIRES(state_lock);
+static void attribute_nondata(const struct sockaddr *, enum packet_outcome, unsigned int, unsigned int) REQUIRES(state_lock);
+static void phase4_copy_locked(struct phase4_stats *) REQUIRES(state_lock);
+static void attribute_udp123(const struct sockaddr *, enum packet_outcome, int, const char *, unsigned int, unsigned int) REQUIRES(state_lock);
+static void track_source(const struct sockaddr *, const char *, time_t, int, unsigned int) REQUIRES(state_lock);
+static int account_packet(const struct sockaddr *, int, unsigned int, unsigned int) REQUIRES(state_lock);
+static enum packet_outcome packet_apply_result(const struct packet_parse *) REQUIRES(state_lock);
+static void history_totals_current(struct history_totals *) REQUIRES(state_lock);
+static void history_begin(uint64_t, uint64_t) REQUIRES(state_lock);
+static struct live_source *cached_source(const struct sockaddr *) REQUIRES(state_lock);
+static void packet_begin(int) REQUIRES(state_lock);
+static void packet_finish(enum packet_outcome) REQUIRES(state_lock);
+static void accounting_discrepancies(uint64_t[8]) EXCLUDES(state_lock);
+static void phase4_discrepancies(uint64_t[5]) EXCLUDES(state_lock);
 
 static atomic_int workers_stop;
 #define db_queue_lock db_writer_queue.lock
@@ -407,7 +430,7 @@ struct history_state {
 	uint64_t start_mono, start_real, errors;
 	int active, closing, shutdown;
 };
-static struct history_state session_history;
+static struct history_state session_history GUARDED_BY(state_lock);
 
 static void
 db_status_sync(void)
@@ -421,11 +444,11 @@ static void
 db_loss_snapshot(void *context, struct db_writer_sql_losses *losses)
 {
 	(void)context;
-	pthread_mutex_lock(&db_queue_lock);
+	ts_mutex_lock(&db_queue_lock);
 	losses->dropped = db_jobs_dropped;
 	losses->lost_packets = db_packets_lost;
 	losses->write_failures = db_write_failures;
-	pthread_mutex_unlock(&db_queue_lock);
+	ts_mutex_unlock(&db_queue_lock);
 }
 
 static int
@@ -466,7 +489,7 @@ db_writer_process_adapter(void *context, struct flush_job *job)
 	int result = db_writer_ensure_prepared() == -1 ? -1 :
 	    db_writer_sql_process(&db_writer_sql_state, job);
 	clock_gettime(CLOCK_MONOTONIC, &end);
-	pthread_mutex_lock(&db_queue_lock);
+	ts_mutex_lock(&db_queue_lock);
 	db_last_flush_ms = (uint64_t)((end.tv_sec - start.tv_sec) * 1000 +
 	    (end.tv_nsec - start.tv_nsec) / 1000000);
 	if (db_last_flush_ms > db_flush_highwater_ms) db_flush_highwater_ms = db_last_flush_ms;
@@ -477,7 +500,7 @@ db_writer_process_adapter(void *context, struct flush_job *job)
 	} else {
 		flush_successes++;
 	}
-	pthread_mutex_unlock(&db_queue_lock);
+	ts_mutex_unlock(&db_queue_lock);
 	if (result == -1)
 		diagnostic_emit(&diagnostic_events, "ntpgeo: asynchronous flush failed minute=%llu",
 		(unsigned long long)job->minute);
@@ -505,11 +528,11 @@ capture_uptime(void)
 static void
 workers_request_stop(void)
 {
-	pthread_mutex_lock(&db_queue_lock);
+	ts_mutex_lock(&db_queue_lock);
 	workers_stop = 1;
 	db_stop_requested = 1;
 	pthread_cond_broadcast(&db_queue_cond);
-	pthread_mutex_unlock(&db_queue_lock);
+	ts_mutex_unlock(&db_queue_lock);
 }
 
 
@@ -776,9 +799,9 @@ db_shutdown_with_result(unsigned int timeout_ms, struct db_writer_result *result
 		return 0;
 	}
 	uint64_t deadline=monotonic_ns()+(uint64_t)timeout_ms*1000000ULL;
-	pthread_mutex_lock(&db_queue_lock);
+	ts_mutex_lock(&db_queue_lock);
 	while (!db_worker_exited && monotonic_ns()<deadline) {
-		pthread_mutex_unlock(&db_queue_lock); sqlite3_sleep(5); pthread_mutex_lock(&db_queue_lock);
+		ts_mutex_unlock(&db_queue_lock); sqlite3_sleep(5); ts_mutex_lock(&db_queue_lock);
 	}
 	int cancelled = !db_worker_exited;
 	if (cancelled) {
@@ -789,14 +812,14 @@ db_shutdown_with_result(unsigned int timeout_ms, struct db_writer_result *result
 		pthread_cond_broadcast(&db_queue_cond);
 		deadline=monotonic_ns()+(uint64_t)DB_CANCEL_TIMEOUT_MS*1000000ULL;
 		while (!db_worker_exited && monotonic_ns()<deadline) {
-			pthread_mutex_unlock(&db_queue_lock); sqlite3_sleep(5); pthread_mutex_lock(&db_queue_lock);
+			ts_mutex_unlock(&db_queue_lock); sqlite3_sleep(5); ts_mutex_lock(&db_queue_lock);
 		}
 		if (!db_worker_exited) {
 			fprintf(stderr, "ntpgeo: SQLite did not exit after cancellation (possible kernel I/O stall); terminating without unsafe cleanup\n");
 			_exit(1);
 		}
 	}
-	pthread_mutex_unlock(&db_queue_lock);
+	ts_mutex_unlock(&db_queue_lock);
 	db_writer_join(&db_writer_queue); db_thread_started = 0;
 	db_jobs_dropped = db_writer_queue.result.discarded;
 	db_packets_lost = db_writer_queue.result.lost_packets;
@@ -899,7 +922,7 @@ enqueue_flush(int persist_sources)
 	}
 	job.payload_bytes = sizeof(job) + job.source_count * sizeof(*job.persist_rows) +
 	    job.group_count * sizeof(*job.groups);
-	pthread_mutex_lock(&db_queue_lock);
+	ts_mutex_lock(&db_queue_lock);
 	if (db_queue_count == DB_QUEUE_CAPACITY || db_stop_requested || db_cancel_requested ||
 	    job.payload_bytes > DB_PAYLOAD_BYTE_LIMIT -
 	    (db_queue_bytes > DB_PAYLOAD_BYTE_LIMIT - db_active_bytes ? DB_PAYLOAD_BYTE_LIMIT : db_queue_bytes + db_active_bytes)) {
@@ -908,7 +931,7 @@ enqueue_flush(int persist_sources)
 		    (db_queue_bytes > DB_PAYLOAD_BYTE_LIMIT - db_active_bytes ? DB_PAYLOAD_BYTE_LIMIT : db_queue_bytes + db_active_bytes))
 			db_payload_rejections++;
 		session_history.errors |= 16;
-		pthread_mutex_unlock(&db_queue_lock);
+		ts_mutex_unlock(&db_queue_lock);
 		db_writer_job_destroy(&job);
 		fprintf(stderr,"ntpgeo: enqueue rejected minute=%llu packets=%llu; counters retained\n",(unsigned long long)mem_minute,(unsigned long long)packets);
 		return -1;
@@ -918,7 +941,7 @@ enqueue_flush(int persist_sources)
 		if (submit_result == DB_SUBMIT_BYTE_FULL || submit_result == DB_SUBMIT_OVERSIZE)
 			db_payload_rejections++;
 		else db_queue_rejections++;
-		pthread_mutex_unlock(&db_queue_lock);
+		ts_mutex_unlock(&db_queue_lock);
 		db_writer_job_destroy(&job);
 		return -1;
 	}
@@ -927,7 +950,7 @@ enqueue_flush(int persist_sources)
 	if (db_queue_count > db_backlog_highwater)
 		db_backlog_highwater = db_queue_count;
 	pthread_cond_signal(&db_queue_cond);
-	pthread_mutex_unlock(&db_queue_lock);
+	ts_mutex_unlock(&db_queue_lock);
 	memset(mem, 0, sizeof(mem)); memset(mem_country_index, 0, sizeof(mem_country_index));
 	if(session_history.active) {
 		session_history.baseline = totals;
@@ -942,9 +965,9 @@ history_discard_current(void)
 	assert_state_locked();
 	uint64_t packets = 0;
 	for(int i=0;i<NCOUNTRY;i++) packets += mem[i].total;
-	pthread_mutex_lock(&db_queue_lock);
+	ts_mutex_lock(&db_queue_lock);
 	db_jobs_dropped++; db_packets_lost += packets;
-	pthread_mutex_unlock(&db_queue_lock);
+	ts_mutex_unlock(&db_queue_lock);
 	session_history.errors |= 16;
 	fprintf(stderr,"ntpgeo: LOST minute=%llu unsaved accounted packets=%llu; no complete marker\n",(unsigned long long)mem_minute,(unsigned long long)packets);
 	memset(mem,0,sizeof(mem)); memset(mem_country_index,0,sizeof(mem_country_index));
@@ -1478,6 +1501,7 @@ static void
 attribute_udp123(const struct sockaddr *sa, enum packet_outcome outcome,
     int known_country, const char *country, unsigned int version, unsigned int mode)
 {
+	assert_state_locked();
 	int index = (int)outcome - (int)PACKET_DATA;
 	if (index < 0 || index >= VALIDATION_OUTCOMES) return;
 	int slot = known_country ? country_slot_live(country) : -1;
@@ -2203,22 +2227,27 @@ capture_stats(const char *reason)
 	struct pcap_stat ps;
 	uint32_t interval_drop = 0;
 
+	struct packet_counters counts;
+
 	if (!capture_io_is_open(&capture_io))
 		return;
 	fprintf(stderr, "\nntpgeo: %s report\n", reason);
+	owned_lock_acquire(&state_lock);
+	counts = packet_counts;
+	owned_lock_release(&state_lock);
 	struct shutdown_report_row admission[] = {
-		shutdown_count("Seen", packet_counts.seen, "Packets received by the parser"),
-		shutdown_count("UDP123", packet_counts.recognized, "Packets addressed to NTP port 123"),
-		shutdown_count("Ignored", packet_counts.ignored, "Valid packets not used for NTP accounting"),
-		shutdown_count("Rejected", packet_counts.rejected, "Packets rejected during parsing"),
-		shutdown_count("Truncated", packet_counts.truncated, "Packets cut short by capture or protocol limits")
+		shutdown_count("Seen", counts.seen, "Packets received by the parser"),
+		shutdown_count("UDP123", counts.recognized, "Packets addressed to NTP port 123"),
+		shutdown_count("Ignored", counts.ignored, "Valid packets not used for NTP accounting"),
+		shutdown_count("Rejected", counts.rejected, "Packets rejected during parsing"),
+		shutdown_count("Truncated", counts.truncated, "Packets cut short by capture or protocol limits")
 	};
 	capture_report_section("Capture admission", admission, sizeof(admission) / sizeof(admission[0]));
 	struct shutdown_report_row accounting[] = {
-		shutdown_count("Data", packet_counts.data, "NTP data packets"),
-		shutdown_count("Control", packet_counts.control, "NTP control packets"),
-		shutdown_count("Private", packet_counts.private_msgs, "NTP private packets"),
-		shutdown_count("Invalid", packet_counts.invalid, "Structurally invalid packets"),
+		shutdown_count("Data", counts.data, "NTP data packets"),
+		shutdown_count("Control", counts.control, "NTP control packets"),
+		shutdown_count("Private", counts.private_msgs, "NTP private packets"),
+		shutdown_count("Invalid", counts.invalid, "Structurally invalid packets"),
 		shutdown_count("Accounted", packets_accounted, "Packets included in totals"),
 		shutdown_count("Failures", packets_accounting_failed, "Packets that could not be accounted")
 	};
@@ -2252,7 +2281,7 @@ capture_stats(const char *reason)
 	};
 	capture_report_section("Kernel packet capture", kernel, sizeof(kernel) / sizeof(kernel[0]));
 	struct shutdown_report_row totals[] = {
-		shutdown_count("UDP123", packet_counts.recognized, "Parsed NTP packets"),
+		shutdown_count("UDP123", counts.recognized, "Parsed NTP packets"),
 		shutdown_count("Accounted", packets_accounted, "Packets included in data totals"),
 		shutdown_count("Current minute", mem_minute, "Current UTC minute index")
 	};
@@ -2441,9 +2470,9 @@ capture_close(void)
 	ui_context.sort_cache = NULL;
 	ui_context.sort_cache_capacity = 0;
 	ui_context.sort_cache_count = 0;
-	pthread_mutex_lock(&analysis_lock);
+	ts_mutex_lock(&analysis_lock);
 	analysis_updating = 0;
-	pthread_mutex_unlock(&analysis_lock);
+	ts_mutex_unlock(&analysis_lock);
 	(void)analysis_snapshot_publish(&analysis_publication, NULL);
 	asn_table_clear(&asn_table);
 }
@@ -2515,20 +2544,20 @@ static struct shutdown_result
 finish_capture_state(int capture_failed, unsigned int timeout_ms)
 {
 	struct shutdown_result result = {.capture_failed = capture_failed};
+	owned_lock_acquire(&state_lock);
 	session_history.shutdown = 1;
 	if (capture_failed) session_history.errors |= 64;
-	owned_lock_acquire(&state_lock);
 	int final_flush = flush_counters(1);
 	owned_lock_release(&state_lock);
 	if (final_flush == -1) {
 		uint64_t deadline = monotonic_ns() + (uint64_t)timeout_ms * 1000000ULL;
-		pthread_mutex_lock(&db_queue_lock);
+		ts_mutex_lock(&db_queue_lock);
 		while (db_queue_count == DB_QUEUE_CAPACITY && !db_worker_exited && monotonic_ns() < deadline) {
-			pthread_mutex_unlock(&db_queue_lock);
+			ts_mutex_unlock(&db_queue_lock);
 			sqlite3_sleep(5);
-			pthread_mutex_lock(&db_queue_lock);
+			ts_mutex_lock(&db_queue_lock);
 		}
-		pthread_mutex_unlock(&db_queue_lock);
+		ts_mutex_unlock(&db_queue_lock);
 		owned_lock_acquire(&state_lock);
 		final_flush = flush_counters(1);
 		if (final_flush == -1) {
@@ -2687,7 +2716,11 @@ run_capture(int live)
 				    batch_start - capture_last_dispatch_ns > capture_max_gap_ns)
 					capture_max_gap_ns = batch_start - capture_last_dispatch_ns;
 				capture_last_dispatch_ns = batch_start;
-				if(capture_max_gap_ns>1000000000ULL) session_history.errors |= 64;
+				if (capture_max_gap_ns > 1000000000ULL) {
+					owned_lock_acquire(&state_lock);
+					session_history.errors |= 64;
+					owned_lock_release(&state_lock);
+				}
 				rc = capture_channel_dispatch(&capture_channel, packet_record, NULL);
 				capture_sync_stats();
 				if (rc == CAPTURE_CHANNEL_END) {
@@ -2734,15 +2767,19 @@ run_capture(int live)
 			live_redraw_requested = 0;
 		}
 
-			if (!session_history.active && mem_minute != 0 && mem_minute != now_minute()) {
+			if (mem_minute != 0 && mem_minute != now_minute()) {
 				uint64_t old_minute;
-				int flushed;
+				int flushed = 1;
 				owned_lock_acquire(&state_lock);
 				old_minute = mem_minute;
-				flushed = flush_counters(1);
-				if (flushed == 0) mem_minute = now_minute();
+				if (!session_history.active) {
+					flushed = flush_counters(1);
+					if (flushed == 0) mem_minute = now_minute();
+				}
 				owned_lock_release(&state_lock);
-				if (flushed == -1)
+				if (flushed == 1) {
+					/* history owns the rollover */
+				} else if (flushed == -1)
 				{
 					fatal = 1;
 					break;
@@ -2896,7 +2933,7 @@ analysis_status_adapter(void *context, const struct analysis_status *status)
 {
 	unsigned int errors = 0;
 	(void)context;
-	pthread_mutex_lock(&analysis_lock);
+	ts_mutex_lock(&analysis_lock);
 	analysis_updating = status->updating;
 	if (status->phase == ANALYSIS_PUBLISHED) {
 		analysis_last_completed = status->completed_at;
@@ -2906,7 +2943,7 @@ analysis_status_adapter(void *context, const struct analysis_status *status)
 		errors = status->errors & ~analysis_reported_errors;
 		analysis_reported_errors |= errors;
 	}
-	pthread_mutex_unlock(&analysis_lock);
+	ts_mutex_unlock(&analysis_lock);
 	if (errors & ANALYSIS_ERROR_SCRATCH)
 		diagnostic_emit(&diagnostic_events, "ntpgeo: analysis scratch allocation failed; polling inference unavailable");
 	else if (errors & ANALYSIS_ERROR_RESULT)
@@ -3114,6 +3151,7 @@ static void
 accounting_discrepancies(uint64_t gaps[8])
 {
 	uint64_t countries = 0, modes = 0, strata = 0, versions = 0;
+	owned_lock_acquire(&state_lock);
 	for (int i = 0; i < NCOUNTRY; i++) countries += live_mem[i].total;
 	for (int i = 1; i < NTP_MODE_MAX; i++) modes += packet_counts.modes[i];
 	for (int i = 0; i <= 16; i++) strata += packet_counts.strata[i];
@@ -3127,11 +3165,13 @@ accounting_discrepancies(uint64_t gaps[8])
 	gaps[6] = counter_gap(packet_counts.data + packet_counts.control + packet_counts.private_msgs, modes) +
 	    counter_gap(packet_counts.data + packet_counts.control + packet_counts.private_msgs, versions);
 	gaps[7] = counter_gap(packet_counts.data, strata);
+	owned_lock_release(&state_lock);
 }
 
 static void
 phase4_discrepancies(uint64_t gaps[5])
 {
+	owned_lock_acquire(&state_lock);
 	uint64_t vm = 0, sm = 0, sv = 0, sources = live_phase4.population.mixed, tracked = 0;
 	for (int v = 0; v < NTP_VERSION_MAX; v++) {
 		for (int m = 0; m < NTP_MODE_MAX; m++) vm += live_phase4.cross.version_mode[v][m];
@@ -3152,6 +3192,7 @@ phase4_discrepancies(uint64_t gaps[5])
 			gaps[3 + kind] += counter_gap(outcomes[i], live_phase4.attributed[kind].outcomes[i] +
 			    live_phase4.unattributable[kind].outcomes[i]);
 	}
+	owned_lock_release(&state_lock);
 }
 
 static void
@@ -3167,19 +3208,20 @@ collect_ui_health(struct ui_health_view *result)
 	uint64_t retained_sources;
 	size_t source_limit;
 	uint64_t source_rejections, source_failures;
-	uint64_t valid = packet_counts.data + packet_counts.control + packet_counts.private_msgs;
+	uint64_t valid;
+	struct packet_counters counts;
 	owned_lock_stats(&state_lock, &lock_stats);
 	time_t now = time(NULL);
 	time_t analysis_age = analysis_last_completed && now >= analysis_last_completed ?
 	    now - analysis_last_completed : 0;
-	pthread_mutex_lock(&db_queue_lock);
+	ts_mutex_lock(&db_queue_lock);
 	backlog = db_queue_count;
 	flush_ms = db_last_flush_ms;
 	dropped = db_jobs_dropped;
 	queue_peak=db_backlog_highwater; duration_peak=db_flush_highwater_ms;
 	lost_packets=db_packets_lost; rejected=db_queue_rejections;
 	commits_ok = flush_successes; commits_failed = flush_failures;
-	pthread_mutex_unlock(&db_queue_lock);
+	ts_mutex_unlock(&db_queue_lock);
 	owned_lock_acquire(&state_lock);
 	growth_backlog = source_store_backlog(&live_source_store);
 	growth_units = live_source_store.last_units;
@@ -3194,7 +3236,9 @@ collect_ui_health(struct ui_health_view *result)
 	source_limit = source_capacity.record_limit;
 	source_rejections = source_capacity.limit_rejections;
 	source_failures = source_tracking_alloc_failures;
+	counts = packet_counts;
 	owned_lock_release(&state_lock);
+	valid = counts.data + counts.control + counts.private_msgs;
 	accounting_discrepancies(gaps);
 	int bpf_available = capture_io_is_open(&capture_io) && capture_io_stats(&capture_io, &ps) == 0;
 	int degraded = packets_accounting_failed != 0 || dropped != 0 ||
@@ -3212,12 +3256,12 @@ collect_ui_health(struct ui_health_view *result)
 		.wait_mode = capture_io_fd(&capture_io) == -1 ? "timer" : "poll+timer",
 		.bpf_available = bpf_available, .analysis_available = analysis_last_completed != 0,
 		.dlt = capture_io_datalink(&capture_io), .wait_ms = capture_io_wait_timeout_ms(&capture_io), .uptime = uptime,
-		.retained_sources = retained_sources, .seen = packet_counts.seen, .recognized = packet_counts.recognized,
-		.valid = valid, .data = packet_counts.data, .control = packet_counts.control, .private_packets = packet_counts.private_msgs,
-		.invalid = packet_counts.invalid, .truncated = packet_counts.truncated, .requests = packet_counts.requests,
+		.retained_sources = retained_sources, .seen = counts.seen, .recognized = counts.recognized,
+		.valid = valid, .data = counts.data, .control = counts.control, .private_packets = counts.private_msgs,
+		.invalid = counts.invalid, .truncated = counts.truncated, .requests = counts.requests,
 		.accounted = packets_accounted, .accounting_failed = packets_accounting_failed,
-		.rejected_parse = packet_counts.rejected, .capture_truncated = packet_counts.capture_truncated,
-		.ignored = packet_counts.ignored, .ipv6_data = packets_ipv6,
+		.rejected_parse = counts.rejected, .capture_truncated = counts.capture_truncated,
+		.ignored = counts.ignored, .ipv6_data = packets_ipv6,
 		.backlog = backlog, .flush_ms = flush_ms, .dropped = dropped, .queue_peak = queue_peak,
 		.duration_peak = duration_peak, .lost_packets = lost_packets, .rejected = rejected,
 		.commits_ok = commits_ok, .commits_failed = commits_failed,
@@ -3237,9 +3281,9 @@ collect_ui_health(struct ui_health_view *result)
 		.buffer_req = bpf_buffer_size, .buffer_eff = capture_io_effective_buffer(&capture_io),
 		.lag_ms = capture_lag_ms, .lag_peak_ms = capture_max_lag_ms,
 		.analysis_ms = analysis_last_ms, .analysis_peak_ms = analysis_highwater_ms, .analysis_age = analysis_age,
-		.protocol_reasons = {packet_counts.ntp_version, packet_counts.ntp_mode, packet_counts.ntp_stratum, packet_counts.ntp_short, packet_counts.ntp_format, packet_counts.capture_short},
-		.parser_reasons = {packet_counts.dlt + packet_counts.link, packet_counts.ipv4_header, packet_counts.ipv4_length, packet_counts.ipv4_protocol,
-		    packet_counts.ipv4_udp, packet_counts.ipv6_header, packet_counts.ipv6_extension, packet_counts.ipv6_fragment, packet_counts.ipv6_udp}
+		.protocol_reasons = {counts.ntp_version, counts.ntp_mode, counts.ntp_stratum, counts.ntp_short, counts.ntp_format, counts.capture_short},
+		.parser_reasons = {counts.dlt + counts.link, counts.ipv4_header, counts.ipv4_length, counts.ipv4_protocol,
+		    counts.ipv4_udp, counts.ipv6_header, counts.ipv6_extension, counts.ipv6_fragment, counts.ipv6_udp}
 	};
 	memcpy(view.gaps, gaps, sizeof(gaps));
 	if ((double)analysis_age > analysis_age_highwater) analysis_age_highwater = (double)analysis_age;
@@ -3364,7 +3408,7 @@ print_live_countries(void)
 	    live_asn_malformed, live_asn_unrouted, live_source_rejections};
 	view.traffic = (struct ui_traffic_view){.rows = rows, .nrows = nrows,
 	    .sources = sources, .nsources = nsources, .total = total,
-	    .requests = snapshot != NULL ? snapshot->mode3_requests : packet_counts.requests,
+	    .requests = snapshot != NULL ? snapshot->mode3_requests : live_mode3_requests,
 	    .elapsed = elapsed, .data_sample = capture_schedule.instant_qps, .wide = wide};
 	memcpy(view.traffic.diagnostics, diagnostics, sizeof(diagnostics));
 	view.environment = (struct ui_environment){.width = width, .height = height,

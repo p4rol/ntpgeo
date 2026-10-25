@@ -25,7 +25,8 @@ struct backend {
 	struct database database;
 	struct db_writer_sql sql;
 	struct db_writer_context writer;
-	pthread_mutex_t input_lock, gate_lock, publication_lock;
+	pthread_mutex_t input_lock, gate_lock;
+	struct ts_mutex publication_lock;
 	pthread_cond_t gate;
 	int go;
 	unsigned int ready;
@@ -251,7 +252,7 @@ main(void)
 	atomic_init(&backend.writer_done, 0);
 	assert(pthread_mutex_init(&backend.input_lock, NULL) == 0);
 	assert(pthread_mutex_init(&backend.gate_lock, NULL) == 0);
-	assert(pthread_mutex_init(&backend.publication_lock, NULL) == 0);
+	assert(ts_mutex_init(&backend.publication_lock) == 0);
 	assert(pthread_cond_init(&backend.gate, NULL) == 0);
 	backend.publication.lock = &backend.publication_lock;
 	backend.publication.published = &backend.snapshot;
@@ -273,10 +274,10 @@ main(void)
 	assert(db_writer_start(&backend.writer.queue, db_writer_worker, &backend.writer) == 0);
 	for (unsigned int i = 0; i < JOBS; i++) {
 		struct flush_job job = make_job(i);
-		pthread_mutex_lock(&backend.writer.queue.lock);
+		ts_mutex_lock(&backend.writer.queue.lock);
 		backend.submitted[i] = nanoseconds();
 		assert(db_writer_queue_enqueue(&backend.writer.queue, &job) == DB_SUBMIT_OK);
-		pthread_mutex_unlock(&backend.writer.queue.lock);
+		ts_mutex_unlock(&backend.writer.queue.lock);
 	}
 	atomic_store(&backend.writer.queue.stop_requested, 1);
 	pthread_mutex_lock(&backend.gate_lock);
@@ -318,7 +319,7 @@ main(void)
 	ui_output_destroy(&output); db_writer_context_destroy(&backend.writer);
 	db_writer_sql_detach(&backend.sql); assert(database_close(&backend.database) == 0);
 	pthread_cond_destroy(&backend.gate); pthread_mutex_destroy(&backend.input_lock);
-	pthread_mutex_destroy(&backend.gate_lock); pthread_mutex_destroy(&backend.publication_lock);
+	pthread_mutex_destroy(&backend.gate_lock); ts_mutex_destroy(&backend.publication_lock);
 	assert(unlink(path) == 0);
 	(void)snprintf(sidecar, sizeof(sidecar), "%s-wal", path); (void)unlink(sidecar);
 	(void)snprintf(sidecar, sizeof(sidecar), "%s-shm", path); (void)unlink(sidecar);

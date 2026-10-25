@@ -6,12 +6,14 @@
 #include <stdatomic.h>
 #include <stdint.h>
 
+#include "thread_safety.h"
+
 /* A mutex that records its owning thread, so "caller holds the lock" is an
  * assertion checked at run time rather than a comment. Non-recursive.
  * It also measures itself: contended waits are timed exactly, and hold time
  * is sampled on one acquisition in sixteen to keep the clock off most of the
  * per-packet path. */
-struct owned_lock {
+struct CAPABILITY("mutex") owned_lock {
 	pthread_mutex_t mutex;
 	atomic_uintptr_t owner;          /* 0 when free; written only by the holder */
 	uint64_t acquired_ns;            /* holder only: sample start, or 0 */
@@ -55,6 +57,7 @@ owned_lock_raise(atomic_uint_fast64_t *peak, uint64_t value)
 		;
 }
 
+static inline void owned_lock_acquire(struct owned_lock *l) ACQUIRE(*l) NO_THREAD_SAFETY_ANALYSIS;
 static inline void
 owned_lock_acquire(struct owned_lock *l)
 {
@@ -72,6 +75,7 @@ owned_lock_acquire(struct owned_lock *l)
 	l->acquired_ns = (++l->sample & 15) == 0 ? owned_lock_clock_ns() : 0;
 }
 
+static inline void owned_lock_release(struct owned_lock *l) RELEASE(*l) NO_THREAD_SAFETY_ANALYSIS;
 static inline void
 owned_lock_release(struct owned_lock *l)
 {
@@ -80,6 +84,16 @@ owned_lock_release(struct owned_lock *l)
 		owned_lock_raise(&l->hold_max_ns, owned_lock_clock_ns() - l->acquired_ns);
 	atomic_store_explicit(&l->owner, 0, memory_order_relaxed);
 	(void)pthread_mutex_unlock(&l->mutex);
+}
+
+/* For code that runs before any other thread exists: tells the compile-time
+ * analysis the lock is held, and checks that it is at run time. */
+static inline void owned_lock_assert_held(struct owned_lock *l) ASSERT_CAPABILITY(*l) NO_THREAD_SAFETY_ANALYSIS;
+static inline void
+owned_lock_assert_held(struct owned_lock *l)
+{
+	assert(owned_lock_held(l));
+	(void)l;
 }
 
 static inline void

@@ -5,6 +5,11 @@ CFLAGS+=	-Wall -Wextra -O2
 CFLAGS+=	-Wshadow -Wconversion -Wpointer-arith -Wstrict-prototypes
 CFLAGS+=	-I/usr/local/include
 CFLAGS+=	-pthread
+# Compile-time lock checking (clang): a missing lock is a build error.
+CFLAGS+=	-Wthread-safety -Werror=thread-safety
+# Tests that #include ntpgeo.c poke its state single-threaded; ntpgeo.o itself
+# is checked, and these tests are being retired (see tests/test_ownership.sh).
+WHITEBOX_CFLAGS=	-Wno-thread-safety-analysis
 
 LDADD+=		-L/usr/local/lib -lpcap -lmaxminddb -lsqlite3 -lcurl -lz -pthread
 
@@ -18,10 +23,10 @@ UI_HEADERS= ui_view_input.h ui_context.h ui_frame.h ui_help.h ui_render.h ui_row
 STANDALONE_HEADERS= capture_schedule.h observability_stats.h polling_stats.h association_model.h historical_stats.h source_capacity.h analysis_types.h analysis_snapshot.h snapshot_store.h analysis_service.h analysis_worker.h db_writer_sql.h ui_view_input.h shutdown_result.h shutdown_report.h history_query.h ui_format.h ui_presentation.h ui_catalog.h
 
 SRCS+= database.c analysis.c packet_parse.c capture_channel.c capture_child.c asn_table.c asn_fetch.c packet_counters.c owned_lock.c
-APPLICATION_HEADERS+= database.h source_persist_types.h analysis.h packet_parse.h capture_channel.h capture_child.h asn_table.h asn_fetch.h owned_lock.h packet_counters.h
+APPLICATION_HEADERS+= database.h source_persist_types.h analysis.h packet_parse.h capture_channel.h capture_child.h asn_table.h asn_fetch.h owned_lock.h thread_safety.h packet_counters.h
 APPLICATION_HEADERS+= tests/ui_application_fixture.h
 APPLICATION_OBJECTS+= database.o analysis.o packet_parse.o capture_channel.o capture_child.o asn_table.o asn_fetch.o packet_counters.o owned_lock.o
-STANDALONE_HEADERS+= database.h source_persist_types.h analysis.h packet_parse.h capture_channel.h capture_child.h asn_table.h asn_fetch.h owned_lock.h packet_counters.h
+STANDALONE_HEADERS+= database.h source_persist_types.h analysis.h packet_parse.h capture_channel.h capture_child.h asn_table.h asn_fetch.h owned_lock.h thread_safety.h packet_counters.h
 
 ntpgeo.o ${APPLICATION_TESTS}: ${APPLICATION_HEADERS}
 ${APPLICATION_TESTS}: ntpgeo.c ${APPLICATION_OBJECTS}
@@ -98,7 +103,7 @@ test: test-db-writer-sql
 .PHONY: test-db-writer-sql
 
 tests/test_characterization: tests/test_characterization.c
-	${CC} ${CFLAGS} ${CPPFLAGS} -o ${.TARGET} tests/test_characterization.c ${APPLICATION_OBJECTS} ${LDADD}
+	${CC} ${CFLAGS} ${WHITEBOX_CFLAGS} ${CPPFLAGS} -o ${.TARGET} tests/test_characterization.c ${APPLICATION_OBJECTS} ${LDADD}
 
 record-characterization: ${PROG} tests/test_characterization tests/test_characterization.sh
 	@CC="${CC}" CFLAGS="${CFLAGS}" CPPFLAGS="${CPPFLAGS}" LDADD="${LDADD}" sh tests/test_characterization.sh --record "${NTPGEO_CHARACTERIZATION_GOLDEN}" ./${PROG} ./tests/test_characterization
@@ -142,7 +147,7 @@ test-health: tests/test_health_layout
 	@./tests/test_health_layout
 
 tests/test_parser: tests/test_parser.c
-	${CC} ${CFLAGS} ${CPPFLAGS} -o ${.TARGET} tests/test_parser.c ${APPLICATION_OBJECTS} ${LDADD}
+	${CC} ${CFLAGS} ${WHITEBOX_CFLAGS} ${CPPFLAGS} -o ${.TARGET} tests/test_parser.c ${APPLICATION_OBJECTS} ${LDADD}
 
 test-parser: tests/test_parser
 	@./tests/test_parser
@@ -151,20 +156,20 @@ tests/test_observability: tests/test_observability.c observability_stats.h
 	${CC} ${CFLAGS} ${CPPFLAGS} -o ${.TARGET} tests/test_observability.c
 
 tests/test_stats: tests/test_stats.c
-	${CC} ${CFLAGS} ${CPPFLAGS} -o ${.TARGET} tests/test_stats.c ${APPLICATION_OBJECTS} ${LDADD}
+	${CC} ${CFLAGS} ${WHITEBOX_CFLAGS} ${CPPFLAGS} -o ${.TARGET} tests/test_stats.c ${APPLICATION_OBJECTS} ${LDADD}
 
 test-stats: tests/test_observability tests/test_stats
 	@./tests/test_observability
 	@./tests/test_stats
 
 tests/test_polling: tests/test_polling.c
-	${CC} ${CFLAGS} ${CPPFLAGS} -o ${.TARGET} tests/test_polling.c ${APPLICATION_OBJECTS} ${LDADD}
+	${CC} ${CFLAGS} ${WHITEBOX_CFLAGS} ${CPPFLAGS} -o ${.TARGET} tests/test_polling.c ${APPLICATION_OBJECTS} ${LDADD}
 
 test-polling: tests/test_polling
 	@./tests/test_polling
 
 tests/test_versions: tests/test_versions.c
-	${CC} ${CFLAGS} ${CPPFLAGS} -o ${.TARGET} tests/test_versions.c ${APPLICATION_OBJECTS} ${LDADD}
+	${CC} ${CFLAGS} ${WHITEBOX_CFLAGS} ${CPPFLAGS} -o ${.TARGET} tests/test_versions.c ${APPLICATION_OBJECTS} ${LDADD}
 
 test-versions: tests/test_versions
 	@./tests/test_versions
@@ -177,13 +182,13 @@ test-model: tests/test_model tests/test_polling
 	@./tests/test_polling --model
 
 tests/test_history: tests/test_history.c
-	${CC} ${CFLAGS} ${CPPFLAGS} -o ${.TARGET} tests/test_history.c ${APPLICATION_OBJECTS} ${LDADD}
+	${CC} ${CFLAGS} ${WHITEBOX_CFLAGS} ${CPPFLAGS} -o ${.TARGET} tests/test_history.c ${APPLICATION_OBJECTS} ${LDADD}
 
 test-history: tests/test_history
 	@./tests/test_history
 
 tests/test_shutdown: tests/test_shutdown.c
-	${CC} ${CFLAGS} -o ${.TARGET} tests/test_shutdown.c ${APPLICATION_OBJECTS} ${LDADD}
+	${CC} ${CFLAGS} ${WHITEBOX_CFLAGS} -o ${.TARGET} tests/test_shutdown.c ${APPLICATION_OBJECTS} ${LDADD}
 
 test-shutdown: tests/test_shutdown
 	@./tests/test_shutdown
@@ -294,7 +299,7 @@ tests/fuzz_packet: tests/fuzz_packet.c packet_parse.c packet_parse.h packet_coun
 	${CC} ${CFLAGS} ${CPPFLAGS} ${FUZZ_CFLAGS} -o ${.TARGET} tests/fuzz_packet.c packet_parse.c packet_counters.c
 
 tests/fuzz_parsers: tests/fuzz_parsers.c ntpgeo.c ${APPLICATION_HEADERS} ${APPLICATION_OBJECTS}
-	${CC} ${CFLAGS} ${CPPFLAGS} ${FUZZ_CFLAGS} -o ${.TARGET} tests/fuzz_parsers.c ${APPLICATION_OBJECTS} ${LDADD}
+	${CC} ${CFLAGS} ${WHITEBOX_CFLAGS} ${CPPFLAGS} ${FUZZ_CFLAGS} -o ${.TARGET} tests/fuzz_parsers.c ${APPLICATION_OBJECTS} ${LDADD}
 
 tests/fuzz_asn: tests/fuzz_asn.c asn_table.c asn_table.h
 	${CC} ${CFLAGS} ${CPPFLAGS} ${FUZZ_CFLAGS} -o ${.TARGET} tests/fuzz_asn.c asn_table.c
@@ -385,7 +390,7 @@ test: test-fuzz-drivers
 # Fast feedback: build, guards and unit-level tests in well under a minute.
 # The full suite takes about a minute with `make -j4 test` (it is parallel
 # safe) and under three sequentially; validation adds golden replay and stress.
-QUICK_TESTS= test-ownership test-headers test-ui-contracts test-ui-pages test-ui-layout test-ui-page-link test-capture-channel test-asn-fetch test-packet-parse test-history-query test-history-status test-history-stats test-history-rank test-history-legacy test-db-sql-context test-db-writer-sql test-analysis-runtime test-snapshot-store test-parser test-cli test-capture-e2e
+QUICK_TESTS= test-ownership test-thread-safety test-headers test-ui-contracts test-ui-pages test-ui-layout test-ui-page-link test-capture-channel test-asn-fetch test-packet-parse test-history-query test-history-status test-history-stats test-history-rank test-history-legacy test-db-sql-context test-db-writer-sql test-analysis-runtime test-snapshot-store test-parser test-cli test-capture-e2e
 test-quick: ${PROG} ${QUICK_TESTS}
 	@echo "quick tests passed"
 
@@ -400,6 +405,19 @@ test-ownership: ${PROG} tests/test_ownership.sh
 
 test: test-ownership
 .PHONY: test-ownership
+
+# The lock check must be live: an unlocked write fails to compile, the locked
+# variant compiles, so the failure comes from the analysis alone.
+test-thread-safety: tests/thread_safety_negative.c owned_lock.h thread_safety.h owned_lock.o
+	@${CC} ${CFLAGS} ${CPPFLAGS} -DTS_NEGATIVE_LOCKED -o tests/thread_safety_positive tests/thread_safety_negative.c owned_lock.o -pthread
+	@if ${CC} ${CFLAGS} ${CPPFLAGS} -o tests/thread_safety_negative tests/thread_safety_negative.c owned_lock.o -pthread 2>tests/thread_safety_negative.log; then \
+		echo "thread-safety analysis is not active: unlocked write compiled" >&2; exit 1; fi
+	@grep -q "requires holding mutex .lock." tests/thread_safety_negative.log
+	@echo "thread-safety analysis active: unlocked write rejected, locked write accepted"
+
+CLEANFILES+= tests/thread_safety_positive tests/thread_safety_negative tests/thread_safety_negative.log
+test: test-thread-safety
+.PHONY: test-thread-safety
 
 tests/test_db_sql_context: tests/test_db_sql_context.c db_sql_context.o
 	${CC} ${CFLAGS} ${CPPFLAGS} -o ${.TARGET} tests/test_db_sql_context.c db_sql_context.o ${LDADD}
@@ -426,10 +444,10 @@ tests/test_ui_pages: tests/test_ui_pages.c
 	${CC} ${CFLAGS} ${CPPFLAGS} -o ${.TARGET} tests/test_ui_pages.c ${UI_OBJECTS}
 
 tests/test_ui_io: tests/test_ui_io.c
-	${CC} ${CFLAGS} ${CPPFLAGS} -o ${.TARGET} tests/test_ui_io.c ${APPLICATION_OBJECTS} ${LDADD}
+	${CC} ${CFLAGS} ${WHITEBOX_CFLAGS} ${CPPFLAGS} -o ${.TARGET} tests/test_ui_io.c ${APPLICATION_OBJECTS} ${LDADD}
 
 tests/test_ui_acquisition: tests/test_ui_acquisition.c
-	${CC} ${CFLAGS} ${CPPFLAGS} -o ${.TARGET} tests/test_ui_acquisition.c ${APPLICATION_OBJECTS} ${LDADD}
+	${CC} ${CFLAGS} ${WHITEBOX_CFLAGS} ${CPPFLAGS} -o ${.TARGET} tests/test_ui_acquisition.c ${APPLICATION_OBJECTS} ${LDADD}
 
 test-ui-integration: tests/test_ui_io tests/test_ui_acquisition
 	@./tests/test_ui_io
@@ -486,19 +504,19 @@ test-source-capacity: tests/test_source_capacity
 	@./tests/test_source_capacity
 
 tests/test_source_history: tests/test_source_history.c
-	${CC} ${CFLAGS} ${CPPFLAGS} -o ${.TARGET} tests/test_source_history.c ${APPLICATION_OBJECTS} ${LDADD}
+	${CC} ${CFLAGS} ${WHITEBOX_CFLAGS} ${CPPFLAGS} -o ${.TARGET} tests/test_source_history.c ${APPLICATION_OBJECTS} ${LDADD}
 
 test-source-history: tests/test_source_history
 	@./tests/test_source_history
 
 tests/test_source_growth: tests/test_source_growth.c
-	${CC} ${CFLAGS} ${CPPFLAGS} -o ${.TARGET} tests/test_source_growth.c ${APPLICATION_OBJECTS} ${LDADD}
+	${CC} ${CFLAGS} ${WHITEBOX_CFLAGS} ${CPPFLAGS} -o ${.TARGET} tests/test_source_growth.c ${APPLICATION_OBJECTS} ${LDADD}
 
 test-source-growth: tests/test_source_growth
 	@./tests/test_source_growth
 
 tests/bench_replay: tests/bench_replay.c
-	${CC} ${CFLAGS} ${CPPFLAGS} -o ${.TARGET} tests/bench_replay.c ${APPLICATION_OBJECTS} ${LDADD}
+	${CC} ${CFLAGS} ${WHITEBOX_CFLAGS} ${CPPFLAGS} -o ${.TARGET} tests/bench_replay.c ${APPLICATION_OBJECTS} ${LDADD}
 
 test-replay: tests/bench_replay
 	@./tests/bench_replay --self-test
@@ -523,7 +541,7 @@ test-stress: test-stress-validation test-lifecycle tests/bench_replay tests/test
 	@sh tests/test_stress.sh
 
 tests/test_sandbox: tests/test_sandbox.c
-	${CC} ${CFLAGS} ${CPPFLAGS} -o ${.TARGET} tests/test_sandbox.c ${APPLICATION_OBJECTS} ${LDADD}
+	${CC} ${CFLAGS} ${WHITEBOX_CFLAGS} ${CPPFLAGS} -o ${.TARGET} tests/test_sandbox.c ${APPLICATION_OBJECTS} ${LDADD}
 
 test-sandbox: tests/test_sandbox
 	@./tests/test_sandbox
