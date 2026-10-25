@@ -25,13 +25,17 @@ guard 'legacy query helpers belong to history_query.c' \
 guard 'unused migration remnants must be deleted, not silenced' \
     '__attribute__\(\(unused\)\)' ntpgeo.c
 guard 'test-only helpers live in tests/coordinator_fixture.h' \
-    '^(db_write_job|purge_old|db_source_minute|db_source_history|db_exec|analysis_result_free)\(' ntpgeo.c
+    '^(db_write_job|db_open_readonly|purge_old|db_source_minute|db_source_history|db_exec|analysis_result_free)\(' ntpgeo.c
 guard 'packet decoding belongs to packet_parse.c' \
     '^(parse_ntp_header|parse_ipv4|parse_ipv6|parse_packet)\(' ntpgeo.c
 guard 'command-line parsing belongs to options.c' \
     '\b(getopt|optarg|optind)\b' ntpgeo.c
 guard 'the main-process sandbox belongs to sandbox.c' \
     '\b(pledge|unveil)\(' ntpgeo.c
+guard 'report commands belong to reports.c' \
+    '^(report_(top|countries|country|rate|status|population|source_population|stats|historical)|print_legacy_population|query_rows)\(' ntpgeo.c
+guard 'reports read the database only, never live state' \
+    'state_lock|live_[a-z_]+|packet_counts|session_history' reports.c
 
 # The compiled coordinator must not run SQL itself, however it is spelled.
 if [ -f ntpgeo.o ]; then

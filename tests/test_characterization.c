@@ -340,7 +340,7 @@ main(int argc, char **argv)
 			assert(scalar("SELECT SUM(complete) FROM capture_minute") == (partial ? 57 : 60));
 			assert(scalar("SELECT SUM(source_coverage) FROM capture_minute") == (partial ? 58 : 60));
 			struct historical_result result;
-			assert(historical_query(5, "", -1, 0, &result) == 0);
+			assert(report_historical(db, 5, "", -1, 0, &result) == 0);
 			assert(result.complete_minutes == (partial ? 2U : 5U));
 			assert(result.partial_minutes == (partial ? 2U : 0U));
 			assert(result.missing_minutes == (partial ? 1U : 0U));

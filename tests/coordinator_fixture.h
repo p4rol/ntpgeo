@@ -66,15 +66,24 @@ analysis_result_free(struct analysis_result *result)
 /* Sandboxed reports pledge the calling process, so run them in a child: the
  * pledge stays there, and a forbidden system call fails the test by killing
  * only the child. Output goes wherever stdout already points. */
+/* Read-only reopen of the coordinator database, as the report commands do. */
 static int __attribute__((unused))
-sandboxed_report(int hours, int limit, int (*report)(int, int))
+db_open_readonly(void)
 {
+	database_init(&database_state, options.db_path);
+	return database_open_readonly(&database_state);
+}
+
+static int __attribute__((unused))
+sandboxed_population(int hours)
+{
+	const struct report_context reports = report_context_from_options();
 	int status;
 	pid_t pid;
 	fflush(stdout);
 	if ((pid = fork()) == -1) return -1;
 	if (pid == 0) {
-		int rc = report(hours, limit);
+		int rc = report_population(&reports, hours);
 		fflush(stdout);
 		_exit(rc);
 	}

@@ -156,37 +156,37 @@ test_windows_filters_and_restart(void)
 	const uint64_t first=30000;
 	for(uint64_t m=first;m<first+5;m++) { struct flush_job job=job_at("run-a",m,1); assert(db_write_job(&job)==0); release_job(&job); }
 	struct historical_result result;
-	assert(historical_query(5,"",-1,0,&result)==0);
+	assert(report_historical(db, 5,"",-1,0,&result)==0);
 	assert(result.start_minute==first && result.end_minute==first+5 && result.complete_minutes==5 && result.qps_available);
 	assert(result.protocol.requests==25 && result.protocol.outcomes[0]==25 && result.protocol.outcomes[3]==5);
 	assert(result.protocol.versions[4]==25 && result.protocol.modes[3]==25 && result.countries==2 && result.asns==2);
 	assert(result.request_qps==25.0/300.0);
-	assert(historical_query(5,"US",100,AF_INET,&result)==0 && result.protocol.requests==10 && result.protocol.outcomes[3]==5);
+	assert(report_historical(db, 5,"US",100,AF_INET,&result)==0 && result.protocol.requests==10 && result.protocol.outcomes[3]==5);
 	assert(result.protocol.versions[4]==10 && result.protocol.modes[3]==10 && result.countries==1 && result.asns==1);
-	assert(historical_query(5,"GB",200,AF_INET6,&result)==0 && result.protocol.requests==15 && result.protocol.outcomes[3]==0);
-	assert(historical_query(5,"US",200,AF_INET,&result)==0 && result.protocol.requests==0 && result.countries==0 && result.qps_available);
+	assert(report_historical(db, 5,"GB",200,AF_INET6,&result)==0 && result.protocol.requests==15 && result.protocol.outcomes[3]==0);
+	assert(report_historical(db, 5,"US",200,AF_INET,&result)==0 && result.protocol.requests==0 && result.countries==0 && result.qps_available);
 	assert(scalar("SELECT SUM(count) FROM capture_interval")==15);
 	static const char *const windows[]={"5m","1h","6h","24h","72h","7d"};
 	for(size_t i=0;i<6;i++) {
 		unsigned int minutes=history_window_minutes(windows[i]); assert(minutes>0);
-		assert(historical_query(minutes,"",-1,0,&result)==0);
+		assert(report_historical(db, minutes,"",-1,0,&result)==0);
 		assert(result.end_minute==first+5 && result.start_minute==first+5-minutes);
 		assert(result.missing_minutes==minutes-5 && result.qps_available==(minutes==5));
 	}
 	assert(history_window_minutes("15m")==0);
 	struct flush_job partial=job_at("run-a",first+5,0); partial.history.closed=0;
 	assert(db_write_job(&partial)==0); release_job(&partial);
-	assert(historical_query(5,"",-1,0,&result)==0 && result.partial_minutes==1 && result.protocol.requests==25 && !result.qps_available);
+	assert(report_historical(db, 5,"",-1,0,&result)==0 && result.partial_minutes==1 && result.protocol.requests==25 && !result.qps_available);
 	struct flush_job restarted=job_at("run-b",first+5,0); restarted.history.session_closed=1;
 	assert(db_write_job(&restarted)==0); release_job(&restarted);
 	assert(scalar("SELECT COUNT(*) FROM capture_minute WHERE minute=30005")==2);
 	assert(scalar("SELECT COUNT(*) FROM capture_session")==2);
-	assert(historical_query(5,"",-1,0,&result)==0 && result.partial_minutes==1 && result.protocol.requests==30 && !result.qps_available);
+	assert(report_historical(db, 5,"",-1,0,&result)==0 && result.partial_minutes==1 && result.protocol.requests==30 && !result.qps_available);
 	assert(db_exec("UPDATE capture_minute SET metric_format=99 WHERE minute=30004")==0);
-	assert(historical_query(5,"",-1,0,&result)==0 && result.incompatible_minutes==1 && !result.qps_available);
+	assert(report_historical(db, 5,"",-1,0,&result)==0 && result.incompatible_minutes==1 && !result.qps_available);
 	assert(result.protocol.requests==25); /* incompatible bucket's five requests excluded */
 	assert(db_exec("UPDATE capture_minute SET metric_format=1;UPDATE capture_session SET metric_format=99 WHERE session_id='run-a'")==0);
-	assert(historical_query(5,"",-1,0,&result)==0 && result.incompatible_minutes==5 && !result.qps_available);
+	assert(report_historical(db, 5,"",-1,0,&result)==0 && result.incompatible_minutes==5 && !result.qps_available);
 	assert(result.protocol.requests==5); /* only independently compatible run-b survives */
 }
 
@@ -212,7 +212,7 @@ test_transactions_retention_readonly(void)
 	assert(sqlite3_exec(db,"UPDATE traffic SET packets=0",NULL,NULL,NULL)==SQLITE_READONLY);
 	assert(db_exec("CREATE TEMP TABLE memory_only AS SELECT * FROM traffic")==0 && scalar("SELECT COUNT(*) FROM memory_only")==2);
 	assert(scalar("PRAGMA schema_version")==version && scalar("SELECT SUM(packets) FROM traffic")==count);
-	struct historical_result result; assert(historical_query(5,"US",100,AF_INET,&result)==0 && result.protocol.requests==2);
+	struct historical_result result; assert(report_historical(db, 5,"US",100,AF_INET,&result)==0 && result.protocol.requests==2);
 	sqlite3 *writer=NULL; assert(sqlite3_open(path,&writer)==SQLITE_OK);
 	assert(sqlite3_exec(writer,"UPDATE traffic SET packets=packets+2",NULL,NULL,NULL)==SQLITE_OK);
 	sqlite3_close(writer);
@@ -230,7 +230,7 @@ test_population_filters(void)
 	strlcpy(options.population_country,"US",CODELEN); options.population_asn=100; options.population_family=AF_INET;
 	FILE *output=tmpfile(); assert(output!=NULL); fflush(stdout);
 	int saved=dup(STDOUT_FILENO); assert(saved>=0 && dup2(fileno(output),STDOUT_FILENO)>=0);
-	assert(sandboxed_report(1,15,report_population)==0); fflush(stdout); assert(dup2(saved,STDOUT_FILENO)>=0); close(saved);
+	assert(sandboxed_population(1)==0); fflush(stdout); assert(dup2(saved,STDOUT_FILENO)>=0); close(saved);
 	rewind(output); char text[8192]; size_t length=fread(text,1,sizeof(text)-1,output); text[length]='\0'; fclose(output);
 	assert(strstr(text,"packets 4, sources 1")!=NULL);
 	assert(strstr(text,"top10=4 (100.00%)")!=NULL);

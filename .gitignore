@@ -32,3 +32,4 @@ ntpgeo.c.before-*
 /tests/thread_safety_positive
 /tests/thread_safety_negative
 /tests/thread_safety_negative.log
+/tests/test_reports
