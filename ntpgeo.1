@@ -1,52 +1,34 @@
-.Dd October 8, 2026
+.Dd October 25, 2026
 .Dt NTPGEO 1
 .Os
 .Sh NAME
 .Nm ntpgeo
-.Nd account structurally admitted NTP data by source country
+.Nd show where NTP clients come from, live and over time
 .Sh SYNOPSIS
 .Nm
 .Cm capture
-.Op Fl i Ar interface | Fl F Ar file
+.Op Fl v
+.Op Fl i Ar interface Oo Fl b Ar size Oc | Fl F Ar file
 .Op Fl d Ar database
 .Op Fl g Ar geoip
-.Op Fl a Ar mode
-.Op Fl b Ar size
-.Op Fl v
+.Op Fl a Ar tsv | Cm off
+.Op Fl U
+.Op Fl u Ar url
 .Nm
 .Cm live
-.Op Fl i Ar interface | Fl F Ar file
+.Op Fl v
+.Op Fl i Ar interface Oo Fl b Ar size Oc | Fl F Ar file
+.Op Fl o Ar mode
 .Op Fl r Ar seconds
 .Op Fl d Ar database
 .Op Fl g Ar geoip
-.Op Fl a Ar mode
-.Op Fl b Ar size
-.Op Fl o Ar mode
-.Op Fl v
+.Op Fl a Ar tsv | Cm off
+.Op Fl U
+.Op Fl u Ar url
 .Nm
 .Cm top
 .Op Fl s Ar hours
 .Op Fl n Ar count
-.Op Fl d Ar database
-.Nm
-.Cm rate
-.Op Fl s Ar hours
-.Op Fl d Ar database
-.Nm
-.Cm population
-.Op Fl s Ar hours
-.Op Fl c Ar country
-.Op Fl A Ar asn
-.Op Fl f Ar 4|6
-.Op Fl R Ar session-id
-.Op Fl n Ar count
-.Op Fl d Ar database
-.Nm
-.Cm stats
-.Ar WINDOW
-.Op Fl c Ar country
-.Op Fl A Ar asn
-.Op Fl f Ar 4|6
 .Op Fl d Ar database
 .Nm
 .Cm countries
@@ -58,1078 +40,632 @@
 .Op Fl s Ar hours
 .Op Fl d Ar database
 .Nm
+.Cm rate
+.Op Fl s Ar hours
+.Op Fl d Ar database
+.Nm
+.Cm stats
+.Ar window
+.Op Fl c Ar country
+.Op Fl A Ar asn
+.Op Fl f Cm 4 | 6
+.Op Fl d Ar database
+.Nm
+.Cm population
+.Op Fl s Ar hours
+.Op Fl c Ar country
+.Op Fl A Ar asn
+.Op Fl f Cm 4 | 6
+.Op Fl R Ar session-id
+.Op Fl n Ar count
+.Op Fl d Ar database
+.Nm
 .Cm status
 .Op Fl d Ar database
 .Nm
 .Fl V
 .Sh DESCRIPTION
 .Nm
-captures traffic addressed to UDP port 123, admits structurally valid NTP data
-headers in modes 1-5, looks up their source addresses
-in a MaxMind GeoIP country database, and stores UTC minute, country, and
-address-family counters in SQLite.
+watches the time requests that clients send to an NTP server and shows
+which countries and networks they come from.
+It listens to UDP port 123 on one interface, looks up each sender's address
+in a country database and, optionally, a network
+.Pq ASN
+database, and counts the packets.
+It never answers, changes or blocks traffic.
 .Pp
-The database is retained for seven days.  Capture records a minute marker
-in addition to traffic rows and hands copied minute snapshots to a bounded
-SQLite writer worker. Reporting uses these markers to distinguish
-complete minute coverage from missing data; missing minutes are not treated
-as zero traffic and historical gaps are not backfilled.
+There are two ways to use it:
+.Bl -bullet
+.It
+.Cm live
+shows the traffic as it arrives, in a full-screen display with six pages.
+.It
+.Cm capture
+collects quietly, for example as a service started at boot.
+The report commands
+.Pq Cm top , countries , country , rate , stats , population
+then answer questions from the stored history.
+.El
 .Pp
-The default database is
-.Pa /var/db/ntpgeo/ntpgeo.db .
-The default GeoIP database is
-.Pa /var/db/GeoIP/GeoLite2-Country.mmdb .
-ASN lookups use the IPtoASN combined TSV database
-.Pa /var/db/GeoIP/ip2asn-combined.tsv by default and can be disabled with
-.Fl a Ar off .
-Automatic provisioning uses libcurl and zlib; it refreshes the default file
-after 24 hours and falls back to the previous valid file on update failure.
-The default capture interface is
+Both
+.Cm live
+and
+.Cm capture
+save one set of counts per minute in an SQLite database, which keeps the
+last seven days.
+.Pp
+.Nm
+needs a country database in MaxMind format, such as MaxMind GeoLite2 Country
+or DB-IP IP to Country Lite.
+The IPtoASN network database is downloaded automatically unless ASN lookups
+are turned off.
+Capturing from an interface needs root, because it reads the packet filter
+.Pq BPF ;
+.Nm
+gives up root once capture has started, as described in
+.Sx SECURITY CONSIDERATIONS .
+.Sh GETTING STARTED
+.Ss Install
+Install the libraries, then build and install:
+.Bd -literal -offset indent
+# pkg_add libmaxminddb sqlite3 curl
+$ make
+# make install
+.Ed
+.Pp
+This installs
+.Pa /usr/local/sbin/ntpgeo
+and this manual.
+.Ss Get a country database
+Create a free MaxMind account, install
+.Sy geoipupdate
+from packages, and run it; it writes
+.Pa /var/db/GeoIP/GeoLite2-Country.mmdb ,
+the default path.
+To use another file, such as DB-IP Lite, pass its path with
+.Fl g .
+Update the database regularly: country assignments change.
+.Ss Create the database directory
+Capture saves its data as the owner of the database directory, so give the
+directory to an unprivileged user:
+.Bd -literal -offset indent
+# useradd -L daemon -d /var/empty -s /sbin/nologin _ntpgeo
+# install -d -o _ntpgeo -g _ntpgeo -m 755 /var/db/ntpgeo
+.Ed
+.Pp
+If the directory belongs to root,
+.Nm
+keeps root privileges and warns.
+.Ss Watch the traffic
+.Bd -literal -offset indent
+# ntpgeo live -i em0
+.Ed
+.Pp
+Use the interface that receives your NTP traffic; the default is
 .Dq pppoe0 .
+Press
+.Ic \&?
+for help on any page and
+.Ic q
+to quit.
+To try
+.Nm
+without root, replay a recorded capture file:
+.Ql ntpgeo live -F trace.pcap .
+.Ss Collect at boot
+Install the service script and start it:
+.Bd -literal -offset indent
+# install -m 555 ntpgeo.rc /etc/rc.d/ntpgeo
+# rcctl set ntpgeo flags capture -i em0
+# rcctl enable ntpgeo
+# rcctl start ntpgeo
+.Ed
+.Pp
+Messages go to syslog
+.Pq Pa /var/log/daemon .
+Stop it with
+.Ql rcctl stop ntpgeo ;
+it saves the current minute before exiting.
+.Ss When the reports show data
+.Cm status
+shows new minutes within a minute or two.
+Rates, country windows and
+.Cm stats
+need complete windows: for example, the 1 hour reports need 60 consecutive
+minutes, so expect them after about an hour of collection.
 .Sh COMMANDS
 .Bl -tag -width Ds
 .It Cm capture
-Capture packets from the selected interface and periodically enqueue copied
-counters for the database writer.
-Normal shutdown drains queued jobs, including the final partial minute.
-Timeout cancellation and unsaved jobs are reported explicitly.
+Collect counts into the database until interrupted.
+Use it for unattended collection; it shows nothing on screen.
+It stops on SIGTERM or SIGINT, or at the end of a
+.Fl F
+file, and saves the current, partial minute before exiting.
 .It Cm live
-Capture packets and display a live country and source summary.  The display is
-refreshed every two seconds by default.  Stable source blocks and a dynamically
-growing chained pointer index track distinct IPv4/IPv6 source addresses in memory,
-including ASN, packet count, country, and first/last-seen times.
-An unavailable ASN is shown as
-.Dq unknown .
-The top source addresses table includes these columns.  The display also
-reports address-family totals, NTP version/mode/stratum summaries, malformed and
-unknown-country counters, and the exact unique-source count.
-Record-allocation failure prevents retaining new sources and is reported.
-Pointer-index growth failure can retain exact records in existing chains;
-separate growth diagnostics report the condition.
-Normal operation has no fixed source-count
-limit.  Minute source aggregates are stored in SQLite for the population report.
-The ASN page shows all tracked ASNs with source counts, packets, share,
-range country, and organization.
-It uses the latest immutable analysis snapshot.
-Press s for sources, P for packets, S for share, a for five-minute packets, or r for
-packets/source; ties are ordered by ASN.
-An ASN is marked multi when observed TSV range countries differ.
-This metadata is separate from GeoIP source country.
-The TSV
-is loaded before capture and lookups are binary searches over in-memory ranges.
-Capture and live startup print each preparation stage on stderr and then print
-.Dq startup complete; starting capture in 1 second
-before entering the capture loop.
-Live has six adaptive pages: 1 Country (country ranking), 2 Networks (ASN
-information), 3 Sources (the busiest source addresses), 4 Protocol (NTP
-version/mode/stratum tables), 5 Population (a session-live source-population
-dashboard with activity/churn and bucket detail; press b), and 6 Health
-(capture health with exclusive outcomes and reconciliation).
-Every page header shows the request count and latest one-second request rate,
-and, away from page 6, flags capture loss.
-On page 6 press r to toggle rate/activity detail;
-page 2 r retains packets/source
-sorting.
-Press 1--6 to select a page, Tab or Right Arrow for next, Shift-Tab
-or Left Arrow for previous, and q or Ctrl-C to quit.  Keyboard input is
-nonblocking and terminal settings are restored on exit; rows and fields are
-clipped to terminal dimensions and available height.
-.Pp
-The shared header shows a local clock, capture runtime, and selected page tabs.
-Press ? for page-specific help written for newcomers; Up/Down and Page Up/Page
-Down scroll it, and Esc closes it.  C toggles monochrome.
-.Pp
-On pages 1 and 2, press / and type a word to filter the tables to matching
-rows.  Matching ignores case and covers country codes and names, addresses,
-organization names, and ASN numbers.  Enter keeps the filter, / edits it, and
-Esc removes it.  Shares and totals still describe all accounted traffic.
-The footer includes context controls only when they fit.
-Foreground color is disabled for plain output, redirected stdout,
-TERM=dumb, or any present NO_COLOR value, including an empty value.
-Original stdin status flags are restored on exit.
-ASCII display aliases replace controls and non-ASCII bytes with ?;
-stored organization bytes are unchanged.
-.Pp
-Live formatting is centralized and locale-independent.
-Detailed integer values use thousands separators and remain exact.
-Existing percentages use one decimal at one percent and above, two below one
-percent, and less than 0.01 percent for a smaller positive value.
-Unknown denominators are N/A, not zero.
-Timings retain supplied precision with readable units; byte summaries use IEC
-units.
-Shortened fields have visible markers, with full addresses and original
-organization bytes available in detail views.
-Counts, sampling and model calculations are unchanged.
-.Pp
-Styles change foreground colors only, leaving the terminal background and
-palette in the user's control.
-Selected navigation and sort headings use cyan and bold;
-known healthy status is green, existing warning states amber, and existing
-capture failures red.
-No new loss threshold or health predicate is introduced.
-Monochrome retains literal statuses and the selected-sort marker.
-The standard ANSI subset also works on 256-color terminals.
-Plain and redirected output contain no color or cursor-control sequences.
-.Pp
-Presentation tests cover all six pages and their views at 80x24, 100x30,
-120x40, 160x45 and 200x60, plus narrower detail-recovery cases.
-The UI benchmark uses immutable fixture values and a mock write sink,
-including existing ASN copy/sorting, but no packet acquisition, workers,
-database or external lookups.
-Sampled redesigned primary redraw means ranged from approximately
-0.129ms to 2.490ms; presentation costs more than the prior renderer.
-Small samples do not establish live BPF loss or terminal/network tail latency.
-Capture and statistical calculations are unchanged.
-.Pp
-Page 1 ranks countries by accounted data, with NTPv1 to NTPv4 packet counts.
-Count columns use exact comma grouping; unknown denominators display N/A.
-Press d to toggle country detail and v to cycle the version and validation views.
-The [ and ] keys select detail records or scroll the v views.
-The { and } keys scroll detail text independently, including on narrow screens.
-Country names come from a static common-code catalog, with code fallback.
-.Pp
-Page 3 lists the busiest retained source addresses, with organization, ASN,
-country, data packets, share, mode-3 requests and time since last seen.
-Press d for one address in full; [ and ] select the address.
-Source detail preserves full addresses and reversibly escaped organization bytes.
-.Pp
-Page 2 retains descending s/P/S/a/r sorts; * marks the selected column.
-NTPv1 to NTPv4 columns count the data packets of each network by version.
-Press n to toggle the user-provided cosmetic ASN-name catalog, enabled by default.
-These names are not ASN database facts; off/unmapped rows use stored text.
-On the Country, Networks and Sources pages, press Up/Down to scroll one row (the first
-visible row is underlined), Page Up/Page Down to scroll a page, and d for
-full escaped original organization detail; [ or ] select a row,
-and { or } to scroll long detail or oversized version groups.
-Narrow version tables fold into complete per-value rows instead of clipping counts.
-CC/MIXED is range metadata, not physical geography.
-Known top-3/5/10 shares keep their existing accounted-data denominator.
-.Pp
-Page 4 separates protocol outcomes from accounted data in VERSION, MODE,
-and STRATUM tables. Press d for full protocol diagnostics; [ and ] scroll
-the overview/detail or page existing cross-tab columns.
-The { and } keys page matrix rows independently, with visible omission indicators.
-Matrices retain their original data-only membership and exact cell values.
-Version source masks overlap; ratios use tracked data, not all header packets.
-Stratum 0 is unspecified-client / possible server KoD context, not itself an error.
-Diagnostic reasons may overlap and are not added to invalid outcomes.
-.Pp
-Page 6 retains its original health predicate and highwater operation.
-Press d for full technical detail; [ and ] scroll all diagnostic rows.
-Press r for traffic rates and source activity windows.
-Raw BPF platform counters do not measure an NTP loss fraction (displayed N/A).
-The BPF delta is since the capture-stat baseline, not the previous UI frame.
-Dispatch/DB integer milliseconds are coarse, including quantized zero values.
-Analysis completion age uses wall clock, unlike monotonic session uptime.
-Allocated source blocks/index/retired byte sizes are not measured RSS.
-.Pp
-Page 5 distinguishes measured source IPs from inferred polling and EXPERIMENTAL
-association scenarios. Existing b/p/m views are unchanged; d adds methods/raw
-values, and [ or ] scrolls. Young windows display N/A without discarding raw data.
-Polling keeps its original bounded ranges; no representative cohort mean is invented.
-Confidence is not quantified. Model brackets remain two-significant-figure
-scenarios, not confidence intervals or physical-device estimates.
-Population values count retained source addresses, not physical clients.
-NAT, spoofing, outages, and incomplete observation windows are caveats.
-The analysis worker publishes
-immutable ranking and population snapshots; Capture health reports packet
-batch duration, analysis age/duration, database backlog, and last flush time.
+Collect exactly as
+.Cm capture
+does, and show the traffic in a full-screen display.
+See
+.Sx LIVE DISPLAY .
 .It Cm top
-Display the countries with the most accounted packets in the selected reporting
-interval.  The default interval is 24 hours and the default limit is 15
-countries.
+Which countries sent the most packets?
+Shows the busiest countries over the last
+.Fl s
+hours
+.Pq default 24 ,
+at most
+.Fl n
+of them
+.Pq default 15 .
+.It Cm countries
+How has each country's traffic changed?
+Shows totals for the 1, 6, 12, 24, 48 and 72 hour windows; a window is
+shown only once it is complete.
+.It Cm country Ar code
+The same windows for one country, given as a two-letter code such as
+.Ql US .
 .It Cm rate
-Display packet totals, coverage, average and peak rates, and rolling rates
-for the selected interval.  Rates that lack complete minute coverage are
-reported as unavailable.
+How busy is the server?
+Shows the packet total, the average and peak rates, and how many minutes of
+the period were recorded.
+A rate that needs missing minutes is shown as unavailable.
+.It Cm stats Ar window
+What kinds of NTP traffic arrived?
+Shows NTP versions, modes, stratum and the request rate for the last
+.Ar window :
+.Cm 5m , 1h , 6h , 24h , 72h
+or
+.Cm 7d .
+Narrow it with
+.Fl c ,
+.Fl A
+and
+.Fl f .
+It states how much of the window was actually observed.
 .It Cm population
-Report session-keyed source history, address uniques, run-specific associations,
-mode-3 request/source and observed-lifetime buckets,
-selected-data concentration,
-and packet-weighted versus source-weighted polling medians.
-Experimental same-window association scenarios require complete compatible
-single-run evidence; partial, ambiguous or incompatible evidence produces N/A.
-Legacy fallback preserves old counts and explicitly lacks new client evidence.
-Use
+How many different addresses send requests, how often, and for how long?
+Shows address counts, how much they send, how long they stay, how often
+they poll, and experimental scenarios built from those figures.
+Narrow it with
 .Fl c ,
 .Fl A ,
-and
-.Fl f
-to filter country, ASN, and address family.
-Use
+.Fl f ,
+or
 .Fl R
-to select one capture run without bridging restarts.
-Live Phase 3 panels provide session polling evidence, not device counts.
-.It Cm stats Ar WINDOW
-Report new session-keyed protocol summaries for 5m, 1h, 6h, 24h, 72h, or 7d.
-Country, ASN and family filters use c, A and f as in population.
-All sections share a read transaction and half-open newest-summary UTC-minute
-window; actual observation duration, missing/partial/overlapping minutes and
-incompatible formats are disclosed.
-Request QPS is N/A without complete compatible window coverage.
-Source cardinalities require complete compatible source coverage.
-Use population for source-weighted historical cohorts and guarded scenarios.
-Survival and ASN polling/churn remain N/A.
-.It Cm countries
-Display country totals for the standard reporting intervals of 1, 6, 12,
-24, 48, and 72 hours, when each interval has complete coverage.
-.It Cm country
-Display the totals for the two-letter ISO-3166 country code
-.Ar code
-for the standard reporting intervals.
+to look at one capture session.
+Addresses are not devices; see
+.Sx CAVEATS .
 .It Cm status
-Display the program version, database path, main SQLite database file size,
-row count, and the oldest and newest stored minutes when available.  The
-size is the file size reported by
-.Xr stat 2
-and does not include SQLite WAL or shared-memory sidecar files.
+Is collection working?
+Shows the version, the database path and size, the number of stored
+minutes, and the oldest and newest of them.
 .El
+.Sh LIVE DISPLAY
+The display has six pages.
+Every page has the same three-line header: the version, the local clock and
+the running time; the page tabs; and the page name with the number of
+requests so far and the latest one-second rate.
+If capture is losing packets, the header says so on every page except
+Health.
+The bottom line lists the keys that work on the current page.
+.Ss Pages
+.Bl -tag -width Ds
+.It Sy 1 Country
+Which countries are asking, and how much.
+A ranking with packets, packets by NTP version, addresses, requests per
+address and share.
+.It Sy 2 Networks
+The same traffic grouped by network
+.Pq ASN ,
+sortable by addresses, packets, share, recent packets or packets per
+address.
+.It Sy 3 Sources
+The busiest individual addresses, with their network, country, packets,
+requests and when they were last seen.
+.It Sy 4 Protocol
+NTP versions, modes and stratum: what kind of packets are arriving.
+.It Sy 5 Population
+How many addresses are active, new and returning, how evenly the traffic
+is spread, and how often clients poll.
+.It Sy 6 Health
+Whether
+.Nm
+is seeing every packet, keeping up, and saving its results.
+Look here when the other pages seem wrong.
+.El
+.Pp
+Press
+.Ic \&?
+on any page for a full description of everything it shows.
+.Ss Keys
+.Bl -tag -width "PgUp PgDn"
+.It Ic 1 No - Ic 6
+Go to a page.
+.It Ic Tab , Right
+Next page.
+.It Ic Shift-Tab , Left
+Previous page.
+.It Ic \&?
+Show or hide help for the current page; Esc also closes it.
+.It Ic q , Ctrl-C
+Quit.
+.It Ic C
+Turn colour on or off.
+.It Ic Up , Down
+Move through the table one row at a time; the underlined row is selected.
+.It Ic PgUp , PgDn
+Move one screen at a time.
+.It Ic d
+Show the selected country, network or address in full, or technical
+detail on the Protocol, Population and Health pages.
+Press again to go back.
+.It Ic \&[ , \&]
+Previous or next row in detail views; scroll some other views.
+.It Ic { , }
+Scroll long detail text.
+.It Ic v
+On Country and Networks, cycle through the NTP versions table and the
+validation table.
+On Protocol, cycle through the combination tables.
+.It Ic /
+Search on Country, Networks and Sources: type a word, then Enter to keep
+the filter or Esc to clear it.
+Totals and shares still describe all traffic.
+.It Ic s , P , S , a , r
+On Networks, sort by addresses, packets, share, packets in the last five
+minutes, or packets per address.
+.It Ic n
+On Networks, switch tidied network names on or off.
+.It Ic r
+On Health, show or hide request rates and address activity.
+.It Ic b , p , m
+On Population, show request and lifetime buckets, cycle the polling views,
+or show the experimental scenarios.
+.El
+.Ss Colour and plain output
+The display uses colour on a terminal and leaves the background alone.
+It uses no colour when
+.Ev NO_COLOR
+is set, when
+.Ev TERM
+is
+.Dq dumb ,
+or with
+.Fl o Cm plain .
+When standard output is not a terminal, frames are written as plain text,
+which suits logging.
 .Sh OPTIONS
 .Bl -tag -width Ds
-.It Fl d Ar database
-Use
-.Ar database
-as the SQLite database path.
-Capture requires a writable parent directory for WAL and initialization.
-Reports open an existing database read-only and never migrate or initialize it;
-readable SQLite WAL/shared-memory state may still be required.
-.It Fl g Ar geoip
-Use
-.Ar geoip
-as the MaxMind country database path.  This option applies to capture modes.
-.It Fl a Ar path
-Select a local IPtoASN combined TSV for capture and live modes. Custom paths are
-never downloaded. Its columns are range start, range end, ASN, country code,
-and organization. The default is
-.Pa /var/db/GeoIP/ip2asn-combined.tsv .
-Use
-.Fl a Cm off
-to disable ASN mode.
-When the default file is missing or older than 24 hours, it is downloaded from
-.Pa https://iptoasn.com/data/ip2asn-combined.tsv.gz , validated, and atomically
-replaced. A failed update falls back to the existing valid file; if no file is
-available, startup fails.
-Rows with ASN 0, country
-.Dq None ,
-and organization
-.Dq Not routed
-are valid unrouted ranges.
-Their stored country is
-.Dq ??
-and they are counted separately; malformed rows are skipped and counted.
-.It Fl U
- Force an update of the default ASN database before capture starts.
+.It Fl A Ar asn
+Only count traffic from network
+.Ar asn .
+For
+.Cm stats
+and
+.Cm population .
+.It Fl a Ar tsv | Cm off
+The IPtoASN network database to use, or
+.Cm off
+to skip network lookups.
+The default file is downloaded when it is missing or a day old; a file
+given with
+.Fl a
+is never downloaded.
+For
+.Cm capture
+and
+.Cm live .
 .It Fl b Ar size
-Set the libpcap/BPF capture buffer before activation.  The value is a positive
-byte count and may use a binary K, M, or G suffix.  The default is 16 MiB.
-Packet dispatch is bounded so periodic accounting remains responsive.
-.It Fl u Ar url
-Use a different URL for automatic updates of the default ASN database. HTTPS
-certificate and host verification are enabled.
+The capture buffer, in bytes or with a K, M or G suffix; the default is
+16M.
+Raise it if Health reports drops on a busy server.
+Not with
+.Fl F .
+.It Fl c Ar code
+Only count traffic from the country
+.Ar code .
+For
+.Cm stats
+and
+.Cm population .
+.It Fl d Ar database
+The SQLite database; the default is
+.Pa /var/db/ntpgeo/ntpgeo.db .
+Reports only read it and never change it.
 .It Fl F Ar file
-Read packets from a capture
-.Pq pcap
+Read packets from a pcap
 .Ar file
-instead of an interface, through the same capture process, and stop
-normally at the end of the file.
-Useful for replaying recorded traffic and for testing without root.
-Cannot be combined with
+instead of an interface, and stop at its end.
+Needs no root.
+Not with
 .Fl i
 or
 .Fl b .
+.It Fl f Cm 4 | 6
+Only count IPv4 or IPv6 traffic.
+For
+.Cm stats
+and
+.Cm population .
+.It Fl g Ar geoip
+The country database; the default is
+.Pa /var/db/GeoIP/GeoLite2-Country.mmdb .
 .It Fl i Ar interface
-Capture from
-.Ar interface
-instead of the default
+The interface to capture from; the default is
 .Dq pppoe0 .
 .It Fl n Ar count
-Show at most
-.Ar count
-countries in
-.Cm top .
-For
-.Cm population ,
-this limits the displayed interval rows.
+How many rows to show: countries for
+.Cm top ,
+addresses for
+.Cm population .
 The default is 15.
-.It Fl r Ar seconds
-Set the
-.Cm live
-display refresh interval to a positive number of seconds.  The default is 2.
-Refresh deadlines use monotonic time independently of wall-clock minute
-persistence.
-Instantaneous QPS samples accounted packets on an independent
-one-second monotonic timer using actual elapsed time; navigation and resize
-redraws reuse the last sample and do not reset sampling.
-.It Fl s Ar hours
- Select a reporting interval.  Valid values are 1, 6, 12, 24, 48, and 72.
-.It Fl R Ar session-id
-Select a capture run for population only.
-The ID must be exactly 32 lowercase hexadecimal digits.
-All source sections use the selected run;
-legacy rows cannot satisfy this filter.
 .It Fl o Ar mode
-Select the live terminal layout:
-.Dq auto ,
-.Dq compact ,
-.Dq full ,
+The live layout:
+.Cm auto
+.Pq the default ,
+.Cm compact ,
+.Cm full
 or
-.Dq plain .
-The default is
-.Dq auto ,
-which uses plain output when standard output is not a terminal.
-Terminal size is read with TIOCGWINSZ and SIGWINCH is handled
-without performing unsafe work in the signal handler.
-Compact layouts reduce the top-row count and field widths to the terminal.
-When the traffic page has at least 110 columns and is not compact,
-country and top-source tables are side by side.
-Other layouts stack them.
-.It Fl v
-Enable verbose capture diagnostics.
+.Cm plain .
+.Cm auto
+fits the terminal and uses plain text when output is not a terminal.
+.It Fl R Ar session-id
+Only look at one capture session, given as 32 lowercase hexadecimal digits.
+For
+.Cm population .
+.It Fl r Ar seconds
+How often the live display redraws; the default is 2 seconds.
+.It Fl s Ar hours
+The report period: 1, 6, 12, 24, 48 or 72 hours.
+.It Fl U
+Download the default IPtoASN file now, before capture starts.
+.It Fl u Ar url
+Download the IPtoASN file from
+.Ar url
+instead of
+.Lk https://iptoasn.com/data/ip2asn-combined.tsv.gz .
 .It Fl V
 Print the version and exit.
+.It Fl v
+Print more diagnostics while capturing.
+.El
+.Sh READING THE REPORTS
+.Ss Complete windows
+Reports only use minutes that were fully recorded.
+A period with missing minutes, for example because capture was stopped, is
+reported as incomplete or unavailable instead of being counted as quiet.
+.Ss N/A
+.Ql N/A
+means there is not enough information yet.
+It never means zero.
+.Ss Countries and addresses
+The country comes from the country database: it is a best guess, and often
+wrong for mobile, VPN and cloud addresses.
+An address is not a device; see
+.Sx CAVEATS .
+.Ss Words used
+The live display and the reports use these terms:
+.Bl -tag -width "Pkts/addr"
+.It Packets
+NTP packets that were well formed and counted, including replies.
+The reports call them packets or data packets.
+.Cm rate
+labels its rates
+.Dq req/sec ,
+but counts all of these packets.
+.It Seen
+On the Protocol page, every recognised NTP packet, including management
+messages that are not counted.
+.It Requests
+Time requests from clients, NTP mode 3.
+The reports call them mode3 requests.
+.It Addresses
+Different source IP addresses.
+The reports call them sources or address uniques.
+.It Pkts/addr , Reqs/addr
+Packets or requests per address.
+.It Share
+Percentage of all counted packets.
+.It Old ver%
+Share of packets sent with NTP versions 1 to 3.
+.It Network
+An independently run part of the internet, identified by its number, the
+ASN.
+.It Session
+One run of
+.Cm capture
+or
+.Cm live ,
+from start to stop.
+.It Complete window
+A report period with no missing minutes.
+.El
+.Sh ENVIRONMENT
+.Bl -tag -width NTPGEO_SOURCE_LIMIT
+.It Ev NTPGEO_SOURCE_LIMIT
+The most addresses one session keeps a record of; unset or 0 means no
+limit.
+Use it to cap memory on a very busy server.
+Past the limit, packet totals stay complete but address-based figures
+cover only the addresses kept and are marked incomplete.
+It limits address records only, not the whole program's memory.
+.It Ev NO_COLOR
+If set, even to an empty value, the live display uses no colour.
+.It Ev TERM
+A value of
+.Dq dumb
+turns colour and cursor movement off.
 .El
 .Sh FILES
 .Bl -tag -width Ds
 .It Pa /var/db/ntpgeo/ntpgeo.db
-Default SQLite database.
+The default database, with its
+.Pa \-wal
+and
+.Pa \-shm
+files beside it.
+It keeps seven days.
+Most of its size is one row per address per minute.
+On a server receiving about 2,300 requests per second from about 61,000
+addresses a minute, it grew by about 2 GB per hour of capture, roughly
+240 MB per million requests; size the disk for seven days at your traffic.
 .It Pa /var/db/GeoIP/GeoLite2-Country.mmdb
-Default MaxMind GeoLite2 Country database.
+The default country database.
 .It Pa /var/db/GeoIP/ip2asn-combined.tsv
-Default IPtoASN combined IPv4/IPv6 ASN database.
-.It Pa /var/db/GeoIP/.ip2asn.lock
-Lock used to serialize automatic ASN updates.
+The default network database, refreshed daily.
+.It Pa /etc/rc.d/ntpgeo
+The service script, installed from
+.Pa ntpgeo.rc .
 .El
-.Sh PACKET CAPTURE
-Capture uses libpcap and installs the filter
-.Dq udp dst port 123 .
-The PPPoE decoder supports the OpenBSD 7.9 packet layout used by
-.Dq pppoe0 .
-The account running capture must be permitted to access the BPF device.
-After activation, libpcap nonblocking mode is enabled and verified; startup
-fails if nonblocking capture is unavailable.
-Capture is serviced on descriptor readiness and every 50 milliseconds using
-monotonic time, even without a selectable descriptor.
-A full 512-packet dispatch continues without requiring another readiness event.
-Each event-loop iteration allows at most four batches and a cooperative
-5-millisecond work budget checked between batches; a single batch may exceed
-the budget.
-Pending work survives either limit, while an empty or smaller
-batch clears continuation so idle capture waits without spinning.
-Poll waits for the earliest capture service, redraw, or rate sample deadline.
-.Pp
-On
-.Ox ,
-before sandboxing, capture requests a 100-millisecond BPF
-partial-buffer wait timeout with BIOCSWTIMEOUT and reads the effective buffer
-size with BIOCGBLEN.
-Failed ioctls warn but do not stop capture.
-Capture health, verbose periodic diagnostics, and unconditional shutdown
-diagnostics report nonblocking
-poll/timer mode, requested/effective buffer, effective wait timeout,
-dispatch/full-batch counts, maximum dispatch-start gap, last/maximum dispatch
-duration, and last/maximum timestamp delivery lag.
-Effective buffer 0 or wait timeout -1 means unknown or unsupported.
-Delivery lag is realtime callback time minus the packet timestamp, clamped
-to 0--60 seconds; clock changes and differing timestamp sources can distort
-it.
-This diagnostic never controls scheduling or traffic accounting.
-Phase 3 excludes polling evidence with delivery lag above five seconds.
-.Ss Phase 1 Admission
-Capture uses a 512-byte snaplen and validates declared IP, UDP, and PPPoE
-lengths against the wire frame length, separately from captured byte count.
-Missing captured header or UDP payload bytes are capture truncation, not proof
-of malformed wire traffic.
-An incomplete UDP payload is not admitted even if its base header is visible.
-Missing harmless link padding after a complete UDP
-payload does not prevent admission.
-.Pp
-Supported versions are 1-4.
-Shared mode labels are 0 reserved,
-1 symmetric-active, 2 symmetric-passive, 3 client, 4 server, 5 broadcast,
-6 control, and 7 private.
-Only valid data headers in modes 1-5 enter country,
-family, source, and inter-arrival accounting.
-Data stratum 0 is unspecified
-(or KoD in an appropriate server response), 1 primary, 2-15 secondary,
-and 16 unsynchronized.
-Structural admission does not imply a usable time source.
-.Pp
-Mode 6 requires a 12-byte control header with its declared count fitting the
-wire UDP payload.
-Mode 7 uses the eight-byte ntpd private-format header,
-12-bit item count and size, and zero reserved size bits; the item body must
-fit the wire payload.
-Control and private headers are classified separately,
-without interpreting their second byte as data stratum or assuming client
-requests.
-They never enter source or inter-arrival inference.
-Checksums, authentication, extensions, opcode semantics, and full protocol
-validity are not verified.
-.Pp
-Page 6 displays capture health and exclusive valid/invalid/truncated
-counts and percentages of recognized UDP destination port 123 packets.
-Reconciliation checks seen callbacks against pre-NTP rejects, pre-NTP capture
-truncation, ignored traffic, and recognized UDP123; recognized UDP123 against
-valid data, control, private, invalid, and truncated outcomes; and valid data
-against accounted packets and accounting failures.
-It also displays absolute
-country, family, source, version/mode, and data-stratum gaps.
-Zero gaps do not establish DB durability or absence of BPF loss.
-Source allocation failures may produce source gaps while country accounting
-succeeds.
-Detailed reason counters may overlap and are shown as height permits;
-they are not additional exclusive outcomes.
-Visible invalid fields or impossible wire lengths take precedence over
-capture truncation.
-A separate capture-short diagnostic counts every callback with captured
-length below reported wire length.
-.Pp
-The session-only Requests (mode 3) counter counts valid client headers before
-accounting, independently of the admitted data packet totals and packet rates.
-Non-UDP, other ports, other link protocols, and complete fragments are ignored
-rather than called malformed.
-There is no fragment reassembly.
-.Ss Phase 2 Session Observability
-Page 5 separates valid mode-3 request traffic before accounting from
-successfully accounted data in modes 1-5.
-Each lane has 1/5/15-minute counts and rates, session totals and rates,
-and an observed trailing-minute peak with monotonic session-relative end time.
-Rates use completed monotonic seconds, excluding the current partial second.
-They are N/A until a complete captured window exists.
-Session rates use actual elapsed nanoseconds.
-Peak windows may have partial collector coverage at startup; they count
-observed traffic, not traffic before capture.
-.Pp
-Activity is exact for retained addresses at one-second resolution, including
-the current observed second, in 1/5/15/30/60-minute windows.
-New means first retained observation in that window.
-Departed means last observed in the preceding equal-length window and absent
-from the current window, not permanently gone.
-Churn is (new + departed) / (active + departed), N/A until two windows have
-been observed.
-Observed returning sources are active minus new, not a survival cohort.
-Survival remains deferred.
-Fixed first-seen and last-seen tagged rings have 3601 and 7201 slots,
-respectively; last-seen retains two hours for departed comparisons.
-No slowly expiring 4096-source scan remains.
-.Pp
-Press b on page 5 for request/source and observed-lifetime bucket detail.
-Request/source buckets use successfully accounted, retained mode-3 requests:
-1, 2-5, 6-20, 21-100, 101-1000, 1001-10000, and greater than 10000.
-Rows show source, mode-3 request, and data-packet counts and percentages.
-Denominators are retained mode-3 sources, retained mode-3 requests, and all
-accounted data packets, respectively.
-Zero-mode-3 sources are listed separately.
-Observed lifetime is monotonic second-tick last-seen minus first-seen,
-not survival.
-Its nine buckets are less than 1m, 1-5m, 5-15m, 15-30m, 30-60m, 1-6h,
-6-12h, 12-24h, and greater than 24h.
-Exactly 24 hours is in 12-24h.
-Buckets that cannot yet be observed show N/A for capture too young.
-.Pp
-Country rows show insertion-only retained unique sources and successfully
-accounted mode-3 requests per source, N/A when no source exists.
-Country count and top-2/top-5 ranking exclude the unknown-country bucket;
-share denominators include all accounted data packets.
-ASN rows show packets/source and exact five-minute packet totals, backed by one
-301-slot ring allocated on first ASN insertion.
-Press a for five-minute packets or r for packets/source sorting; s, P, and S are preserved.
-Known-ASN top-3/top-5/top-10 shares use all accounted data as denominator.
-Snapshots carry one monotonic as-of stamp; calculation and sorting are outside
-packet callbacks.
-.Pp
-Source concentration uses the exact top-1024 heap at one immutable as-of stamp,
-with no source tracking allocation loss or capacity rejection.
-Top-10/100/1000 shares remain exact for large populations.
-A rank covering every source has 100 percent share.
-Top one percent is available when ceil(N/100) fits in the heap;
-bottom 90 percent is the exact complement of the top ceil(N/10) when that
-rank fits.
-Unavailable ranks are N/A, including top 10000 above 10000 sources.
-Percentile ranks use ceil(N/100) and floor(0.9*N).
-No sampled rank or missing tail is invented.
-Tracking allocation failures disclose incomplete source observation.
-.Pp
-Capture health reports IPv6 decoder availability, DLT, BPF filter installation,
-and observed IPv6 data independently.
-Zero observed IPv6 packets does not imply IPv6 is disabled.
-The filter remains udp dst port 123; inclusion of IPv6 extension-header traffic
-in that filter is not guaranteed.
-No device estimator is implemented.
-Phase 3 client polling evidence is described below.
-Experimental device scenarios, including legacy historical scenarios,
-are removed.
-Phase 2 did not change SQLite; legacy rows remain untyped.
-The historical hourly first-seen column is labeled preexisting, not a
-returning cohort; its SQL calculation is unchanged.
-.Pp
-On
-.Ox
-amd64 fixed rings use 201744 bytes, country metadata 4096 bytes,
-request bucket counters 168 bytes, and lifetime counters 72 bytes.
-The worker uses a private 201744-byte ring copy.
-Phase 2 source entries were 480 bytes, up from 464 in Phase 1.
-Phase 3 entries are 688 bytes.
-Phase 2/3 ASN entries were 176 bytes; Phase 4 uses 296 bytes,
-plus a 4816-byte ring each.
-Phase 2 scalar snapshots were 13160 bytes; Phase 3 uses 14096 bytes
-and Phase 4 uses 47520 bytes,
-plus copied rows.
-Hash spare capacity, copied rows, writer snapshots, and allocator overhead
-are additional memory.
-.Ss Phase 3 Client Polling Evidence
-Press p on page 5 to cycle observed client intervals, inferred source polling
-cohorts, and overview; b retains the Phase 2 request/lifetime detail view.
-Only structurally admitted, successfully accounted, retained mode-3 clients
-contribute interval evidence.
-Modes 1/2/4/5 do not modify the dedicated previous-client timestamp;
-control/private, invalid, and truncated traffic is excluded from inference.
-Capture timestamps define intervals; dedicated monotonic first/last client
-ticks define the observed client span used for cohorts.
-.Pp
-The eleven second bins are less than 8, 8-16, 16-32, 32-64, 64-128,
-128-256, 256-512, 512-1024, 1024-2048, 2048-3600, and at least 3600.
-Interior bins include the lower and exclude the upper bound.
-The last bin is labeled overflow and permits long SNTP intervals up to
-24 hours inclusive.
-Longer intervals are explicitly excluded and the comparison baseline rebased.
-Session and per-source cumulative count/sum/histogram are never subtracted
-at minute rollover.
-Separate minute counts and histograms are persisted; a cross-minute interval
-belongs to the later client observation's minute.
-.Pp
-Timestamp reversals are excluded while preserving the high-water baseline.
-Observations delivered over five seconds late are excluded and break the
-previous-timestamp chain.
-BPF/interface drop changes, checked outside callbacks once per second,
-advance a known-gap epoch; the next comparison across an epoch is excluded
-and rebased.
-Detection is delayed and cannot retroactively repair earlier accepted intervals.
-Known loss epochs remain visible; current analysis is not a losslessness claim.
-Subsecond/equal-timestamp intervals are accepted with low-confidence flags.
-These exclusions do not change traffic admission or request/data accounting.
-.Pp
-Observed quantiles are containing bucket ranges using the lower ordinal
-quantile, not the faulty millisecond midpoint.
-Each qualified source contributes one median-bucket vote per qualifying cohort.
-Base eligibility is at least five mode-3 requests and four accepted intervals.
-Additional observed-client-span cohorts are at least 5m with five requests,
-15m with five requests, 30m with ten requests, and 1h with ten requests.
-All need four accepted intervals.
-Idle time alone does not qualify a source.
-Cohorts are cumulative retained session histories, not current active devices.
-The packet-weighted comparison uses all accepted client intervals and therefore
-has a different denominator from qualified-source votes.
-.Pp
-Common 16/32/64/128/256/512/1024/2048-second candidates use plus/minus ten
-percent tolerance on the mean of the median-containing bin.
-This is an approximate median representative, not an exact median or
-protocol fingerprint.
-Per-bin sums make constant 64/128/1024-second clients retain their observed
-cadence instead of an arbitrary bin midpoint.
-.Pp
-Median, cohort, and nominal matching run outside callbacks and state_lock.
-The fixed dirty queue holds 4096 stable address keys.
-Each worker pass processes up to eight batches of 256 minimal copied inputs.
-Revisions requeue sources that change during computation.
-Overflow triggers bounded 2048-slot recovery scans; votes are not silently lost.
-There is no full source-table copy per render.
-Snapshots include observed as-of time, latest analyzed-input age, pending work,
-overflows, scan state/passes, source eligibility, errors, and confidence counts.
-Inference is marked PARTIAL/stale while work remains; mixed copy ages are not
-claimed to be one complete as-of.
-.Pp
-On
-.Ox
-amd64 source entries are 688 bytes, including a 256-byte cumulative profile.
-Minimal analysis input is 224 bytes, work record 264 bytes,
-and summary 976 bytes.
-The fixed queue uses 81920 bytes and polling worker scratch 67584 bytes,
-in addition to Phase 2's 201744-byte ring scratch.
-Those are prototype measurements before stable-block storage;
-spare pointer buckets no longer hold full source records.
-Current memory budgets are described under SOURCE STORAGE.
-No authoritative physical-device counts are provided.
-Phase 4 version/validation correlation tables are described below.
-.Ss Phase 4 Version And Validation Tables
-On Protocol page 4 press v to cycle the original vertical summary,
-version by mode, stratum by mode, and stratum by version tables.
-Fixed uint64_t arrays have dimensions 5 by 8, 17 by 8, and 17 by 5.
-They count structurally admitted data modes 1-5 before accounting.
-Reserved version/mode 0 and control/private columns stay zero.
-Control/private traffic has no data stratum.
-All 17 stratum rows fit the alternate views at 80 by 24.
-The main view retains the three vertical sections, compacted as height requires.
-.Pp
-Version rows separate all valid header counts, admitted data, tracked data,
-distinct retained sources, and tracked packets per source.
-Each source has one lower-four-bit observed-data version mask, never
-a per-source version counter array.
-Only successful tracked valid data updates that mask.
-Only-v1/v2/v3/v4 and mixed counts partition retained sources.
-Distinct sources per version overlap.
-A changing mask is not evidence of physical devices: NAT, spoofing,
-software changes, and observation history are caveats.
-.Pp
-On country page 1 and ASN page 2, v cycles the primary table, the NTP versions
-table and validation detail.
-The versions table has one row per country or network, in the primary order:
-addresses that used each of NTPv1 to NTPv4, Old ver% (the share of data packets
-sent as NTPv1 to NTPv3) and, on wide terminals, packets per address by version.
-Country and network detail (d) list packets, addresses and packets per address
-for each version.
-ASN s/P/S/a/r still orders all views by the selected primary metric.
-Country order remains primary accounted-data ranking.
-Country version packets count accounted data; version uniques belong to
-the source's insertion country.
-ASN version packets/uniques count assigned tracked data.
-Version packet/source ratios disclose those scopes and N/A for zero sources.
-.Pp
-Validation rows contain exclusive recognized UDP123 data, control, private,
-invalid, and truncated outcomes.
-Invalid percentage uses all recognized UDP destination 123 traffic,
-not only accounted traffic.
-Data validation includes admitted headers whose subsequent accounting failed.
-Attribution requires safely parsed IP source and UDP destination headers.
-Unsafe/bad IP framing and pre-UDP capture truncation stay pre-NTP outcomes,
-without country/ASN blame.
-.Pp
-Non-data attribution uses known tracked country/ASN cache entries where
-available, otherwise local MMDB/range lookup.
-Invalid, truncated, control, and private traffic never inserts or updates
-sources, masks, activity, polling timestamps, or dirty polling queues.
-Aggregate-only country/ASN rows may be created with no accounted data;
-country slots are reserved to prevent validation counters being overwritten.
-Valid-data traffic performs exactly one MMDB lookup and reuses its result.
-ASN attribution uses the source cache or already loaded local ranges.
-No internet, refresh, or IXP enrichment is performed in attribution.
-.Pp
-Failed attribution is separately counted by outcome as UNATTR, including
-missing GeoIP, ASN off/unrouted/not-found, or aggregate allocation failure.
-Unknown geographic validation attribution stays in UNATTR even when
-accounted unknown-country version traffic uses the ?? accounting bucket.
-Attribution failure is not proof of a malformed or bad source.
-Immutable tables and version populations share one as-of stamp.
-Reconciliation checks cross-tabs, source partition, tracked version packets,
-and each country/ASN attribution outcome.
-ASN polling means/churn are N/A: ASN polling cohorts are not collected.
-Phase 6 stores session-keyed source history; the live Phase 5 scenarios below
-retain cumulative session semantics.
-.Pp
-On
-.Ox
-amd64 the one-byte mask occupies padding: source size remains 688 bytes.
-Cross-tabs use 2088 bytes, version population 128 bytes, shared packet/source
-version arrays 80 bytes per group, and outcomes 40 bytes per group.
-The Phase 4 global/snapshot block is 2704 bytes.
-ASN scalar entries grow from 176 to 296 bytes; activity rings stay 4816 bytes,
-including for validation-only ASN aggregates.
-Country metadata grows from 16 to 136 bytes per slot, or 34816 bytes total.
-Scalar snapshots are 47520 bytes plus copied source/ASN rows.
-Spare capacity, writer snapshots, and allocator overhead are additional.
-.Ss Phase 5 Experimental Association Scenarios
-On page 5 press m to toggle model/overview; p and b retain polling and bucket
-views, and all five-page navigation is unchanged.
-The result is EXPERIMENTAL traffic-association scenarios, not confidence
-intervals or finite physical-device bounds.
-Physical devices are not identifiable.
-No central point device estimate is printed.
-.Pp
-Use the existing 15-minute observed client-span cohort: at least five retained,
-structurally valid, successfully accounted mode-3 requests and four accepted
-intervals per source.
-Require at least 30 qualified sources and 900 seconds of capture session.
-Thirty is an operational minimum, not statistical proof.
-The optional 30-minute/ten-request comparison is not rendered.
-.Pp
-The asynchronous worker caches scalar request and accepted-interval
-contributions per source, alongside its analyzed cohort membership.
-Shared totals subtract the old contribution and add the copied input's
-contribution in the same locked update as the median vote.
-Newly qualifying sources contribute all their retained session mode-3 requests,
-including observations before qualification.
-There is no per-source model array or model calculation in packet callbacks.
-.Pp
-Qualified QPS is the selected as-of cohort's cumulative mode-3 requests divided
-by full observed capture-session monotonic elapsed seconds.
-Median votes and requests have the same cohort membership, as-of stamp,
-and session window.
-Non-client traffic and unqualified sources never enter that numerator.
-Cohorts are cumulative session histories, not currently active populations.
-First observations, finite-window boundaries, and late joining affect the
-stationarity interpretation even when accounting is exact.
-.Pp
-Source-weighted P25, P50, and P90 choose median-containing buckets, one vote
-per qualified source.
-For interval range [L,U), print association scenarios [QPS*L,QPS*U).
-There is no within-bucket point interpolation.
-The 3600-second overflow bucket gives [QPS*3600,open), never a finite upper
-association or device bound despite the 24-hour observation admission limit.
-QPS/time use at most three significant figures, scenario endpoints two;
-observed source/request/interval counters remain exact and separate.
-.Pp
-N/A reasons include missing/inconsistent epochs, capture younger than 15m,
-fewer than 30 sources, insufficient request/interval coverage, source-tracking
-loss, known capture-loss epochs, or low-confidence evidence in the cohort.
-Any dirty backlog/reanalysis suppresses scenarios as PARTIAL/stale.
-Observed snapshots older than five seconds are also N/A.
-Idle time does not qualify sources; fresh idle snapshots retain the explicitly
-cumulative session interpretation.
-.Pp
-Assume stationary cadence and cohort membership.
-Churn, outages, NAT/spoofing, and multiple clients at one address can violate
-that interpretation.
-High-volume outliers can dominate qualified QPS despite source-weighted votes.
-Top-one-percent exclusion is not applied; it cannot be excluded when
-concentration is unavailable.
-Available all-data concentration is not the qualified-mode-3
-trimming population.
-No trimmed result is fabricated.
-Historical scenarios require the separate Phase 6 same-window source
-reconstruction, never legacy histogram reinterpretation.
-.Pp
-On
-.Ox
-amd64 source entries are 704 bytes, client profile 272 bytes, summary 1056,
-and scalar snapshot 47600 bytes.
-The added per-source cache is two uint64_t scalars, 16 bytes, not an array.
-Two shared five-element uint64_t arrays total 80 bytes.
-The temporary result is 120 bytes; input/batch/dirty-queue sizes are unchanged.
-At one million retained sources the existing hash needs 2097152 slots,
-about 1.375 GiB raw source table and 32 MiB more than Phase 4.
-Spare capacity, copied rows, other buffers, and allocator overhead are extra.
-.Pp
-Packet, parse, accounting, flush, and BPF drop diagnostics are written to
-standard error; these diagnostics should be correlated before historical
-counters are treated as lossless.
-.Sh DATABASE
-Traffic is stored in UTC-minute buckets keyed by country and address family.
-.Ss Phase 6 Safety And Coverage
-Writer startup migrates all tables in one transaction to schema_version 2.
-Migrations are idempotent and rollback atomically on error.
-Existing traffic, minute_stats and source_minute rows are preserved,
-including unchanged legacy interval-format-0 text.
-Unknown/future, corrupt, multiple or non-integer schema versions fail closed
-before migration/WAL changes, with a second check inside the transaction.
-.Pp
-Independently versioned capture_session rows have random run IDs, start/end,
-closed state and lost job/packet/write diagnostics.
-Capture_minute keys session and UTC minute, with actual observation start/end,
-duration, closed/complete state, errors and scalar deltas.
-Capture_dimension adds country/ASN/family and protocol/version/mode deltas.
-Capture_interval stores normalized versioned eleven-bin count deltas.
-No raw packets are stored and no SQLite statement runs per packet.
-Only nonzero current-minute dimension groups are copied, never lifetime ASNs.
-.Pp
-Same-minute restarts have separate new rows, not overwritten aggregates.
-Legacy source_minute keeps its old replacement semantics for compatibility.
-Capture_source keys session, UTC minute, family and source, using WITHOUT ROWID.
-Replacement snapshots store own-minute data packets, accounted mode-3 requests,
-data/client timestamps, country/ASN, version mask, interval format/count/sum/
-histogram, confidence flags, and the first interval predecessor/value.
-Source and summary writes are atomic.
-Source_format identifies the stored source-row format.
-Source_coverage requires reconciled packet/request totals and no known source
-tracking loss in the session.
-Version-1 summaries default to unavailable source coverage.
-New reports never infer client cohorts from mixed-run legacy rows.
-A complete minute requires exactly full UTC observation, a closed source job
-committed atomically, and no known capture/accounting/tracking/queue/
-write error.
-Startup, current, shutdown, clock-jump and skipped periods remain incomplete.
-Invalid/truncated protocol observations alone are not collector failures.
-Taint is conservative for the rest of the session; loss is not guessed away.
-.Pp
-Stats windows are half-open minute buckets anchored to the newest new summary,
-independent of country/ASN/family filters.
-Newest actual observation end and summed session duration are printed.
-All protocol sections use identical filtered membership; coverage is
-collector-wide, distinguishing missing observation from zero matching traffic.
-Any partial, overlapping-run, missing or incompatible minute suppresses QPS.
-No sub-minute reconstruction or extrapolation is claimed.
-.Pp
-All report connections use SQLITE_OPEN_READONLY and a consistent read
-transaction, with temp_store MEMORY configured before dropping write pledge.
-They never migrate, initialize missing tables/files or change WAL mode.
-Readable SQLite WAL/shared-memory state is still required; immutable mode
-is not used to hide a live writer.
-Legacy s-hour report syntax stays unchanged.
-Population sections all read one filtered in-memory source selection;
-legacy lifetime/concentration/hourly sections are also consistently filtered.
-.Pp
-Population uses the same newest-summary half-open minute window as stats.
-Address uniques deduplicate family/source across runs; polling and request/
-lifetime buckets keep session/family/source identity.
-Intervals never bridge restarts.
-New/preexisting appearances are relative to selected retained data, not survival
-or returning cohorts.
-Concentration is exact for selected observed data, not proof of full capture.
-Compatible source-capable zero-traffic windows report zero, not legacy fallback.
-.Pp
-Historical interval decoding requires format 1 and eleven bins.
-The first accepted interval crossing the lower window boundary is removed.
-Client timestamps inconsistent with the window suppress that row's interval
-evidence and all scenarios; no raw timeline or sub-minute placement is invented.
-Separate packet-weighted P50 and one-vote-per-qualified-source cohort medians
-are labeled explicitly.
-Models require complete compatible source coverage, a single run,
-no incompatible
-or ambiguous evidence, and at least 30 sources in the 15-minute client-span,
-five-request, four-interval cohort.
-Qualified QPS uses the same cohort's selected-window requests divided by full
-window duration.
-P25/P50/P90 are experimental bucket brackets, not confidence intervals or device
-bounds; stationarity, churn, NAT/spoofing and high-volume-outlier caveats apply.
-No top-one-percent exclusion is applied.
-.Pp
-An enqueue rejection retains counters until accepted.
-Rollover/final retry exhaustion warns, counts lost jobs/accounted packets,
-marks session coverage incomplete and never emits a complete marker.
-Write failure rolls back legacy and new rows together.
-Analysis stop is separate from DB drain: final queue-space retry and drain
-each allow five seconds, then sqlite3_interrupt and one second cancellation
-grace, with a progress handler and 100ms worker busy limit.
-Remaining stuck kernel I/O causes nonzero process exit, not unsafe freeing
-of a live connection.
-Timeout does not imply unsaved jobs were committed.
-.Pp
-Seven-day retention is scheduled by monotonic DB-worker deadline each hour,
-including while idle, and removes all new and legacy minute tables plus
-orphan session metadata.
-Capture does not block waiting for purge or an idle writer.
-No fabricated hourly/daily unique rollups are added.
-Queue/DB duration and analysis duration/age highwater use their mutexes.
-.Pp
-On
-.Ox
-amd64 dimension entries are 168 bytes, fixed 4096-slot table 688128 bytes,
-period 416 bytes, totals 168 bytes, flush job 8664 bytes plus owned arrays,
-historical result 288, source-history result 1240,
-and scalar snapshot 47616 bytes.
-At most 3072 nonzero dimension groups, 516096 bytes, are copied per job.
-Source records are 744 bytes, 40 more than Phase 5; queued copies grow too.
-Spare capacity, report TEMP tables and allocator overhead are additional.
-Each accepted job performs one transaction, session and minute upserts,
-nonzero dimension upserts and up to eleven interval-bin upserts,
-plus legacy country/source writes, one new source upsert per persisted source,
-and source-coverage reconciliation.
-Additional time/country/ASN indexes and legacy dual writes
-increase disk/I/O cost.
-A synthetic 147500-source
-.Ox
-fixture with the final schema measured 34.9s per commit with the approximately
-2 MiB default cache and 19.3s with a 32 MiB cache.
-The writer uses the bounded 32 MiB pager cache;
-WAL/NORMAL behavior is unchanged.
-Spills fell from 513797 to 11293; measured peak RSS increased about 59 MiB.
-All stored rows reconciled.
-These are isolated benchmarks, not production performance certification.
-No WITHOUT ROWID speed or space benefit is claimed.
-Source survival, ASN polling/churn and historical per-bin means/fingerprints
-remain unavailable.
-.Pp
-Phase 1 changes no database schema and does not rewrite stored values.
-Legacy SQLite rows are untyped: older collectors could account invalid,
-truncated, control, and private packets.
-Historical counts and intervals cannot
-be reinterpreted as validated data, mode-3 requests, or verified polling.
-Reporting windows may mix old and new collector semantics.
-.Pp
-Phase 3 transactionally adds source_minute.interval_format.
-Existing rows stay format 0 with the legacy histogram text unchanged.
-New writes use format 1, the eleven second bins and mode-3 accepted intervals.
-A shape constraint rejects an old 16-bin writer replacing a tagged row.
-The packets column remains accounted data, not mode-3 requests.
-Historical polling, quantiles, and cohort reconstruction remain N/A without
-compatible session-keyed client rows;
-old or mixed histograms are never reinterpreted as the new encoding.
-.Pp
-Per-source minute aggregates are stored in
-.Pa source_minute
-with source address BLOB keys, country, ASN, packet/timestamp totals, interval
-summaries, and a text histogram.  They are written transactionally at minute
-flush and retained for seven days.
-The
-.Cm rate
-and
-.Cm countries
-commands use the minute marker table to report coverage.  A missing marker
-means that the collector did not durably report that minute; it does not
-prove that traffic was absent.
-.Sh SOURCE STORAGE
-Source records remain at stable addresses in blocks of 32 records.
-A dual-generation pointer index migrates at most four work units per callback
-and 64 per servicing chunk.
-One work unit moves a record or scans an empty bucket.
-Retired indexes release at most 64 pages per chunk outside callbacks.
-Lookups use both generations until migration completes.
-Exact census, heap and minute persistence are independent of migration;
-no sources are evicted or sampled.
-.Pp
-On
-.Ox
-amd64, the stored source is 744 bytes, its cold wrapper is 24 bytes,
-and a 32-record block is 24592 bytes.
-Steady block and pointer-index storage is approximately 75.3 MiB for 100000
-sources, 374.4 MiB for 500000, 748.9 MiB for one million,
-and 3728.5 MiB for five million.
-Allocator overhead, prior indexes during migration, writer jobs,
-SQLite caches, reference data and other statistics are additional.
-Live retention lasts for the process lifetime, not seven days.
-These arithmetic budgets are not RSS or deployment guarantees.
-.Pp
-The test suite includes real-callback replay reconciliation.
-The replay benchmark supports paced rates of 2500, 5000 and 10000
-callbacks per second and larger source populations subject to memory guards.
-Replay throughput is not measured BPF capacity or proof of zero live loss.
-.Pp
-Paced offline targets of 2500, 5000 and 10000 achieved approximately
-2491, 4985 and 9962 callbacks per second.
-The forced-growth callback took about 100 microseconds rather than 1.14 seconds.
-In the million-source seed, index creation took about 95-108 microseconds
-rather than 4.8 seconds; maximum observed allocation callback was 4.75ms.
-The replay retained 1.475 million sources and peaked near 1.45 GiB RSS,
-versus 2.23 GiB with the previous full-record table.
-The five-million-source case was rejected for insufficient memory headroom.
-.Pp
-The additional statistics still cost CPU:
-equal-instrumentation basic replay against b69c4c0 showed approximately
-32 percent lower steady-state throughput.
-Smaller growth pauses and memory usage do not erase that regression.
-Source-minute persistence copies sources touched during the minute.
-If active-minute indexing allocation fails, it falls back to a retained-source
-census to preserve persistence semantics.
-Short replay tests do not establish sustained live capture or storage guarantees.
-.Sh ENVIRONMENT
-.Bl -tag -width NTPGEO_SOURCE_LIMIT
-.It Ev NTPGEO_SOURCE_LIMIT
-Maximum number of retained source records in a capture session.
-The default, including a value of zero, is unlimited.
-Values must contain only decimal digits and fit in
-.Vt size_t .
-An empty, signed, malformed, or overflowing value produces a warning and is
-ignored; it is not silently clamped.
-.Pp
-At the limit, existing source records continue to be updated and aggregate
-packet accounting continues.
-No records are evicted.
-Each rejected tracking attempt is counted; this is not a count of distinct
-excluded addresses.
-Source-dependent statistics are marked incomplete for the rest of the session,
-even if a later attempt succeeds.
-Population estimates and source concentration become unavailable, and historical
-source coverage is not marked complete.
-Displayed activity and ASN source-derived totals describe the retained subset.
-.Pp
-This setting limits source records, not total process memory.
-Indexes, ASN state, snapshots, queued database jobs, reference data, and SQLite
-also consume memory.
-.El
-.Sh OPENBSD
-Capture runs as two processes.
-The capture process holds only the BPF device (or capture file) and a
-.Xr socketpair 2
-to the main process.
-When started as root it chroots to
-.Pa /var/empty ,
-becomes the unprivileged user
-.Dq _ntpgeo
-.Po or
-.Dq nobody
-if that user does not exist
-.Pc ,
-and promises only
-.Dq stdio bpf .
-It parses packets and sends fixed-size records that the main process
-validates field by field before use.
-The main process never reads or parses packets; once the capture process
-is running it drops to the owner of the database directory and promises no
-.Dq bpf .
-If that directory, the database, or its sidecar files are owned by root,
-the main process keeps root and prints a warning.
-.Pp
-Refreshing the default ASN database also runs in a separate short-lived
-process.
-It drops to the same unprivileged user, can read only
-.Pa /etc/ssl ,
-.Pa /etc/resolv.conf
-and
-.Pa /etc/hosts ,
-promises
-.Dq stdio rpath inet dns ,
-downloads and decompresses the file, and streams plain text back.
-The main process validates it with the same parser used at load time
-before replacing the existing database.
-Redirects are followed only to HTTPS.
-.Pp
-.Ox , after initialization capture and reporting modes restrict their
-filesystem view with
-.Xr unveil 2
-and apply mode-specific
-.Xr pledge 2
-promises.  Capture needs BPF access, read access to the GeoIP and ASN files when
-ASN mode is enabled;
-live additionally promises
-.Dq tty
-when either standard input or standard output is a terminal.
-Terminal status is cached before sandboxing; redirected standard output uses
-an 80x24 fallback without terminal ioctls.
-Fully redirected live and non-live capture omit the
-.Dq tty
-promise;
-capture also promises
-.Dq fattr
-for SQLite WAL/shared-memory sidecar attributes after initialization.
-Read-only reports omit file-attribute promises.
-Reporting modes need read access to the database directory;
-capture requires it to be writable by the runtime account.
-.Pp
-Worker shutdown and writer success/failure telemetry use atomic counters.
-Queue state and last commit duration are protected by the queue mutex.
-Invalid and truncated packets do not enter successful accounting or valid header
-tables. Valid control/private packets enter only version/mode tables, never
-data-stratum or source tables.
 .Sh EXIT STATUS
 .Nm
-exits 0 after a successful command.  It exits 1 for invalid arguments,
-unavailable input files or interfaces, database or GeoIP errors, packet
-capture failures, or report query failures.
-Capture and live modes also exit 1 if the final flush cannot be submitted,
-database shutdown is cancelled, or database jobs are known to have failed or
-been discarded.
-A completed database drain reports worker termination, not proof that all
-writes succeeded.
-Temporary queue rejection followed by a successful retry does not by itself
-indicate lost data or cause a failure exit status.
+exits 0 on success.
+It exits 1 when the arguments are wrong; a database, country file or
+interface cannot be opened; capture fails; a report cannot read the
+database; or
+.Cm capture
+or
+.Cm live
+could not save every minute when stopping.
 .Sh EXAMPLES
-.Bl -tag -width Ds
-.It Li doas ./ntpgeo capture -i pppoe0
-Capture NTP requests from the PPPoE interface.
-.It Li ./ntpgeo top -s 24 -n 10
-Show the ten leading countries over the last 24 hours.
-.It Li ./ntpgeo status
-Show status for the default database, including its on-disk size.
-.It Li ./ntpgeo live -i pppoe0
-Display live source addresses with ASN, packet share, country, and first/last-seen
-timestamps; sources without an ASN show
-.Dq unknown .
-.It Li ./ntpgeo country US
-Show the retained totals for the United States.
-.El
+Watch the traffic on em0:
+.Pp
+.Dl # ntpgeo live -i em0
+.Pp
+Replay a recorded file without root, into a scratch database:
+.Pp
+.Dl $ ntpgeo live -F trace.pcap -d /tmp/test.db
+.Pp
+Collect on em0 from boot:
+.Pp
+.Dl # rcctl set ntpgeo flags capture -i em0
+.Dl # rcctl enable ntpgeo
+.Pp
+The ten busiest countries today:
+.Pp
+.Dl # ntpgeo top -s 24 -n 10
+.Pp
+How traffic from Germany changed over three days:
+.Pp
+.Dl # ntpgeo country DE
+.Pp
+The request rate over the last hour:
+.Pp
+.Dl # ntpgeo rate -s 1
+.Pp
+The protocol mix of one network over a day:
+.Pp
+.Dl # ntpgeo stats 24h -A 4134
+.Pp
+IPv6 clients only:
+.Pp
+.Dl # ntpgeo population -s 24 -f 6
+.Pp
+Check that collection is working:
+.Pp
+.Dl # ntpgeo status
+.Pp
+Collect without network lookups:
+.Pp
+.Dl # ntpgeo capture -i em0 -a off
+.Pp
+Log the live display as plain text:
+.Pp
+.Dl # ntpgeo live -i em0 -o plain -r 60 > ntpgeo.log
 .Sh DIAGNOSTICS
-Errors and operational diagnostics are prefixed with
+Messages start with
 .Dq ntpgeo:
-and written to standard error.  Human-readable timestamps in status output
-are in the local timezone represented by
-.Xr ctime 3 ;
-stored minute values are UTC Unix epoch minutes.
+and go to standard error, or to syslog under
+.Xr rcctl 8 .
+Common ones:
+.Bl -tag -width Ds
+.It No complete reporting windows available yet
+Not enough continuous data has been collected.
+Wait an hour, and check with
+.Cm status
+that new minutes keep arriving.
+.It cannot read database
+The report cannot open the database.
+A database in use needs its
+.Pa \-wal
+and
+.Pa \-shm
+files to be readable, or its directory to be writable; run reports as
+root or as the directory's owner.
+.It main process keeps root privileges
+The database directory or files belong to root.
+Give them to an unprivileged user, as in
+.Sx GETTING STARTED .
+.It cannot open GeoIP database
+The country file is missing or unreadable.
+Run
+.Sy geoipupdate ,
+or pass the right path with
+.Fl g .
+.It ASN update failed
+The daily IPtoASN download failed; the existing file is used.
+Without any file, capture does not start: use
+.Fl a Cm off
+or fix the network.
+.It permission denied on the BPF device
+Capture from an interface needs root.
+Replays with
+.Fl F
+do not.
+.It An empty live display
+The interface receives no NTP traffic, or the firewall drops it before
+the packet filter sees it.
+Check the interface with
+.Fl i .
+.It database shutdown timed out
+Some minutes could not be saved when stopping; the exit status is 1.
+Look for disk or permission problems.
+.El
 .Sh SEE ALSO
-.Xr mandoc 1 ,
 .Xr pledge 2 ,
-.Xr stat 2 ,
 .Xr unveil 2 ,
-.Xr ctime 3 ,
-.Xr pcap 3 ,
-.Xr sqlite3 3
+.Xr pcap_open_live 3 ,
+.Xr bpf 4 ,
+.Xr rcctl 8
+.Pp
+In the source tree:
+.Pa docs/design.md
+explains how packets are counted and stored,
+.Pa docs/privilege-separation.md
+describes the sandbox, and
+.Pa docs/release-and-rollback.md
+covers upgrades.
 .Sh AUTHORS
 .An ntpgeo authors
+.Sh CAVEATS
+An address is not a device: many devices can share one address behind NAT,
+one device can use many addresses, and addresses can be forged.
+Treat address counts as a rough guide to the number of clients.
+.Pp
+Country and network data come from databases and can be wrong or out of
+date.
+.Pp
+Under heavy load the system can drop packets before
+.Nm
+sees them; Health shows when this happens, and the counts are then lower
+than the real traffic.
+.Sh SECURITY CONSIDERATIONS
+.Nm
+must start as root to open the packet filter.
+Packets are then read and parsed in a separate process that runs chrooted in
+.Pa /var/empty
+as the user
+.Dq _ntpgeo ,
+or
+.Dq nobody
+if that user does not exist, and can do nothing but read packets.
+The main process never parses packets; it changes to the owner of the
+database directory, or keeps root with a warning if that owner is root.
+The daily IPtoASN download also runs in a separate, restricted process.
+Both processes limit themselves with
+.Xr pledge 2
+and
+.Xr unveil 2 .
+.Pp
+The database holds client IP addresses for seven days.
+Consider whether that needs to be declared or limited where you operate.

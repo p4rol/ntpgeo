@@ -691,3 +691,69 @@ The map below is generated from the annotations by `tests/lock_map.sh`;
 The capture thread never formats output while holding `state_lock`. Reports
 and the live view copy what they need under the lock, then format from the
 copy.
+
+## Reference details moved from the man page (3.6.0)
+
+The 3.6.0 man page describes how to use ntpgeo. These implementation details
+and measurements were in the earlier page; they are kept here unchanged in
+substance. Measurements are as recorded at the time and are not re-run.
+
+### Live display formatting and colour
+
+The footer includes context controls only when they fit. Foreground color is disabled for plain output, redirected stdout, TERM=dumb, or any present NO_COLOR value, including an empty value. Original stdin status flags are restored on exit. ASCII display aliases replace controls and non-ASCII bytes with ?; stored organization bytes are unchanged. Live formatting is centralized and locale-independent. Detailed integer values use thousands separators and remain exact. Existing percentages use one decimal at one percent and above, two below one percent, and less than 0.01 percent for a smaller positive value. Unknown denominators are N/A, not zero. Timings retain supplied precision with readable units; byte summaries use IEC units. Shortened fields have visible markers, with full addresses and original organization bytes available in detail views. Counts, sampling and model calculations are unchanged. Styles change foreground colors only, leaving the terminal background and palette in the user's control. Selected navigation and sort headings use cyan and bold; known healthy status is green, existing warning states amber, and existing capture failures red. No new loss threshold or health predicate is introduced. Monochrome retains literal statuses and the selected-sort marker. The standard ANSI subset also works on 256-color terminals. Plain and redirected output contain no color or cursor-control sequences. Presentation tests cover all six pages and their views at 80x24, 100x30, 120x40, 160x45 and 200x60, plus narrower detail-recovery cases. The UI benchmark uses immutable fixture values and a mock write sink, including existing ASN copy/sorting, but no packet acquisition, workers, database or external lookups. Sampled redesigned primary redraw means ranged from approximately 0.129ms to 2.490ms; presentation costs more than the prior renderer. Small samples do not establish live BPF loss or terminal/network tail latency. Capture and statistical calculations are unchanged.
+
+### Capture scheduling and BPF diagnostics
+
+Capture uses libpcap and installs the filter "udp dst port 123". The PPPoE decoder supports the OpenBSD 7.9 packet layout used by "pppoe0". The account running capture must be permitted to access the BPF device. After activation, libpcap nonblocking mode is enabled and verified; startup fails if nonblocking capture is unavailable. Capture is serviced on descriptor readiness and every 50 milliseconds using monotonic time, even without a selectable descriptor. A full 512-packet dispatch continues without requiring another readiness event. Each event-loop iteration allows at most four batches and a cooperative 5-millisecond work budget checked between batches; a single batch may exceed the budget. Pending work survives either limit, while an empty or smaller batch clears continuation so idle capture waits without spinning. Poll waits for the earliest capture service, redraw, or rate sample deadline. On OpenBSD, before sandboxing, capture requests a 100-millisecond BPF partial-buffer wait timeout with BIOCSWTIMEOUT and reads the effective buffer size with BIOCGBLEN. Failed ioctls warn but do not stop capture. Capture health, verbose periodic diagnostics, and unconditional shutdown diagnostics report nonblocking poll/timer mode, requested/effective buffer, effective wait timeout, dispatch/full-batch counts, maximum dispatch-start gap, last/maximum dispatch duration, and last/maximum timestamp delivery lag. Effective buffer 0 or wait timeout -1 means unknown or unsupported. Delivery lag is realtime callback time minus the packet timestamp, clamped to 0--60 seconds; clock changes and differing timestamp sources can distort it. This diagnostic never controls scheduling or traffic accounting. Phase 3 excludes polling evidence with delivery lag above five seconds.
+
+### Live refresh and terminal handling
+
+Refresh deadlines use monotonic time independently of wall-clock minute persistence. Instantaneous QPS samples accounted packets on an independent one-second monotonic timer using actual elapsed time; navigation and resize redraws reuse the last sample and do not reset sampling.
+
+Terminal size is read with TIOCGWINSZ and SIGWINCH is handled without performing unsafe work in the signal handler.
+
+### Source concentration
+
+Source concentration uses the exact top-1024 heap at one immutable as-of stamp, with no source tracking allocation loss or capacity rejection. Top-10/100/1000 shares remain exact for large populations. A rank covering every source has 100 percent share. Top one percent is available when ceil(N/100) fits in the heap; bottom 90 percent is the exact complement of the top ceil(N/10) when that rank fits. Unavailable ranks are N/A, including top 10000 above 10000 sources. Percentile ranks use ceil(N/100) and floor(0.9*N). No sampled rank or missing tail is invented. Tracking allocation failures disclose incomplete source observation.
+
+### Polling worker queue
+
+Median, cohort, and nominal matching run outside callbacks and state_lock. The fixed dirty queue holds 4096 stable address keys. Each worker pass processes up to eight batches of 256 minimal copied inputs. Revisions requeue sources that change during computation. Overflow triggers bounded 2048-slot recovery scans; votes are not silently lost. There is no full source-table copy per render. Snapshots include observed as-of time, latest analyzed-input age, pending work, overflows, scan state/passes, source eligibility, errors, and confidence counts. Inference is marked PARTIAL/stale while work remains; mixed copy ages are not claimed to be one complete as-of.
+
+### Memory sizes measured on OpenBSD amd64
+
+Fixed first-seen and last-seen tagged rings have 3601 and 7201 slots, respectively; last-seen retains two hours for departed comparisons. No slowly expiring 4096-source scan remains.
+
+On OpenBSD amd64 fixed rings use 201744 bytes, country metadata 4096 bytes, request bucket counters 168 bytes, and lifetime counters 72 bytes. The worker uses a private 201744-byte ring copy. Phase 2 source entries were 480 bytes, up from 464 in Phase 1. Phase 3 entries are 688 bytes. Phase 2/3 ASN entries were 176 bytes; Phase 4 uses 296 bytes, plus a 4816-byte ring each. Phase 2 scalar snapshots were 13160 bytes; Phase 3 uses 14096 bytes and Phase 4 uses 47520 bytes, plus copied rows. Hash spare capacity, copied rows, writer snapshots, and allocator overhead are additional memory.
+
+On OpenBSD amd64 source entries are 688 bytes, including a 256-byte cumulative profile. Minimal analysis input is 224 bytes, work record 264 bytes, and summary 976 bytes. The fixed queue uses 81920 bytes and polling worker scratch 67584 bytes, in addition to Phase 2's 201744-byte ring scratch. Those are prototype measurements before stable-block storage; spare pointer buckets no longer hold full source records. Current memory budgets are described under SOURCE STORAGE. No authoritative physical-device counts are provided.
+
+On OpenBSD amd64 the one-byte mask occupies padding: source size remains 688 bytes. Cross-tabs use 2088 bytes, version population 128 bytes, shared packet/source version arrays 80 bytes per group, and outcomes 40 bytes per group. The Phase 4 global/snapshot block is 2704 bytes. ASN scalar entries grow from 176 to 296 bytes; activity rings stay 4816 bytes, including for validation-only ASN aggregates. Country metadata grows from 16 to 136 bytes per slot, or 34816 bytes total. Scalar snapshots are 47520 bytes plus copied source/ASN rows. Spare capacity, writer snapshots, and allocator overhead are additional.
+
+On OpenBSD amd64 source entries are 704 bytes, client profile 272 bytes, summary 1056, and scalar snapshot 47600 bytes. The added per-source cache is two uint64_t scalars, 16 bytes, not an array. Two shared five-element uint64_t arrays total 80 bytes. The temporary result is 120 bytes; input/batch/dirty-queue sizes are unchanged. At one million retained sources the existing hash needs 2097152 slots, about 1.375 GiB raw source table and 32 MiB more than Phase 4. Spare capacity, copied rows, other buffers, and allocator overhead are extra.
+
+On OpenBSD amd64 dimension entries are 168 bytes, fixed 4096-slot table 688128 bytes, period 416 bytes, totals 168 bytes, flush job 8664 bytes plus owned arrays, historical result 288, source-history result 1240, and scalar snapshot 47616 bytes. At most 3072 nonzero dimension groups, 516096 bytes, are copied per job. Source records are 744 bytes, 40 more than Phase 5; queued copies grow too. Spare capacity, report TEMP tables and allocator overhead are additional. Each accepted job performs one transaction, session and minute upserts, nonzero dimension upserts and up to eleven interval-bin upserts, plus legacy country/source writes, one new source upsert per persisted source, and source-coverage reconciliation. Additional time/country/ASN indexes and legacy dual writes increase disk/I/O cost. A synthetic 147500-source OpenBSD fixture with the final schema measured 34.9s per commit with the approximately 2 MiB default cache and 19.3s with a 32 MiB cache. The writer uses the bounded 32 MiB pager cache; WAL/NORMAL behavior is unchanged. Spills fell from 513797 to 11293; measured peak RSS increased about 59 MiB. All stored rows reconciled. These are isolated benchmarks, not production performance certification. No WITHOUT ROWID speed or space benefit is claimed.
+
+### Source storage and replay results
+
+Source records remain at stable addresses in blocks of 32 records. A dual-generation pointer index migrates at most four work units per callback and 64 per servicing chunk. One work unit moves a record or scans an empty bucket. Retired indexes release at most 64 pages per chunk outside callbacks. Lookups use both generations until migration completes. Exact census, heap and minute persistence are independent of migration; no sources are evicted or sampled. On OpenBSD amd64, the stored source is 744 bytes, its cold wrapper is 24 bytes, and a 32-record block is 24592 bytes. Steady block and pointer-index storage is approximately 75.3 MiB for 100000 sources, 374.4 MiB for 500000, 748.9 MiB for one million, and 3728.5 MiB for five million. Allocator overhead, prior indexes during migration, writer jobs, SQLite caches, reference data and other statistics are additional. Live retention lasts for the process lifetime, not seven days. These arithmetic budgets are not RSS or deployment guarantees. The test suite includes real-callback replay reconciliation. The replay benchmark supports paced rates of 2500, 5000 and 10000 callbacks per second and larger source populations subject to memory guards. Replay throughput is not measured BPF capacity or proof of zero live loss. Paced offline targets of 2500, 5000 and 10000 achieved approximately 2491, 4985 and 9962 callbacks per second. The forced-growth callback took about 100 microseconds rather than 1.14 seconds. In the million-source seed, index creation took about 95-108 microseconds rather than 4.8 seconds; maximum observed allocation callback was 4.75ms. The replay retained 1.475 million sources and peaked near 1.45 GiB RSS, versus 2.23 GiB with the previous full-record table. The five-million-source case was rejected for insufficient memory headroom. The additional statistics still cost CPU: equal-instrumentation basic replay against b69c4c0 showed approximately 32 percent lower steady-state throughput. Smaller growth pauses and memory usage do not erase that regression. Source-minute persistence copies sources touched during the minute. If active-minute indexing allocation fails, it falls back to a retained-source census to preserve persistence semantics. Short replay tests do not establish sustained live capture or storage guarantees.
+
+### IPtoASN database file and updates
+
+ASN lookups use the IPtoASN combined TSV database, `/var/db/GeoIP/ip2asn-combined.tsv`
+by default; `-a off` disables them. Automatic provisioning uses libcurl and zlib.
+
+- `-a path`: a local IPtoASN combined TSV for capture and live. Custom paths are
+  never downloaded. Columns are range start, range end, ASN, country code and
+  organization. When the default file is missing or older than 24 hours it is
+  downloaded from `https://iptoasn.com/data/ip2asn-combined.tsv.gz`, validated and
+  atomically replaced. A failed update falls back to the existing valid file; with
+  no file at all, startup fails. Rows with ASN 0, country "None" and organization
+  "Not routed" are valid unrouted ranges: their stored country is "??" and they are
+  counted separately. Malformed rows are skipped and counted.
+- `-U`: force an update of the default ASN database before capture starts.
+- `-u url`: a different URL for those updates; HTTPS certificate and host
+  verification stay on.
+- `-b size`: the libpcap/BPF buffer is set before activation; dispatch is bounded
+  so periodic accounting stays responsive.
+- `/var/db/GeoIP/.ip2asn.lock` serializes automatic ASN updates.

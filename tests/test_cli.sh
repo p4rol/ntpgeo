@@ -14,7 +14,7 @@ db=$(mktemp "${TMPDIR:-/tmp}/ntpgeo-test.XXXXXX")
 asn=$(mktemp "${TMPDIR:-/tmp}/ntpgeo-asn.XXXXXX")
 trap 'rm -f "$db" "$db-wal" "$db-shm" "$asn"' EXIT HUP INT TERM
 
-test "$("$prog" -V 2>/dev/null)" = "ntpgeo 3.5.0"
+test "$("$prog" -V 2>/dev/null)" = "ntpgeo 3.6.0"
 # Usage names every command once, in the man page's order, with no tabs, and
 # lists the capture-only options on the capture lines.
 usage=$("$prog" -h 2>&1 || true)
@@ -106,6 +106,23 @@ if "$prog" country US extra >/dev/null 2>&1; then
 	echo "extra country argument accepted" >&2
 	exit 1
 fi
+# The code may come before or after the options, as the synopsis shows.
+"$prog" country US -s 24 -d "$db" >/dev/null 2>&1 || { echo "country CODE -s rejected" >&2; exit 1; }
+"$prog" country -s 24 -d "$db" US >/dev/null 2>&1 || { echo "country -s CODE rejected" >&2; exit 1; }
+if "$prog" country -s 24 >/dev/null 2>&1; then
+	echo "country without a code accepted" >&2
+	exit 1
+fi
+# A report that cannot read a database says why; it never exits silently.
+ro_dir=$(mktemp -d "${TMPDIR:-/tmp}/ntpgeo-cli-ro.XXXXXX")
+cp "$db" "$ro_dir/ro.db"
+chmod 555 "$ro_dir"
+if ! ro_out=$("$prog" status -d "$ro_dir/ro.db" 2>&1); then
+	printf '%s\n' "$ro_out" | grep -F "ntpgeo: cannot read database" >/dev/null ||
+	    { chmod 755 "$ro_dir"; rm -rf "$ro_dir"; echo "status failed without saying why" >&2; exit 1; }
+fi
+chmod 755 "$ro_dir"
+rm -rf "$ro_dir"
 status=$($prog status -d "$db")
 printf '%s\n' "$status" | grep -F "database: $db" >/dev/null
 printf '%s\n' "$status" | grep -E '^size: +([0-9]+ bytes|[0-9]+\.[0-9] (KiB|MiB|GiB|TiB) \([0-9]+ bytes\))$' >/dev/null

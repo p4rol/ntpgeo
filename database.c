@@ -227,8 +227,17 @@ database_open_readonly(struct database *database)
 	rc = sqlite3_busy_timeout(database->handle, 5000);
 	if (rc != SQLITE_OK) { database_error(database, rc); goto fail; }
 	if (database_exec(database, "PRAGMA temp_store=MEMORY;") == -1 ||
-	    database_exec(database, "BEGIN;") == -1 ||
-	    database_schema_version(database, &schema) == -1) goto fail;
+	    database_exec(database, "BEGIN;") == -1) goto fail;
+	if (database_schema_version(database, &schema) == -1) {
+		/* Reports must say why they cannot read; WAL readers commonly fail
+		 * because the -shm file cannot be created beside the database. */
+		rc = sqlite3_errcode(database->handle);
+		fprintf(stderr, "ntpgeo: cannot read database %s: %s\n", database->path, sqlite3_errmsg(database->handle));
+		if (rc == SQLITE_CANTOPEN || rc == SQLITE_READONLY)
+			fprintf(stderr, "ntpgeo: reading a WAL database needs its -wal and -shm files, "
+			    "or write access to its directory to create them\n");
+		goto fail;
+	}
 	return 0;
 fail:
 	(void)database_close(database);

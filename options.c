@@ -283,8 +283,14 @@ options_parse(struct options *o, int argc, char **argv, const char *version, int
 	const char *cmd = argv[1];
 
 	optind = 2;
+	/* A leading positional argument may come before the options, as the
+	 * synopsis shows: "stats 24h -A 4134", "country DE -s 24". */
 	if (strcmp(cmd, "stats") == 0 && argc > 2 && argv[2][0] != '-') {
 		o->stats_window = argv[2];
+		optind = 3;
+	}
+	if (strcmp(cmd, "country") == 0 && argc > 2 && argv[2][0] != '-') {
+		o->country_code = argv[2];
 		optind = 3;
 	}
 	if (parse_flags(o, &seen, argc, argv, version, status) == -1)
@@ -354,13 +360,14 @@ options_parse(struct options *o, int argc, char **argv, const char *version, int
 		return 0;
 	}
 	if (strcmp(cmd, "country") == 0) {
-		if (optind >= argc) {
+		if (!o->country_code && optind < argc)
+			o->country_code = argv[optind++];
+		if (!o->country_code) {
 			fprintf(stderr, "ntpgeo: country requires a code\n");
 			FAIL();
 		}
-		if (optind + 1 != argc)
+		if (optind != argc)
 			USAGE_FAIL();
-		o->country_code = argv[optind];
 		o->command = COMMAND_COUNTRY;
 		return 0;
 	}
