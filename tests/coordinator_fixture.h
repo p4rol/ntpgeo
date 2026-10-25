@@ -10,14 +10,13 @@
 static int __attribute__((unused))
 db_exec(const char *sql)
 {
-	db_status_sync();
 	return database_exec(&database_state, sql);
 }
 
 static int __attribute__((unused))
 db_write_job(struct flush_job *job)
 {
-	if (db_writer_ensure_prepared() == -1) return -1;
+	if (session_flush_prepare(&history_session) == -1) return -1;
 	return db_writer_sql_write_job(&db_writer_sql_state, job);
 }
 
@@ -26,7 +25,7 @@ purge_old(void)
 {
 	uint64_t now = now_minute();
 	uint64_t cutoff = now > RETENTION_MINUTES ? now - RETENTION_MINUTES : 0;
-	if (db_writer_ensure_prepared() == -1) return -1;
+	if (session_flush_prepare(&history_session) == -1) return -1;
 	return db_writer_sql_purge(&db_writer_sql_state, cutoff);
 }
 
@@ -35,7 +34,7 @@ db_source_minute(const struct live_source *src)
 {
 	struct source_persist_row row;
 	source_persist_project(&row, src);
-	if (db_writer_ensure_prepared() == -1) return -1;
+	if (session_flush_prepare(&history_session) == -1) return -1;
 	return db_writer_sql_source_minute_row(&db_writer_sql_state, &row);
 }
 
@@ -44,14 +43,13 @@ db_source_history(const char *session, const struct live_source *src)
 {
 	struct source_persist_row row;
 	source_persist_project(&row, src);
-	if (db_writer_ensure_prepared() == -1) return -1;
+	if (session_flush_prepare(&history_session) == -1) return -1;
 	return db_writer_sql_source_history_row(&db_writer_sql_state, session, &row);
 }
 
 static int __attribute__((unused))
 db_source_interval_schema(void)
 {
-	db_status_sync();
 	return database_source_interval_schema(&database_state);
 }
 
@@ -139,29 +137,29 @@ analysis_once(void *arg)
  * functions hold in tests exactly as in production. The macros apply only to
  * the test code after this header; ntpgeo.c is already compiled above. */
 static int __attribute__((unused))
-locked_enqueue_flush(int persist)
+locked_enqueue_flush(struct session_flush *s, int persist)
 {
 	owned_lock_acquire(&state_lock);
-	int rc = (enqueue_flush)(persist);
+	int rc = (session_flush_enqueue)(s, persist);
 	owned_lock_release(&state_lock);
 	return rc;
 }
 
 static int __attribute__((unused))
-locked_flush_counters(int persist)
+locked_flush_counters(struct session_flush *s, int persist)
 {
 	owned_lock_acquire(&state_lock);
-	int rc = (flush_counters)(persist);
+	int rc = (session_flush_counters)(s, persist);
 	owned_lock_release(&state_lock);
 	return rc;
 }
 
 static int __attribute__((unused))
-locked_history_record(const char *country, uint32_t asn, int family, enum packet_outcome outcome,
-    unsigned int version, unsigned int mode)
+locked_history_record(struct session_flush *s, const char *country, uint32_t asn, int family,
+    enum packet_outcome outcome, unsigned int version, unsigned int mode)
 {
 	owned_lock_acquire(&state_lock);
-	int rc = (history_record)(country, asn, family, outcome, version, mode);
+	int rc = (session_flush_record)(s, country, asn, family, outcome, version, mode);
 	owned_lock_release(&state_lock);
 	return rc;
 }
@@ -183,9 +181,9 @@ locked_track_source(struct accounting *a, const struct sockaddr *sa, const char 
 	owned_lock_release(&state_lock);
 }
 
-#define enqueue_flush(...) locked_enqueue_flush(__VA_ARGS__)
-#define flush_counters(...) locked_flush_counters(__VA_ARGS__)
-#define history_record(...) locked_history_record(__VA_ARGS__)
+#define session_flush_enqueue(...) locked_enqueue_flush(__VA_ARGS__)
+#define session_flush_counters(...) locked_flush_counters(__VA_ARGS__)
+#define session_flush_record(...) locked_history_record(__VA_ARGS__)
 #define accounting_phase4_copy(...) locked_phase4_copy(__VA_ARGS__)
 #define accounting_track_source(...) locked_track_source(__VA_ARGS__)
 

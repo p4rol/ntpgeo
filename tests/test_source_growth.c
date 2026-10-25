@@ -258,7 +258,7 @@ reset_live(void)
 {
 	clear_jobs(); capture_close();
 	memset(accounting.mem, 0, sizeof(accounting.mem)); memset(accounting.live_mem, 0, sizeof(accounting.live_mem));
-	session_history.active = session_history.closing = session_history.shutdown = 0;
+	history_session.session_history.active = history_session.session_history.closing = history_session.session_history.shutdown = 0;
 	db_stop_requested = db_cancel_requested = 0;
 	accounting.source_tracking_alloc_failures = accounting.live_tracked_packets = 0;
 	strlcpy(options.asn_mode, "off", sizeof(options.asn_mode));
@@ -270,7 +270,7 @@ reset_live(void)
 static void
 check_flush(size_t count, uint64_t packets, uint64_t minute)
 {
-	assert(enqueue_flush(1) == 0 && db_queue_count == 1);
+	assert(session_flush_enqueue(&history_session, 1) == 0 && db_queue_count == 1);
 	const struct flush_job *job = &db_queue[db_queue_head];
 	unsigned char seen[7001] = {0};
 	uint64_t total = 0;
@@ -350,7 +350,7 @@ test_production_fidelity(void)
 	for (uint32_t n = 1; n <= 257; n++) emit_source(n, 0, 4, 600);
 	struct live_source before = *saved[1];
 	db_cancel_requested = 1;
-	assert(enqueue_flush(1) == -1 && db_queue_count == 0);
+	assert(session_flush_enqueue(&history_session, 1) == -1 && db_queue_count == 0);
 	assert(memcmp(&before, saved[1], sizeof(before)) == 0);
 	db_cancel_requested = 0;
 	check_flush(257, 257, accounting.mem_minute);

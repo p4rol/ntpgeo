@@ -456,11 +456,11 @@ reconcile(const struct reference *ref, int history)
 		assert(memcmp(asn->validation.outcomes, ref->asn_outcomes[a], sizeof(ref->asn_outcomes[a])) == 0);
 	}
 	if (history) {
-		assert(session_history.delta.requests == ref->requests && session_history.delta.outcomes[0] == ref->data);
-		assert(session_history.delta.outcomes[1] == ref->control && session_history.delta.outcomes[2] == ref->private);
-		assert(session_history.delta.outcomes[3] == ref->invalid && session_history.delta.outcomes[4] == ref->truncated);
-		assert(memcmp(session_history.delta.versions, ref->versions, sizeof(ref->versions)) == 0);
-		assert(memcmp(session_history.delta.modes, ref->modes, sizeof(ref->modes)) == 0);
+		assert(history_session.session_history.delta.requests == ref->requests && history_session.session_history.delta.outcomes[0] == ref->data);
+		assert(history_session.session_history.delta.outcomes[1] == ref->control && history_session.session_history.delta.outcomes[2] == ref->private);
+		assert(history_session.session_history.delta.outcomes[3] == ref->invalid && history_session.session_history.delta.outcomes[4] == ref->truncated);
+		assert(memcmp(history_session.session_history.delta.versions, ref->versions, sizeof(ref->versions)) == 0);
+		assert(memcmp(history_session.session_history.delta.modes, ref->modes, sizeof(ref->modes)) == 0);
 	}
 	assert(accounting.packets_accounting_failed == 0 && accounting.source_tracking_alloc_failures == 0 && accounting.asn_tracking_alloc_failures == 0);
 }
@@ -569,9 +569,9 @@ commit_snapshot(const struct reference *ref, unsigned int cache_kib)
 #else
 	    0ULL);
 #endif
-	session_history.shutdown = 1; db_stop_requested = 0;
+	history_session.session_history.shutdown = 1; db_stop_requested = 0;
 	uint64_t began = wall_ns();
-	assert(enqueue_flush(1) == 0 && db_queue_count == 1);
+	assert(session_flush_enqueue(&history_session, 1) == 0 && db_queue_count == 1);
 	struct flush_job job;
 	assert(db_writer_queue_take(&db_writer_queue, &job) == 0);
 	uint64_t copied = wall_ns();
@@ -768,7 +768,7 @@ main(int argc, char **argv)
 #ifndef BENCH_BASELINE
 	capture_start_ns = mono_start;
 	poll_capture_check(mono_start);
-	if (!opt.basic) history_begin(real_start / 1000, mono_start);
+	if (!opt.basic) session_flush_begin(&history_session, real_start / 1000, mono_start);
 	struct poll_work *work = calloc(POLL_WORK_BATCH, sizeof(*work)); assert(work != NULL);
 	uint64_t pending_peak = 0, dirty_peak = 0;
 #endif
@@ -961,8 +961,8 @@ main(int argc, char **argv)
 	assert(unmap_max_bytes <= accounting.live_source_store.page_size * SOURCE_STORE_RELEASE_PAGES);
 #endif
 	if (opt.sqlite) commit_snapshot(&ref, opt.sqlite_cache_kib);
-	printf("db_loss jobs=%llu packets=%llu queue_rejections=%llu write_failures=%llu\n", U64(db_jobs_dropped), U64(db_packets_lost), U64(db_queue_rejections), U64(db_write_failures));
-	assert(db_jobs_dropped == 0 && db_packets_lost == 0 && db_write_failures == 0 && db_queue_rejections == 0);
+	printf("db_loss jobs=%llu packets=%llu queue_rejections=%llu write_failures=%llu\n", U64(history_session.db_jobs_dropped), U64(history_session.db_packets_lost), U64(history_session.db_queue_rejections), U64(history_session.db_write_failures));
+	assert(history_session.db_jobs_dropped == 0 && history_session.db_packets_lost == 0 && history_session.db_write_failures == 0 && history_session.db_queue_rejections == 0);
 	free(work);
 #else
 	assert(accounting.packet_counts.seen == ref.seen && accounting.packets_accounted == ref.data && accounting.packets_ipv4 == ref.ipv4 && accounting.packets_ipv6 == ref.ipv6);

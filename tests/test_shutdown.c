@@ -31,7 +31,7 @@ child_shutdown(enum shutdown_case scenario)
 	assert(db_open() == 0);
 	accounting.mem_minute = now_minute();
 	capture_start_ns = monotonic_ns();
-	history_begin(realtime_us(), capture_start_ns);
+	session_flush_begin(&history_session, realtime_us(), capture_start_ns);
 	strlcpy(accounting.mem[0].code, "US", CODELEN);
 	accounting.mem[0].total = accounting.mem[0].v4 = accounting.packets_accounted = 9;
 	if (scenario == WRITE_FAILURE)
@@ -43,16 +43,16 @@ child_shutdown(enum shutdown_case scenario)
 		    "SELECT x+1 FROM n WHERE x<1000000000) SELECT x FROM n); END;") == 0);
 	if (scenario == RECOVERED_REJECTION) {
 		db_queue_bytes = DB_PAYLOAD_BYTE_LIMIT;
-		assert(flush_counters(0) == -1 && accounting.mem[0].total == 9);
+		assert(session_flush_counters(&history_session, 0) == -1 && accounting.mem[0].total == 9);
 		db_queue_bytes = 0;
 	}
 	if (scenario == EARLIER_LOSS) {
-		db_jobs_dropped = 1;
-		db_packets_lost = 2;
+		history_session.db_jobs_dropped = 1;
+		history_session.db_packets_lost = 2;
 	}
 	if (scenario == CANCELLED)
-		assert(enqueue_flush(0) == 0);
-	db_writer_context_set_processor(&db_writer_context, db_writer_process_adapter, NULL);
+		assert(session_flush_enqueue(&history_session, 0) == 0);
+	db_writer_context_set_processor(&db_writer_context, session_flush_process, &history_session);
 	assert(db_writer_start(&db_writer_queue, db_writer_worker, &db_writer_context) == 0);
 	if (scenario == EARLIER_LOSS) {
 		db_writer_queue.result.discarded = 1;
@@ -118,9 +118,9 @@ child_shutdown(enum shutdown_case scenario)
 	if (scenario == CANCELLED)
 		assert(monotonic_ns() - started < 2000000000ULL);
 	/* Rendering must use only the frozen result, even if later globals differ. */
-	db_write_failures = 777;
-	db_payload_highwater = 777;
-	db_flush_highwater_ms = 777;
+	history_session.db_write_failures = 777;
+	history_session.db_payload_highwater = 777;
+	history_session.db_flush_highwater_ms = 777;
 	assert(shutdown_report_database(stderr, &result, SHUTDOWN_STYLE_PLAIN) == 0);
 	int status = shutdown_exit_status(&result);
 	capture_close();

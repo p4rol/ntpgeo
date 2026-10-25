@@ -25,19 +25,19 @@ reset_db(void)
 	db_writer_context_destroy(&db_writer_context);
 	db_writer_context_init(&db_writer_context);
 	db_close(); strlcpy(options.db_path,":memory:",sizeof(options.db_path)); assert(db_open()==0);
-	workers_stop=db_cancel_requested=db_stop_requested=db_history_tainted=0;
+	workers_stop=db_cancel_requested=db_stop_requested=history_session.db_history_tainted=0;
 	db_worker_exited=db_worker_busy=db_thread_started=0;
 	db_writer_queue.worker_started = 0;
 	db_writer_queue.worker_exited = 0;
 	atomic_store(&db_writer_queue.stop_requested, 0);
 	atomic_store(&db_writer_queue.cancel_requested, 0);
 	db_queue_head=db_queue_tail=db_queue_count=0;
-	db_queue_bytes=db_active_bytes=db_payload_highwater=0;
-	db_jobs_dropped=db_packets_lost=db_write_failures=db_queue_rejections=0;
-	db_payload_rejections=0;
+	db_queue_bytes=db_active_bytes=history_session.db_payload_highwater=0;
+	history_session.db_jobs_dropped=history_session.db_packets_lost=history_session.db_write_failures=history_session.db_queue_rejections=0;
+	history_session.db_payload_rejections=0;
 	memset(&accounting.source_capacity, 0, sizeof(accounting.source_capacity));
 	accounting.source_tracking_alloc_failures = accounting.asn_tracking_alloc_failures = 0;
-	flush_successes=flush_failures=0; session_history.active=session_history.closing=session_history.shutdown=0;
+	history_session.flush_successes=history_session.flush_failures=0; history_session.session_history.active=history_session.session_history.closing=history_session.session_history.shutdown=0;
 	memset(accounting.mem,0,sizeof(accounting.mem)); memset(accounting.mem_country_index,0,sizeof(accounting.mem_country_index));
 	checks++;
 }
@@ -124,12 +124,12 @@ static void
 test_live_deltas(void)
 {
 	reset_db();
-	history_begin(realtime_us(),monotonic_ns());
+	session_flush_begin(&history_session, realtime_us(),monotonic_ns());
 	for(int step=0;step<2;step++) {
 		strlcpy(accounting.mem[0].code,"US",CODELEN); accounting.mem[0].total=accounting.mem[0].v4=1;
 		accounting.packet_counts.seen++; accounting.packets_accounted++; accounting.packet_counts.requests++; accounting.packet_counts.data++;
-		assert(history_record("US",100,AF_INET,PACKET_DATA,4,3)==0);
-		assert(enqueue_flush(0)==0 && accounting.mem[0].total==0 && session_history.group_count==0);
+		assert(session_flush_record(&history_session, "US",100,AF_INET,PACKET_DATA,4,3)==0);
+		assert(session_flush_enqueue(&history_session, 0)==0 && accounting.mem[0].total==0 && history_session.session_history.group_count==0);
 		struct flush_job job; assert(db_writer_queue_take(&db_writer_queue, &job) == 0);
 		assert(job.history.protocol.requests==1 && job.history.totals.accounted==1 && job.group_count==1);
 		assert(db_write_job(&job)==0); release_job(&job);
@@ -137,16 +137,16 @@ test_live_deltas(void)
 	assert(scalar("SELECT requests FROM capture_minute")==2 && scalar("SELECT requests FROM capture_dimension")==2);
 	assert(scalar("SELECT complete FROM capture_minute")==0);
 	strlcpy(accounting.mem[0].code,"US",CODELEN); accounting.mem[0].total=accounting.mem[0].v4=3;
-	history_record("US",100,AF_INET,PACKET_DATA,4,3);
+	session_flush_record(&history_session, "US",100,AF_INET,PACKET_DATA,4,3);
 	db_queue_count=DB_QUEUE_CAPACITY;
-	assert(enqueue_flush(0)==-1 && accounting.mem[0].total==3 && session_history.delta.requests==1 && session_history.group_count==1);
-	db_queue_count=0; session_history.shutdown=1;
-	assert(enqueue_flush(1)==0);
+	assert(session_flush_enqueue(&history_session, 0)==-1 && accounting.mem[0].total==3 && history_session.session_history.delta.requests==1 && history_session.session_history.group_count==1);
+	db_queue_count=0; history_session.session_history.shutdown=1;
+	assert(session_flush_enqueue(&history_session, 1)==0);
 	struct flush_job final; assert(db_writer_queue_take(&db_writer_queue, &final) == 0);
 	assert(final.history.errors!=0 && final.history.closed && final.history.session_closed);
 	assert(db_write_job(&final)==0); release_job(&final);
 	assert(scalar("SELECT closed FROM capture_session")==1 && scalar("SELECT complete FROM capture_minute")==0);
-	session_history.active=session_history.shutdown=0;
+	history_session.session_history.active=history_session.session_history.shutdown=0;
 }
 
 static void
@@ -197,8 +197,8 @@ test_transactions_retention_readonly(void)
 	assert(db_exec("CREATE TRIGGER reject_history BEFORE INSERT ON capture_dimension BEGIN SELECT RAISE(ABORT,'fixture rejection'); END;")==0);
 	assert(db_write_job(&job)==-1 && scalar("SELECT COUNT(*) FROM traffic")==0 && scalar("SELECT COUNT(*) FROM capture_minute")==0);
 	assert(db_exec("DROP TRIGGER reject_history")==0);
-	db_history_tainted=1; assert(db_write_job(&job)==0); assert(scalar("SELECT complete FROM capture_minute")==0); release_job(&job);
-	db_history_tainted=0;
+	history_session.db_history_tainted=1; assert(db_write_job(&job)==0); assert(scalar("SELECT complete FROM capture_minute")==0); release_job(&job);
+	history_session.db_history_tainted=0;
 	uint64_t current=now_minute(); job=job_at("expired",current-RETENTION_MINUTES-1,1); assert(db_write_job(&job)==0); release_job(&job);
 	job=job_at("retained",current-RETENTION_MINUTES,1); assert(db_write_job(&job)==0); release_job(&job);
 	assert(purge_old()==0);
@@ -242,7 +242,7 @@ static void
 start_worker(void)
 {
 	static unsigned int attempt;
-	db_writer_context_set_processor(&db_writer_context, db_writer_process_adapter, NULL);
+	db_writer_context_set_processor(&db_writer_context, session_flush_process, &history_session);
 	attempt++;
 	if (db_writer_start(&db_writer_queue, db_writer_worker, &db_writer_context) != 0) {
 		fprintf(stderr, "writer start failed: attempt=%u errno=%d started=%d exited=%d count=%zu busy=%d stop=%d cancel=%d lifecycle=%d\n", attempt, errno,
@@ -266,17 +266,17 @@ test_source_tracking_taint(void)
 {
 	for (int allocation_loss = 0; allocation_loss < 2; allocation_loss++) {
 		reset_db();
-		history_begin(realtime_us(), monotonic_ns());
+		session_flush_begin(&history_session, realtime_us(), monotonic_ns());
 		if (allocation_loss) accounting.source_tracking_alloc_failures = 1;
 		else accounting.source_capacity.limit_rejections = 1;
 		for (int periodic = 0; periodic < 2; periodic++) {
-			assert(enqueue_flush(periodic) == 0);
+			assert(session_flush_enqueue(&history_session, periodic) == 0);
 			struct flush_job job; assert(db_writer_queue_take(&db_writer_queue, &job) == 0);
 			assert(job.history.errors & HISTORY_ERROR_SOURCE_TRACKING);
 			assert(db_write_job(&job) == 0);
 			release_job(&job);
 			/* The accepted delta baseline must not erase cumulative source loss. */
-			session_history.errors = 0;
+			history_session.session_history.errors = 0;
 		}
 		struct flush_job clean = job_at("tracking-coverage", 1500, 1);
 		struct flush_job tainted = job_at("tracking-coverage", 1501, 1);
@@ -299,28 +299,28 @@ test_queue_and_shutdown(void)
 	reset_db();
 	accounting.mem_minute=now_minute(); strlcpy(accounting.mem[0].code,"US",CODELEN); accounting.mem[0].total=accounting.mem[0].v4=9;
 	db_queue_count=DB_QUEUE_CAPACITY;
-	assert(enqueue_flush(0)==-1 && accounting.mem[0].total==9 && db_queue_rejections==1);
+	assert(session_flush_enqueue(&history_session, 0)==-1 && accounting.mem[0].total==9 && history_session.db_queue_rejections==1);
 	db_queue_count=0;
 	db_queue_bytes=DB_PAYLOAD_BYTE_LIMIT;
-	assert(enqueue_flush(0)==-1 && accounting.mem[0].total==9 && db_payload_rejections==1);
+	assert(session_flush_enqueue(&history_session, 0)==-1 && accounting.mem[0].total==9 && history_session.db_payload_rejections==1);
 	db_queue_bytes=0;
-	assert(enqueue_flush(0)==0 && accounting.mem[0].total==0);
+	assert(session_flush_enqueue(&history_session, 0)==0 && accounting.mem[0].total==0);
 	start_worker(); assert(db_shutdown(1000)==0);
-	assert(flush_successes==1 && db_queue_count==0 && scalar("SELECT SUM(packets) FROM traffic")==9);
+	assert(history_session.flush_successes==1 && db_queue_count==0 && scalar("SELECT SUM(packets) FROM traffic")==9);
 	reset_db();
 	for(uint64_t i=0;i<3;i++) push_job(job_at("normal-final",900+i,1));
 	start_worker(); assert(db_shutdown(1000)==0);
-	assert(flush_successes==3 && scalar("SELECT SUM(packets) FROM traffic")==15 && scalar("SELECT COUNT(*) FROM capture_minute")==3);
+	assert(history_session.flush_successes==3 && scalar("SELECT SUM(packets) FROM traffic")==15 && scalar("SELECT COUNT(*) FROM capture_minute")==3);
 	reset_db();
 	assert(db_exec("CREATE TRIGGER fail_job BEFORE INSERT ON capture_minute BEGIN SELECT RAISE(ABORT,'commit fixture'); END;")==0);
 	push_job(job_at("failed",1000,1)); start_worker(); assert(db_shutdown(1000)==0);
-	assert(db_write_failures==1 && db_jobs_dropped==1 && db_packets_lost==5 && scalar("SELECT COUNT(*) FROM capture_minute")==0);
+	assert(history_session.db_write_failures==1 && history_session.db_jobs_dropped==1 && history_session.db_packets_lost==5 && scalar("SELECT COUNT(*) FROM capture_minute")==0);
 	reset_db();
 	assert(db_exec("CREATE TRIGGER long_sql BEFORE INSERT ON capture_session BEGIN SELECT sum(x) FROM (WITH RECURSIVE n(x) AS(VALUES(1) UNION ALL SELECT x+1 FROM n WHERE x<1000000000) SELECT x FROM n); END;")==0);
 	for(uint64_t i=0;i<3;i++) push_job(job_at("cancelled",1100+i,1));
 	uint64_t started=monotonic_ns(); start_worker();
 	assert(db_shutdown(20)==-1 && monotonic_ns()-started<2000000000ULL);
-	assert(db_worker_exited && db_queue_count==0 && db_jobs_dropped==3 && db_packets_lost==15);
+	assert(db_worker_exited && db_queue_count==0 && history_session.db_jobs_dropped==3 && history_session.db_packets_lost==15);
 	assert(scalar("SELECT COUNT(*) FROM capture_minute")==0);
 }
 
@@ -331,6 +331,6 @@ main(void)
 	printf("ntpgeo history tests passed: %u database scenarios; history-group=%llu period=%llu totals=%llu job=%llu result=%llu fixed-groups=%llu bytes\n",
 	    checks,(unsigned long long)sizeof(struct history_group),(unsigned long long)sizeof(struct history_period),
 	    (unsigned long long)sizeof(struct history_totals),(unsigned long long)sizeof(struct flush_job),
-	    (unsigned long long)sizeof(struct historical_result),(unsigned long long)sizeof(session_history.groups));
+	    (unsigned long long)sizeof(struct historical_result),(unsigned long long)sizeof(history_session.session_history.groups));
 	db_close(); return 0;
 }

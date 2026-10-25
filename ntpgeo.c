@@ -63,6 +63,7 @@
 #include "accounting.h"
 #include "geoip.h"
 #include "poll_scheduler.h"
+#include "session_flush.h"
 
 #ifndef ETHERTYPE_IP
 #define ETHERTYPE_IP 0x0800
@@ -83,7 +84,7 @@
 #define DLT_EN10MB 1
 #endif
 
-#define VERSION "2.6.0"
+#define VERSION "2.7.0"
 #define CODELEN 3
 #define NCOUNTRY 256
 #define ASN_REFRESH_SECONDS (24 * 60 * 60)
@@ -99,7 +100,6 @@
 #define ASN_ORG_LEN 128
 #define TOP_CACHE_REFRESH 10
 #define HIST_BINS POLL_BINS
-#define DB_PAYLOAD_BYTE_LIMIT (256U * 1024U * 1024U)
 #define ANALYSIS_INTERVAL 1
 #define CAPTURE_READ_TIMEOUT_MS 100
 
@@ -165,10 +165,6 @@ static struct accounting accounting = {.hooks = {
 }};
 static uint64_t monotonic_ns(void);
 static struct poll_scheduler polls = {.monotonic_ns = monotonic_ns};
-static struct database database_state;
-#define db database_state.handle
-#define db_readonly database_state.readonly
-#define db_writer_sql_context database_state.status
 static uint32_t poll_last_drop, poll_last_ifdrop;
 static uint64_t poll_last_capture_check;
 static uint64_t asn_malformed_rows;
@@ -176,10 +172,6 @@ static uint64_t asn_unrouted_rows;
 static uint64_t capture_start_ns;
 
 
-static uint64_t last_flush;
-static uint64_t flush_attempts;
-static _Atomic uint64_t flush_successes;
-static _Atomic uint64_t flush_failures;
 /* Parsed command line; main() fills it before anything else runs. */
 static struct options options = OPTIONS_INITIALIZER;
 _Static_assert(OPTIONS_COUNTRY_LEN == CODELEN, "country code length");
@@ -193,6 +185,20 @@ static time_t stats_last_bpf_time;
 static struct ui_context ui_context = {.page = 1, .aliases_enabled = 1, .sort_mode = ASN_SORT_SHARE};
 static enum shutdown_report_style capture_report_style;
 static struct diagnostic_sink diagnostic_events;
+
+/* Session history and the database writer. */
+static uint64_t realtime_us(void);
+static time_t wall_clock(void);
+static struct session_flush history_session = {
+	.accounting = &accounting, .polls = &polls, .diagnostics = &diagnostic_events,
+	.db_path = options.db_path, .monotonic_ns = monotonic_ns, .realtime_us = realtime_us,
+	.wall = wall_clock,
+	.db_writer_context = {
+		.queue.lock = TS_MUTEX_INITIALIZER,
+		.queue.condition = PTHREAD_COND_INITIALIZER,
+		.initialized = 1
+	}
+};
 
 /* A stop key in the live display ends capture like a signal does. */
 static void
@@ -219,29 +225,24 @@ static struct live_terminal terminal = {
 
 /* Capture owns live state; workers only receive copies and publish snapshots. */
 static struct ts_mutex analysis_lock = TS_MUTEX_INITIALIZER;
-static struct db_writer_context db_writer_context = {
-	.queue.lock = TS_MUTEX_INITIALIZER,
-	.queue.condition = PTHREAD_COND_INITIALIZER,
-	.initialized = 1
-};
-static struct db_writer_sql db_writer_sql_state;
-#define db_writer_queue db_writer_context.queue
 static struct analysis_worker analysis_worker_state;
 static struct analysis_runtime analysis_runtime_state;
 static unsigned int analysis_reported_errors;
 static int analysis_runtime_prepare(void);
 
 /* Functions that run with state_lock held. */
-static int history_record(const char *, uint32_t, int, enum packet_outcome, unsigned int, unsigned int) REQUIRES(state_lock);
-static int enqueue_flush(int) REQUIRES(state_lock);
-static void history_discard_current(void) REQUIRES(state_lock);
-static void history_advance(uint64_t, uint64_t) REQUIRES(state_lock);
-static int flush_counters(int) REQUIRES(state_lock);
-static void history_totals_current(struct history_totals *) REQUIRES(state_lock);
-static void history_begin(uint64_t, uint64_t) REQUIRES(state_lock);
 static void packet_begin(int) REQUIRES(state_lock);
 
 static atomic_int workers_stop;
+/* Coordinator shorthands for the session's database state (white-box tests
+ * use them too); defined after the session itself. */
+#define database_state history_session.database_state
+#define db database_state.handle
+#define db_readonly database_state.readonly
+#define db_writer_sql_context database_state.status
+#define db_writer_context history_session.db_writer_context
+#define db_writer_sql_state history_session.db_writer_sql_state
+#define db_writer_queue db_writer_context.queue
 #define db_queue_lock db_writer_queue.lock
 #define db_queue_cond db_writer_queue.condition
 #define db_queue db_writer_queue.jobs
@@ -272,104 +273,16 @@ analysis_result_release(struct analysis_result *result)
 {
 	analysis_snapshot_release(result);
 }
-static uint64_t db_backlog_highwater, db_jobs_dropped, db_last_flush_ms;
-static uint64_t db_flush_highwater_ms, db_queue_rejections, db_packets_lost;
-static size_t db_payload_highwater;
-static uint64_t db_payload_rejections;
-static uint64_t db_write_failures;
-static atomic_int db_history_tainted;
 static time_t analysis_last_completed;
 static double analysis_last_ms;
 static double analysis_highwater_ms, analysis_age_highwater;
 static int analysis_updating;
 static uint64_t capture_batch_ms;
-/* Session history for the current minute: per-group deltas, totals and the
- * open period. Changed only with state_lock held. */
-struct history_state {
-	struct history_group groups[HISTORY_GROUP_SLOTS];
-	size_t group_count;
-	struct history_protocol delta;
-	struct history_totals baseline;
-	struct history_period current;
-	uint64_t start_mono, start_real, errors;
-	int active, closing, shutdown;
-};
-static struct history_state session_history GUARDED_BY(state_lock);
 
-static void
-db_status_sync(void)
-{
-	database_state.path = options.db_path;
-	if (db_writer_sql_context.database != db)
-		db_sql_context_init(&db_writer_sql_context, db, options.db_path, db_readonly);
-}
 
-static void
-db_loss_snapshot(void *context, struct db_writer_sql_losses *losses)
-{
-	(void)context;
-	ts_mutex_lock(&db_queue_lock);
-	losses->dropped = db_jobs_dropped;
-	losses->lost_packets = db_packets_lost;
-	losses->write_failures = db_write_failures;
-	ts_mutex_unlock(&db_queue_lock);
-}
 
-static int
-db_legacy_source_row(void *context, const struct flush_job *job, size_t index,
-    struct source_persist_row *row)
-{
-	(void)context;
-	if (job->sources == NULL || index >= job->source_count) return -1;
-	source_persist_project(row, &job->sources[index]);
-	return 0;
-}
 
-static int
-db_writer_ensure_prepared(void)
-{
-	if (db == NULL) return -1;
-	db_status_sync();
-	if (db_writer_sql_state.database != db) {
-		const struct db_writer_sql_runtime runtime = {
-			.cancel_requested = &db_cancel_requested,
-			.history_tainted = &db_history_tainted,
-			.snapshot_losses = db_loss_snapshot,
-			.source_row = db_legacy_source_row
-		};
-		db_writer_sql_detach(&db_writer_sql_state);
-		db_writer_sql_attach(&db_writer_sql_state, db, &db_writer_sql_context);
-		db_writer_sql_set_runtime(&db_writer_sql_state, &runtime);
-	}
-	return db_writer_sql_prepare(&db_writer_sql_state);
-}
 
-static int
-db_writer_process_adapter(void *context, struct flush_job *job)
-{
-	struct timespec start, end;
-	(void)context;
-	clock_gettime(CLOCK_MONOTONIC, &start);
-	int result = db_writer_ensure_prepared() == -1 ? -1 :
-	    db_writer_sql_process(&db_writer_sql_state, job);
-	clock_gettime(CLOCK_MONOTONIC, &end);
-	ts_mutex_lock(&db_queue_lock);
-	db_last_flush_ms = (uint64_t)((end.tv_sec - start.tv_sec) * 1000 +
-	    (end.tv_nsec - start.tv_nsec) / 1000000);
-	if (db_last_flush_ms > db_flush_highwater_ms) db_flush_highwater_ms = db_last_flush_ms;
-	if (result == -1) {
-		flush_failures++;
-		db_write_failures++; db_jobs_dropped++; db_packets_lost += job->packets;
-		db_history_tainted = 1;
-	} else {
-		flush_successes++;
-	}
-	ts_mutex_unlock(&db_queue_lock);
-	if (result == -1)
-		diagnostic_emit(&diagnostic_events, "ntpgeo: asynchronous flush failed minute=%llu",
-		(unsigned long long)job->minute);
-	return result;
-}
 
 static uint64_t
 monotonic_ns(void)
@@ -389,14 +302,23 @@ capture_uptime(void)
 	    1000000000.0 : 0.0;
 }
 
-static void
-workers_request_stop(void)
+static int
+db_open(void)
 {
-	ts_mutex_lock(&db_queue_lock);
+	return session_flush_open(&history_session);
+}
+
+static void
+db_close(void)
+{
+	session_flush_close(&history_session);
+}
+
+static int
+db_shutdown_with_result(unsigned int timeout_ms, struct db_writer_result *result)
+{
 	workers_stop = 1;
-	db_stop_requested = 1;
-	pthread_cond_broadcast(&db_queue_cond);
-	ts_mutex_unlock(&db_queue_lock);
+	return session_flush_shutdown(&history_session, timeout_ms, result);
 }
 
 
@@ -435,94 +357,23 @@ capture_signals_setup(void)
 	sigaction(SIGPIPE, &action, NULL);
 }
 
+static time_t
+wall_clock(void)
+{
+	return time(NULL);
+}
+
 static uint64_t
 now_minute(void)
 {
 	return (uint64_t)(time(NULL) / 60);
 }
 
-static void db_close(void);
 
-static int
-db_open(void)
-{
-	database_init(&database_state, options.db_path);
-	if (database_open(&database_state) == -1) return -1;
-	if (db_writer_ensure_prepared() == -1) { db_close(); return -1; }
-	return 0;
-}
 
-static void
-db_close(void)
-{
-	db_writer_sql_detach(&db_writer_sql_state);
-	(void)database_close(&database_state);
-}
 
-static int
-history_record(const char *country, uint32_t asn, int family, enum packet_outcome outcome,
-    unsigned int version, unsigned int mode)
-{
-	assert_state_locked();
-	if (!session_history.active) return 0;
-	int index = (int)outcome - (int)PACKET_DATA;
-	if (index < 0 || index >= 5) return 0;
-	session_history.delta.outcomes[index]++;
-	if (outcome == PACKET_DATA && mode == 3) session_history.delta.requests++;
-	if (outcome <= PACKET_PRIVATE && version >= 1 && version <= 4 && mode >= 1 && mode <= 7) {
-		session_history.delta.versions[version]++; session_history.delta.modes[mode]++;
-	}
-	uint32_t hash = asn * 2654435761U ^ (uint32_t)family ^
-	    ((uint32_t)(unsigned char)country[0] << 8) ^ (unsigned char)country[1];
-	size_t slot = hash & (HISTORY_GROUP_SLOTS - 1);
-	while (session_history.groups[slot].used) {
-		struct history_group *group = &session_history.groups[slot];
-		if (group->asn == asn && group->family == family && strcmp(group->country, country) == 0) break;
-		slot = (slot + 1) % HISTORY_GROUP_SLOTS;
-	}
-	struct history_group *group = &session_history.groups[slot];
-	if (!group->used) {
-		if (session_history.group_count == HISTORY_GROUP_LIMIT) { session_history.errors |= 1; return -1; }
-		group->used = 1; group->asn = asn; group->family = family;
-		strlcpy(group->country, country, sizeof(group->country)); session_history.group_count++;
-	}
-	group->counts.outcomes[index]++;
-	if (outcome == PACKET_DATA && mode == 3) group->counts.requests++;
-	if (outcome <= PACKET_PRIVATE && version >= 1 && version <= 4 && mode >= 1 && mode <= 7) {
-		group->counts.versions[version]++; group->counts.modes[mode]++;
-	}
-	return 0;
-}
 
-static void
-history_totals_current(struct history_totals *totals)
-{
-	memset(totals, 0, sizeof(*totals));
-	totals->seen = accounting.packet_counts.seen; totals->rejected = accounting.packet_counts.rejected;
-	totals->ignored = accounting.packet_counts.ignored; totals->pre_truncated = accounting.packet_counts.capture_truncated;
-	totals->accounted = accounting.packets_accounted; totals->account_errors = accounting.packets_accounting_failed;
-	totals->source_errors = accounting.source_tracking_alloc_failures + accounting.asn_tracking_alloc_failures; totals->gap_epoch = polls.live_polling.gap_epoch;
-	totals->intervals = polls.live_interval_count; totals->interval_sum = polls.live_interval_sum;
-	memcpy(totals->hist, polls.live_interval_hist, sizeof(totals->hist));
-}
 
-static void
-history_begin(uint64_t real_us, uint64_t mono_ns)
-{
-	unsigned char random[16];
-	sqlite3_randomness(sizeof(random), random);
-	memset(&session_history.current, 0, sizeof(session_history.current));
-	for (int i = 0; i < 16; i++) snprintf(session_history.current.session + i * 2, 3, "%02x", random[i]);
-	session_history.current.minute = real_us / 60000000ULL;
-	session_history.current.session_start_us = session_history.current.start_us = real_us;
-	session_history.start_mono = mono_ns; session_history.start_real = real_us;
-	session_history.errors = 0; session_history.active = 1;
-	accounting_reset_minute_sources(&accounting);
-	memset(session_history.groups, 0, sizeof(session_history.groups)); session_history.group_count = 0;
-	memset(&session_history.delta, 0, sizeof(session_history.delta));
-	history_totals_current(&session_history.baseline);
-	accounting.mem_minute = session_history.current.minute;
-}
 
 static uint64_t
 realtime_us(void)
@@ -534,53 +385,6 @@ realtime_us(void)
 
 
 
-static int
-db_shutdown_with_result(unsigned int timeout_ms, struct db_writer_result *result)
-{
-	workers_request_stop();
-	if (!db_thread_started && !db_writer_queue.worker_started) {
-		if (result != NULL) *result = db_writer_queue.result;
-		return 0;
-	}
-	uint64_t deadline=monotonic_ns()+(uint64_t)timeout_ms*1000000ULL;
-	ts_mutex_lock(&db_queue_lock);
-	while (!db_worker_exited && monotonic_ns()<deadline) {
-		ts_mutex_unlock(&db_queue_lock); sqlite3_sleep(5); ts_mutex_lock(&db_queue_lock);
-	}
-	int cancelled = !db_worker_exited;
-	if (cancelled) {
-		db_cancel_requested = 1; db_history_tainted = 1;
-		fprintf(stderr, "ntpgeo: database shutdown timed out; interrupting SQLite\n");
-		fprintf(stderr, "  Database drain | queued jobs=%zu | active job=%s\n", db_queue_count, db_worker_busy ? "yes" : "no");
-		(void)db_writer_sql_interrupt(&db_writer_sql_state);
-		pthread_cond_broadcast(&db_queue_cond);
-		deadline=monotonic_ns()+(uint64_t)DB_CANCEL_TIMEOUT_MS*1000000ULL;
-		while (!db_worker_exited && monotonic_ns()<deadline) {
-			ts_mutex_unlock(&db_queue_lock); sqlite3_sleep(5); ts_mutex_lock(&db_queue_lock);
-		}
-		if (!db_worker_exited) {
-			fprintf(stderr, "ntpgeo: SQLite did not exit after cancellation (possible kernel I/O stall); terminating without unsafe cleanup\n");
-			_exit(1);
-		}
-	}
-	ts_mutex_unlock(&db_queue_lock);
-	db_writer_join(&db_writer_queue); db_thread_started = 0;
-	db_jobs_dropped = db_writer_queue.result.discarded;
-	db_packets_lost = db_writer_queue.result.lost_packets;
-	db_writer_queue.result.worker_stopped = 1;
-	db_writer_queue.result.drain_complete = !cancelled && db_queue_count == 0;
-	db_writer_queue.result.cancelled = cancelled;
-	db_writer_queue.result.committed = flush_successes;
-	db_writer_queue.result.failed = db_write_failures;
-	db_writer_queue.result.discarded = db_jobs_dropped;
-	db_writer_queue.result.lost_packets = db_packets_lost;
-	db_writer_queue.result.queue_rejections = db_queue_rejections;
-	db_writer_queue.result.payload_rejections = db_payload_rejections;
-	db_writer_queue.result.queue_highwater = (size_t)db_backlog_highwater;
-	db_writer_queue.result.payload_highwater = db_payload_highwater;
-	if (result != NULL) *result = db_writer_queue.result;
-	return cancelled ? -1 : 0;
-}
 
 static int
 db_shutdown(unsigned int timeout_ms)
@@ -588,169 +392,9 @@ db_shutdown(unsigned int timeout_ms)
 	return db_shutdown_with_result(timeout_ms, NULL);
 }
 
-static int
-enqueue_flush(int persist_sources)
-{
-	assert_state_locked();
-	struct flush_job job;
-	uint64_t packets = 0;
-	size_t i;
-	memset(&job, 0, sizeof(job));
-	job.minute = accounting.mem_minute;
-	job.persist_sources = persist_sources;
-	for (i = 0; i < NCOUNTRY; i++) {
-		job.countries[i] = accounting.mem[i];
-		packets += accounting.mem[i].total;
-	}
-	job.packets = packets;
-	struct history_totals totals;
-	if (session_history.active) {
-		uint64_t real = realtime_us(), mono = monotonic_ns();
-		uint64_t boundary = (session_history.current.minute + 1) * 60000000ULL;
-		job.history = session_history.current;
-		job.history.end_us = real > boundary ? boundary : real;
-		if (job.history.end_us < job.history.start_us) { job.history.end_us = job.history.start_us; session_history.errors |= 4; }
-		job.history.duration_us = job.history.end_us - job.history.start_us;
-		uint64_t elapsed = mono >= session_history.start_mono ? (mono - session_history.start_mono) / 1000 : 0;
-		uint64_t wall = real >= session_history.start_real ? real - session_history.start_real : 0;
-		if (elapsed > wall + 1000000ULL || wall > elapsed + 1000000ULL) session_history.errors |= 4;
-		history_totals_current(&totals);
-		job.history.totals = totals;
-#define HISTORY_DELTA(field) job.history.totals.field = totals.field >= session_history.baseline.field ? totals.field - session_history.baseline.field : 0
-		HISTORY_DELTA(seen); HISTORY_DELTA(rejected); HISTORY_DELTA(ignored); HISTORY_DELTA(pre_truncated);
-		HISTORY_DELTA(accounted); HISTORY_DELTA(account_errors); HISTORY_DELTA(source_errors); HISTORY_DELTA(intervals);
-		for(int h=0;h<11;h++) job.history.totals.hist[h] = totals.hist[h] >= session_history.baseline.hist[h] ? totals.hist[h]-session_history.baseline.hist[h] : 0;
-		job.history.totals.interval_sum = totals.interval_sum-session_history.baseline.interval_sum;
-#undef HISTORY_DELTA
-		if (totals.account_errors || totals.source_errors || totals.gap_epoch) session_history.errors |= 8;
-		if (!source_tracking_complete(accounting.source_tracking_alloc_failures, accounting.source_capacity.limit_rejections))
-			session_history.errors |= HISTORY_ERROR_SOURCE_TRACKING;
-		job.history.errors = session_history.errors; job.history.closed = session_history.closing || session_history.shutdown;
-		job.history.session_closed = session_history.shutdown;
-		job.history.protocol = session_history.delta;
-		if(session_history.group_count) {
-			job.groups = calloc(session_history.group_count, sizeof(*job.groups));
-			if(!job.groups) { session_history.errors |= 32; return -1; }
-			for(size_t g=0;g<HISTORY_GROUP_SLOTS;g++) if(session_history.groups[g].used) job.groups[job.group_count++]=session_history.groups[g];
-		}
-	}
-	if (persist_sources) {
-		if (!accounting.active_minute_tracking_failed)
-			job.source_count = accounting.active_minute_count;
-		else {
-			struct source_cursor cursor = source_store_cursor(&accounting.live_source_store);
-			struct live_source *src;
-			while ((src = source_census_next(&cursor)) != NULL)
-				if (src->minute == accounting.mem_minute)
-					job.source_count++;
-		}
-		if (job.source_count != 0) {
-			job.persist_rows = calloc(job.source_count, sizeof(*job.persist_rows));
-			if (job.persist_rows == NULL)
-				{ db_writer_job_destroy(&job); session_history.errors |= 32; return -1; }
-		}
-		job.source_count = 0;
-		if (!accounting.active_minute_tracking_failed) {
-			for (size_t j = 0; j < accounting.active_minute_count; j++) {
-				source_persist_project(&job.persist_rows[j], accounting.active_minute_sources[j]);
-				job.source_count++;
-			}
-		} else {
-			struct source_cursor cursor = source_store_cursor(&accounting.live_source_store);
-			struct live_source *src;
-			job.source_count = 0;
-			while ((src = source_census_next(&cursor)) != NULL)
-				if (src->minute == accounting.mem_minute)
-					source_persist_project(&job.persist_rows[job.source_count++], src);
-		}
-	}
-	job.payload_bytes = sizeof(job) + job.source_count * sizeof(*job.persist_rows) +
-	    job.group_count * sizeof(*job.groups);
-	ts_mutex_lock(&db_queue_lock);
-	if (db_queue_count == DB_QUEUE_CAPACITY || db_stop_requested || db_cancel_requested ||
-	    job.payload_bytes > DB_PAYLOAD_BYTE_LIMIT -
-	    (db_queue_bytes > DB_PAYLOAD_BYTE_LIMIT - db_active_bytes ? DB_PAYLOAD_BYTE_LIMIT : db_queue_bytes + db_active_bytes)) {
-		db_queue_rejections++;
-		if (job.payload_bytes > DB_PAYLOAD_BYTE_LIMIT -
-		    (db_queue_bytes > DB_PAYLOAD_BYTE_LIMIT - db_active_bytes ? DB_PAYLOAD_BYTE_LIMIT : db_queue_bytes + db_active_bytes))
-			db_payload_rejections++;
-		session_history.errors |= 16;
-		ts_mutex_unlock(&db_queue_lock);
-		db_writer_job_destroy(&job);
-		fprintf(stderr,"ntpgeo: enqueue rejected minute=%llu packets=%llu; counters retained\n",(unsigned long long)accounting.mem_minute,(unsigned long long)packets);
-		return -1;
-	}
-	int submit_result = db_writer_queue_enqueue(&db_writer_queue, &job);
-	if (submit_result != DB_SUBMIT_OK) {
-		if (submit_result == DB_SUBMIT_BYTE_FULL || submit_result == DB_SUBMIT_OVERSIZE)
-			db_payload_rejections++;
-		else db_queue_rejections++;
-		ts_mutex_unlock(&db_queue_lock);
-		db_writer_job_destroy(&job);
-		return -1;
-	}
-	if (db_writer_queue.payload_highwater > db_payload_highwater)
-		db_payload_highwater = db_writer_queue.payload_highwater;
-	if (db_queue_count > db_backlog_highwater)
-		db_backlog_highwater = db_queue_count;
-	pthread_cond_signal(&db_queue_cond);
-	ts_mutex_unlock(&db_queue_lock);
-	memset(accounting.mem, 0, sizeof(accounting.mem)); memset(accounting.mem_country_index, 0, sizeof(accounting.mem_country_index));
-	if(session_history.active) {
-		session_history.baseline = totals;
-		memset(&session_history.delta,0,sizeof(session_history.delta)); memset(session_history.groups,0,sizeof(session_history.groups)); session_history.group_count=0;
-	}
-	return 0;
-}
 
-static void
-history_discard_current(void)
-{
-	assert_state_locked();
-	uint64_t packets = 0;
-	for(int i=0;i<NCOUNTRY;i++) packets += accounting.mem[i].total;
-	ts_mutex_lock(&db_queue_lock);
-	db_jobs_dropped++; db_packets_lost += packets;
-	ts_mutex_unlock(&db_queue_lock);
-	session_history.errors |= 16;
-	fprintf(stderr,"ntpgeo: LOST minute=%llu unsaved accounted packets=%llu; no complete marker\n",(unsigned long long)accounting.mem_minute,(unsigned long long)packets);
-	memset(accounting.mem,0,sizeof(accounting.mem)); memset(accounting.mem_country_index,0,sizeof(accounting.mem_country_index));
-	memset(session_history.groups,0,sizeof(session_history.groups)); session_history.group_count=0; memset(&session_history.delta,0,sizeof(session_history.delta));
-	history_totals_current(&session_history.baseline);
-}
 
-static void
-history_advance(uint64_t real, uint64_t mono)
-{
-	assert_state_locked();
-	if(!session_history.active || real/60000000ULL==session_history.current.minute) return;
-	uint64_t next = real/60000000ULL;
-	session_history.closing = 1;
-	if(enqueue_flush(1)==-1) history_discard_current();
-	accounting_reset_minute_sources(&accounting);
-	session_history.closing = 0;
-	if(next != session_history.current.minute+1) session_history.errors |= 4;
-	session_history.current.minute = accounting.mem_minute = next;
-	session_history.current.start_us = next*60000000ULL;
-	session_history.start_real = real;
-	session_history.start_mono = mono;
-	/* Continuous capture spans the boundary; startup/shutdown remain partial. */
-}
 
-static int
-flush_counters(int persist_sources)
-{
-	assert_state_locked();
-	if (accounting.mem_minute == 0)
-		return 0;
-	flush_attempts++;
-	if (enqueue_flush(persist_sources) == -1) {
-		flush_failures++;
-		return -1;
-	}
-	last_flush = (uint64_t)time(NULL);
-	return 0;
-}
 
 
 
@@ -948,7 +592,7 @@ accounting_history_hook(void *context, const char *country, uint32_t asn, int fa
     enum packet_outcome outcome, unsigned int version, unsigned int mode)
 {
 	(void)context;
-	return history_record(country, asn, family, outcome, version, mode);
+	return session_flush_record(&history_session, country, asn, family, outcome, version, mode);
 }
 
 /* Without session history the minute counters roll over here. */
@@ -956,9 +600,9 @@ static int
 accounting_rollover_hook(void *context)
 {
 	(void)context;
-	if (session_history.active)
+	if (history_session.session_history.active)
 		return 1;
-	return flush_counters(1) == -1 ? -1 : 0;
+	return session_flush_counters(&history_session, 1) == -1 ? -1 : 0;
 }
 
 static void
@@ -1008,7 +652,7 @@ packet_lag(double delivered, double captured)
 static void
 packet_begin(int short_capture)
 {
-	if(session_history.active) history_advance(realtime_us(), monotonic_ns());
+	if(history_session.session_history.active) session_flush_advance(&history_session, realtime_us(), monotonic_ns());
 	packet_counters_begin(&accounting.packet_counts, short_capture);
 	accounting.packet_mono_tick = monotonic_ns() / 1000000000ULL;
 }
@@ -1362,9 +1006,9 @@ finish_capture_state(int capture_failed, unsigned int timeout_ms)
 {
 	struct shutdown_result result = {.capture_failed = capture_failed};
 	owned_lock_acquire(&state_lock);
-	session_history.shutdown = 1;
-	if (capture_failed) session_history.errors |= 64;
-	int final_flush = flush_counters(1);
+	history_session.session_history.shutdown = 1;
+	if (capture_failed) history_session.session_history.errors |= 64;
+	int final_flush = session_flush_counters(&history_session, 1);
 	owned_lock_release(&state_lock);
 	if (final_flush == -1) {
 		uint64_t deadline = monotonic_ns() + (uint64_t)timeout_ms * 1000000ULL;
@@ -1376,9 +1020,9 @@ finish_capture_state(int capture_failed, unsigned int timeout_ms)
 		}
 		ts_mutex_unlock(&db_queue_lock);
 		owned_lock_acquire(&state_lock);
-		final_flush = flush_counters(1);
+		final_flush = session_flush_counters(&history_session, 1);
 		if (final_flush == -1) {
-			history_discard_current();
+			session_flush_discard(&history_session);
 			fprintf(stderr, "ntpgeo: unsaved final minute\n");
 		}
 		owned_lock_release(&state_lock);
@@ -1396,8 +1040,10 @@ finish_capture_state(int capture_failed, unsigned int timeout_ms)
 	result.database_drain_complete = drain_result == 0 && writer_result.drain_complete && db_queue_count == 0 && !db_worker_busy;
 	result.database_cancelled = writer_result.cancelled || db_cancel_requested;
 	result.flush_successes = writer_result.committed;
-	result.flush_attempts = flush_attempts;
-	result.flush_failures = flush_failures;
+	owned_lock_acquire(&state_lock);
+	result.flush_attempts = history_session.flush_attempts;
+	owned_lock_release(&state_lock);
+	result.flush_failures = history_session.flush_failures;
 	result.write_failures = writer_result.failed;
 	result.lost_jobs = writer_result.discarded;
 	result.lost_packets = writer_result.lost_packets;
@@ -1405,7 +1051,7 @@ finish_capture_state(int capture_failed, unsigned int timeout_ms)
 	result.payload_rejections = writer_result.payload_rejections;
 	result.queue_highwater = writer_result.queue_highwater;
 	result.payload_highwater = writer_result.payload_highwater;
-	result.flush_highwater_ms = db_flush_highwater_ms;
+	result.flush_highwater_ms = history_session.db_flush_highwater_ms;
 	result.output_drops = terminal.output_drops;
 	owned_lock_acquire(&state_lock);
 	result.source_record_limit = accounting.source_capacity.record_limit;
@@ -1454,7 +1100,7 @@ run_capture(int live)
 		if (asn_load() == -1) {
 			capture_close(); geoip_close(&geoip); db_close(); return 1;
 		}
-		last_flush = (uint64_t)time(NULL);
+		history_session.last_flush = (uint64_t)time(NULL);
 		owned_lock_acquire(&state_lock);
 		accounting.mem_minute = now_minute();
 		owned_lock_release(&state_lock);
@@ -1469,13 +1115,13 @@ run_capture(int live)
 		terminal.output_disabled = 0;
 		ui_context_init(&ui_context);
 		diagnostic_init(&diagnostic_events);
-		if (db_writer_ensure_prepared() == -1) {
+		if (session_flush_prepare(&history_session) == -1) {
 			ui_output_destroy(&terminal.output);
 			diagnostic_destroy(&diagnostic_events);
 			capture_close(); geoip_close(&geoip); db_close();
 			return 1;
 		}
-		db_writer_context_set_processor(&db_writer_context, db_writer_process_adapter, &db_writer_sql_context);
+		db_writer_context_set_processor(&db_writer_context, session_flush_process, &history_session);
 		if (live && live_terminal_setup(&terminal) == -1) {
 			ui_output_destroy(&terminal.output);
 			diagnostic_destroy(&diagnostic_events);
@@ -1512,7 +1158,7 @@ run_capture(int live)
 		owned_lock_acquire(&state_lock);
 		capture_schedule_init(&capture_schedule, monotonic_ns(), accounting.packets_accounted);
 		capture_start_ns = monotonic_ns();
-		history_begin(realtime_us(), capture_start_ns);
+		session_flush_begin(&history_session, realtime_us(), capture_start_ns);
 		owned_lock_release(&state_lock);
 		if (capture_child_start(capture_channel.fd) == -1) {
 			fprintf(stderr, "ntpgeo: cannot start capture process\n");
@@ -1541,7 +1187,7 @@ run_capture(int live)
 				capture_last_dispatch_ns = batch_start;
 				if (capture_max_gap_ns > 1000000000ULL) {
 					owned_lock_acquire(&state_lock);
-					session_history.errors |= 64;
+					history_session.session_history.errors |= 64;
 					owned_lock_release(&state_lock);
 				}
 				rc = capture_channel_dispatch(&capture_channel, packet_record, NULL);
@@ -1584,7 +1230,7 @@ run_capture(int live)
 		(void)capture_schedule_sample(&capture_schedule, mono_now, accounted);
 		poll_capture_check(mono_now);
 		accounting_service_sources(&accounting);
-		owned_lock_acquire(&state_lock); history_advance(realtime_us(), mono_now); owned_lock_release(&state_lock);
+		owned_lock_acquire(&state_lock); session_flush_advance(&history_session, realtime_us(), mono_now); owned_lock_release(&state_lock);
 		now = time(NULL);
 		if (live && !terminal.output_disabled && capture_schedule_redraw(&capture_schedule, mono_now,
 		    terminal.redraw_requested || terminal.resize_requested,
@@ -1601,8 +1247,8 @@ run_capture(int live)
 				int flushed = 1;
 				owned_lock_acquire(&state_lock);
 				old_minute = accounting.mem_minute;
-				if (!session_history.active) {
-					flushed = flush_counters(1);
+				if (!history_session.session_history.active) {
+					flushed = session_flush_counters(&history_session, 1);
 					if (flushed == 0) accounting.mem_minute = now_minute();
 				}
 				owned_lock_release(&state_lock);
@@ -1620,11 +1266,11 @@ run_capture(int live)
 				    (unsigned long long)now_minute());
 			}
 
-                if ((uint64_t)now - last_flush >= FLUSH_INTERVAL) {
+                if ((uint64_t)now - history_session.last_flush >= FLUSH_INTERVAL) {
 				owned_lock_acquire(&state_lock);
-				if (flush_counters(0) == -1) fprintf(stderr,"ntpgeo: periodic counters retained for retry\n");
+				if (session_flush_counters(&history_session, 0) == -1) fprintf(stderr,"ntpgeo: periodic counters retained for retry\n");
 				owned_lock_release(&state_lock);
-				last_flush = (uint64_t)now;
+				history_session.last_flush = (uint64_t)now;
 			}
 
 			if (now - last_stats >= FLUSH_INTERVAL) {
@@ -1835,11 +1481,11 @@ collect_ui_health(struct ui_health_view *result)
 	    now - analysis_last_completed : 0;
 	ts_mutex_lock(&db_queue_lock);
 	backlog = db_queue_count;
-	flush_ms = db_last_flush_ms;
-	dropped = db_jobs_dropped;
-	queue_peak=db_backlog_highwater; duration_peak=db_flush_highwater_ms;
-	lost_packets=db_packets_lost; rejected=db_queue_rejections;
-	commits_ok = flush_successes; commits_failed = flush_failures;
+	flush_ms = history_session.db_last_flush_ms;
+	dropped = history_session.db_jobs_dropped;
+	queue_peak=history_session.db_backlog_highwater; duration_peak=history_session.db_flush_highwater_ms;
+	lost_packets=history_session.db_packets_lost; rejected=history_session.db_queue_rejections;
+	commits_ok = history_session.flush_successes; commits_failed = history_session.flush_failures;
 	ts_mutex_unlock(&db_queue_lock);
 	owned_lock_acquire(&state_lock);
 	growth_backlog = source_store_backlog(&accounting.live_source_store);

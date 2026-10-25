@@ -42,6 +42,10 @@ guard 'poll scheduling belongs to poll_scheduler.c' \
     '^(poll_enqueue_source|poll_record_source|poll_find|poll_copy_work|poll_take_work|poll_apply_work|poll_analyze_bounded)\(' ntpgeo.c
 guard 'the poll scheduler sees sources only through accounting' \
     'options\.|session_history|capture_io\b|polls\.|\baccounting\.' poll_scheduler.c
+guard 'session history and the database flush belong to session_flush.c' \
+    '^(history_record|history_begin|history_advance|history_discard_current|history_totals_current|enqueue_flush|flush_counters|db_writer_process_adapter|db_writer_ensure_prepared|db_loss_snapshot)\(' ntpgeo.c
+guard 'session_flush.c reaches live state only through its wiring' \
+    'options\.|capture_io\b|terminal\.|\baccounting\.|\bpolls\.|history_session' session_flush.c
 guard 'GeoIP lookups belong to geoip.c' \
     '\bMMDB_[a-z_]+\(' ntpgeo.c accounting.c
 guard 'terminal control belongs to live_terminal.c' \

@@ -141,7 +141,7 @@ failure_fixture(const char *scenario)
 	if (reject) sqlite3_commit_hook(db, reject_commit, &reject);
 	accounting.mem_minute = FIXTURE_MINUTE;
 	accounting.mem[0].total = accounting.mem[0].v4 = 7;
-	db_writer_context_set_processor(&db_writer_context, db_writer_process_adapter, NULL);
+	db_writer_context_set_processor(&db_writer_context, session_flush_process, &history_session);
 	/* Lock before start: cancellation and job admission cannot race the worker. */
 	ts_mutex_lock(&db_queue_lock);
 	assert(db_writer_start(&db_writer_queue, db_writer_worker, &db_writer_context) == 0);
@@ -168,8 +168,8 @@ failure_fixture(const char *scenario)
 	assert(drained.submitted == submitted && drained.committed == committed);
 	assert(drained.failed == failed);
 	assert(drained.discarded == lost && drained.lost_packets == lost * 5);
-	assert(db_jobs_dropped == drained.discarded && db_packets_lost == drained.lost_packets);
-	assert(db_write_failures == drained.failed);
+	assert(history_session.db_jobs_dropped == drained.discarded && history_session.db_packets_lost == drained.lost_packets);
+	assert(history_session.db_write_failures == drained.failed);
 	assert(scalar("SELECT COUNT(*) FROM capture_minute WHERE minute=28000020") == 0);
 	assert(scalar("SELECT COUNT(*) FROM traffic WHERE minute=28000020") == 0);
 	assert(scalar("SELECT COUNT(*) FROM minute_stats WHERE minute=28000020") == 0);
@@ -200,9 +200,9 @@ failure_fixture(const char *scenario)
 	struct shutdown_result result = {
 		.final_flush_submitted = 1, .database_worker_stopped = drained.worker_stopped,
 		.database_drain_complete = drained.drain_complete, .database_cancelled = drained.cancelled,
-		.flush_successes = flush_successes, .flush_attempts = flush_successes + flush_failures,
-		.flush_failures = flush_failures, .write_failures = db_write_failures,
-		.lost_jobs = db_jobs_dropped, .lost_packets = db_packets_lost,
+		.flush_successes = history_session.flush_successes, .flush_attempts = history_session.flush_successes + history_session.flush_failures,
+		.flush_failures = history_session.flush_failures, .write_failures = history_session.db_write_failures,
+		.lost_jobs = history_session.db_jobs_dropped, .lost_packets = history_session.db_packets_lost,
 		.payload_highwater = drained.payload_highwater
 	};
 	assert(shutdown_exit_status(&result) == 1 && !shutdown_persistence_complete(&result));

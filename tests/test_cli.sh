@@ -14,7 +14,7 @@ db=$(mktemp "${TMPDIR:-/tmp}/ntpgeo-test.XXXXXX")
 asn=$(mktemp "${TMPDIR:-/tmp}/ntpgeo-asn.XXXXXX")
 trap 'rm -f "$db" "$db-wal" "$db-shm" "$asn"' EXIT HUP INT TERM
 
-test "$("$prog" -V 2>/dev/null)" = "ntpgeo 2.6.0"
+test "$("$prog" -V 2>/dev/null)" = "ntpgeo 2.7.0"
 if "$prog" rate -s nope >/dev/null 2>&1; then
 	echo "invalid hours accepted" >&2
 	exit 1
@@ -134,7 +134,7 @@ grep -F "Mode invalid" ui_page_health.c >/dev/null
 grep -F "Stratum invalid" ui_page_health.c >/dev/null
 grep -F "Total invalid" ui_page_health.c >/dev/null
 grep -F "analysis worker" docs/design.md >/dev/null
-grep -F "pthread_cond" ntpgeo.c >/dev/null
+grep -F "pthread_cond" ntpgeo.c session_flush.c >/dev/null
 if grep -F "TOP_LIVE_ASNS" ntpgeo.c >/dev/null; then
 	echo "ASN display cache is still capped" >&2
 	exit 1
