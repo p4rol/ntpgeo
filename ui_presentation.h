@@ -48,7 +48,7 @@ ui_presentation_row_style(int page, const char *row)
 	while (*row == ' ' || *row == '\t') row++;
 	if (page == UI_PAGE_COUNTRY || page == UI_PAGE_SOURCES || page == UI_PAGE_HEALTH) {
 		if (strncmp(row, "Packets ", 8) == 0 || strncmp(row, "Addresses kept ", 15) == 0 ||
-		    strncmp(row, "Window ", 7) == 0 || strncmp(row, "UDP123 ", 7) == 0)
+		    strncmp(row, "Window ", 7) == 0)
 			return UI_STYLE_HEADING;
 		if (strncmp(row, "Listed (", 8) == 0 ||
 		    strncmp(row, "Address tracking ran out of memory", 34) == 0)
@@ -61,17 +61,28 @@ ui_presentation_row_style(int page, const char *row)
 	    strncmp(row, "v0 ", 3) == 0 || strncmp(row, "m0 ", 3) == 0 ||
 	    strncmp(row, "s0 ", 3) == 0))
 		return UI_STYLE_HEADING;
-	if (page == UI_PAGE_HEALTH && strncmp(row, "Health: ", 8) == 0) {
-		if (strstr(row, "Health: LOSS/FAILURE") != NULL) return UI_STYLE_FAILURE;
-		if (strstr(row, "Health: WAITING/UNKNOWN") != NULL) return UI_STYLE_WARNING;
-		if (strstr(row, "Health: OK") != NULL) return UI_STYLE_HEALTHY;
+	if (page == UI_PAGE_HEALTH && strncmp(row, "Status ", 7) == 0) {
+		if (strstr(row, "LOSS/FAILURE") != NULL || strstr(row, "DISK LOW") != NULL) return UI_STYLE_FAILURE;
+		if (strstr(row, "WAITING/UNKNOWN") != NULL) return UI_STYLE_WARNING;
+		if (strstr(row, " OK") != NULL) return UI_STYLE_HEALTHY;
 	}
-	if (page == UI_PAGE_HEALTH && strncmp(row, "RAW_BPF_DROPS ", 14) == 0) {
-		if (strncmp(row + 14, "N/A", 3) == 0) return UI_STYLE_WARNING;
-		return row[14] == '0' && (row[15] == '\0' || row[15] == ' ') ? UI_STYLE_HEALTHY : UI_STYLE_FAILURE;
+	if (page == UI_PAGE_HEALTH && strncmp(row, "Capture ", 8) == 0 && strstr(row, "BPF drops ") != NULL) {
+		const char *drops = strstr(row, "BPF drops ") + 10;
+		if (strncmp(drops, "N/A", 3) == 0) return UI_STYLE_WARNING;
+		return drops[0] == '0' && drops[1] == ' ' ? UI_STYLE_HEALTHY : UI_STYLE_FAILURE;
 	}
-	if (page == UI_PAGE_HEALTH && strcmp(row, "PERFORMANCE") == 0) return UI_STYLE_HEADING;
-	if (page == UI_PAGE_HEALTH && strncmp(row, "Metric ", 7) == 0) return UI_STYLE_HEADING;
+	if (page == UI_PAGE_HEALTH && strncmp(row, "Checks ", 7) == 0)
+		return strstr(row, "all clear") != NULL ? UI_STYLE_HEALTHY : UI_STYLE_FAILURE;
+	/* Section headings are capitals; tables start with their first header. */
+	if (page == UI_PAGE_HEALTH && (strcmp(row, "PERFORMANCE") == 0 || strncmp(row, "Metric ", 7) == 0 ||
+	    strncmp(row, "Stage ", 6) == 0 || strncmp(row, "Check ", 6) == 0 || strncmp(row, "Measure ", 8) == 0 ||
+	    strncmp(row, "Reason ", 7) == 0 || strncmp(row, "Lookup ", 7) == 0 || strncmp(row, "Section ", 8) == 0))
+		return UI_STYLE_HEADING;
+	if (page == UI_PAGE_HEALTH && row[0] >= 'A' && row[0] <= 'Z') {
+		const char *c = row;
+		while ((*c >= 'A' && *c <= 'Z') || *c == ' ') c++;
+		if (*c == '\0') return UI_STYLE_HEADING;
+	}
 	if (page == UI_PAGE_POPULATION) {
 		if (strncmp(row, "Inference PARTIAL/stale", 22) == 0 ||
 		    strncmp(row, "Tracking loss ", 14) == 0 || strncmp(row, "Known capture-loss epochs ", 26) == 0)

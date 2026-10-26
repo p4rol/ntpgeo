@@ -256,7 +256,7 @@ test_capacity_quality(int limited)
 			assert(!frame.failed && frame.data != NULL);
 			assert((strstr(frame.data, "address tracking incomplete") != NULL) == limited);
 			if (limited && page == 2) assert(strstr(frame.data, "Top 3 share N/A") != NULL);
-			if (limited && page == 4) assert(strstr(frame.data, "Health: LOSS/FAILURE") != NULL);
+			if (limited && page == 4) assert(strstr(frame.data, "Status    LOSS/FAILURE") != NULL);
 			if (limited && page == 5) assert(strstr(frame.data, "SESSION addresses kept 2") != NULL);
 			free(frame.data);
 		}

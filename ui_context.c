@@ -564,6 +564,18 @@ ui_context_key(struct ui_context *cxt, unsigned char c)
 		cxt->health_row_offset = 0;
 		result |= UI_ACTION_REDRAW;
 	}
+	else if (cxt->page == UI_PAGE_HEALTH && cxt->health_detail_visible && (c == '[' || c == ']')) {
+		/* Jump to the previous or next section heading the last frame drew. */
+		size_t target = cxt->health_row_offset;
+		for (int i = 0; i < UI_HEALTH_SECTIONS; i++) {
+			size_t line = cxt->health_sections[i];
+			if (c == ']' && line > cxt->health_row_offset) { target = line; break; }
+			if (c == '[' && line < cxt->health_row_offset) target = line;
+		}
+		if (c == '[' && target == cxt->health_row_offset) target = 0;
+		cxt->health_row_offset = target;
+		result |= UI_ACTION_REDRAW;
+	}
 	else if (cxt->page == UI_PAGE_HEALTH && (c == '[' || c == ']')) {
 		if (c == ']' && cxt->health_row_offset < SIZE_MAX) cxt->health_row_offset++;
 		else if (c == '[' && cxt->health_row_offset != 0) cxt->health_row_offset--;

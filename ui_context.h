@@ -28,7 +28,7 @@ static inline int ui_page_previous(int page) { return page > 1 ? page - 1 : UI_P
 /* Pages with a / search over their main table. */
 static inline int ui_page_searchable(int page) { return page == UI_PAGE_COUNTRY || page == UI_PAGE_NETWORKS || page == UI_PAGE_SOURCES; }
 
-enum { UI_SEARCH_MAX = 48 };
+enum { UI_SEARCH_MAX = 48, UI_HEALTH_SECTIONS = 9 };
 
 struct ui_context {
 	int page, help_visible, monochrome, escape_help;
@@ -55,6 +55,8 @@ struct ui_context {
 	size_t asn_row_offset, asn_detail_scroll;
 	size_t ntp_row_offset, ntp_col_offset;
 	size_t health_row_offset, population_row_offset;
+	/* First body line of each Health technical section, from the last frame. */
+	size_t health_sections[UI_HEALTH_SECTIONS];
 	struct live_asn *sort_cache, *sort_scratch;
 	size_t sort_cache_count, sort_cache_capacity;
 	struct ui_sort_entry *sort_entries;

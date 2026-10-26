@@ -1,6 +1,8 @@
 #ifndef NTPGEO_DATABASE_H
 #define NTPGEO_DATABASE_H
 
+#include <stdint.h>
+
 #include "db_sql_context.h"
 
 /* The path is borrowed. Detach the writer before closing this handle. */
@@ -22,6 +24,15 @@ int database_table_exists(struct database *, const char *, int *);
  * transaction (failure leaves the file unchanged and the open fails), then
  * any schema-2 address rows in resumable steps. */
 int database_open(struct database *);
+/* The file, its WAL and its file system, by stat/statvfs only: no SQL and
+ * no lock, so the live display can call it on every redraw. */
+struct database_usage {
+	uint64_t file_bytes, wal_bytes, free_bytes, total_bytes;
+	int file_known, disk_known;
+};
+void database_usage(const char *path, struct database_usage *);
+/* Under 1 GB or under 10% free: the disk is nearly full. */
+int database_disk_low(const struct database_usage *);
 int database_open_readonly(struct database *);
 int database_close(struct database *);
 

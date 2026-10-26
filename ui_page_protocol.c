@@ -218,7 +218,7 @@ render_page3(struct ui_render_context *ctx, const struct phase4_stats *stats, ui
 	if (!sources_complete)
 		live_text(ctx, "N/A: address tracking incomplete; address counts by version describe the addresses kept.");
 	ui_format_count(value, sizeof(value), stats->seen); ui_format_count(second, sizeof(second), stats->recognized);
-	ui_pair(ctx, "CAPTURE callbacks", value, "UDP123 recognized", second);
+	ui_pair(ctx, "CAPTURE callbacks", value, "UDP 123 recognized", second);
 	uint64_t valid = stats->data + stats->control + stats->private;
 	ui_format_count(value, sizeof(value), valid); ui_format_count(second, sizeof(second), stats->mode3);
 	ui_pair(ctx, "STRUCTURAL valid", value, "Requests", second);

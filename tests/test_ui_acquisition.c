@@ -4,6 +4,21 @@
 #include "../coordinator.h"
 
 #include "ui_application_fixture.h"
+/* A frame line starting with label (after leading spaces) that also
+ * contains both values: table spacing varies with the numbers. */
+static int __attribute__((unused))
+row_has(const char *frame, const char *label, const char *a, const char *b)
+{
+	for (const char *line = frame, *end; (end = strchr(line, '\n')) != NULL; line = end + 1) {
+		const char *start = line;
+		while (*start == ' ') start++;
+		if (strncmp(start, label, strlen(label)) != 0) continue;
+		const char *hit_a = strstr(start, a), *hit_b = strstr(start, b);
+		if (hit_a != NULL && hit_a < end && hit_b != NULL && hit_b < end) return 1;
+	}
+	return 0;
+}
+
 static void decode_rendered_frame(void);
 static unsigned int terminal_ioctl_calls, isatty_calls;
 static unsigned short test_terminal_width = 120, test_terminal_height = 40;
@@ -112,11 +127,11 @@ check_validation_telemetry(void)
 	for (size_t offset = 0; offset < 110; offset += 10) {
 		memset(&frame, 0, sizeof(frame)); ui_context.health_row_offset = offset; test_render.frame = &frame; test_application_sync();
 		test_application_health(&test_render);
-		found_valid |= strstr(frame.data, "Valid headers: 15 | Share 75.0%") != NULL;
-		found_invalid |= strstr(frame.data, "Total invalid: 4 | Share 20.0%") != NULL;
-		found_truncated |= strstr(frame.data, "Truncated: 1 | Share 5.0%") != NULL;
-		found_version |= strstr(frame.data, "Version invalid 2 | Share 10.0%") != NULL;
-		found_mode |= strstr(frame.data, "Mode invalid 3 | Share 15.0%") != NULL;
+		found_valid |= row_has(frame.data, "Valid ", " 15 ", "75.0%");
+		found_invalid |= row_has(frame.data, "Invalid ", " 4 ", "20.0%");
+		found_truncated |= row_has(frame.data, "Truncated ", " 1 ", "5.0%");
+		found_version |= row_has(frame.data, "Version invalid ", " 2 ", "10.0%");
+		found_mode |= row_has(frame.data, "Mode invalid ", " 3 ", "15.0%");
 		accounting_discrepancies(&accounting, after_gaps); assert(memcmp(before_gaps, after_gaps, sizeof(before_gaps)) == 0);
 		assert(accounting.packet_counts.seen == 20 && accounting.packet_counts.recognized == 20 && accounting.packet_counts.invalid == 4 && accounting.packet_counts.ntp_mode == 3 && accounting.packet_counts.ntp_version == 2);
 		free(frame.data);
@@ -127,12 +142,13 @@ check_validation_telemetry(void)
 	accounting.live_tracked_packets--;
 	accounting_discrepancies(&accounting, before_gaps);
 	assert(before_gaps[0] == 1 && before_gaps[5] == 1);
-	ui_context.health_row_offset = 0;
+	/* The summary names the checks that are not zero. */
+	ui_context.health_row_offset = 0; ui_context.health_detail_visible = 0;
 	test_render.frame = &frame; test_application_sync();
 	test_application_health(&test_render);
-	assert(strstr(frame.data, "Reconciliation gaps: seen=1 UDP123=0 data=0") != NULL);
-	assert(strstr(frame.data, "Accounting gaps: country=0 family=0 source=1") != NULL);
-	assert(strstr(frame.data, "Health: LOSS/FAILURE") != NULL);
+	assert(strstr(frame.data, "seen gap 1") != NULL && strstr(frame.data, "address gap 1") != NULL);
+	assert(strstr(frame.data, "UDP 123 gap") == NULL && strstr(frame.data, "all clear") == NULL);
+	assert(strstr(frame.data, "Status    LOSS/FAILURE") != NULL);
 	accounting_discrepancies(&accounting, after_gaps); assert(memcmp(before_gaps, after_gaps, sizeof(before_gaps)) == 0);
 	test_render.frame = NULL;
 	free(frame.data);
@@ -157,7 +173,7 @@ check_health_predicate_and_highwater(void)
 	for (int state = 0; state < 4; state++) {
 		bpf_unavailable = state == 0; bpf_drop = state == 2 ? 4 : 0;
 		capture_state.stats_last_bpf_drop = state == 3 ? 10 : 0; /* Counter reset => baseline delta 0. */
-		const char *expected = state == 0 ? "Health: WAITING/UNKNOWN" : state == 2 ? "Health: LOSS/FAILURE" : "Health: OK";
+		const char *expected = state == 0 ? "Status    WAITING/UNKNOWN" : state == 2 ? "Status    LOSS/FAILURE" : "Status    OK";
 		for (int size = 0; size < 5; size++) {
 			terminal.width = widths[size]; terminal.height = heights[size];
 			for (int detail = 0; detail < 2; detail++) {
@@ -185,8 +201,8 @@ check_health_predicate_and_highwater(void)
 	{
 		struct live_frame frame = {0}; ui_context.health_detail_visible = 1; ui_context.health_row_offset = 0;
 				capture_state.io.handle = (pcap_t *)&frame; capture_state.io.stats_override = health_test_pcap_stats; test_render.frame = &frame; test_application_sync(); test_application_health(&test_render);
-		assert(analysis_age_highwater == 0 && strstr(frame.data, "Health: WAITING/UNKNOWN") != NULL);
-		assert(strstr(frame.data, "Valid headers: 0 | Share N/A") != NULL);
+		assert(analysis_age_highwater == 0 && strstr(frame.data, "Status    WAITING/UNKNOWN") != NULL);
+		assert(row_has(frame.data, "Valid ", " 0 ", "N/A"));
 				free(frame.data); capture_state.io.handle = NULL; capture_state.io.stats_override = NULL; test_render.frame = NULL;
 	}
 	analysis_state.analysis_last_completed = saved_completed; analysis_age_highwater = saved_highwater;

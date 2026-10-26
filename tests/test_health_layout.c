@@ -33,16 +33,11 @@ check_layout(int height, int width)
 	assert(strstr(frame.data, "ntpgeo " VERSION " | local ") == frame.data);
 	assert(strstr(frame.data, "Page 6/6 | Capture health") != NULL);
 	assert(strstr(frame.data, "1-6 Pages  Tab Next  ? Help  q Quit") != NULL);
-	assert(strstr(frame.data, "Health: WAITING/UNKNOWN") != NULL);
-	assert(strstr(frame.data, "IPv6 decoder=enabled DLT=1 BPF=udp dst 123 observed data=0") != NULL);
-	assert(strstr(frame.data, "Accounting failures 0") != NULL);
-	assert(strstr(frame.data, "DB write failures 0") != NULL);
-	assert(strstr(frame.data, "Reconciliation gaps: seen=0 UDP123=0 data=0") != NULL);
-	assert(strstr(frame.data, "Accounting gaps: country=0 family=0 source=0") != NULL);
-	assert(strstr(frame.data, "Table gaps: mode/version=0 data-strata=0") != NULL);
-	assert(strstr(frame.data, "RAW_BPF_DROPS 0 | raw recv 123,456 | baseline delta 0") != NULL);
-	assert(strstr(frame.data, "NTP loss fraction N/A") != NULL);
-	assert(strstr(frame.data, "packet discarded") == NULL);
+	assert(strstr(frame.data, "Status    WAITING/UNKNOWN") != NULL);
+	assert(strstr(frame.data, "BPF drops 0 of 123,456 received") != NULL && strstr(frame.data, "IPv6 decoder on") != NULL);
+	assert(strstr(frame.data, "Database  ") != NULL && strstr(frame.data, " failed") != NULL);
+	assert(strstr(frame.data, "Checks    all clear") != NULL);
+	assert(strstr(frame.data, "packet discarded") == NULL && strstr(frame.data, "Allocated blocks") == NULL);
 	for (line = frame.data; (end = strchr(line, '\n')) != NULL; line = end + 1) {
 		assert(end - line <= width);
 		lines++;
@@ -50,7 +45,7 @@ check_layout(int height, int width)
 	assert(lines == height - 1); /* Three header rows, footer, final safety row. */
 	assert(strstr(frame.data, "PERFORMANCE") != NULL && strstr(frame.data, "Completion age (wall)") != NULL);
 	assert(strstr(frame.data, "Dispatch time") != NULL && strstr(frame.data, "2ms") != NULL && strstr(frame.data, "3ms") != NULL);
-	assert(strstr(frame.data, "Addresses kept") != NULL && strstr(frame.data, "Allocated blocks") != NULL);
+	assert(strstr(frame.data, "addresses kept in ") != NULL);
 	free(frame.data);
 }
 
@@ -100,6 +95,80 @@ check_rates_view(void)
 	ui_context.health_detail_visible = 0;
 }
 
+static char *
+render_page(int page, int detail)
+{
+	struct live_frame frame = {0};
+	ui_context.page = page; ui_context.health_detail_visible = detail;
+	test_render.frame = &frame; test_sync();
+	assert(ui_page_dispatch(&test_render) == 0);
+	live_frame_finish(&test_render, &frame); test_render.frame = NULL;
+	assert(!frame.failed);
+	return frame.data;
+}
+
+/* The database line, DISK LOW in Status and on every other page's header,
+ * and section jumps in the technical view. */
+static void
+check_disk_and_sections(void)
+{
+	char *data;
+	test_view.environment.width = 80; test_view.environment.height = 24; output_mode = OUTPUT_PLAIN;
+	test_health_values();
+	test_view.health.db_known = test_view.health.disk_known = 1;
+	test_view.health.db_file_bytes = 163323904; test_view.health.db_wal_bytes = 9381272;
+	test_view.health.disk_free_bytes = 500000000; test_view.health.disk_total_bytes = 30000000000ULL;
+	test_view.health.health = "DISK LOW"; test_view.health.disk_low = 1;
+	ui_context.health_row_offset = 0;
+	data = render_page(UI_PAGE_HEALTH, 0);
+	assert(strstr(data, "Status    DISK LOW") != NULL);
+	assert(strstr(data, "Database  155.8 MiB file + 8.9 MiB WAL | disk free 476.8 MiB (1.7%)") != NULL);
+	assert(strstr(data, "! disk nearly full") == NULL); /* Health shows it in Status */
+	free(data);
+	data = render_page(UI_PAGE_COUNTRY, 0);
+	assert(strstr(data, "| ! disk nearly full: see 6 Health") != NULL);
+	free(data);
+	/* Capture loss outranks the disk warning in the header. */
+	test_view.health.health = "LOSS/FAILURE";
+	data = render_page(UI_PAGE_COUNTRY, 0);
+	assert(strstr(data, "! capture loss") != NULL && strstr(data, "! disk nearly full") == NULL);
+	free(data);
+	test_view.health.health = "OK"; test_view.health.disk_low = 0;
+	data = render_page(UI_PAGE_COUNTRY, 0);
+	assert(strstr(data, "! disk") == NULL);
+	free(data);
+	/* Unknown sizes say N/A, never zero. */
+	test_view.health.db_known = test_view.health.disk_known = 0;
+	data = render_page(UI_PAGE_HEALTH, 0);
+	assert(strstr(data, "Database  file size N/A | disk free N/A") != NULL);
+	free(data);
+	/* ] lands on each section heading in turn; [ goes back. */
+	test_view.environment.height = 40;
+	ui_context.health_row_offset = 0;
+	data = render_page(UI_PAGE_HEALTH, 1);
+	assert(strstr(data, "Section 1 of 9: Packets") != NULL && strstr(data, "PACKETS") != NULL);
+	free(data);
+	size_t previous = 0;
+	for (int section = 1; section < UI_HEALTH_SECTIONS; section++) {
+		assert(ui_context_key(&ui_context, ']') == UI_ACTION_REDRAW);
+		assert(ui_context.health_row_offset > previous);
+		data = render_page(UI_PAGE_HEALTH, 1);
+		/* The window clamps near the end; until then the heading is on top. */
+		if (ui_context.health_row_offset == ui_context.health_sections[section]) {
+			char expected[64];
+			snprintf(expected, sizeof(expected), "Section %d of 9: ", section + 1);
+			assert(strstr(data, expected) != NULL);
+		}
+		previous = ui_context.health_row_offset;
+		free(data);
+		if (previous != ui_context.health_sections[section]) break;
+	}
+	assert(ui_context_key(&ui_context, '[') == UI_ACTION_REDRAW && ui_context.health_row_offset < previous);
+	ui_context.health_row_offset = 0; ui_context.health_detail_visible = 0;
+	test_view.health.db_known = test_view.health.disk_known = 0;
+	test_view.health.health = "WAITING/UNKNOWN";
+}
+
 int
 main(void)
 {
@@ -107,6 +176,7 @@ main(void)
 	check_layout(24, 80); check_layout(40, 120); check_layout(44, 120);
 	check_layout(40, 80); check_layout(45, 120); check_layout(60, 120); check_layout(62, 237);
 	check_rates_view();
+	check_disk_and_sections();
 	puts("ntpgeo standalone health layout tests passed");
 	return 0;
 }

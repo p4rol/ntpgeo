@@ -53,6 +53,8 @@ live_page_header(struct ui_render_context *ctx, const char *name, time_t now, ui
 	snprintf(line, sizeof(line), "Page %d/%d | %s | Requests %s | %s", ctx->ui->page, UI_PAGE_COUNT, name, requests, rate);
 	if (ctx->ui->page != UI_PAGE_HEALTH && health != NULL && strcmp(health, "LOSS/FAILURE") == 0)
 		strlcat(line, " | ! capture loss: see 6 Health", sizeof(line));
+	else if (ctx->ui->page != UI_PAGE_HEALTH && ctx->view->health.disk_low)
+		strlcat(line, " | ! disk nearly full: see 6 Health", sizeof(line));
 	live_frame_printf(ctx, "%s\n", line);
 }
 
@@ -151,7 +153,8 @@ live_frame_finish(struct ui_render_context *ctx, struct live_frame *frame)
 			live_frame_append(ctx, &laid_out, "\n", 1);
 		} else
 			live_styled_row(ctx, &laid_out, row, rows == 0 ? UI_STYLE_SELECTED :
-			    rows == 2 ? (strstr(row, "! capture loss") != NULL ? UI_STYLE_FAILURE : UI_STYLE_HEADING) :
+			    rows == 2 ? (strstr(row, "! capture loss") != NULL || strstr(row, "! disk nearly full") != NULL ?
+			    UI_STYLE_FAILURE : UI_STYLE_HEADING) :
 			    ui_presentation_row_style(ctx->ui->page, row), colors);
 		rows++;
 		if (last) break;
@@ -171,6 +174,7 @@ live_frame_finish(struct ui_render_context *ctx, struct live_frame *frame)
 	    ctx->ui->page == UI_PAGE_PROTOCOL ? "  v Views d Detail" :
 	    ctx->ui->page == UI_PAGE_POPULATION ? "  b Buckets p Poll m Model d Detail" :
 	    ctx->ui->page == UI_PAGE_HEALTH && ctx->ui->rates_view ? "  r Health" :
+	    ctx->ui->page == UI_PAGE_HEALTH && ctx->ui->health_detail_visible ? "  [/] Section r Rates d Back" :
 	    ctx->ui->page == UI_PAGE_HEALTH ? "  r Rates d Technical" : "";
 	if (strlen(footer) + strlen(keys) <= (size_t)width)
 		strlcat(footer, keys, sizeof(footer));

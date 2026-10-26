@@ -1,6 +1,7 @@
 #include "database.h"
 
 #include <sys/stat.h>
+#include <sys/statvfs.h>
 #include <errno.h>
 #include <limits.h>
 #include <stdio.h>
@@ -36,6 +37,40 @@ database_mkdir_parent(const char *path)
 	*slash = '\0';
 	if (mkdir(tmp, 0755) == -1 && errno != EEXIST) return -1;
 	return 0;
+}
+
+void
+database_usage(const char *path, struct database_usage *usage)
+{
+	char wal[PATH_MAX], directory[PATH_MAX];
+	struct stat st;
+	struct statvfs fs;
+	char *slash;
+	memset(usage, 0, sizeof(*usage));
+	if (path == NULL || path[0] == '\0') return;
+	if (stat(path, &st) == 0) {
+		usage->file_bytes = (uint64_t)st.st_size;
+		usage->file_known = 1;
+		if ((size_t)snprintf(wal, sizeof(wal), "%s-wal", path) < sizeof(wal) && stat(wal, &st) == 0)
+			usage->wal_bytes = (uint64_t)st.st_size;
+	}
+	strlcpy(directory, path, sizeof(directory));
+	slash = strrchr(directory, '/');
+	if (slash == NULL) strlcpy(directory, ".", sizeof(directory));
+	else if (slash == directory) slash[1] = '\0';
+	else *slash = '\0';
+	if (statvfs(directory, &fs) == 0) {
+		usage->free_bytes = (uint64_t)fs.f_bavail * (uint64_t)fs.f_frsize;
+		usage->total_bytes = (uint64_t)fs.f_blocks * (uint64_t)fs.f_frsize;
+		usage->disk_known = 1;
+	}
+}
+
+int
+database_disk_low(const struct database_usage *usage)
+{
+	return usage->disk_known && (usage->free_bytes < UINT64_C(1000000000) ||
+	    (usage->total_bytes != 0 && usage->free_bytes < usage->total_bytes / 10));
 }
 
 int

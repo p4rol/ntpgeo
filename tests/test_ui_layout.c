@@ -131,10 +131,10 @@ test_capabilities_help(void)
 	ui_context.help_visible = ui_context.monochrome = 0;
 	live_stdout_tty = 1; output_mode = OUTPUT_AUTO;
 	assert(unsetenv("NO_COLOR") == 0 && setenv("TERM", "xterm", 1) == 0);
-	assert(ui_presentation_row_style(UI_PAGE_HEALTH, "Health: OK") == UI_STYLE_HEALTHY);
-	assert(ui_presentation_row_style(UI_PAGE_HEALTH, "Health: WAITING/UNKNOWN") == UI_STYLE_WARNING);
-	assert(ui_presentation_row_style(UI_PAGE_HEALTH, "Health: LOSS/FAILURE") == UI_STYLE_FAILURE);
-	assert(ui_presentation_row_style(UI_PAGE_NETWORKS, "Health: OK") == UI_STYLE_NONE);
+	assert(ui_presentation_row_style(UI_PAGE_HEALTH, "Status    OK") == UI_STYLE_HEALTHY);
+	assert(ui_presentation_row_style(UI_PAGE_HEALTH, "Status    WAITING/UNKNOWN") == UI_STYLE_WARNING);
+	assert(ui_presentation_row_style(UI_PAGE_HEALTH, "Status    LOSS/FAILURE") == UI_STYLE_FAILURE);
+	assert(ui_presentation_row_style(UI_PAGE_NETWORKS, "Status    OK") == UI_STYLE_NONE);
 	assert(ui_presentation_row_style(UI_PAGE_HEALTH, "Organization: health=OK;") == UI_STYLE_NONE);
 	assert(ui_presentation_row_style(UI_PAGE_NETWORKS, "Rank ASN Country Network") == UI_STYLE_HEADING);
 	assert(ui_presentation_row_style(UI_PAGE_NETWORKS, "  Rank ASN Country Network") == UI_STYLE_HEADING);
@@ -150,7 +150,7 @@ test_capabilities_help(void)
 		struct live_frame frame = {0};
 		ui_context.page = UI_PAGE_HEALTH; test_render.frame = &frame; test_sync();
 		live_page_header(&test_render, "Capture health", 0, 0, 0);
-			live_frame_printf(&test_render, "Health: %s\n", labels[state]);
+			live_frame_printf(&test_render, "Status    %s\n", labels[state]);
 		live_frame_finish(&test_render, &frame); test_render.frame = NULL;
 		assert(strstr(frame.data, sgr[state]) != NULL);
 		assert(decode_frame(plain, sizeof(plain), frame.data, 80) == 23);
@@ -1023,18 +1023,18 @@ test_page4(void)
 					struct live_frame frame = {0}, body = {0};
 					test_render.frame = &frame; test_sync(); ui_context.health_detail_visible = detail; ui_context.health_row_offset = 0;
 					live_page_begin(&test_render, detail ? "Capture health technical" : "Capture health");
-					test_render.frame = &body; health_start(&test_render, &view); health_finish(&test_render, &view); health_window(&test_render, &frame, &body);
+					test_render.frame = &body; health_body(&test_render, &view); health_window(&test_render, &frame, &body);
 					assert(ui_rows(&test_render, &frame) <= test_view.environment.height - 2);
 					for (const char *line = frame.data, *end; (end = strchr(line, '\n')) != NULL; line = end + 1)
 						assert(end - line <= test_view.environment.width);
 					live_frame_finish(&test_render, &frame); test_render.frame = NULL;
 			assert(!frame.failed && decode_frame(plain, sizeof(plain), frame.data, test_view.environment.width) == test_view.environment.height - 1);
-			assert(strstr(plain, "Health: ") != NULL);
+			assert(strstr(plain, "Status ") != NULL);
 					if (!detail && state != 3) {
-						assert(strstr(plain, "RAW_BPF_DROPS") != NULL && strstr(plain, "NTP loss fraction N/A") != NULL);
+						assert(strstr(plain, "BPF drops ") != NULL && strstr(plain, "Database ") != NULL);
 						assert(strstr(plain, "Completion age (wall)") != NULL);
 						assert(strstr(plain, "0ms (coarse)") != NULL && strstr(plain, "13.3ms") != NULL);
-						assert(strstr(plain, "Addresses kept 1,000") != NULL);
+						assert(strstr(plain, "1,000 addresses kept in") != NULL);
 					}
 					free(frame.data);
 				}
@@ -1045,23 +1045,29 @@ test_page4(void)
 	test_view.environment.width = 80; test_view.environment.height = 24; ui_context.health_detail_visible = 1; ui_context.health_row_offset = SIZE_MAX;
 	{
 		struct live_frame frame = {0}, body = {0}; test_render.frame = &frame; test_sync(); live_page_begin(&test_render, "Capture health technical");
-		test_render.frame = &body; health_start(&test_render, &view); health_finish(&test_render, &view); health_window(&test_render, &frame, &body);
+		test_render.frame = &body; health_body(&test_render, &view); health_window(&test_render, &frame, &body);
 		live_frame_finish(&test_render, &frame); test_render.frame = NULL;
 		assert(decode_frame(plain, sizeof(plain), frame.data, 80) == 23);
-		assert(strstr(plain, "ASN unrouted") != NULL && strstr(plain, "arrows scroll") != NULL); free(frame.data);
+		assert(strstr(plain, "Unrouted rows") != NULL && strstr(plain, "arrows scroll") != NULL); free(frame.data);
 	}
 	health_coarse_ms(&test_render, time, sizeof(time), 0, 1); assert(strcmp(time, "0ms (coarse)") == 0);
 	health_coarse_ms(&test_render, time, sizeof(time), 2, 1); assert(strcmp(time, "2ms") == 0);
 	health_coarse_ms(&test_render, time, sizeof(time), 0, 0); assert(strcmp(time, "N/A") == 0);
-	assert(ui_presentation_row_style(UI_PAGE_HEALTH, "RAW_BPF_DROPS 0 | raw recv 0") == UI_STYLE_HEALTHY);
-	assert(ui_presentation_row_style(UI_PAGE_HEALTH, "RAW_BPF_DROPS 1 | raw recv 0") == UI_STYLE_FAILURE);
-	assert(ui_presentation_row_style(UI_PAGE_HEALTH, "RAW_BPF_DROPS N/A") == UI_STYLE_WARNING);
+	assert(ui_presentation_row_style(UI_PAGE_HEALTH, "Capture   BPF drops 0 of 0 received | DLT 1") == UI_STYLE_HEALTHY);
+	assert(ui_presentation_row_style(UI_PAGE_HEALTH, "Capture   BPF drops 1 of 0 received | DLT 1") == UI_STYLE_FAILURE);
+	assert(ui_presentation_row_style(UI_PAGE_HEALTH, "Capture   BPF drops 10 of 9 received") == UI_STYLE_FAILURE);
+	assert(ui_presentation_row_style(UI_PAGE_HEALTH, "Capture   BPF drops N/A (no statistics)") == UI_STYLE_WARNING);
+	assert(ui_presentation_row_style(UI_PAGE_HEALTH, "Status    DISK LOW") == UI_STYLE_FAILURE);
+	assert(ui_presentation_row_style(UI_PAGE_HEALTH, "Status    OK") == UI_STYLE_HEALTHY);
+	assert(ui_presentation_row_style(UI_PAGE_HEALTH, "Checks    all clear | reconciliation") == UI_STYLE_HEALTHY);
+	assert(ui_presentation_row_style(UI_PAGE_HEALTH, "Checks    1 not zero | seen gap 1") == UI_STYLE_FAILURE);
+	assert(ui_presentation_row_style(UI_PAGE_HEALTH, "DATABASE") == UI_STYLE_HEADING);
 	assert(ui_presentation_row_style(UI_PAGE_HEALTH, "Version invalid 10") == UI_STYLE_NONE);
 	assert(memcmp(&snapshot, &snapshot_before, sizeof(snapshot)) == 0);
 	assert(memcmp(&source, &source_before, sizeof(source)) == 0 && memcmp(&asn, &asn_before, sizeof(asn)) == 0);
 	assert(memcmp(&capture_schedule, &schedule_before, sizeof(schedule_before)) == 0);
 	ui_context.health_detail_visible = 0; ui_context.health_row_offset = 0; ui_context.monochrome = 0;
-	ui_context_key(&ui_context, 'd'); assert(ui_context.health_detail_visible); ui_context_key(&ui_context, ']'); assert(ui_context.health_row_offset == 1);
+	ui_context_key(&ui_context, 'd'); assert(ui_context.health_detail_visible); ui_context_key(&ui_context, ']'); assert(ui_context.health_row_offset == ui_context.health_sections[0] && ui_context.health_row_offset > 0);
 	ui_context_key(&ui_context, '['); assert(!ui_context.health_row_offset); ui_context_key(&ui_context, 'd'); assert(!ui_context.health_detail_visible && !ui_context.health_row_offset);
 }
 
@@ -1087,17 +1093,21 @@ test_page4_scroll_coverage(void)
 	for (size_t size = 0; size < sizeof(sizes) / sizeof(sizes[0]); size++) {
 		test_view.environment.width = sizes[size][0]; test_view.environment.height = sizes[size][1];
 		memset(&reference, 0, sizeof(reference)); test_render.frame = &reference; test_sync();
-		health_start(&test_render, &view); health_finish(&test_render, &view);
-		static const char *const gap_labels[] = {"tabs", "population", "tracked", "country", "ASN"};
-		health_gap_rows(&test_render, view.phase4_gaps, 5, "Phase4 gaps", gap_labels);
+		health_body(&test_render, &view);
 		test_render.frame = NULL;
-		/* Every original diagnostic category/explanation is still in the body. */
-		assert(strstr(reference.data, "All reconciliation gaps are absolute counts.") != NULL);
-		assert(strstr(reference.data, "NTP validation reasons") != NULL && strstr(reference.data, "Parser stage reasons") != NULL);
-		assert(strstr(reference.data, "ignored, not malformed") != NULL);
-		assert(strstr(reference.data, "Valid ASN 0 ranges.") != NULL && strstr(reference.data, "Phase4 gaps") != NULL);
-		assert(strstr(reference.data, "Units (bound 64)") != NULL && strstr(reference.data, "Callback units (bound 4)") != NULL);
-		assert(strstr(reference.data, "BPF delta is since capture-stat baseline") != NULL);
+		/* Every diagnostic category is still in the body, one section each. */
+		static const char *const headings[] = {"PACKETS", "CHECKS", "PERFORMANCE", "DATABASE", "CAPTURE",
+		    "MEMORY", "VALIDATION REASONS", "PARSER STAGES", "LOOKUPS"};
+		for (size_t h = 0; h < sizeof(headings) / sizeof(headings[0]); h++)
+			assert(strstr(reference.data, headings[h]) != NULL);
+		assert(strstr(reference.data, "Status ") != NULL && strstr(reference.data, "Snapshot network") != NULL);
+		/* Meaning columns drop before numbers do when the terminal is narrow. */
+		if (test_view.environment.width >= 100) {
+			assert(strstr(reference.data, "ignored, not malformed") != NULL);
+			assert(strstr(reference.data, "valid ASN 0 ranges") != NULL);
+		}
+		assert(strstr(reference.data, "IPv4 non-UDP") != NULL && strstr(reference.data, "Unrouted rows") != NULL);
+		assert(strstr(reference.data, "Drops since start") != NULL);
 		ui_format_count(number, sizeof(number), UINT32_MAX);
 		assert(strstr(reference.data, number) != NULL);
 		for (char *line = reference.data, *end; (end = strchr(line, '\n')) != NULL; line = end + 1) {
@@ -1273,11 +1283,11 @@ test_narrow_review_regressions(void)
 	ui_context.asn_detail_visible = ui_context.traffic_detail_view = 0;
 	ui_context.asn_detail_scroll = ui_context.traffic_detail_scroll = 0;
 	ui_context.sort_cache = NULL; ui_context.sort_cache_count = 0;
-	assert(ui_presentation_row_style(UI_PAGE_HEALTH, "RAW_BPF_DROPS 0") == UI_STYLE_HEALTHY);
-	assert(ui_presentation_row_style(UI_PAGE_HEALTH, "RAW_BPF_DROPS 0 | raw recv 1") == UI_STYLE_HEALTHY);
-	assert(ui_presentation_row_style(UI_PAGE_HEALTH, "RAW_BPF_DROPS 01") == UI_STYLE_FAILURE);
-	assert(ui_presentation_row_style(UI_PAGE_HEALTH, "RAW_BPF_DROPS 1") == UI_STYLE_FAILURE);
-	assert(ui_presentation_row_style(UI_PAGE_HEALTH, "RAW_BPF_DROPS N/A") == UI_STYLE_WARNING);
+	assert(ui_presentation_row_style(UI_PAGE_HEALTH, "Capture   BPF drops 0 of 1 received") == UI_STYLE_HEALTHY);
+	assert(ui_presentation_row_style(UI_PAGE_HEALTH, "Capture   BPF drops 0 of 1 received | DLT 1") == UI_STYLE_HEALTHY);
+	assert(ui_presentation_row_style(UI_PAGE_HEALTH, "Capture   BPF drops 01 of 1 received") == UI_STYLE_FAILURE);
+	assert(ui_presentation_row_style(UI_PAGE_HEALTH, "Capture   BPF drops 1 of 1 received") == UI_STYLE_FAILURE);
+	assert(ui_presentation_row_style(UI_PAGE_HEALTH, "Capture   BPF drops N/A (no statistics)") == UI_STYLE_WARNING);
 	/* Country version fixture above is the only deliberate test-input change. */
 	snapshot.country_stats[0].versions = before.country_stats[0].versions;
 	memcpy(snapshot.countries, before.countries, sizeof(snapshot.countries));

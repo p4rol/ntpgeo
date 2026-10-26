@@ -9,7 +9,7 @@
 
 #include "coordinator.h"
 
-#define VERSION "3.11.0"
+#define VERSION "3.12.0"
 
 struct coordinator_clock coordinator_clock = {clock_gettime, time};
 const char coordinator_version[] = VERSION;
@@ -930,9 +930,15 @@ collect_ui_health(struct ui_health_view *result)
 	for (size_t i = 0; i < sizeof(gaps) / sizeof(gaps[0]); i++)
 		if (gaps[i] != 0) degraded = 1;
 	if (bpf_available && ps.ps_drop != 0) degraded = 1;
+	struct database_usage usage;
+	database_usage(options.db_path, &usage);
+	int disk_low = database_disk_low(&usage);
 	struct ui_health_view view = {
-		.health = degraded ? "LOSS/FAILURE" :
+		.health = degraded ? "LOSS/FAILURE" : disk_low ? "DISK LOW" :
 		    bpf_available && analysis_state.analysis_last_completed ? "OK" : "WAITING/UNKNOWN",
+		.db_file_bytes = usage.file_bytes, .db_wal_bytes = usage.wal_bytes, .db_known = usage.file_known,
+		.disk_free_bytes = usage.free_bytes, .disk_total_bytes = usage.total_bytes,
+		.disk_known = usage.disk_known, .disk_low = disk_low,
 		.ipv6 = capture_io_datalink(&capture_state.io) == DLT_PPP_ETHER || capture_io_datalink(&capture_state.io) == DLT_PPP || capture_io_datalink(&capture_state.io) == DLT_LOOP ||
 		    capture_io_datalink(&capture_state.io) == DLT_EN10MB ? "enabled" : "unavailable",
 		.filter = capture_io_filter_installed(&capture_state.io) ? "udp dst 123" : "not installed",

@@ -3,6 +3,25 @@
 What changed for people who run ntpgeo. Each release adds an entry here;
 `make test` checks that the current version has one.
 
+## 3.12.0
+
+- The Health page fits one screen and says what matters in a line each:
+  Status, Capture (BPF drops), Database, Writes, Memory, Checks, then the
+  performance table.
+- The database's file size, WAL size and the free space on its disk are
+  shown live (read with `stat`, no SQL). With less than 1 GB or 10% free,
+  Status says DISK LOW and every other page's header warns "disk nearly
+  full".
+- "Allocated blocks" is now "addresses kept in X": the memory holding the
+  tracked addresses, not all of ntpgeo's memory.
+- Checks collapse to "all clear" when every reconciliation check, accounting
+  and address tracking are zero, and otherwise name the ones that are not.
+- The technical view (`d`) is nine sections of one-line tables (packets,
+  checks, performance, database, capture, memory, validation reasons, parser
+  stages, lookups); `[` and `]` jump between sections and the line above
+  them names the current one. The explanations that were interleaved with
+  the values moved to `?` help.
+
 ## 3.11.0
 
 - Sort any ranking table on any column: `s` moves the sort one column to the

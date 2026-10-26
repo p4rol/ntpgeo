@@ -245,8 +245,8 @@ The display has six pages.
 Every page has the same three-line header: the version, the local clock and
 the running time; the page tabs; and the page name with the number of
 requests so far and the latest one-second rate.
-If capture is losing packets, the header says so on every page except
-Health.
+If capture is losing packets, or the disk holding the database is nearly
+full, the header says so on every page except Health.
 The bottom line lists the keys that work on the current page.
 .Ss Pages
 .Bl -tag -width Ds
@@ -268,7 +268,11 @@ is spread, and how often clients poll.
 .It Sy 6 Health
 Whether
 .Nm
-is seeing every packet, keeping up, and saving its results.
+is seeing every packet, keeping up, and saving its results: capture drops,
+the database file and WAL size, free disk space, writes, address memory,
+internal checks and timings.
+.Ic d
+shows every counter in nine sections.
 Look here when the other pages seem wrong.
 .El
 .Pp
@@ -642,8 +646,10 @@ smaller layout, with a duplicate copy removed; that takes several minutes
 on a large database and continues at the next start if stopped.
 Capture starts when both are done.
 Older versions cannot read the upgraded database.
-.It database or disk is full
+.It database or disk is full , disk nearly full
 Free space on the file system that holds the database.
+The live display warns on every page when less than 1 GB or less than 10%
+of it is free; the Health page shows the file, WAL and free space.
 The file never shrinks by itself: space freed by expiry or by the upgrade
 is reused for new rows.
 To return it to the disk, stop capture and write a compact copy elsewhere

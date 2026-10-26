@@ -122,10 +122,9 @@ void render_page2(struct ui_render_context *ctx, const struct analysis_result *s
 void protocol_tables(struct ui_render_context *ctx, const struct phase4_stats *stats, const uint64_t data[NTP_VERSION_MAX],     uint64_t mode_total, uint64_t strata_total, struct protocol_table tables[3]);
 uint64_t protocol_matrix_value(struct ui_render_context *ctx, const struct phase4_stats *stats, int row, int col);
 void render_live_ntp_page(struct ui_render_context *ctx, const struct phase4_stats *stats, uint64_t asof_ns, uint64_t start_ns, int sources_complete);
-void health_start(struct ui_render_context *ctx, const struct ui_health_view *view);
-void health_finish(struct ui_render_context *ctx, const struct ui_health_view *view);
+/* The Health summary, or the technical sections when d is on. */
+void health_body(struct ui_render_context *ctx, const struct ui_health_view *view);
 void health_window(struct ui_render_context *ctx, struct live_frame *parent, struct live_frame *body);
-void health_gap_rows(struct ui_render_context *ctx, const uint64_t values[], int count, const char *title, const char *const labels[]);
 void health_coarse_ms(struct ui_render_context *ctx, char *dst, size_t size, uint64_t value, int available);
 void render_live_population_page(struct ui_render_context *ctx, const struct analysis_result *snapshot);
 void render_live_model_page(struct ui_render_context *ctx, const struct analysis_result *snapshot);

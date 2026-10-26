@@ -8,6 +8,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <fcntl.h>
 #include <unistd.h>
 
 #include "../analysis_types.h"
@@ -412,9 +413,47 @@ test_database(void)
 	assert(database_close(&database) == 0);
 }
 
+/* Sizes by stat/statvfs: file and WAL, a missing WAL, a missing file, and
+ * the low-disk threshold (under 1 GB or under 10% free). */
+static void
+test_usage(void)
+{
+	struct database_usage usage;
+	char path[] = "/tmp/ntpgeo-usage-test.XXXXXXXX", wal[64];
+	int fd = mkstemp(path);
+	assert(fd >= 0);
+	char block[4096] = {0};
+	for (int i = 0; i < 3; i++) assert(write(fd, block, sizeof(block)) == (ssize_t)sizeof(block));
+	close(fd);
+	database_usage(path, &usage);
+	assert(usage.file_known && usage.file_bytes == 3 * sizeof(block) && usage.wal_bytes == 0);
+	assert(usage.disk_known && usage.total_bytes >= usage.free_bytes && usage.total_bytes != 0);
+	snprintf(wal, sizeof(wal), "%s-wal", path);
+	fd = open(wal, O_WRONLY | O_CREAT | O_EXCL, 0600);
+	assert(fd >= 0 && write(fd, block, 100) == 100 && close(fd) == 0);
+	database_usage(path, &usage);
+	assert(usage.file_bytes == 3 * sizeof(block) && usage.wal_bytes == 100);
+	assert(unlink(wal) == 0 && unlink(path) == 0);
+	database_usage(path, &usage);
+	assert(!usage.file_known && usage.file_bytes == 0 && usage.disk_known);
+	database_usage("/no/such/directory/ntpgeo.db", &usage);
+	assert(!usage.file_known && !usage.disk_known && !database_disk_low(&usage));
+	database_usage("", &usage);
+	assert(!usage.file_known && !usage.disk_known);
+	struct database_usage low = {.disk_known = 1, .free_bytes = 999999999, .total_bytes = 500000000000ULL};
+	assert(database_disk_low(&low));
+	low.free_bytes = 2000000000; low.total_bytes = 30000000000ULL;
+	assert(database_disk_low(&low)); /* 6.7% free */
+	low.free_bytes = 25000000000ULL;
+	assert(!database_disk_low(&low));
+	low.disk_known = 0; low.free_bytes = 0;
+	assert(!database_disk_low(&low)); /* unknown is not low */
+}
+
 int
 main(void)
 {
+	test_usage();
 	test_rows_and_jobs();
 	test_runtime_and_legacy();
 	test_live_taint_positions();

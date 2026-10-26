@@ -14,7 +14,7 @@ db=$(mktemp "${TMPDIR:-/tmp}/ntpgeo-test.XXXXXX")
 asn=$(mktemp "${TMPDIR:-/tmp}/ntpgeo-asn.XXXXXX")
 trap 'rm -f "$db" "$db-wal" "$db-shm" "$asn"' EXIT HUP INT TERM
 
-test "$("$prog" -V 2>/dev/null)" = "ntpgeo 3.11.0"
+test "$("$prog" -V 2>/dev/null)" = "ntpgeo 3.12.0"
 # Usage names every command once, in the man page's order, with no tabs, and
 # lists the capture-only options on the capture lines.
 usage=$("$prog" -h 2>&1 || true)
@@ -167,12 +167,12 @@ grep -F "Tab or the Right arrow goes to the next" ui_help.c >/dev/null
 grep -F "s, S and r: sort the table on the next column" ui_help.c >/dev/null
 grep -F "Finding something: the / key" ui_help.c >/dev/null
 grep -F '"Rank", "ASN", "CC", "Network", "Addresses"' ui_page_networks.c >/dev/null
-grep -F "DB backlog" ui_page_health.c >/dev/null
-grep -F "NTP validation reasons (% of UDP123; categories overlap)" ui_page_health.c >/dev/null
+grep -F "\"Backlog\"" ui_page_health.c >/dev/null
+grep -F "\"Validation reasons\"" ui_page_health.c >/dev/null
 grep -F "Version invalid" ui_page_health.c >/dev/null
 grep -F "Mode invalid" ui_page_health.c >/dev/null
 grep -F "Stratum invalid" ui_page_health.c >/dev/null
-grep -F "Total invalid" ui_page_health.c >/dev/null
+grep -F "\"Disk free\"" ui_page_health.c >/dev/null
 grep -F "analysis worker" docs/design.md >/dev/null
 grep -F "pthread_cond" ntpgeo.c session_flush.c >/dev/null
 if grep -F "TOP_LIVE_ASNS" ntpgeo.c >/dev/null; then
