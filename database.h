@@ -18,6 +18,8 @@ int database_schema_version(struct database *, int *);
 void database_rollback_if_active(struct database *);
 int database_source_interval_schema(struct database *);
 int database_source_history_schema(struct database *);
+int database_table_exists(struct database *, const char *, int *);
+/* Opening a schema-2 file upgrades it to schema 3 in resumable steps. */
 int database_open(struct database *);
 int database_open_readonly(struct database *);
 int database_close(struct database *);

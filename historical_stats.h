@@ -3,11 +3,13 @@
 
 #include <stdint.h>
 #include <stddef.h>
+#include <errno.h>
+#include <stdlib.h>
 #include <string.h>
 #include "polling_stats.h"
 #include "observability_stats.h"
 
-#define HISTORY_SCHEMA_VERSION 2
+#define HISTORY_SCHEMA_VERSION 3
 #define HISTORY_SOURCE_FORMAT 1
 #define HISTORY_SESSION_FORMAT 1
 #define HISTORY_METRIC_FORMAT 1
@@ -150,17 +152,96 @@ static const char history_schema_sql[] =
 	"bin INTEGER NOT NULL,interval_format INTEGER NOT NULL,count INTEGER NOT NULL,PRIMARY KEY(session_id,minute,bin));"
 	"CREATE INDEX IF NOT EXISTS capture_interval_time ON capture_interval(minute);";
 
+/* Schema 3 keeps one row per address per run and minute. Readers use the
+ * source_rows view: NULL in last_seen, client_first, client_last and
+ * first_interval means "same as" first_seen, first_seen, last_seen and
+ * interval_sum, and interval_hist is history_hist_pack() output. run is an
+ * opaque key; capture_run maps it to the session id. */
 static const char history_source_schema_sql[] =
-	"CREATE TABLE IF NOT EXISTS capture_source("
-	"session_id TEXT NOT NULL,minute INTEGER NOT NULL,family INTEGER NOT NULL,source BLOB NOT NULL,"
+	"CREATE TABLE IF NOT EXISTS capture_run(run INTEGER PRIMARY KEY,session_id TEXT NOT NULL UNIQUE);"
+	"CREATE TABLE IF NOT EXISTS source_history("
+	"run INTEGER NOT NULL,minute INTEGER NOT NULL,family INTEGER NOT NULL,source BLOB NOT NULL,"
 	"country TEXT NOT NULL,asn INTEGER NOT NULL,packets INTEGER NOT NULL,client_requests INTEGER NOT NULL,"
-	"first_seen REAL NOT NULL,last_seen REAL NOT NULL,client_first REAL NOT NULL,client_last REAL NOT NULL,"
+	"first_seen REAL NOT NULL,last_seen REAL,client_first REAL,client_last REAL,"
 	"interval_format INTEGER NOT NULL,interval_count INTEGER NOT NULL,interval_sum REAL NOT NULL,"
-	"interval_hist TEXT NOT NULL,version_mask INTEGER NOT NULL,poll_flags INTEGER NOT NULL,"
-	"first_interval_prev REAL NOT NULL,first_interval REAL NOT NULL,"
-	"PRIMARY KEY(session_id,minute,family,source)) WITHOUT ROWID;"
-	"CREATE INDEX IF NOT EXISTS capture_source_time ON capture_source(minute);"
-	"CREATE INDEX IF NOT EXISTS capture_source_country_time ON capture_source(country,minute);"
-	"CREATE INDEX IF NOT EXISTS capture_source_asn_time ON capture_source(asn,minute);";
+	"interval_hist NOT NULL,version_mask INTEGER NOT NULL,poll_flags INTEGER NOT NULL,"
+	"first_interval_prev REAL NOT NULL,first_interval REAL,"
+	"PRIMARY KEY(run,minute,family,source)) WITHOUT ROWID;"
+	"CREATE INDEX IF NOT EXISTS source_history_time ON source_history(minute);"
+	"CREATE VIEW IF NOT EXISTS source_rows AS SELECT run,minute,family,source,country,asn,packets,client_requests,"
+	"first_seen,COALESCE(last_seen,first_seen) AS last_seen,COALESCE(client_first,first_seen) AS client_first,"
+	"COALESCE(client_last,last_seen,first_seen) AS client_last,interval_format,interval_count,interval_sum,interval_hist,"
+	"version_mask,poll_flags,first_interval_prev,COALESCE(first_interval,interval_sum) AS first_interval FROM source_history;";
+
+/* Columns of source_rows, in order, for schema-2 compatibility views. */
+#define HISTORY_SOURCE_COLUMNS "minute,family,source,country,asn,packets,client_requests," \
+	"first_seen,last_seen,client_first,client_last,interval_format,interval_count,interval_sum,interval_hist," \
+	"version_mask,poll_flags,first_interval_prev,first_interval"
+
+/* Sparse histogram: (bin byte, LEB128 count) for each non-zero bin in bin
+ * order; all-zero is the empty blob. At most HIST_BINS * 11 bytes. */
+#define HISTORY_HIST_PACKED_MAX (HIST_BINS * 11)
+
+static inline size_t
+history_hist_pack(const uint64_t hist[HIST_BINS], unsigned char out[HISTORY_HIST_PACKED_MAX])
+{
+	size_t used = 0;
+	for (int i = 0; i < HIST_BINS; i++) {
+		uint64_t value = hist[i];
+		if (value == 0) continue;
+		out[used++] = (unsigned char)i;
+		do {
+			out[used++] = (unsigned char)((value & 0x7f) | (value > 0x7f ? 0x80 : 0));
+			value >>= 7;
+		} while (value != 0);
+	}
+	return used;
+}
+
+static inline int
+history_hist_unpack(const unsigned char *in, size_t size, uint64_t hist[HIST_BINS])
+{
+	size_t used = 0;
+	int previous = -1;
+	memset(hist, 0, sizeof(uint64_t) * HIST_BINS);
+	while (used < size) {
+		int bin = in[used++];
+		uint64_t value = 0;
+		unsigned int shift = 0;
+		unsigned char byte;
+		if (bin <= previous || bin >= HIST_BINS || used == size) return -1;
+		do {
+			if (used == size || shift > 63) return -1;
+			byte = in[used++];
+			if (shift == 63 && (byte & 0x7e) != 0) return -1;
+			value |= (uint64_t)(byte & 0x7f) << shift;
+			shift += 7;
+		} while (byte & 0x80);
+		if (value == 0) return -1;
+		hist[bin] = value;
+		previous = bin;
+	}
+	return 0;
+}
+
+/* The schema-2 text form: HIST_BINS decimal counts separated by commas. */
+static inline int
+history_hist_parse_text(const char *text, uint64_t hist[HIST_BINS])
+{
+	const char *cursor = text;
+	if (cursor == NULL) return -1;
+	for (int i = 0; i < HIST_BINS; i++) {
+		char *end;
+		unsigned long long value;
+		if (*cursor < '0' || *cursor > '9') return -1;
+		errno = 0;
+		value = strtoull(cursor, &end, 10);
+		if (errno == ERANGE || value > UINT64_MAX || end == cursor ||
+		    (i < HIST_BINS - 1 ? *end != ',' : *end != '\0')) return -1;
+		hist[i] = (uint64_t)value;
+		cursor = end + (i < HIST_BINS - 1);
+	}
+	return 0;
+}
 
 #endif

@@ -1,6 +1,7 @@
 #include <assert.h>
 #include "../coordinator.h"
 #include "coordinator_fixture.h"
+#include "history_v2_schema.h"
 
 static sqlite3_int64
 value(const char *sql)
@@ -82,17 +83,22 @@ test_migration_and_snapshot(void)
 	char path[]="/tmp/ntpgeo-source-v1.XXXXXX"; int fd=mkstemp(path); assert(fd>=0); close(fd);
 	strlcpy(options.db_path,path,sizeof(options.db_path)); assert(sqlite3_open(path,&history_session.database_state.handle)==SQLITE_OK);
 	assert(db_exec(history_schema_sql)==0); assert(db_exec("INSERT INTO schema_version VALUES(1,1);INSERT INTO capture_session VALUES('old',1,1,1,0,0,1,0,0,0)")==0);
-	db_close(); assert(db_open()==0 && value("SELECT version FROM schema_version")==2);
-	assert(value("SELECT instr(sql,'WITHOUT ROWID') FROM sqlite_master WHERE name='capture_source'")>0);
+	db_close(); assert(db_open()==0 && value("SELECT version FROM schema_version")==3);
+	assert(value("SELECT instr(sql,'WITHOUT ROWID') FROM sqlite_master WHERE name='source_history'")>0);
+	assert(value("SELECT COUNT(*) FROM sqlite_master WHERE name='capture_source'")==0);
 	assert(value("SELECT COUNT(*) FROM pragma_table_info('capture_minute') WHERE name='source_format'")==1);
 	db_close(); assert(db_open()==0 && value("SELECT COUNT(*) FROM capture_session")==1);
 	struct live_source a=row(100,1,5,6000,6256,64);
 	assert(db_source_history("a",&a)==0 && db_source_history("a",&a)==0);
-	assert(value("SELECT SUM(client_requests) FROM capture_source")==5 && value("SELECT version_mask FROM capture_source")==8);
+	assert(value("SELECT SUM(client_requests) FROM source_rows")==5 && value("SELECT version_mask FROM source_rows")==8);
+	/* Equal values are stored as NULL and read back through the view. */
+	assert(value("SELECT (last_seen IS NULL)+(client_first IS NULL)+(client_last IS NULL) FROM source_history")==2);
+	assert(value("SELECT client_first=first_seen AND client_last=6256 AND first_interval=64 FROM source_rows")==1);
 	a.minute_client_requests=6; a.minute_packets=6; a.interval_count=5; a.interval_hist[4]=5; a.interval_sum=320;
-	assert(db_source_history("a",&a)==0 && value("SELECT SUM(client_requests) FROM capture_source")==6);
-	assert(db_source_history("b",&a)==0 && value("SELECT COUNT(*) FROM capture_source")==2);
-	assert(db_exec("UPDATE schema_version SET version=3")==0); db_close(); assert(db_open()==-1 && db_open_readonly()==-1);
+	assert(db_source_history("a",&a)==0 && value("SELECT SUM(client_requests) FROM source_rows")==6);
+	assert(db_source_history("b",&a)==0 && value("SELECT COUNT(*) FROM source_rows")==2);
+	assert(value("SELECT COUNT(DISTINCT run) FROM source_rows")==2 && value("SELECT COUNT(*) FROM capture_run")==2);
+	assert(db_exec("UPDATE schema_version SET version=4")==0); db_close(); assert(db_open()==-1 && db_open_readonly()==-1);
 	unlink(path);
 }
 
@@ -120,20 +126,19 @@ test_migrated_legacy_fallback(void)
 	int fd=mkstemp(path); assert(fd>=0); close(fd); strlcpy(options.db_path,path,sizeof(options.db_path));
 	assert(sqlite3_open(path,&history_session.database_state.handle)==SQLITE_OK && db_exec(history_schema_sql)==0);
 	assert(db_exec("INSERT INTO schema_version VALUES(1,1)")==0);
-	db_close(); assert(db_open()==0 && value("SELECT version FROM schema_version")==2);
-	for(uint64_t minute=30000;minute<30002;minute++) {
-		struct live_source us=row(minute,1,2,(double)(minute*60),(double)(minute*60+8),8);
-		struct live_source gb=row(minute,2,9,(double)(minute*60),(double)(minute*60+32),4);
-		assert(db_source_minute(&us)==0 && db_source_minute(&gb)==0);
-	}
-	assert(value("SELECT COUNT(*) FROM capture_source")==0); db_close();
+	db_close(); assert(db_open()==0 && value("SELECT version FROM schema_version")==3);
+	/* Nothing writes legacy rows any more; insert what an old version wrote. */
+	assert(db_exec("WITH RECURSIVE n(m) AS(VALUES(30000) UNION ALL SELECT m+1 FROM n WHERE m<30001) "
+	    "INSERT INTO source_minute SELECT m,2,X'C0000001','US',100,2,m*60,m*60+8,1,8,8,8,'0,0,0,0,0,0,0,0,0,0,0',1 FROM n "
+	    "UNION ALL SELECT m,2,X'C0000002','GB',200,9,m*60,m*60+32,8,32,4,4,'0,0,0,0,0,0,0,0,0,0,0',1 FROM n")==0);
+	assert(value("SELECT COUNT(*) FROM source_rows")==0); db_close();
 	strlcpy(options.population_country,"US",CODELEN); options.population_asn=100; options.population_family=AF_INET;
 	char text[8192]; population_text(1,1,text,sizeof(text));
 	assert(strstr(text,"Legacy fallback") && strstr(text,"packets 4, sources 1"));
 	assert(strstr(text,"top10=4 (100.00%)") && strstr(text,"Historical polling: N/A"));
 	assert(!strstr(text,"EXPERIMENTAL same-window qualified QPS="));
 	options.population_country[0]='\0'; options.population_asn=-1; options.population_family=0;
-	assert(db_open_readonly()==0 && value("SELECT COUNT(*) FROM capture_source")==0);
+	assert(db_open_readonly()==0 && value("SELECT COUNT(*) FROM source_rows")==0);
 	assert(value("SELECT SUM(packets) FROM source_minute")==22); db_close(); unlink(path);
 }
 
@@ -160,9 +165,9 @@ test_window_weights_filters(void)
 	assert(strstr(text,"EXPERIMENTAL same-window qualified QPS=") && !strstr(text,"Historical model: N/A"));
 	assert(strstr(text,"sources=100 (99.01%) data packets=500 (45.41%)"));
 	assert(strstr(text,">24h=N/A (incomplete or short observation)"));
-	drop_temp(); assert(db_exec("UPDATE capture_source SET poll_flags=1")==0);
+	drop_temp(); assert(db_exec("UPDATE source_history SET poll_flags=1")==0);
 	population_text(6,0,text,sizeof(text)); assert(strstr(text,"low-confidence interval evidence"));
-	assert(db_exec("UPDATE capture_source SET poll_flags=0")==0);
+	assert(db_exec("UPDATE source_history SET poll_flags=0")==0);
 	options.population_session[0]='\0';
 	drop_temp(); assert(population(start,end,"GB",200,AF_INET,session,&result)==0);
 	assert(result.sources==50 && result.packets==250 && result.requests==250 && result.intervals==200);
@@ -198,17 +203,112 @@ test_boundaries_formats(void)
 	struct source_history_result result;
 	assert(population(start,end,"",-1,0,"",&result)==0 && result.boundary_excluded==1 && result.intervals==3);
 	assert(result.cohorts.votes[0][4]==0); drop_temp();
-	assert(db_exec("UPDATE capture_source SET interval_format=0,interval_hist='1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16'")==0);
+	assert(db_exec("UPDATE source_history SET interval_format=0,interval_hist='1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16'")==0);
 	assert(population(start,end,"",-1,0,"",&result)==0 && result.incompatible_rows==1 && result.intervals==0); drop_temp();
-	assert(db_exec("UPDATE capture_source SET interval_format=1,interval_hist='0,0,0,0,4,0,0,0,0,0,0',client_first=59999")==0);
+	assert(db_exec("UPDATE source_history SET interval_format=1,interval_hist='0,0,0,0,4,0,0,0,0,0,0',client_first=59999")==0);
 	assert(population(start,end,"",-1,0,"",&result)==0 && result.ambiguous_rows==1 && result.intervals==0); drop_temp();
-	assert(db_exec("UPDATE capture_source SET client_first=60032,first_interval=-1")==0);
+	assert(db_exec("UPDATE source_history SET client_first=60032,first_interval=-1")==0);
 	assert(population(start,end,"",-1,0,"",&result)==0 && result.ambiguous_rows==1 && result.intervals==0); drop_temp();
-	assert(db_exec("UPDATE capture_source SET client_first=59999,interval_count=0,interval_sum=0,interval_hist='0,0,0,0,0,0,0,0,0,0,0'")==0);
+	assert(db_exec("UPDATE source_history SET client_first=59999,interval_count=0,interval_sum=0,interval_hist='0,0,0,0,0,0,0,0,0,0,0'")==0);
 	assert(population(start,end,"",-1,0,"",&result)==0 && result.ambiguous_rows==1 && result.intervals==0); drop_temp();
 	/* Stored counts are SQLite integers; a bin above INT64_MAX is corrupt, not data. */
-	assert(db_exec("UPDATE capture_source SET interval_hist='18446744073709551615,0,0,0,0,0,0,0,0,0,0',client_first=60032,first_interval=0,interval_count=4,interval_sum=256")==0);
+	assert(db_exec("UPDATE source_history SET interval_hist='18446744073709551615,0,0,0,0,0,0,0,0,0,0',client_first=60032,first_interval=0,interval_count=4,interval_sum=256")==0);
 	assert(population(start,end,"",-1,0,"",&result)==0 && result.incompatible_rows==1 && result.intervals==0); drop_temp();
+	/* Packed histograms: a zero count, a bin past the end and a cut-off count are corrupt. */
+	static const char *const corrupt[] = {"X'0400'", "X'0B04'", "X'0480'", "X'04'"};
+	for (size_t i = 0; i < sizeof(corrupt) / sizeof(corrupt[0]); i++) {
+		char sql[256];
+		snprintf(sql, sizeof(sql), "UPDATE source_history SET interval_hist=%s,interval_count=4", corrupt[i]);
+		assert(db_exec(sql)==0);
+		assert(population(start,end,"",-1,0,"",&result)==0 && result.incompatible_rows==1 && result.intervals==0); drop_temp();
+	}
+	assert(db_exec("UPDATE source_history SET interval_hist=X'0404',interval_count=4,interval_sum=256,first_interval=64")==0);
+	assert(population(start,end,"",-1,0,"",&result)==0 && result.incompatible_rows==0 && result.intervals==3); drop_temp();
+}
+
+#define V2_A "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+#define V2_B "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+
+/* A schema-2 file as 3.7.0 left it: both address copies, text histograms,
+ * 75 minutes of run A (three chunks) and 11 of run B. */
+static void
+schema2_file(const char *path)
+{
+	strlcpy(options.db_path,path,sizeof(options.db_path));
+	assert(sqlite3_open(path,&history_session.database_state.handle)==SQLITE_OK);
+	assert(db_exec(history_schema_sql)==0 && db_exec(history_v2_source_schema_sql)==0);
+	assert(db_exec("CREATE TABLE traffic(minute INTEGER NOT NULL,country TEXT NOT NULL,family INTEGER NOT NULL,"
+	    "packets INTEGER NOT NULL,PRIMARY KEY(minute,country,family));"
+	    "CREATE TABLE minute_stats(minute INTEGER PRIMARY KEY,packets INTEGER NOT NULL);")==0);
+	assert(db_exec("ALTER TABLE capture_minute ADD COLUMN source_format INTEGER NOT NULL DEFAULT 0;"
+	    "ALTER TABLE capture_minute ADD COLUMN source_coverage INTEGER NOT NULL DEFAULT 0;"
+	    "INSERT INTO schema_version VALUES(1,2);"
+	    "CREATE TABLE source_minute(minute INTEGER NOT NULL,family INTEGER NOT NULL,source BLOB NOT NULL,"
+	    "country TEXT NOT NULL,asn INTEGER NOT NULL,packets INTEGER NOT NULL,first_seen REAL NOT NULL,last_seen REAL NOT NULL,"
+	    "interval_count INTEGER NOT NULL,interval_sum REAL NOT NULL,interval_min REAL NOT NULL,interval_max REAL NOT NULL,"
+	    "interval_hist TEXT NOT NULL,PRIMARY KEY(minute,family,source));")==0);
+	for(uint64_t m=30000;m<30075;m++) period_row(V2_A,m,1,1);
+	for(uint64_t m=30020;m<30031;m++) period_row(V2_B,m,1,1);
+	assert(db_exec("WITH RECURSIVE n(m) AS(VALUES(30000) UNION ALL SELECT m+1 FROM n WHERE m<30074) "
+	    "INSERT INTO capture_source SELECT '" V2_A "',m,2,X'C0000001','US',100,5,5,m*60+1,m*60+33,m*60+1,m*60+33,1,4,32,'0,0,0,4,0,0,0,0,0,0,0',8,0,m*60-7,8 FROM n "
+	    "UNION ALL SELECT '" V2_A "',m,2,X'C0000002','GB',200,1,1,m*60+10,m*60+10,m*60+10,m*60+10,1,0,0,'0,0,0,0,0,0,0,0,0,0,0',4,0,0,0 FROM n "
+	    "UNION ALL SELECT '" V2_A "',m,10,X'20010DB8000000000000000000000001','US',100,3,2,m*60+5,m*60+50,m*60+6,m*60+40,1,1,30,'0,0,0,0,1,0,0,0,0,0,0',8,1,m*60-30,30 FROM n;"
+	    "INSERT INTO capture_source VALUES('" V2_A "',30010,2,X'C0000003','US',100,2,2,600601,600602,600601,600602,0,1,1,'1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16',8,0,0,1);"
+	    "WITH RECURSIVE n(m) AS(VALUES(30020) UNION ALL SELECT m+1 FROM n WHERE m<30030) "
+	    "INSERT INTO capture_source SELECT '" V2_B "',m,2,X'C0000002','GB',200,2,2,m*60+3,m*60+19,m*60+3,m*60+19,1,1,16,'0,0,1,0,0,0,0,0,0,0,0',8,0,m*60-13,16 FROM n;"
+	    "INSERT INTO source_minute SELECT minute,family,source,country,asn,packets,first_seen,last_seen,interval_count,interval_sum,0,0,interval_hist "
+	    "FROM capture_source WHERE session_id='" V2_A "';")==0);
+	db_close();
+}
+
+static void
+population_all(struct source_history_result results[3])
+{
+	assert(population(30000,30075,"",-1,0,"",&results[0])==0); drop_temp();
+	assert(population(30000,30075,"US",100,AF_INET,"",&results[1])==0); drop_temp();
+	assert(population(30000,30075,"",-1,0,V2_B,&results[2])==0); drop_temp();
+}
+
+static void
+test_schema2_upgrade(void)
+{
+	struct source_history_result before[3], during[3], after[3];
+	struct history_status_result status;
+	struct history_query query;
+	char path[]="/tmp/ntpgeo-source-v2.XXXXXX"; int fd=mkstemp(path); assert(fd>=0); close(fd);
+	fresh(); db_close(); schema2_file(path);
+	/* Reports read a schema-2 file without changing it. */
+	assert(db_open_readonly()==0); population_all(before);
+	assert(before[0].associations==5 && before[0].runs==2 && before[0].incompatible_rows==1);
+	assert(before[2].associations==1 && before[2].packets==22);
+	history_query_attach(&query,history_session.database_state.handle);
+	assert(history_query_status(&query,&status)==0 && status.source_count==237 && status.schema_version==2);
+	history_query_close(&query); db_close();
+	/* Stop the upgrade in run A's second chunk; reports see old and moved rows. */
+	assert(sqlite3_open(path,&history_session.database_state.handle)==SQLITE_OK);
+	assert(db_exec(history_source_schema_sql)==0);
+	assert(db_exec("CREATE TRIGGER stop_upgrade BEFORE INSERT ON source_history WHEN NEW.minute=30040 "
+	    "BEGIN SELECT RAISE(ABORT,'upgrade stopped by test'); END;")==0);
+	db_close();
+	assert(db_open()==0 && value("SELECT version FROM schema_version")==2);
+	assert(value("SELECT COUNT(*) FROM source_minute")==0);
+	assert(value("SELECT COUNT(*) FROM source_history")==91 && value("SELECT COUNT(*) FROM capture_source")==146);
+	db_close(); assert(db_open_readonly()==0); population_all(during);
+	assert(memcmp(before,during,sizeof(before))==0); db_close();
+	/* The next start finishes the move. */
+	assert(sqlite3_open(path,&history_session.database_state.handle)==SQLITE_OK && db_exec("DROP TRIGGER stop_upgrade")==0);
+	db_close(); assert(db_open()==0 && value("SELECT version FROM schema_version")==3);
+	assert(value("SELECT COUNT(*) FROM sqlite_master WHERE name LIKE 'capture_source%'")==0);
+	assert(value("SELECT COUNT(*) FROM source_history")==237 && value("SELECT COUNT(*) FROM capture_run")==2);
+	/* Packed histograms; old text that does not parse is kept as text. */
+	assert(value("SELECT COUNT(*) FROM source_history WHERE typeof(interval_hist)='text'")==1);
+	assert(value("SELECT COUNT(*) FROM source_history WHERE interval_hist=X'0304'")==75);
+	assert(value("SELECT COUNT(*) FROM source_history WHERE client_first IS NULL AND client_last IS NULL")==162);
+	db_close(); assert(db_open_readonly()==0); population_all(after);
+	assert(memcmp(before,after,sizeof(before))==0);
+	history_query_attach(&query,history_session.database_state.handle);
+	assert(history_query_status(&query,&status)==0 && status.source_count==237 && status.schema_version==3);
+	history_query_close(&query); db_close(); unlink(path);
 }
 
 static struct flush_job
@@ -230,11 +330,11 @@ static void
 test_source_transactions_retention_drain(void)
 {
 	fresh(); struct flush_job job=source_job("rollback",100);
-	assert(db_exec("CREATE TRIGGER reject_source BEFORE INSERT ON capture_source BEGIN SELECT RAISE(ABORT,'source fixture'); END")==0);
+	assert(db_exec("CREATE TRIGGER reject_source BEFORE INSERT ON source_history BEGIN SELECT RAISE(ABORT,'source fixture'); END")==0);
 	assert(db_write_job(&job)==-1 && value("SELECT COUNT(*) FROM source_minute")==0 && value("SELECT COUNT(*) FROM traffic")==0);
-	assert(value("SELECT COUNT(*) FROM capture_source")==0 && value("SELECT COUNT(*) FROM capture_minute")==0);
+	assert(value("SELECT COUNT(*) FROM source_rows")==0 && value("SELECT COUNT(*) FROM capture_minute")==0);
 	assert(db_exec("DROP TRIGGER reject_source")==0);
-	history_session.db_writer_context.queue.cancel_requested=1; assert(db_write_job(&job)==-1 && value("SELECT COUNT(*) FROM capture_source")==0);
+	history_session.db_writer_context.queue.cancel_requested=1; assert(db_write_job(&job)==-1 && value("SELECT COUNT(*) FROM source_rows")==0);
 	history_session.db_writer_context.queue.cancel_requested=0; assert(db_write_job(&job)==0);
 	assert(value("SELECT complete*source_coverage FROM capture_minute")==1); free(job.sources);
 	job=source_job("mismatch",101); job.history.protocol.requests=6;
@@ -242,13 +342,15 @@ test_source_transactions_retention_drain(void)
 	uint64_t cutoff=now_minute()-RETENTION_MINUTES;
 	job=source_job("expired",cutoff-1); assert(db_write_job(&job)==0); free(job.sources);
 	job=source_job("retained",cutoff); assert(db_write_job(&job)==0); free(job.sources);
-	assert(purge_old()==0 && value("SELECT COUNT(*) FROM capture_source")==1);
+	assert(purge_old()==0 && value("SELECT COUNT(*) FROM source_rows")==1);
 	assert(value("SELECT COUNT(*) FROM capture_session WHERE session_id='expired'")==0);
+	assert(value("SELECT COUNT(*) FROM capture_run WHERE session_id='expired'")==0);
+	assert(value("SELECT COUNT(*) FROM capture_run WHERE session_id='retained'")==1);
 	fresh();
 	for(uint64_t i=0;i<3;i++) { struct flush_job drain = source_job("drain",now_minute()+i); if (i == 2) { drain.history.session_closed=1; drain.history.duration_us=40000000ULL; drain.history.end_us=drain.history.start_us+40000000ULL; } assert(db_writer_queue_enqueue(&history_session.db_writer_context.queue, &drain) == 0); }
 	db_writer_context_set_processor(&history_session.db_writer_context, session_flush_process, &history_session); assert(db_writer_start(&history_session.db_writer_context.queue, db_writer_worker, &history_session.db_writer_context)==0);
 	assert(db_shutdown(1000)==0 && history_session.flush_successes==3 && history_session.db_writer_context.queue.count==0);
-	assert(value("SELECT COUNT(*) FROM capture_source")==3 && value("SELECT SUM(client_requests) FROM capture_source")==15);
+	assert(value("SELECT COUNT(*) FROM source_rows")==3 && value("SELECT SUM(client_requests) FROM source_rows")==15);
 	assert(value("SELECT closed FROM capture_session WHERE session_id='drain'")==1);
 	assert(value("SELECT complete FROM capture_minute WHERE minute=(SELECT MAX(minute) FROM capture_minute)")==0);
 	assert(value("SELECT source_coverage FROM capture_minute WHERE minute=(SELECT MAX(minute) FROM capture_minute)")==1);
@@ -264,7 +366,7 @@ test_source_transactions_retention_drain(void)
 		    (unsigned long long)history_session.db_jobs_dropped, (unsigned long long)history_session.db_packets_lost, history_session.db_writer_context.queue.count,
 		    (unsigned long long)cancellation_result.discarded, (unsigned long long)cancellation_result.lost_packets);
 	assert(drain_rc==0 && cancellation_result.discarded==1 && cancellation_result.lost_packets==5 && history_session.db_writer_context.queue.count==0);
-	assert(value("SELECT COUNT(*) FROM capture_source")==0);
+	assert(value("SELECT COUNT(*) FROM source_rows")==0);
 }
 
 static void
@@ -303,8 +405,8 @@ int
 main(void)
 {
 	test_migration_and_snapshot(); test_migrated_legacy_fallback(); test_window_weights_filters(); test_boundaries_formats();
-	test_source_transactions_retention_drain(); test_empty_source_report(); test_minute_fields();
-	printf("ntpgeo session source-history tests passed: schema2 migration/legacy-fallback/restart/replacement/filter/window/weights/model/rollback/retention/final-drain/empty/minute metadata; source=%llu snapshot=%llu source-result=%llu bytes\n",
+	test_source_transactions_retention_drain(); test_empty_source_report(); test_schema2_upgrade(); test_minute_fields();
+	printf("ntpgeo session source-history tests passed: schema3 layout/legacy-fallback/restart/replacement/filter/window/weights/model/rollback/retention/final-drain/empty/minute metadata; source=%llu snapshot=%llu source-result=%llu bytes\n",
 	    (unsigned long long)sizeof(struct live_source),(unsigned long long)sizeof(struct analysis_result),(unsigned long long)sizeof(struct source_history_result));
 	db_close(); return 0;
 }

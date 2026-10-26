@@ -31,8 +31,11 @@ struct db_writer_sql {
 	sqlite3 *database;
 	struct db_sql_context *context;
 	int transaction_active;
-	sqlite3_stmt *stmt_upsert, *stmt_minute;
-	sqlite3_stmt *stmt_source_minute, *stmt_source_history;
+	sqlite3_stmt *stmt_upsert, *stmt_minute, *stmt_source_history;
+	/* capture_run key of run_session; forgotten on rollback and purge. */
+	sqlite3_int64 run;
+	char run_session[33];
+	int run_valid;
 	struct db_writer_sql_runtime runtime;
 };
 
@@ -47,7 +50,7 @@ int db_writer_sql_interrupt(struct db_writer_sql *);
 void db_writer_sql_detach(struct db_writer_sql *);
 int db_writer_sql_upsert(struct db_writer_sql *, uint64_t, const char *, int, uint64_t);
 int db_writer_sql_mark_minute(struct db_writer_sql *, uint64_t, uint64_t);
-int db_writer_sql_source_minute_row(struct db_writer_sql *, const struct source_persist_row *);
+int db_writer_sql_run(struct db_writer_sql *, const char *, sqlite3_int64 *);
 int db_writer_sql_source_history_row(struct db_writer_sql *, const char *, const struct source_persist_row *);
 int db_writer_sql_write_history(struct db_writer_sql *, const struct flush_job *);
 /* write_job owns the transaction; process additionally installs progress/busy hooks. */

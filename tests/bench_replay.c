@@ -556,7 +556,7 @@ commit_snapshot(const struct reference *ref, unsigned int cache_kib)
 	printf("sqlite_settings cache_size=%lld page_size=%llu synchronous=%llu journal=WAL source_without_rowid=%llu\n",
 	    (long long)cache_setting, U64(scalar("PRAGMA page_size")), U64(scalar("PRAGMA synchronous")),
 #ifdef HISTORY_SOURCE_FORMAT
-	    U64(scalar("SELECT instr(upper(sql),'WITHOUT ROWID')>0 FROM sqlite_master WHERE name='capture_source'")));
+	    U64(scalar("SELECT instr(upper(sql),'WITHOUT ROWID')>0 FROM sqlite_master WHERE name='source_history'")));
 #else
 	    0ULL);
 #endif
@@ -585,9 +585,8 @@ commit_snapshot(const struct reference *ref, unsigned int cache_kib)
 	    cpu_seconds(&write_after.ru_stime) - cpu_seconds(&write_before.ru_stime), counts[0], counts[1], counts[2], cache_used,
 	    (long long)main_file.st_size, (long long)wal_bytes);
 	assert(scalar("SELECT COALESCE(SUM(packets),0) FROM traffic") == ref->data);
-	assert(scalar("SELECT COALESCE(SUM(packets),0) FROM source_minute") == ref->data);
-	assert(scalar("SELECT COUNT(*) FROM source_minute") == ref->population);
-	assert(scalar("SELECT COALESCE(SUM(interval_count),0) FROM source_minute") == ref->intervals);
+	/* One copy of each address row: the legacy table is never written. */
+	assert(scalar("SELECT COUNT(*) FROM source_minute") == 0);
 	assert(scalar("SELECT SUM(seen) FROM capture_minute") == ref->seen);
 	assert(scalar("SELECT SUM(requests) FROM capture_minute") == ref->requests);
 	assert(scalar("SELECT SUM(data) FROM capture_minute") == ref->data);
@@ -595,12 +594,12 @@ commit_snapshot(const struct reference *ref, unsigned int cache_kib)
 	assert(scalar("SELECT SUM(requests) FROM capture_dimension") == ref->requests);
 	assert(scalar("SELECT COALESCE(SUM(count),0) FROM capture_interval") == ref->intervals);
 #ifdef HISTORY_SOURCE_FORMAT
-	assert(scalar("SELECT COUNT(*) FROM capture_source") == ref->population);
-	assert(scalar("SELECT SUM(packets) FROM capture_source") == ref->data);
-	assert(scalar("SELECT SUM(client_requests) FROM capture_source") == ref->requests);
-	assert(scalar("SELECT SUM(interval_count) FROM capture_source") == ref->intervals);
+	assert(scalar("SELECT COUNT(*) FROM source_rows") == ref->population);
+	assert(scalar("SELECT SUM(packets) FROM source_rows") == ref->data);
+	assert(scalar("SELECT SUM(client_requests) FROM source_rows") == ref->requests);
+	assert(scalar("SELECT SUM(interval_count) FROM source_rows") == ref->intervals);
 	sqlite3_stmt *rows = NULL;
-	assert(sqlite3_prepare_v2(history_session.database_state.handle, "SELECT family,source,packets,client_requests,interval_count,version_mask,interval_hist,client_first,client_last,first_seen,last_seen,poll_flags FROM capture_source", -1, &rows, NULL) == SQLITE_OK);
+	assert(sqlite3_prepare_v2(history_session.database_state.handle, "SELECT family,source,packets,client_requests,interval_count,version_mask,interval_hist,client_first,client_last,first_seen,last_seen,poll_flags FROM source_rows", -1, &rows, NULL) == SQLITE_OK);
 	int rc;
 	uint64_t visited = 0;
 	while ((rc = sqlite3_step(rows)) == SQLITE_ROW) {
@@ -620,12 +619,10 @@ commit_snapshot(const struct reference *ref, unsigned int cache_kib)
 		assert((uint64_t)sqlite3_column_int64(rows, 3) == expected->requests);
 		assert((uint64_t)sqlite3_column_int64(rows, 4) == expected->intervals);
 		assert((unsigned int)sqlite3_column_int(rows, 5) == expected->versions);
-		const char *hist = (const char *)sqlite3_column_text(rows, 6); assert(hist != NULL);
-		for (int b = 0; b < 11; b++) {
-			char *end; uint64_t n = strtoull(hist, &end, 10);
-			assert(end != hist && n == (b < 3 ? expected->hist[b] : 0));
-			assert(*end == (b == 10 ? '\0' : ',')); hist = end + (b < 10);
-		}
+		uint64_t hist[HIST_BINS];
+		assert(sqlite3_column_type(rows, 6) == SQLITE_BLOB);
+		assert(history_hist_unpack(sqlite3_column_blob(rows, 6), (size_t)sqlite3_column_bytes(rows, 6), hist) == 0);
+		for (int b = 0; b < HIST_BINS; b++) assert(hist[b] == (b < 3 ? expected->hist[b] : 0));
 		assert(sqlite3_column_double(rows, 7) == expected->first_client);
 		assert(sqlite3_column_double(rows, 8) == expected->previous);
 		assert(sqlite3_column_double(rows, 9) == expected->first_packet && sqlite3_column_double(rows, 10) == expected->last_packet);

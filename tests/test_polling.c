@@ -281,13 +281,18 @@ test_schema_and_ui(void)
 {
 	strlcpy(options.db_path, ":memory:", sizeof(options.db_path));
 	assert(db_open() == 0);
-	assert(db_source_minute(source(1)) == 0);
+	assert(db_source_history("a", source(1)) == 0);
 	sqlite3_stmt *st = NULL;
-	assert(sqlite3_prepare_v2(history_session.database_state.handle, "SELECT interval_format,interval_count,interval_hist FROM source_minute", -1, &st, NULL) == SQLITE_OK);
+	uint64_t hist[HIST_BINS];
+	assert(sqlite3_prepare_v2(history_session.database_state.handle, "SELECT interval_format,interval_count,interval_hist FROM source_rows", -1, &st, NULL) == SQLITE_OK);
 	assert(sqlite3_step(st) == SQLITE_ROW && sqlite3_column_int(st, 0) == POLL_FORMAT_VERSION);
 	assert(sqlite3_column_int64(st, 1) == 4);
-	assert(strcmp((const char *)sqlite3_column_text(st, 2), "0,0,0,0,4,0,0,0,0,0,0") == 0);
+	assert(sqlite3_column_type(st, 2) == SQLITE_BLOB);
+	assert(history_hist_unpack(sqlite3_column_blob(st, 2), (size_t)sqlite3_column_bytes(st, 2), hist) == 0);
+	for (int i = 0; i < HIST_BINS; i++) assert(hist[i] == (i == 4 ? 4U : 0U));
 	sqlite3_finalize(st);
+	/* The legacy table keeps its shape check for tagged rows. */
+	assert(db_exec("INSERT INTO source_minute VALUES(1,2,X'01020304','US',1,1,0,0,0,0,0,0,'0,0,0,0,0,0,0,0,0,0,0',1);") == 0);
 	assert(sqlite3_exec(history_session.database_state.handle, "UPDATE source_minute SET interval_hist='0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0'", NULL, NULL, NULL) == SQLITE_CONSTRAINT);
 	db_close();
 	assert(sqlite3_open(":memory:", &history_session.database_state.handle) == SQLITE_OK);

@@ -3,6 +3,23 @@
 What changed for people who run ntpgeo. Each release adds an entry here;
 `make test` checks that the current version has one.
 
+## 3.8.0
+
+- The database grows about five times more slowly: on a server receiving
+  2,300 requests per second, about 0.4 GB per hour of capture instead of
+  2 GB, or 60 GB for seven days instead of 330 GB.
+  - Each address row is stored once instead of twice.
+  - Rows are smaller: a run number instead of a 32-character session id,
+    a compact interval histogram, and nothing stored for values that repeat
+    another column.
+  - Two indexes that no report needed are gone.
+- Report output is unchanged.
+- The first start on an older database upgrades it to schema 3. On a 24 GB
+  database this took 50 minutes, during which capture waits. The upgrade
+  does not grow the file and continues at the next start if stopped.
+  Versions before 3.8.0 cannot read the upgraded database; back it up first.
+- The manual explains the upgrade and how to return freed space to the disk.
+
 ## 3.7.0
 
 - The README is short and practical: what ntpgeo is, a sample screen generated

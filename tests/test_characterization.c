@@ -134,7 +134,7 @@ failure_fixture(const char *scenario)
 	uint64_t committed = cancel ? 0U : submitted - failed;
 	uint64_t lost = cancel ? 2U : failed;
 	if (sql_failure)
-		assert(db_exec("CREATE TRIGGER reject_source BEFORE INSERT ON capture_source WHEN NEW.minute=28000020 "
+		assert(db_exec("CREATE TRIGGER reject_source BEFORE INSERT ON source_history WHEN NEW.minute=28000020 "
 		    "BEGIN SELECT RAISE(ABORT,'characterization source failure'); END;") == 0);
 	if (reject) sqlite3_commit_hook(history_session.database_state.handle, reject_commit, &reject);
 	accounting.mem_minute = FIXTURE_MINUTE;
@@ -172,15 +172,15 @@ failure_fixture(const char *scenario)
 	assert(scalar("SELECT COUNT(*) FROM traffic WHERE minute=28000020") == 0);
 	assert(scalar("SELECT COUNT(*) FROM minute_stats WHERE minute=28000020") == 0);
 	assert(scalar("SELECT COUNT(*) FROM source_minute WHERE minute=28000020") == 0);
-	assert(scalar("SELECT COUNT(*) FROM capture_source WHERE minute=28000020") == 0);
+	assert(scalar("SELECT COUNT(*) FROM source_rows WHERE minute=28000020") == 0);
 	assert(scalar("SELECT COUNT(*) FROM capture_dimension WHERE minute=28000020") == 0);
 	assert(scalar("SELECT COUNT(*) FROM capture_interval WHERE minute=28000020") == 0);
 	assert(scalar("SELECT COALESCE(SUM(complete),0) FROM capture_minute") == 0);
 	assert(scalar("SELECT COUNT(*) FROM capture_minute") == (sqlite3_int64)committed);
 	assert(scalar("SELECT COALESCE(SUM(packets),0) FROM traffic") == (sqlite3_int64)(committed * 5));
 	assert(scalar("SELECT COALESCE(SUM(packets),0) FROM minute_stats") == (sqlite3_int64)(committed * 5));
-	assert(scalar("SELECT COUNT(*) FROM source_minute") == (sqlite3_int64)(committed * 2));
-	assert(scalar("SELECT COUNT(*) FROM capture_source") == (sqlite3_int64)(committed * 2));
+	assert(scalar("SELECT COUNT(*) FROM source_minute") == 0);
+	assert(scalar("SELECT COUNT(*) FROM source_rows") == (sqlite3_int64)(committed * 2));
 	assert(scalar("SELECT COUNT(*) FROM capture_dimension") == (sqlite3_int64)(committed * 2));
 	assert(scalar("SELECT COUNT(*) FROM capture_interval") == (sqlite3_int64)committed);
 	if (sql_failure) assert(scalar("SELECT COUNT(*) FROM capture_minute WHERE minute=28000021") == 1);
@@ -255,7 +255,7 @@ concurrent_fixture(void)
 	while (!gate.ready) pthread_cond_wait(&gate.condition, &gate.lock);
 	assert(scalar_on(reader, "SELECT SUM(packets) FROM traffic") == 5);
 	assert(scalar_on(reader, "SELECT COUNT(*) FROM capture_minute") == 1);
-	assert(scalar_on(reader, "SELECT COUNT(*) FROM capture_source") == 2);
+	assert(scalar_on(reader, "SELECT COUNT(*) FROM source_rows") == 2);
 	gate.release = 1;
 	pthread_cond_broadcast(&gate.condition);
 	pthread_mutex_unlock(&gate.lock);
@@ -265,7 +265,7 @@ concurrent_fixture(void)
 	assert(scalar_on(reader, "SELECT SUM(packets) FROM traffic") == 10);
 	assert(scalar_on(reader, "SELECT SUM(packets) FROM minute_stats") == 10);
 	assert(scalar_on(reader, "SELECT COUNT(*) FROM capture_minute WHERE complete=1 AND source_coverage=1") == 2);
-	assert(scalar_on(reader, "SELECT COUNT(*) FROM capture_source") == 4);
+	assert(scalar_on(reader, "SELECT COUNT(*) FROM source_rows") == 4);
 	assert(sqlite3_close(reader) == SQLITE_OK);
 	sqlite3_commit_hook(history_session.database_state.handle, NULL, NULL);
 	db_writer_job_destroy(&gate.job);
@@ -314,9 +314,9 @@ main(int argc, char **argv)
 		if (strcmp(scenario, "legacy-migrated") == 0) {
 			db_close();
 			assert(db_open() == 0);
-			assert(scalar("SELECT version FROM schema_version") == 2);
+			assert(scalar("SELECT version FROM schema_version") == 3);
 			assert(scalar("SELECT SUM(packets) FROM source_minute WHERE interval_format=0") == 120);
-			assert(scalar("SELECT COUNT(*) FROM capture_source") == 0);
+			assert(scalar("SELECT COUNT(*) FROM source_rows") == 0);
 		}
 	} else {
 		assert(db_open() == 0);
@@ -347,7 +347,7 @@ main(int argc, char **argv)
 		}
 		printf("capture_minutes=%lld complete=%lld source_coverage=%lld source_rows=%lld\n",
 		    scalar("SELECT COUNT(*) FROM capture_minute"), scalar("SELECT COALESCE(SUM(complete),0) FROM capture_minute"),
-		    scalar("SELECT COALESCE(SUM(source_coverage),0) FROM capture_minute"), scalar("SELECT COUNT(*) FROM capture_source"));
+		    scalar("SELECT COALESCE(SUM(source_coverage),0) FROM capture_minute"), scalar("SELECT COUNT(*) FROM source_rows"));
 	}
 	sqlite3_stmt *check = NULL;
 	assert(sqlite3_prepare_v2(history_session.database_state.handle, "PRAGMA integrity_check", -1, &check, NULL) == SQLITE_OK);

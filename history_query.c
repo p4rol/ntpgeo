@@ -65,22 +65,57 @@ history_query_schema_version(struct history_query *query, int *version)
 	return rc == SQLITE_DONE && *version >= 1 && *version <= HISTORY_SCHEMA_VERSION ? 0 : -1;
 }
 
+/* Schema 3 stores the sparse blob; schema-2 rows still carry text. */
 static int
-source_hist_decode(const char *text, uint64_t hist[HIST_BINS])
+source_hist_decode(sqlite3_stmt *statement, int column, uint64_t hist[HIST_BINS])
 {
-	const char *cursor = text;
-	if (cursor == NULL) return -1;
-	for (int i = 0; i < HIST_BINS; i++) {
-		char *end;
-		unsigned long long value;
-		if (*cursor < '0' || *cursor > '9') return -1;
-		errno = 0;
-		value = strtoull(cursor, &end, 10);
-		if (errno == ERANGE || value > UINT64_MAX || end == cursor ||
-		    (i < HIST_BINS - 1 ? *end != ',' : *end != '\0')) return -1;
-		hist[i] = (uint64_t)value;
-		cursor = end + (i < HIST_BINS - 1);
+	if (sqlite3_column_type(statement, column) == SQLITE_BLOB)
+		return history_hist_unpack(sqlite3_column_blob(statement, column),
+		    (size_t)sqlite3_column_bytes(statement, column), hist);
+	return history_hist_parse_text((const char *)sqlite3_column_text(statement, column), hist);
+}
+
+static int
+history_query_table_exists(struct history_query *query, const char *name, int *found)
+{
+	sqlite3_stmt *statement = NULL;
+	int rc;
+	*found = 0;
+	if (sqlite3_prepare_v2(query->database, "SELECT 1 FROM main.sqlite_master WHERE type='table' AND name=?",
+	    -1, &statement, NULL) != SQLITE_OK) return -1;
+	rc = sqlite3_bind_text(statement, 1, name, -1, SQLITE_STATIC);
+	if (rc == SQLITE_OK) rc = sqlite3_step(statement);
+	sqlite3_finalize(statement);
+	if (rc == SQLITE_ROW) *found = 1;
+	return rc == SQLITE_ROW || rc == SQLITE_DONE ? 0 : -1;
+}
+
+/* Address rows are read through source_rows, keyed by an opaque run. A
+ * schema-2 file (not yet upgraded, or part way) gets TEMP views of the same
+ * shape, with the session id itself as the run. */
+static int
+history_query_source_views(struct history_query *query)
+{
+	char sql[2048];
+	int schema, old_rows, new_rows;
+	if (query->source_views) return 0;
+	if (history_query_schema_version(query, &schema) == -1) return -1;
+	if (schema < 3) {
+		if (history_query_table_exists(query, "capture_source", &old_rows) == -1 ||
+		    history_query_table_exists(query, "source_history", &new_rows) == -1) return -1;
+		if (!old_rows) {
+			history_query_set_error(query, "no such table: capture_source");
+			return -1;
+		}
+		(void)snprintf(sql, sizeof(sql),
+		    "DROP VIEW IF EXISTS temp.source_rows;DROP VIEW IF EXISTS temp.capture_run;"
+		    "CREATE TEMP VIEW capture_run AS SELECT session_id AS run,session_id FROM main.capture_session;"
+		    "CREATE TEMP VIEW source_rows AS SELECT session_id AS run," HISTORY_SOURCE_COLUMNS " FROM main.capture_source%s",
+		    new_rows ? " UNION ALL SELECT r.session_id," HISTORY_SOURCE_COLUMNS
+		    " FROM main.source_rows JOIN main.capture_run r USING(run)" : "");
+		if (history_query_exec(query, sql) == -1) return -1;
 	}
+	query->source_views = 1;
 	return 0;
 }
 
@@ -133,7 +168,7 @@ history_query_close(struct history_query *query)
 		(void)sqlite3_exec(query->database,
 		    "DROP TABLE IF EXISTS temp.source_population;DROP TABLE IF EXISTS temp.source_window;"
 		    "DROP VIEW IF EXISTS temp.source_minute;DROP TABLE IF EXISTS temp.pop_source;"
-		    "DROP TABLE IF EXISTS temp.pop_minute",
+		    "DROP TABLE IF EXISTS temp.pop_minute;DROP VIEW IF EXISTS temp.source_rows;DROP VIEW IF EXISTS temp.capture_run",
 		    NULL, NULL, NULL);
 	if (query->database != NULL && query->transaction_active)
 		(void)sqlite3_exec(query->database, "ROLLBACK", NULL, NULL, NULL);
@@ -167,7 +202,8 @@ history_query_status(struct history_query *query, struct history_status_result *
 	if (sqlite3_prepare_v2(query->database, "SELECT COUNT(*) FROM capture_session", -1, &statement, NULL) != SQLITE_OK) return -1;
 	if (sqlite3_step(statement) == SQLITE_ROW) result->session_count = (uint64_t)sqlite3_column_int64(statement, 0);
 	if (sqlite3_finalize(statement) != SQLITE_OK) return -1;
-	if (sqlite3_prepare_v2(query->database, "SELECT COUNT(*) FROM capture_source", -1, &statement, NULL) != SQLITE_OK) return -1;
+	if (history_query_source_views(query) == -1 ||
+	    sqlite3_prepare_v2(query->database, "SELECT COUNT(*) FROM source_rows", -1, &statement, NULL) != SQLITE_OK) return -1;
 	if (sqlite3_step(statement) == SQLITE_ROW) result->source_count = (uint64_t)sqlite3_column_int64(statement, 0);
 	if (sqlite3_finalize(statement) != SQLITE_OK) return -1;
 	if (history_query_schema_version(query, &result->schema_version) == -1) return -1;
@@ -740,8 +776,9 @@ history_query_historical(struct history_query *query, unsigned int window,
 	if (result->qps_available) result->request_qps = (double)result->protocol.requests / (double)(window * 60U);
 	if (schema >= 2 && result->qps_available &&
 	    history_query_source_coverage(query, result->start_minute, result->end_minute, "") == 1) {
+		if (history_query_source_views(query) == -1) return -1;
 		(void)snprintf(sql, sizeof(sql),
-		    "SELECT COUNT(*) FROM (SELECT c.family,c.source FROM capture_source c WHERE c.minute>=? AND c.minute<?%s%s%s GROUP BY c.family,c.source)",
+		    "SELECT COUNT(*) FROM (SELECT c.family,c.source FROM source_rows c WHERE c.minute>=? AND c.minute<?%s%s%s GROUP BY c.family,c.source)",
 		    country[0] ? " AND c.country=?" : "", asn >= 0 ? " AND c.asn=?" : "", family ? " AND c.family=?" : "");
 		if (sqlite3_prepare_v2(query->database, sql, -1, &statement, NULL) != SQLITE_OK) return -1;
 		bind = 1; sqlite3_bind_int64(statement, bind++, (sqlite3_int64)result->start_minute); sqlite3_bind_int64(statement, bind++, (sqlite3_int64)result->end_minute);
@@ -753,7 +790,7 @@ history_query_historical(struct history_query *query, unsigned int window,
 		sqlite3_finalize(statement);
 		if (rc != SQLITE_ROW) return -1;
 		(void)snprintf(sql, sizeof(sql),
-		    "SELECT COUNT(*) FROM (SELECT c.session_id,c.family,c.source FROM capture_source c WHERE c.minute>=? AND c.minute<?%s%s%s GROUP BY c.session_id,c.family,c.source)",
+		    "SELECT COUNT(*) FROM (SELECT c.run,c.family,c.source FROM source_rows c WHERE c.minute>=? AND c.minute<?%s%s%s GROUP BY c.run,c.family,c.source)",
 		    country[0] ? " AND c.country=?" : "", asn >= 0 ? " AND c.asn=?" : "", family ? " AND c.family=?" : "");
 		if (sqlite3_prepare_v2(query->database, sql, -1, &statement, NULL) != SQLITE_OK) return -1;
 		bind = 1; sqlite3_bind_int64(statement, bind++, (sqlite3_int64)result->start_minute); sqlite3_bind_int64(statement, bind++, (sqlite3_int64)result->end_minute);
@@ -781,9 +818,11 @@ history_query_source_population(struct history_query *query, uint64_t start,
 		return -1;
 	db = query->database;
 	memset(result, 0, sizeof(*result));
-	if (history_query_exec(query, "DROP TABLE IF EXISTS temp.source_window;DROP TABLE IF EXISTS temp.source_population") == -1) return -1;
-	(void)snprintf(sql, sizeof(sql), "CREATE TEMP TABLE source_window AS SELECT * FROM capture_source WHERE minute>=? AND minute<?%s%s%s%s",
-	    country[0] ? " AND country=?" : "", asn >= 0 ? " AND asn=?" : "", family ? " AND family=?" : "", session[0] ? " AND session_id=?" : "");
+	if (history_query_source_views(query) == -1 ||
+	    history_query_exec(query, "DROP TABLE IF EXISTS temp.source_window;DROP TABLE IF EXISTS temp.source_population") == -1) return -1;
+	(void)snprintf(sql, sizeof(sql), "CREATE TEMP TABLE source_window AS SELECT * FROM source_rows WHERE minute>=? AND minute<?%s%s%s%s",
+	    country[0] ? " AND country=?" : "", asn >= 0 ? " AND asn=?" : "", family ? " AND family=?" : "",
+	    session[0] ? " AND run=(SELECT run FROM capture_run WHERE session_id=?)" : "");
 	if (sqlite3_prepare_v2(db, sql, -1, &statement, NULL) != SQLITE_OK) return -1;
 	int bind = 1;
 	sqlite3_bind_int64(statement, bind++, (sqlite3_int64)start);
@@ -795,17 +834,17 @@ history_query_source_population(struct history_query *query, uint64_t start,
 	rc = sqlite3_step(statement); sqlite3_finalize(statement);
 	if (rc != SQLITE_DONE) return -1;
 	if (history_query_exec(query,
-	    "CREATE TEMP TABLE source_population AS SELECT session_id,family,source,MAX(country) country,MAX(asn) asn,"
+	    "CREATE TEMP TABLE source_population AS SELECT run,family,source,MAX(country) country,MAX(asn) asn,"
 	    "SUM(packets) packets,SUM(client_requests) requests,MIN(first_seen) first_seen,MAX(last_seen) last_seen,"
 	    "MIN(CASE WHEN client_requests>0 THEN client_first END) client_first,MAX(CASE WHEN client_requests>0 THEN client_last END) client_last,"
-	    "0 intervals,0.0 interval_sum,0 mask,0 flags,0 h0,0 h1,0 h2,0 h3,0 h4,0 h5,0 h6,0 h7,0 h8,0 h9,0 h10 FROM source_window GROUP BY session_id,family,source") == -1 ||
-	    history_query_exec(query, "CREATE UNIQUE INDEX temp.source_population_key ON source_population(session_id,family,source)") == -1) return -1;
-	if (sqlite3_prepare_v2(db, "UPDATE source_population SET intervals=intervals+?,interval_sum=interval_sum+?,mask=mask|?,flags=flags|?,h0=h0+?,h1=h1+?,h2=h2+?,h3=h3+?,h4=h4+?,h5=h5+?,h6=h6+?,h7=h7+?,h8=h8+?,h9=h9+?,h10=h10+? WHERE session_id=? AND family=? AND source=?", -1, &update, NULL) != SQLITE_OK) return -1;
-	if (sqlite3_prepare_v2(db, "SELECT session_id,family,source,interval_format,interval_count,interval_sum,interval_hist,version_mask,poll_flags,client_requests,client_first,client_last,first_interval_prev,first_interval FROM source_window", -1, &statement, NULL) != SQLITE_OK) { sqlite3_finalize(update); return -1; }
+	    "0 intervals,0.0 interval_sum,0 mask,0 flags,0 h0,0 h1,0 h2,0 h3,0 h4,0 h5,0 h6,0 h7,0 h8,0 h9,0 h10 FROM source_window GROUP BY run,family,source") == -1 ||
+	    history_query_exec(query, "CREATE UNIQUE INDEX temp.source_population_key ON source_population(run,family,source)") == -1) return -1;
+	if (sqlite3_prepare_v2(db, "UPDATE source_population SET intervals=intervals+?,interval_sum=interval_sum+?,mask=mask|?,flags=flags|?,h0=h0+?,h1=h1+?,h2=h2+?,h3=h3+?,h4=h4+?,h5=h5+?,h6=h6+?,h7=h7+?,h8=h8+?,h9=h9+?,h10=h10+? WHERE run=? AND family=? AND source=?", -1, &update, NULL) != SQLITE_OK) return -1;
+	if (sqlite3_prepare_v2(db, "SELECT run,family,source,interval_format,interval_count,interval_sum,interval_hist,version_mask,poll_flags,client_requests,client_first,client_last,first_interval_prev,first_interval FROM source_window", -1, &statement, NULL) != SQLITE_OK) { sqlite3_finalize(update); return -1; }
 	while ((rc = sqlite3_step(statement)) == SQLITE_ROW) {
 		uint64_t hist[HIST_BINS] = {0}, count = (uint64_t)sqlite3_column_int64(statement, 4), tally = 0;
 		double sum = sqlite3_column_double(statement, 5);
-		int incompatible = sqlite3_column_int(statement, 3) != POLL_FORMAT_VERSION || source_hist_decode((const char *)sqlite3_column_text(statement, 6), hist) == -1;
+		int incompatible = sqlite3_column_int(statement, 3) != POLL_FORMAT_VERSION || source_hist_decode(statement, 6, hist) == -1;
 		for (int i = 0; i < HIST_BINS; i++) { if (hist[i] > UINT64_MAX - tally) incompatible = 1; tally += hist[i]; }
 		uint64_t requests = (uint64_t)sqlite3_column_int64(statement, 9);
 		if (tally != count || sqlite3_column_int64(statement, 4) < 0 || sqlite3_column_int64(statement, 9) < 0 || count > requests || !(sum >= 0 && sum <= (double)count * POLL_MAX_SECONDS)) incompatible = 1;
@@ -820,7 +859,7 @@ history_query_source_population(struct history_query *query, uint64_t start,
 		sqlite3_bind_int64(update, bind++, (sqlite3_int64)count); sqlite3_bind_double(update, bind++, sum);
 		sqlite3_bind_int(update, bind++, sqlite3_column_int(statement, 7)); sqlite3_bind_int(update, bind++, sqlite3_column_int(statement, 8));
 		for (int i = 0; i < HIST_BINS; i++) sqlite3_bind_int64(update, bind++, (sqlite3_int64)hist[i]);
-		sqlite3_bind_text(update, bind++, (const char *)sqlite3_column_text(statement, 0), -1, SQLITE_TRANSIENT);
+		sqlite3_bind_value(update, bind++, sqlite3_column_value(statement, 0));
 		sqlite3_bind_int(update, bind++, sqlite3_column_int(statement, 1));
 		sqlite3_bind_blob(update, bind++, sqlite3_column_blob(statement, 2), sqlite3_column_bytes(statement, 2), SQLITE_TRANSIENT);
 		if (sqlite3_step(update) != SQLITE_DONE) { sqlite3_finalize(statement); sqlite3_finalize(update); return -1; }
@@ -829,12 +868,12 @@ history_query_source_population(struct history_query *query, uint64_t start,
 	}
 	sqlite3_finalize(statement); sqlite3_finalize(update);
 	if (rc != SQLITE_DONE) return -1;
-	if (sqlite3_prepare_v2(db, "SELECT (SELECT COUNT(*) FROM (SELECT family,source FROM source_population GROUP BY family,source)),COUNT(*),COUNT(DISTINCT session_id),COALESCE(SUM(packets),0),COALESCE(SUM(requests),0) FROM source_population", -1, &statement, NULL) != SQLITE_OK) return -1;
+	if (sqlite3_prepare_v2(db, "SELECT (SELECT COUNT(*) FROM (SELECT family,source FROM source_population GROUP BY family,source)),COUNT(*),COUNT(DISTINCT run),COALESCE(SUM(packets),0),COALESCE(SUM(requests),0) FROM source_population", -1, &statement, NULL) != SQLITE_OK) return -1;
 	rc = sqlite3_step(statement);
 	if (rc != SQLITE_ROW) { sqlite3_finalize(statement); return -1; }
 	result->sources = (uint64_t)sqlite3_column_int64(statement, 0); result->associations = (uint64_t)sqlite3_column_int64(statement, 1); result->runs = (uint64_t)sqlite3_column_int64(statement, 2); result->packets = (uint64_t)sqlite3_column_int64(statement, 3); result->requests = (uint64_t)sqlite3_column_int64(statement, 4);
 	sqlite3_finalize(statement);
-	(void)snprintf(sql, sizeof(sql), "SELECT COUNT(*) FROM source_population p WHERE EXISTS(SELECT 1 FROM capture_source old WHERE old.session_id=p.session_id AND old.family=p.family AND old.source=p.source AND old.minute<?%s%s%s)", country[0] ? " AND old.country=?" : "", asn >= 0 ? " AND old.asn=?" : "", family ? " AND old.family=?" : "");
+	(void)snprintf(sql, sizeof(sql), "SELECT COUNT(*) FROM source_population p WHERE EXISTS(SELECT 1 FROM source_rows old WHERE old.run=p.run AND old.family=p.family AND old.source=p.source AND old.minute<?%s%s%s)", country[0] ? " AND old.country=?" : "", asn >= 0 ? " AND old.asn=?" : "", family ? " AND old.family=?" : "");
 	if (sqlite3_prepare_v2(db, sql, -1, &statement, NULL) != SQLITE_OK) return -1;
 	bind = 1; sqlite3_bind_int64(statement, bind++, (sqlite3_int64)start); if (country[0]) sqlite3_bind_text(statement, bind++, country, -1, SQLITE_STATIC); if (asn >= 0) sqlite3_bind_int(statement, bind++, asn); if (family) sqlite3_bind_int(statement, bind++, family);
 	rc = sqlite3_step(statement); if (rc == SQLITE_ROW) result->preexisting = (uint64_t)sqlite3_column_int64(statement, 0); sqlite3_finalize(statement); if (rc != SQLITE_ROW) return -1;
@@ -927,7 +966,8 @@ history_query_has_source_history(struct history_query *query, int *found)
 	int rc;
 	if (query == NULL || query->database == NULL || found == NULL) return -1;
 	*found = 0;
-	if (sqlite3_prepare_v2(query->database, "SELECT EXISTS(SELECT 1 FROM capture_source) OR "
+	if (history_query_source_views(query) == -1) return -1;
+	if (sqlite3_prepare_v2(query->database, "SELECT EXISTS(SELECT 1 FROM source_rows) OR "
 	    "EXISTS(SELECT 1 FROM capture_minute WHERE source_format=1)", -1, &statement, NULL) != SQLITE_OK) {
 		history_query_set_error(query, sqlite3_errmsg(query->database));
 		return -1;

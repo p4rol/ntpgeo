@@ -817,3 +817,61 @@ mean/p95/maximum redraw times were:
 The comparison used identical fixture values and harness files, including the
 real copy and sort of 1,000 ASNs. Small samples and a mock sink do not establish
 terminal or network tail latency or live BPF loss.
+
+## Address history storage, schema 3 (3.8.0)
+
+This supersedes the `capture_source` description and the legacy dual write in
+the Phase 6 section above.
+
+Measured on a production copy (723 captured minutes, 45.1M address rows,
+101M requests), address storage was 22.6 GB: `capture_source` 14.6 GB, of which
+7.4 GB were its country, ASN and time indexes, and `source_minute` 8.0 GB. Every
+row and every index entry repeated the 32-character session id. Capture always
+has a session, so `source_minute` was a second copy that no report read.
+
+- `capture_run(run INTEGER PRIMARY KEY, session_id UNIQUE)` gives each session
+  a small integer.
+- `source_history` holds the same facts as `capture_source`, keyed by
+  `(run, minute, family, source)` WITHOUT ROWID, with one index on `minute`.
+  Reports filter by country and ASN after selecting the window by minute.
+- NULL means "same as": `last_seen` (as `first_seen`), `client_first` (as
+  `first_seen`), `client_last` (as `last_seen`) and `first_interval` (as
+  `interval_sum`). Exact double equality, so it is lossless; 99.97% of rows
+  have client times equal to packet times and 70% are a single packet.
+- `interval_hist` is a sparse blob of (bin byte, LEB128 count) pairs; all-zero
+  is the empty blob. Text that does not parse as eleven bins is kept as text so
+  readers still count the row as incompatible.
+- Readers only use the `source_rows` view, which decodes the NULLs, and treat
+  `run` as opaque. On a schema-2 file, before or during the upgrade, readers
+  create TEMP views of the same shape over `capture_source` (plus moved rows),
+  with the session id as the run. `tests/test_ownership.sh` guards both rules,
+  and that nothing writes `source_minute`.
+- `source_minute` remains for databases that never had session history; the
+  population report's legacy fallback reads it. Purge keeps expiring it.
+
+The writer caches the current run's key and forgets it on rollback and purge.
+Purge deletes `capture_run` rows with no session and no address rows.
+
+Upgrade from schema 2 runs in `database_open`, after WAL is enabled:
+
+1. One transaction creates the schema-3 objects; `schema_version` stays 2
+   while `capture_source` exists.
+2. If session history exists, `source_minute` is dropped and recreated empty,
+   and the three `capture_source` secondary indexes are dropped. This frees
+   pages before anything is written.
+3. Each run moves in 30-minute transactions: insert into `source_history`,
+   delete from `capture_source`. Freed pages are reused immediately and the
+   WAL holds one chunk, so the file does not grow (the production host had
+   3 GB free).
+4. `capture_source` is dropped, `schema_version` becomes 3 and the WAL is
+   truncated.
+
+A failed step is rolled back, logged, and resumed at the next start; capture
+continues with schema-3 writes in the meantime. The production-copy rehearsal
+took 2,988 s, left the file size unchanged, passed `PRAGMA quick_check`, and
+3.7.0, 3.8.0 before the upgrade and 3.8.0 after it printed byte-identical
+`stats 1h`, `stats 24h`, `population -s 1` and `top -s 24` output. Address
+storage became 4.2 GB (`source_history` 3.4 GB, its index 0.9 GB): 98 bytes per
+row instead of 526, about 0.37 GB per captured hour instead of 1.97 GB.
+Afterwards `VACUUM INTO` a file on another file system took 391 s and wrote a
+4.06 GB database (from 23.97 GB) with identical `stats 24h` output.

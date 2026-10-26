@@ -30,15 +30,6 @@ purge_old(void)
 }
 
 static int __attribute__((unused))
-db_source_minute(const struct live_source *src)
-{
-	struct source_persist_row row;
-	source_persist_project(&row, src);
-	if (session_flush_prepare(&history_session) == -1) return -1;
-	return db_writer_sql_source_minute_row(&history_session.db_writer_sql_state, &row);
-}
-
-static int __attribute__((unused))
 db_source_history(const char *session, const struct live_source *src)
 {
 	struct source_persist_row row;

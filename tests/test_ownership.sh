@@ -20,12 +20,16 @@ guard 'SQL text belongs to database.c, db_writer_sql.c, or history_query.c' \
     '"[[:space:]]*(SELECT|INSERT|UPDATE|DELETE|CREATE|DROP|ALTER|WITH|PRAGMA|BEGIN|COMMIT|ROLLBACK|VACUUM)[[:space:]]' ntpgeo.c
 guard 'legacy source_minute reads belong to history_query.c' \
     'source_minute|pop_source|pop_minute' ntpgeo.c
+guard 'nothing writes the legacy source_minute table (one copy of each address row)' \
+    '(INSERT|UPDATE|REPLACE)[^"]*source_minute' database.c db_writer_sql.c history_query.c reports.c
+guard 'readers use the source_rows view, never the stored layout' \
+    '(FROM|JOIN)[[:space:]]+(main\.)?source_history' history_query.c reports.c
 guard 'legacy query helpers belong to history_query.c' \
     'history_query_legacy_prepare|_legacy\(' ntpgeo.c history_query.h
 guard 'unused migration remnants must be deleted, not silenced' \
     '__attribute__\(\(unused\)\)' ntpgeo.c
 guard 'test-only helpers live in tests/coordinator_fixture.h' \
-    '^(db_write_job|db_open_readonly|purge_old|db_source_minute|db_source_history|db_exec|analysis_result_free)\(' ntpgeo.c
+    '^(db_write_job|db_open_readonly|purge_old|db_source_history|db_exec|analysis_result_free)\(' ntpgeo.c
 guard 'packet decoding belongs to packet_parse.c' \
     '^(parse_ntp_header|parse_ipv4|parse_ipv6|parse_packet)\(' ntpgeo.c
 guard 'command-line parsing belongs to options.c' \

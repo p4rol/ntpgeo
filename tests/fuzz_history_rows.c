@@ -1,4 +1,5 @@
 #include "../history_query.h"
+#include "history_v2_schema.h"
 
 #include <sys/socket.h>
 #include <assert.h>
@@ -129,7 +130,8 @@ int
 main(int argc, char **argv)
 {
 	static const char *const tables[] = {"schema_version", "capture_session", "capture_minute",
-	    "capture_source", "capture_dimension", "capture_interval", "traffic", "minute_stats", "source_minute"};
+	    "capture_source", "capture_run", "source_history", "capture_dimension", "capture_interval",
+	    "traffic", "minute_stats", "source_minute"};
 	unsigned long iterations = argc > 1 ? strtoul(argv[1], NULL, 10) : 300;
 	if (argc > 2) state = strtoull(argv[2], NULL, 0) | 1;
 	uint64_t seed = state;
@@ -139,6 +141,9 @@ main(int argc, char **argv)
 		uint64_t base = UINT64_C(28000000) + next() % 600;
 		assert(sqlite3_open(":memory:", &db) == SQLITE_OK);
 		if (next() % 4 != 0) exec(db, history_schema_sql);
+		/* Schema 3, schema 2, both (an upgrade part way) or neither. */
+		if (next() % 2) exec(db, history_source_schema_sql);
+		if (next() % 2) exec(db, history_v2_source_schema_sql);
 		if (next() % 2)
 			exec(db, "CREATE TABLE IF NOT EXISTS traffic(minute INTEGER,country TEXT,family INTEGER,packets INTEGER);"
 			    "CREATE TABLE IF NOT EXISTS minute_stats(minute INTEGER PRIMARY KEY,packets INTEGER);"

@@ -69,15 +69,21 @@ Promotion is never automated. With authorization for the target host:
 3. Start capture and repeat the checks from step 5 above.
 
 Rollback needs no database change while the schema version is unchanged
-(see below). Release verification has already rehearsed it on a disposable
+(see below). Rolling back across 3.8.0 does: restore the backup taken before
+promotion. Release verification has already rehearsed it on a disposable
 database for every verified release.
 
 ## Database compatibility
 
-- The schema version is stored in `schema_version`. It is currently 2, and
-  has been 2 for every release from 0.17.0 to 1.0.0.
+- The schema version is stored in `schema_version`. It is currently 3. It was
+  2 for every release from 0.17.0 to 3.7.0; 3.8.0 introduced version 3.
 - Capture opens the database writable and migrates forward only (legacy and
-  version 1 to version 2). Reports open read-only and never migrate.
+  versions 1 and 2 to version 3). Reports open read-only and never migrate;
+  they read a version-2 file, and one part way through the upgrade, as it is.
+- The 2 to 3 upgrade moves every address row to the smaller `source_history`
+  table in 30-minute steps and deletes the duplicate `source_minute` copy
+  first, so the file does not grow. A stopped upgrade resumes at the next
+  start. It cannot be undone: rolling 3.8.0 back to 3.7.0 needs the backup.
 - A binary refuses to run against a schema newer than it understands, so a
   rollback across a schema change needs a backup taken before promotion.
   Take one with SQLite's `.backup` command while capture is stopped.

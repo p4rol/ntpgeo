@@ -505,10 +505,11 @@ and
 .Pa \-shm
 files beside it.
 It keeps seven days.
-Most of its size is one row per address per minute.
+Most of its size is one row per address per minute, about 100 bytes each.
 On a server receiving about 2,300 requests per second from about 61,000
-addresses a minute, it grew by about 2 GB per hour of capture, roughly
-240 MB per million requests; size the disk for seven days at your traffic.
+addresses a minute, that is about 0.4 GB per hour of capture, roughly
+45 MB per million requests, or 60 GB for seven days; size the disk for
+seven days at your traffic.
 .It Pa /var/db/GeoIP/GeoLite2-Country.mmdb
 The default country database.
 .It Pa /var/db/GeoIP/ip2asn-combined.tsv
@@ -620,6 +621,20 @@ Check the interface with
 .It database shutdown timed out
 Some minutes could not be saved when stopping; the exit status is 1.
 Look for disk or permission problems.
+.It upgrading database to schema 3
+The first start of 3.8.0 on an older database moves the address history
+into a smaller layout and removes a duplicate copy of it.
+Capture starts when it finishes; a large database takes several minutes.
+If it is stopped, it continues at the next start.
+Older versions cannot read the upgraded database.
+.It database or disk is full
+Free space on the file system that holds the database.
+The file never shrinks by itself: space freed by expiry or by the upgrade
+is reused for new rows.
+To return it to the disk, stop capture and write a compact copy elsewhere
+with
+.Ic sqlite3 Ar database Qq VACUUM INTO 'copy'
+then replace the database with the copy and give it the same owner.
 .El
 .Sh SEE ALSO
 .Xr pledge 2 ,

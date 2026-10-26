@@ -330,7 +330,7 @@ static void
 assert_rolled_back(struct fixture *f, int warm)
 {
 	static const char *const tables[] = {
-		"traffic", "minute_stats", "source_minute", "capture_source",
+		"traffic", "minute_stats", "source_rows",
 		"capture_minute", "capture_dimension", "capture_interval"
 	};
 	char query[160];
@@ -342,8 +342,9 @@ assert_rolled_back(struct fixture *f, int warm)
 		assert(snprintf(query, sizeof(query),
 		    "SELECT count(*) FROM %s", tables[i]) > 0);
 		assert(scalar(f->database.handle, query) ==
-		    (warm ? (i == 1 || i == 4 ? 1 : 2) : 0));
+		    (warm ? (i == 1 || i == 3 ? 1 : 2) : 0));
 	}
+	assert(scalar(f->database.handle, "SELECT count(*) FROM source_minute") == 0);
 	assert(scalar(f->database.handle,
 	    "SELECT count(*) FROM capture_minute WHERE minute=10 AND complete=1") == 0);
 	assert(scalar(f->database.handle, "SELECT count(*) FROM capture_session") == warm);
@@ -363,8 +364,7 @@ recover(struct fixture *f, struct job_values *values, int warm)
 	assert_inactive(f);
 	assert(scalar(f->database.handle, "SELECT sum(packets) FROM traffic WHERE minute=10") == 7);
 	assert(scalar(f->database.handle, "SELECT packets FROM minute_stats WHERE minute=10") == 7);
-	assert(scalar(f->database.handle, "SELECT sum(packets) FROM source_minute WHERE minute=10") == 7);
-	assert(scalar(f->database.handle, "SELECT sum(packets) FROM capture_source WHERE minute=10") == 7);
+	assert(scalar(f->database.handle, "SELECT sum(packets) FROM source_rows WHERE minute=10") == 7);
 	assert(scalar(f->database.handle, "SELECT accounted FROM capture_minute WHERE minute=10") == 7);
 	assert(scalar(f->database.handle, "SELECT complete*10+source_coverage FROM capture_minute WHERE minute=10") == 11);
 	assert(scalar(f->database.handle, "SELECT sum(requests) FROM capture_dimension WHERE minute=10") == 7);
@@ -480,7 +480,8 @@ test_prepare_lifecycle(void)
 	assert(db_writer_sql_prepare(&f.sql) == 0);
 	disarm();
 	count = fault.calls[PREPARE];
-	assert(count == 3);
+	/* traffic and minute_stats; address rows prepare on first use. */
+	assert(count == 2);
 	fixture_close(&f);
 	for (size_t nth = 1; nth <= count; nth++) {
 		fixture_open(&f, ":memory:");
@@ -542,7 +543,7 @@ static void
 test_real_cached_errors(void)
 {
 	static const char *const tables[] = {
-		"traffic", "minute_stats", "source_minute", "capture_source"
+		"traffic", "minute_stats", "source_history"
 	};
 	for (size_t i = 0; i < sizeof(tables) / sizeof(tables[0]); i++) {
 		struct fixture f;

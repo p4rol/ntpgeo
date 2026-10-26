@@ -79,8 +79,9 @@ doas ntpgeo status                 # check that collection is working
 
 - The database keeps client IP addresses for seven days. Consider whether that
   needs to be declared or limited where you operate.
-- It can grow large on a busy server: about 2 GB per hour of capture at 2,300
-  requests per second. FILES in the manual has the details.
+- It can grow large on a busy server: about 0.4 GB per hour of capture, or
+  60 GB for seven days, at 2,300 requests per second. FILES in the manual has
+  the details.
 - Countries come from a database and are a best guess. An address is not a
   device: NAT merges many devices into one address, and addresses can be forged.
 
