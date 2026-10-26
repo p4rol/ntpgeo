@@ -59,7 +59,7 @@ source_detail(struct ui_render_context *ctx, const struct live_source *sources, 
 	const struct live_source *source = &sources[ctx->ui->source_detail_offset];
 	ui_format_count(index, sizeof(index), ctx->ui->source_detail_offset + 1);
 	ui_format_count(count, sizeof(count), (uint64_t)nsources);
-	live_frame_printf(ctx, "Address %s of %s; [/] select; d back to the table\n", index, count);
+	live_frame_printf(ctx, "Address %s of %s; [/] previous/next; d back to the table\n", index, count);
 	traffic_source_cells(ctx, source, total, cells);
 	source_original(ctx, "Address", source->text);
 	ui_pair(ctx, "ASN", cells[2], "Country", cells[5]);
@@ -71,7 +71,7 @@ source_detail(struct ui_render_context *ctx, const struct live_source *sources, 
 	if (source->asn_org[0] != '\0') source_original(ctx, "Organization", source->asn_org);
 	else live_text(ctx, "Organization unavailable: empty stored text.");
 done:
-	ui_window_at(ctx, parent, &body, &ctx->ui->source_detail_scroll, "; {/} scroll");
+	ui_window_at(ctx, parent, &body, &ctx->ui->source_detail_scroll, "; arrows scroll");
 }
 
 void

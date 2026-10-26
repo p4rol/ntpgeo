@@ -158,23 +158,24 @@ live_frame_finish(struct ui_render_context *ctx, struct live_frame *frame)
 	}
 	while (rows++ < limit)
 		live_frame_append(ctx, &laid_out, "\n", 1);
-	const char *keys = ctx->ui->page == UI_PAGE_COUNTRY && ctx->ui->traffic_detail_view != 0 ? "  d Back [/] Country {/} Scroll" :
-	    ctx->ui->page == UI_PAGE_COUNTRY && ctx->ui->country_view != 0 ? "  v Views [/] Rows d Detail" :
+	/* Page keys; the arrows scroll every view, so they are listed once. */
+	const char *keys = ctx->ui->page == UI_PAGE_COUNTRY && ctx->ui->traffic_detail_view != 0 ? "  d Back [/] Country" :
 	    ctx->ui->page == UI_PAGE_COUNTRY ? "  v Views d Detail" :
-	    ctx->ui->page == UI_PAGE_NETWORKS && ctx->ui->asn_detail_visible ? "  d Back [/] Row {/} Scroll n Names" :
-	    ctx->ui->page == UI_PAGE_NETWORKS && ctx->ui->asn_view == 1 ? "  v Views [/] Rows d Detail" :
-	    ctx->ui->page == UI_PAGE_NETWORKS && ctx->ui->asn_view != 0 ? "  v Views [/] ASN {/} Rows d Detail" :
+	    ctx->ui->page == UI_PAGE_NETWORKS && ctx->ui->asn_detail_visible ? "  d Back [/] Network n Names" :
+	    ctx->ui->page == UI_PAGE_NETWORKS && ctx->ui->asn_view != 0 ? "  v Views d Detail" :
 	    ctx->ui->page == UI_PAGE_NETWORKS ? "  s/P/S/a/r Sort v Views n Names d Detail" :
-	    ctx->ui->page == UI_PAGE_SOURCES && ctx->ui->source_detail_visible ? "  d Back [/] Source {/} Scroll" :
+	    ctx->ui->page == UI_PAGE_SOURCES && ctx->ui->source_detail_visible ? "  d Back [/] Source" :
 	    ctx->ui->page == UI_PAGE_SOURCES ? "  d Detail" :
-	    ctx->ui->page == UI_PAGE_PROTOCOL && ctx->ui->ntp_detail_visible ? "  d Back [/] Scroll v Views" :
-	    ctx->ui->page == UI_PAGE_PROTOCOL && ctx->ui->ntp_view != 0 ? "  v Views [/] Cols {/} Rows d Detail" :
-	    ctx->ui->page == UI_PAGE_PROTOCOL ? "  v Views [/] Scroll d Detail" :
-	    ctx->ui->page == UI_PAGE_POPULATION ? "  b Buckets p Poll m Model d Detail [/]" :
-	    ctx->ui->page == UI_PAGE_HEALTH && ctx->ui->rates_view ? "  r Health [/] Scroll" :
-	    ctx->ui->page == UI_PAGE_HEALTH ? "  r Rates d Technical [/] Scroll" : "";
+	    ctx->ui->page == UI_PAGE_PROTOCOL && ctx->ui->ntp_detail_visible ? "  d Back v Views" :
+	    ctx->ui->page == UI_PAGE_PROTOCOL && ctx->ui->ntp_view != 0 ? "  v Views [/] Columns d Detail" :
+	    ctx->ui->page == UI_PAGE_PROTOCOL ? "  v Views d Detail" :
+	    ctx->ui->page == UI_PAGE_POPULATION ? "  b Buckets p Poll m Model d Detail" :
+	    ctx->ui->page == UI_PAGE_HEALTH && ctx->ui->rates_view ? "  r Health" :
+	    ctx->ui->page == UI_PAGE_HEALTH ? "  r Rates d Technical" : "";
 	if (strlen(footer) + strlen(keys) <= (size_t)width)
 		strlcat(footer, keys, sizeof(footer));
+	if (!ctx->ui->help_visible && strlen(footer) + 15 <= (size_t)width)
+		strlcat(footer, "  Arrows Scroll", sizeof(footer));
 	if (ui_page_searchable(ctx->ui->page) && !ctx->ui->help_visible && strlen(footer) + 10 <= (size_t)width)
 		strlcat(footer, "  / Search", sizeof(footer));
 	if (ctx->ui->help_visible && strlen(footer) + 11 <= (size_t)width)
@@ -296,7 +297,7 @@ void
 ui_window(struct ui_render_context *ctx, struct live_frame *parent, struct live_frame *body)
 {
 	(void)ctx;
-	ui_window_at(ctx, parent, body, &ctx->ui->traffic_detail_offset, "; [/] scroll");
+	ui_window_at(ctx, parent, body, &ctx->ui->traffic_detail_offset, "; arrows scroll");
 }
 
 void

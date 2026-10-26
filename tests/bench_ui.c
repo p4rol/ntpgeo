@@ -363,12 +363,36 @@ bench_render(void)
 	sink_writes = 1; free(frame.data);
 }
 
+/* Keys as a user types them; <up> <down> <pgup> <pgdn> are the arrow and
+ * page keys. The frame is drawn after each key, as live redraws do, so
+ * tables know their row counts before they scroll. */
+static int
+preview_keys(const char *keys, size_t page_rows)
+{
+	static const struct { const char *name; int direction; } named[] = {
+		{"<up>", -1}, {"<down>", 1}, {"<pgup>", -2}, {"<pgdn>", 2}};
+	while (*keys != '\0') {
+		size_t i = 0;
+		for (; i < sizeof(named) / sizeof(named[0]); i++)
+			if (strncmp(keys, named[i].name, strlen(named[i].name)) == 0) break;
+		if (i < sizeof(named) / sizeof(named[0])) {
+			(void)ui_context_scroll(&ui_context, named[i].direction, page_rows);
+			keys += strlen(named[i].name);
+		} else if (*keys == '<') return -1;
+		else (void)ui_context_key(&ui_context, (unsigned char)*keys++);
+		sink_length = sink_writes = asn_sorts = asn_comparisons = bpf_calls = 0;
+		bench_render();
+	}
+	return 0;
+}
+
 int
 main(int argc, char **argv)
 {
 	static const int sizes[][2] = {{80,24}, {100,30}, {120,40}, {160,45}, {200,60}, {237,62}, {40,24}};
 	int self_test = 0, extended = 0;
 	unsigned long preview[3] = {0};
+	const char *keys = NULL;
 	size_t iterations = 0, rendered = 0;
 	FILE *byte_fixture = NULL;
 	if (getenv("NTPGEO_UI_BYTES") != NULL) {
@@ -388,12 +412,13 @@ main(int argc, char **argv)
 			if (preview[0] < 1 || preview[0] > UI_PAGE_COUNT || preview[1] < 20 ||
 			    preview[1] > 512 || preview[2] < 12 || preview[2] > 128) return 2;
 		}
+		else if (strcmp(argv[i], "--keys") == 0 && i + 1 < argc) keys = argv[++i];
 		else if (strcmp(argv[i], "--iterations") == 0 && i + 1 < argc) {
 			char *end; unsigned long value = strtoul(argv[++i], &end, 10);
 			if (*end != '\0' || value == 0 || value > BENCH_FRAMES) return 2;
 			iterations = (size_t)value;
 		} else {
-			fprintf(stderr, "usage: %s [--self-test | --extended] [--iterations N] [--preview PAGE COLS ROWS]\n", argv[0]);
+			fprintf(stderr, "usage: %s [--self-test | --extended] [--iterations N] [--preview PAGE COLS ROWS [--keys KEYS]]\n", argv[0]);
 			return 2;
 		}
 	}
@@ -417,6 +442,7 @@ main(int argc, char **argv)
 		terminal_size_initialized = 1; resize_requested = 0;
 		sink_length = sink_writes = asn_sorts = asn_comparisons = bpf_calls = 0;
 		bench_render();
+		if (keys != NULL && preview_keys(keys, (size_t)(preview[2] > 6 ? preview[2] - 6 : 1)) == -1) return 2;
 		check_immutable();
 		return fwrite(sink, 1, sink_length, stdout) == sink_length ? 0 : 1;
 	}

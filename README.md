@@ -34,7 +34,7 @@ Rank Country        CC Packets   NTPv1   NTPv2   NTPv3   NTPv4 Addresses Share
 12   Germany        DE 228,281       0 228,281       0       0        64  6.2%
 13   Netherlands    NL 228,281 228,281       0       0       0        64  6.2%
 Countries not shown 3
-1-6 Pages  Tab Next  ? Help  q Quit  v Views d Detail  / Search  C Mono
+1-6 Pages  Tab Next  ? Help  q Quit  v Views d Detail  Arrows Scroll  / Search
 ```
 <!-- screen:end -->
 

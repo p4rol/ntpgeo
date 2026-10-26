@@ -48,7 +48,7 @@ country_detail(struct ui_render_context *ctx, const struct row *rows, int nrows,
 	const struct row *country = &rows[ctx->ui->traffic_detail_offset];
 	ui_format_count(index, sizeof(index), ctx->ui->traffic_detail_offset + 1);
 	ui_format_count(count, sizeof(count), (uint64_t)nrows);
-	live_frame_printf(ctx, "Country row %s of %s; [/] select; d back to the ranking\n", index, count);
+	live_frame_printf(ctx, "Country %s of %s; [/] previous/next; d back to the ranking\n", index, count);
 	traffic_country_cells(ctx, country, total, sources_complete, cells);
 	ui_pair(ctx, "Country", ui_country_name(country->country), "Code", cells[0]);
 	static const char *const fields[] = {"Packets", "Addresses", "Reqs/addr", "Share"};
@@ -58,7 +58,7 @@ country_detail(struct ui_render_context *ctx, const struct row *rows, int nrows,
 	live_text(ctx, "Reqs/addr = requests / addresses; Share = part of all counted packets.");
 	ui_version_rows(ctx, "By NTP version:", &country->versions, sources_complete);
 done:
-	ui_window_at(ctx, parent, &body, &ctx->ui->traffic_detail_scroll, "; {/} scroll");
+	ui_window_at(ctx, parent, &body, &ctx->ui->traffic_detail_scroll, "; arrows scroll");
 }
 
 void
@@ -186,7 +186,17 @@ render_country_alternate(struct ui_render_context *ctx, const struct analysis_re
 		groups[count++].sources = (uint64_t)i; /* snapshot slot, not source count */
 	}
 	qsort(groups, (size_t)count, sizeof(groups[0]), cmp_row_desc);
-	if (count == 0) live_text(ctx, "No attributed country rows.");
+	if (ui_context_search(ctx->ui, UI_PAGE_COUNTRY) != NULL) {
+		struct row matching[NCOUNTRY];
+		count = ui_context_filter_rows(ctx->ui, groups, count, matching);
+		memcpy(groups, matching, (size_t)count * sizeof(groups[0]));
+	}
+	/* The search line stays above the scrolled body. */
+	ctx->frame = parent;
+	country_search_status(ctx, count);
+	ctx->frame = &body;
+	if (count == 0) live_text(ctx, ui_context_search(ctx->ui, UI_PAGE_COUNTRY) != NULL ?
+	    "No countries match the search." : "No attributed country rows.");
 	live_text(ctx, "Invalid% = invalid / recognized UDP123; unsafe pre-IP rejects excluded");
 	ui_validation_rows(ctx, "UNATTR", &snapshot->phase4.unattributable[ATTR_COUNTRY]);
 	int shown = 0;

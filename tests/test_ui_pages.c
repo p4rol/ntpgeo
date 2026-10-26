@@ -223,6 +223,55 @@ test_search(void)
 	/* / is only a search key on Country, Networks and Sources. */
 	ui.page = UI_PAGE_PROTOCOL;
 	assert(ui_context_key(&ui, '/') == 0 && !ui.search_editing);
+	/* / keeps the versions and validation tables; a detail view closes. */
+	ui.page = UI_PAGE_COUNTRY;
+	for (int view_index = 1; view_index <= 2; view_index++) {
+		ui.country_view = view_index; ui.traffic_detail_view = 0;
+		assert(ui_context_key(&ui, '/') == UI_ACTION_REDRAW && ui.search_editing == UI_PAGE_COUNTRY);
+		assert(ui.country_view == view_index);
+		type(&ui, "\x1b");
+	}
+	ui.country_view = 0; ui.traffic_detail_view = 1;
+	assert(ui_context_key(&ui, '/') == UI_ACTION_REDRAW && ui.traffic_detail_view == 0);
+	type(&ui, "\x1b");
+	ui.page = UI_PAGE_NETWORKS; ui.asn_view = 2; ui.asn_detail_visible = 0;
+	assert(ui_context_key(&ui, '/') == UI_ACTION_REDRAW && ui.asn_view == 2);
+	type(&ui, "\x1b");
+	ui.asn_view = 0;
+	ui_context_destroy(&ui);
+}
+
+/* Up/Down and Page Up/Down reach every view: tables clamp to their rows,
+ * text views move a line offset that drawing clamps. */
+static void
+test_scroll_every_view(void)
+{
+	struct ui_context ui;
+	ui_context_init(&ui);
+	ui.traffic_row_count = 3;
+	assert(ui_context_scroll(&ui, 2, 10) == UI_ACTION_REDRAW && ui.traffic_row_offset == 2);
+	assert(ui_context_scroll(&ui, 1, 10) == 0 && ui.traffic_row_offset == 2);
+	assert(ui_context_scroll(&ui, -2, 10) == UI_ACTION_REDRAW && ui.traffic_row_offset == 0);
+	assert(ui_context_scroll(&ui, -1, 10) == 0);
+	ui.traffic_row_count = 0;
+	assert(ui_context_scroll(&ui, 1, 10) == 0);
+	struct { int page; int setup; size_t *offset; } views[] = {
+		{UI_PAGE_COUNTRY, 1, &ui.traffic_detail_scroll}, {UI_PAGE_COUNTRY, 2, &ui.traffic_detail_offset},
+		{UI_PAGE_NETWORKS, 3, &ui.asn_detail_scroll}, {UI_PAGE_SOURCES, 4, &ui.source_detail_scroll},
+		{UI_PAGE_PROTOCOL, 0, &ui.ntp_row_offset}, {UI_PAGE_POPULATION, 0, &ui.population_row_offset},
+		{UI_PAGE_HEALTH, 0, &ui.health_row_offset}, {UI_PAGE_HEALTH, 5, &ui.rates_offset},
+	};
+	for (size_t i = 0; i < sizeof(views) / sizeof(views[0]); i++) {
+		ui.page = views[i].page;
+		ui.traffic_detail_view = views[i].setup == 1; ui.country_view = views[i].setup == 2 ? 2 : 0;
+		ui.asn_detail_visible = views[i].setup == 3; ui.source_detail_visible = views[i].setup == 4;
+		ui.rates_view = views[i].setup == 5;
+		*views[i].offset = 0;
+		assert(ui_context_scroll(&ui, 1, 10) == UI_ACTION_REDRAW && *views[i].offset == 1);
+		assert(ui_context_scroll(&ui, 2, 10) == UI_ACTION_REDRAW && *views[i].offset == 11);
+		assert(ui_context_scroll(&ui, -2, 10) == UI_ACTION_REDRAW && *views[i].offset == 1);
+		*views[i].offset = 0;
+	}
 	ui_context_destroy(&ui);
 }
 
@@ -258,6 +307,7 @@ main(void)
 	test_isolation();
 	test_precedence_and_failure();
 	test_search();
+	test_scroll_every_view();
 	test_help_scroll();
 	puts("ntpgeo real page dispatch/context tests passed");
 	return 0;

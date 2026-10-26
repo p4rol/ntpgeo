@@ -92,7 +92,7 @@ networks_detail_window(struct ui_render_context *ctx, struct live_frame *parent,
 	ui_format_count(first, sizeof(first), shown ? offset + 1 : 0);
 	ui_format_count(last, sizeof(last), offset + (size_t)shown);
 	ui_format_count(all, sizeof(all), (uint64_t)count);
-	live_frame_printf(ctx, "Detail lines %s-%s of %s%s\n", first, last, all, count > limit ? "; {/} scroll" : "");
+	live_frame_printf(ctx, "Detail lines %s-%s of %s%s\n", first, last, all, count > limit ? "; arrows scroll" : "");
 	free(body->data);
 }
 
@@ -200,7 +200,7 @@ networks_alternate(struct ui_render_context *ctx, const struct analysis_result *
 		if (group.failed) { parent->failed = 1; free(group.data); break; }
 		if (ui_rows(ctx, parent) + ui_rows(ctx, &group) > height - 3) {
 			if (shown == 0) {
-				ui_window_at(ctx, parent, &group, &ctx->ui->asn_detail_scroll, "; {/} scroll; [/] ASN");
+				ui_window_at(ctx, parent, &group, &ctx->ui->asn_detail_scroll, "; arrows scroll");
 				return;
 			}
 			free(group.data); break;
@@ -211,7 +211,7 @@ networks_alternate(struct ui_render_context *ctx, const struct analysis_result *
 	ui_format_count(first, sizeof(first), shown ? ctx->ui->asn_row_offset + 1 : 0);
 	ui_format_count(shown_text, sizeof(shown_text), ctx->ui->asn_row_offset + (size_t)shown);
 	ui_format_count(count, sizeof(count), (uint64_t)ctx->view->networks.count);
-	live_frame_printf(ctx, "Networks %s-%s of %s; [/] select; d detail\n", first, shown_text, count);
+	live_frame_printf(ctx, "Networks %s-%s of %s; arrows scroll; d detail\n", first, shown_text, count);
 }
 
 static void
@@ -304,7 +304,7 @@ networks_primary(struct ui_render_context *ctx, const struct analysis_result *sn
 	ui_format_count(cells[0], 128, shown ? ctx->ui->asn_row_offset + 1 : 0);
 	ui_format_count(cells[1], 128, ctx->ui->asn_row_offset + (size_t)shown);
 	ui_format_count(cells[2], 128, (uint64_t)ctx->view->networks.count);
-	live_frame_printf(ctx, "Networks %s-%s of %s; [/] select; d detail\n", cells[0], cells[1], cells[2]);
+	live_frame_printf(ctx, "Networks %s-%s of %s; arrows scroll; d detail\n", cells[0], cells[1], cells[2]);
 	if (height - 2 - ui_rows(ctx, ctx->frame) >= 4) networks_diagnostics(ctx, snapshot, unknown, failures);
 }
 

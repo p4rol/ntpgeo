@@ -3,6 +3,16 @@
 What changed for people who run ntpgeo. Each release adds an entry here;
 `make test` checks that the current version has one.
 
+## 3.10.0
+
+- Up/Down and Page Up/Page Down scroll every view on every page: detail
+  views, the validation tables, Protocol, Population, Health (including its
+  technical view) and the rates view. Before, only the three main tables
+  scrolled with them. `[` and `]` still choose the previous or next item in
+  detail views; the bottom line now lists only the keys that differ.
+- `/` searches from the NTP versions and validation tables too, and keeps
+  the table on screen; the Country validation table follows the search.
+
 ## 3.9.0
 
 - A simpler database (schema 4):

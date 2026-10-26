@@ -653,7 +653,10 @@ readme-screen: tests/bench_ui tests/readme_screen.sh
 test-readme: tests/bench_ui tests/readme_screen.sh README.md
 	@sh tests/readme_screen.sh ./tests/bench_ui check
 test: test-readme
-.PHONY: readme-screen test-readme
+test-ui-scroll: tests/bench_ui tests/test_ui_scroll.sh
+	@sh tests/test_ui_scroll.sh ./tests/bench_ui
+test: test-ui-scroll
+.PHONY: readme-screen test-readme test-ui-scroll
 
 test: ${PROG} test-cli test-headers test-dependencies test-stress-validation test-lifecycle test-source-capacity test-ui-output test-ui-output-pty test-diagnostics test-capture-io test-db-writer-context test-history-query test-history-status test-history-stats test-history-rank test-db-sql-context test-snapshot-store test-analysis-service test-ui-pages test-ui-format test-ui-layout test-ui-bench test-schedule test-health test-parser test-stats test-polling test-versions test-model test-history test-shutdown test-shutdown-report test-source-history test-source-growth test-replay test-sandbox
 

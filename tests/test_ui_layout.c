@@ -561,7 +561,7 @@ test_rates_view(void)
 		ui_context.rates_offset = 0; test_render.frame = &frame; test_sync();
 		render_live_rates_page(&test_render, &f.snapshot);
 		check_frame(&frame, plain, sizeof(plain));
-		assert(strstr(plain, "Page 6/6 | ") != NULL && strstr(plain, "r Health [/] Scroll") != NULL);
+		assert(strstr(plain, "Page 6/6 | ") != NULL && strstr(plain, "r Health") != NULL);
 		assert(strstr(plain, "Rows ") != NULL);
 		free(frame.data);
 	}
@@ -754,7 +754,7 @@ test_page2(void)
 						if (view == 1) {
 							assert(strstr(plain, "Network NTP versions") != NULL && strstr(plain, "Networks not shown ") != NULL);
 							assert(strstr(plain, "NTPv1") != NULL && strstr(plain, "Old ver%") != NULL);
-							assert(strstr(plain, "v Views [/] Rows d Detail") != NULL);
+							assert(strstr(plain, "v Views d Detail") != NULL);
 						}
 						if (view == 0 && !extreme && sort == 0 && test_view.environment.width >= 120)
 							assert(strstr(plain, " Packets  NTPv1  NTPv2  NTPv3  NTPv4 ") != NULL);
@@ -918,7 +918,7 @@ test_page3(void)
 					render_live_ntp_page(&test_render, stats, 1001000000000ULL, 1000000000ULL, 1);
 					assert(ui_rows(&test_render, &frame) <= test_view.environment.height - 2); live_frame_finish(&test_render, &frame); test_render.frame = NULL;
 					assert(decode_frame(plain, sizeof(plain), frame.data, test_view.environment.width) == test_view.environment.height - 1);
-					assert(strstr(plain, "ASN UNATTR") != NULL && strstr(plain, "[/] scroll") != NULL);
+					assert(strstr(plain, "ASN UNATTR") != NULL && strstr(plain, "arrows scroll") != NULL);
 					free(frame.data);
 				}
 			}
@@ -1039,7 +1039,7 @@ test_page4(void)
 		test_render.frame = &body; health_start(&test_render, &view); health_finish(&test_render, &view); health_window(&test_render, &frame, &body);
 		live_frame_finish(&test_render, &frame); test_render.frame = NULL;
 		assert(decode_frame(plain, sizeof(plain), frame.data, 80) == 23);
-		assert(strstr(plain, "ASN unrouted") != NULL && strstr(plain, "[/] scroll") != NULL); free(frame.data);
+		assert(strstr(plain, "ASN unrouted") != NULL && strstr(plain, "arrows scroll") != NULL); free(frame.data);
 	}
 	health_coarse_ms(&test_render, time, sizeof(time), 0, 1); assert(strcmp(time, "0ms (coarse)") == 0);
 	health_coarse_ms(&test_render, time, sizeof(time), 2, 1); assert(strcmp(time, "2ms") == 0);

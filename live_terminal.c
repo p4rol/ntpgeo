@@ -143,29 +143,12 @@ live_terminal_key(struct live_terminal *t, unsigned char c)
 	if (action & UI_ACTION_STOP) { if (t->on_stop != NULL) t->on_stop(); }
 }
 
-/* Up/Down and Page Up/Down move the first visible row of the current page's
- * main table; detail and alternate views keep their own keys. */
+/* Up/Down and Page Up/Down scroll whatever view is shown. */
 static void
 table_scroll(struct live_terminal *t, int direction)
 {
-	struct ui_context *ui = t->ui;
-	size_t *offset, count, step, max;
-	if (ui->page == UI_PAGE_COUNTRY && ui->country_view != 2 && ui->traffic_detail_view == 0) {
-		offset = &ui->traffic_row_offset; count = ui->traffic_row_count;
-	} else if (ui->page == UI_PAGE_NETWORKS && ui->asn_view != 2 && !ui->asn_detail_visible) {
-		offset = &ui->asn_row_offset; count = ui->sort_cache_count;
-	} else if (ui->page == UI_PAGE_SOURCES && !ui->source_detail_visible) {
-		offset = &ui->source_row_offset; count = ui->source_row_count;
-	} else
-		return;
-	if (count == 0)
-		return;
-	step = direction == 2 || direction == -2 ?
-	    (size_t)(t->height > 6 ? t->height - 6 : 1) : 1;
-	max = count - 1;
-	if (direction < 0) *offset = *offset > step ? *offset - step : 0;
-	else if (*offset < max) *offset = *offset + step < max ? *offset + step : max;
-	t->redraw_requested = 1;
+	if (ui_context_scroll(t->ui, direction, (size_t)(t->height > 6 ? t->height - 6 : 1)) & UI_ACTION_REDRAW)
+		t->redraw_requested = 1;
 }
 
 void

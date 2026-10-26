@@ -292,7 +292,8 @@ Quit.
 .It Ic C
 Turn colour on or off.
 .It Ic Up , Down
-Move through the table one row at a time; the underlined row is selected.
+Move one row or line in any view: tables, detail views and text pages.
+In a table the underlined row is selected.
 .It Ic PgUp , PgDn
 Move one screen at a time.
 .It Ic d
@@ -300,9 +301,11 @@ Show the selected country, network or address in full, or technical
 detail on the Protocol, Population and Health pages.
 Press again to go back.
 .It Ic \&[ , \&]
-Previous or next row in detail views; scroll some other views.
+Previous or next country, network or address in a detail view; columns
+in the Protocol combination tables.
+Elsewhere they move one line, like the arrows.
 .It Ic { , }
-Scroll long detail text.
+In detail views, the same as Up and Down.
 .It Ic v
 On Country and Networks, cycle through the NTP versions table and the
 validation table.
@@ -310,6 +313,8 @@ On Protocol, cycle through the combination tables.
 .It Ic /
 Search on Country, Networks and Sources: type a word, then Enter to keep
 the filter or Esc to clear it.
+The search applies to every table on the page, including the NTP versions
+and validation tables.
 Totals and shares still describe all traffic.
 .It Ic s , P , S , a , r
 On Networks, sort by addresses, packets, share, packets in the last five

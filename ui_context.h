@@ -79,6 +79,9 @@ int ui_context_filter_sources(struct ui_context *, const struct live_source *, i
 void ui_context_escape_begin(struct ui_context *);
 int ui_context_escape_sequence(struct ui_context *);
 void ui_context_scroll_help(struct ui_context *, int direction, size_t page_rows);
+/* Up/Down (direction -1/1) and Page Up/Down (-2/2) in whatever view is
+ * shown: returns UI_ACTION_REDRAW when the view moved. */
+int ui_context_scroll(struct ui_context *, int direction, size_t page_rows);
 
 enum ui_action { UI_ACTION_REDRAW = 1, UI_ACTION_STOP = 2, UI_ACTION_INVALIDATE = 4 };
 int ui_context_key(struct ui_context *, unsigned char);

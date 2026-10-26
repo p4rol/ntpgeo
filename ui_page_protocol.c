@@ -138,7 +138,7 @@ protocol_window(struct ui_render_context *ctx, struct live_frame *parent, struct
 	ui_format_count(first, sizeof(first), shown ? offset + 1 : 0);
 	ui_format_count(last, sizeof(last), offset + (size_t)shown);
 	ui_format_count(all, sizeof(all), (uint64_t)count);
-	live_frame_printf(ctx, "Protocol rows %s-%s of %s%s\n", first, last, all, count > limit ? "; [/] scroll; d detail" : "");
+	live_frame_printf(ctx, "Protocol rows %s-%s of %s%s\n", first, last, all, count > limit ? "; arrows scroll; d detail" : "");
 	free(body->data);
 }
 
@@ -197,7 +197,7 @@ protocol_matrix(struct ui_render_context *ctx, const struct phase4_stats *stats)
 		ui_table_row(ctx, line, sizeof(line), cells, shown_widths, end - first + 1, 510); live_text(ctx, line);
 	}
 	if (paged)
-		live_frame_printf(ctx, "Rows %c%d-%c%d/%d; {/} rows\n", ctx->ui->ntp_view == 1 ? 'v' : 's', row_first,
+		live_frame_printf(ctx, "Rows %c%d-%c%d/%d; arrows scroll\n", ctx->ui->ntp_view == 1 ? 'v' : 's', row_first,
 		    ctx->ui->ntp_view == 1 ? 'v' : 's', row_end > row_first ? row_end - 1 : row_first, rows);
 }
 

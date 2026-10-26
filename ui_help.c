@@ -36,6 +36,7 @@ static const char *const country_help[] = {
 	"# Finding something: the / key",
 	"Press / and type a word to show only the countries that match. Type a two-letter code such as US, or a name such as china. Upper and lower case do not matter.",
 	"Press Enter to keep the filter while you look around, / again to change it, and Esc to remove it. Percentages still describe all traffic, not just the rows that match.",
+	"The search works the same way in the NTP versions and validation tables: they show only the countries that match.",
 	"",
 	"# Good to know",
 	"- Country details come from a database and are a best guess. They are often wrong for mobile, VPN and cloud addresses.",
@@ -44,8 +45,7 @@ static const char *const country_help[] = {
 	"",
 	"# Keys on this page",
 	"- v: switch to the NTP versions table, then the validation table, then back. The versions table lists, for each country, how many addresses used NTPv1 to NTPv4 (- means none), and Old ver%: the share of its packets sent with versions 1 to 3. On a wide terminal it also shows packets per address for each version.",
-	"- d: show one country at a time in full. [ and ] choose the previous or next country, and { and } scroll.",
-	"- Up/Down and Page Up/Page Down: scroll the table.",
+	"- d: show one country at a time in full. [ and ] choose the previous or next country.",
 	NULL
 };
 
@@ -76,8 +76,7 @@ static const char *const sources_help[] = {
 	"- Organisation details come from a database and can be out of date.",
 	"",
 	"# Keys on this page",
-	"- d: show one address at a time in full, including its original organisation text. [ and ] choose the previous or next address, and { and } scroll.",
-	"- Up/Down and Page Up/Page Down: scroll the table.",
+	"- d: show one address at a time in full, including its original organisation text. [ and ] choose the previous or next address.",
 	NULL
 };
 
@@ -105,7 +104,7 @@ static const char *const networks_help[] = {
 	"- Share: this network's percentage of all counted packets.",
 	"",
 	"# Finding something: the / key",
-	"Press / and type a word to show only matching networks. For example, china matches networks with China in their name and networks registered in China (CN). A number such as 4134 matches that ASN. Press Enter to keep the filter, / to change it and Esc to remove it.",
+	"Press / and type a word to show only matching networks. For example, china matches networks with China in their name and networks registered in China (CN). A number such as 4134 matches that ASN. Press Enter to keep the filter, / to change it and Esc to remove it. The NTP versions and validation tables follow the same search.",
 	"",
 	"# Good to know",
 	"- A network is an organisation, not a person or a device. One cloud provider's network can carry traffic from thousands of unrelated customers.",
@@ -115,8 +114,7 @@ static const char *const networks_help[] = {
 	"- s, P, S, a, r: sort by addresses, packets, share, packets in the last five minutes, or packets per address.",
 	"- v: switch to the NTP versions table (addresses using each version and Old ver% for each network), then the validation table, then back.",
 	"- n: switch tidied display names on or off.",
-	"- d: show every detail for the selected network, including its full original name.",
-	"- Up/Down, Page Up/Page Down, [ and ]: move through the rows. { and } scroll detail text.",
+	"- d: show every detail for the selected network, including its full original name. [ and ] choose the previous or next network.",
 	NULL
 };
 
@@ -151,7 +149,7 @@ static const char *const protocol_help[] = {
 	"# Keys on this page",
 	"- v: cycle through combination tables: version by mode, stratum by mode, and stratum by version.",
 	"- d: show diagnostic detail.",
-	"- [ and ] scroll columns; { and } scroll rows in the combination tables.",
+	"- [ and ]: scroll the columns of the combination tables.",
 	NULL
 };
 
@@ -190,7 +188,6 @@ static const char *const health_help[] = {
 	"# Keys on this page",
 	"- r: show or hide the traffic rates.",
 	"- d: show technical detail such as memory, buffers, per-reason counters, and packets by address family and unknown country.",
-	"- [ and ]: scroll the rows.",
 	NULL
 };
 
@@ -224,7 +221,6 @@ static const char *const population_help[] = {
 	"- p: cycle through the polling views (observed intervals, then inferred groups).",
 	"- m: show model scenarios.",
 	"- d: explain the methods and limits behind the numbers.",
-	"- [ and ]: scroll the rows.",
 	NULL
 };
 
@@ -245,6 +241,7 @@ static const char *const words_help[] = {
 static const char *const moving_help[] = {
 	"# Moving around",
 	"- 1 to 6: jump straight to a page: 1 Country, 2 Networks, 3 Sources, 4 Protocol, 5 Population, 6 Health. Tab or the Right arrow goes to the next page, and Shift-Tab or the Left arrow goes back. With help open, these show the help for that page.",
+	"- Up/Down: move one row or line. Page Up/Page Down: move one screen. These scroll every table, detail view and text view, on every page. The line under a long view says which rows are shown.",
 	"- ?: show or hide this help. Esc also closes it.",
 	"- C: switch colour on or off.",
 	"- q or Ctrl-C: quit ntpgeo.",

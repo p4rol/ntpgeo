@@ -230,7 +230,7 @@ health_window(struct ui_render_context *ctx, struct live_frame *parent, struct l
 	}
 	ui_format_count(first, sizeof(first), shown ? offset + 1 : 0); ui_format_count(last, sizeof(last), offset + (size_t)shown);
 	ui_format_count(all, sizeof(all), (uint64_t)count);
-	live_frame_printf(ctx, "Health rows %s-%s of %s%s\n", first, last, all, count > limit ? "; [/] scroll; d technical" : "; d technical");
+	live_frame_printf(ctx, "Health rows %s-%s of %s%s\n", first, last, all, count > limit ? "; arrows scroll; d technical" : "; d technical");
 	free(body->data);
 }
 
@@ -303,7 +303,7 @@ render_live_rates_page(struct ui_render_context *ctx, const struct analysis_resu
 		ui_format_count(number, sizeof(number), snapshot->new_windows[0]);
 		ui_pair(ctx, "New addresses per minute (last 1m)", number, NULL, NULL);
 	} else live_text(ctx, "New addresses per minute: N/A (session too young)");
-	ui_window_at(ctx, parent, &body, &ctx->ui->rates_offset, "; [/] scroll; r health");
+	ui_window_at(ctx, parent, &body, &ctx->ui->rates_offset, "; arrows scroll; r health");
 }
 
 int

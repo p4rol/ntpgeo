@@ -43,7 +43,7 @@ population_window(struct ui_render_context *ctx, struct live_frame *parent, stru
 	}
 	ui_format_count(first, sizeof(first), shown ? offset + 1 : 0); ui_format_count(last, sizeof(last), offset + (size_t)shown);
 	ui_format_count(all, sizeof(all), (uint64_t)count);
-	live_frame_printf(ctx, "Population rows %s-%s of %s%s\n", first, last, all, count > limit ? "; [/] scroll; d methods/raw" : "; d methods/raw");
+	live_frame_printf(ctx, "Population rows %s-%s of %s%s\n", first, last, all, count > limit ? "; arrows scroll; d methods/raw" : "; d methods/raw");
 	free(body->data);
 }
 

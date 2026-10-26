@@ -211,6 +211,36 @@ ui_context_scroll_help(struct ui_context *c, int direction, size_t page_rows)
 	else if (c->help_scroll <= SIZE_MAX - step) c->help_scroll += step; /* clamped when drawn */
 }
 
+/* Tables move their first row and clamp to their row count here; text views
+ * move their first line and clamp when drawn, where the length is known. */
+int
+ui_context_scroll(struct ui_context *c, int direction, size_t page_rows)
+{
+	size_t *offset, count = 0, before;
+	size_t step = direction == 2 || direction == -2 ? (page_rows > 1 ? page_rows : 1) : 1;
+	int table = 0;
+	if (c->page == UI_PAGE_COUNTRY) {
+		if (c->traffic_detail_view) offset = &c->traffic_detail_scroll;
+		else if (c->country_view == 2) offset = &c->traffic_detail_offset;
+		else { offset = &c->traffic_row_offset; count = c->traffic_row_count; table = 1; }
+	} else if (c->page == UI_PAGE_NETWORKS) {
+		if (c->asn_detail_visible) offset = &c->asn_detail_scroll;
+		else { offset = &c->asn_row_offset; count = c->sort_cache_count; table = 1; }
+	} else if (c->page == UI_PAGE_SOURCES) {
+		if (c->source_detail_visible) offset = &c->source_detail_scroll;
+		else { offset = &c->source_row_offset; count = c->source_row_count; table = 1; }
+	} else if (c->page == UI_PAGE_PROTOCOL) offset = &c->ntp_row_offset;
+	else if (c->page == UI_PAGE_POPULATION) offset = &c->population_row_offset;
+	else if (c->page == UI_PAGE_HEALTH) offset = c->rates_view ? &c->rates_offset : &c->health_row_offset;
+	else return 0;
+	if (table && count == 0) return 0;
+	before = *offset;
+	if (direction < 0) *offset = *offset > step ? *offset - step : 0;
+	else if (table) *offset = *offset + step < count - 1 && *offset + step > *offset ? *offset + step : count - 1;
+	else *offset = *offset <= SIZE_MAX - step ? *offset + step : SIZE_MAX;
+	return *offset != before ? UI_ACTION_REDRAW : 0;
+}
+
 static int
 search_key(struct ui_context *c, unsigned char ch)
 {
@@ -262,10 +292,11 @@ ui_context_key(struct ui_context *cxt, unsigned char c)
 			result |= UI_ACTION_REDRAW | UI_ACTION_INVALIDATE;
 		}
 	} else if (c == '/' && !cxt->help_visible && ui_page_searchable(cxt->page)) {
-		/* Search filters the main tables, so leave alternate and detail views. */
-		if (cxt->page == UI_PAGE_COUNTRY) cxt->country_view = cxt->traffic_detail_view = 0;
+		/* Search filters the table the view shows, so the view stays; only a
+		 * detail view, which shows one item, goes back to its table. */
+		if (cxt->page == UI_PAGE_COUNTRY) cxt->traffic_detail_view = 0;
 		else if (cxt->page == UI_PAGE_SOURCES) cxt->source_detail_visible = 0;
-		else cxt->asn_view = cxt->asn_detail_visible = 0;
+		else cxt->asn_detail_visible = 0;
 		cxt->search_editing = cxt->page;
 		result |= UI_ACTION_REDRAW;
 	} else if (c == 'C') {
