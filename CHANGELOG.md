@@ -3,6 +3,26 @@
 What changed for people who run ntpgeo. Each release adds an entry here;
 `make test` checks that the current version has one.
 
+## 3.11.0
+
+- Sort any ranking table on any column: `s` moves the sort one column to the
+  right, `S` one to the left, and `r` reverses it. Country (all three tables),
+  Networks (all three) and Sources each remember their own sort. The sorted
+  column is marked `*`, or `^` when reversed, and a line above the table says
+  what it is sorted by. Numbers sort largest first, names A to Z, addresses
+  in numeric order and Last seen newest first.
+- Networks' old sort keys `P`, `a` and `r` (packets per address) are gone;
+  `s` and `S` now move between columns.
+- The validation tables are one ranked table instead of a block per country
+  or network: UDP 123, Data, Control, Private, Invalid, Truncated, Invalid%
+  and, on wide terminals, Valid%. They start with the most invalid packets;
+  sorting on Invalid% lists senders with at least 100 packets first. Totals
+  and the packets with no country or network are summed above the table.
+- Country and network detail show packets by validation outcome. Detail
+  steps through the table it was opened from, in that table's order, and `d`
+  returns to that table.
+- Protocol detail shows attribution as one small table.
+
 ## 3.10.0
 
 - Up/Down and Page Up/Page Down scroll every view on every page: detail

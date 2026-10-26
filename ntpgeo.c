@@ -9,7 +9,7 @@
 
 #include "coordinator.h"
 
-#define VERSION "3.10.0"
+#define VERSION "3.11.0"
 
 struct coordinator_clock coordinator_clock = {clock_gettime, time};
 const char coordinator_version[] = VERSION;
@@ -49,7 +49,7 @@ struct geoip geoip;
 struct asn_table asn_table;
 static int live_mode;
 
-struct ui_context ui_context = {.page = UI_PAGE_COUNTRY, .aliases_enabled = 1, .sort_mode = ASN_SORT_SHARE};
+struct ui_context ui_context = {.page = UI_PAGE_COUNTRY, .aliases_enabled = 1}; /* ui_context_init sets the rest */
 static enum shutdown_report_style capture_report_style;
 struct diagnostic_sink diagnostic_events;
 

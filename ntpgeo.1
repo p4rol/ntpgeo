@@ -256,9 +256,7 @@ A ranking with packets, packets by NTP version, addresses, requests per
 address and share.
 .It Sy 2 Networks
 The same traffic grouped by network
-.Pq ASN ,
-sortable by addresses, packets, share, recent packets or packets per
-address.
+.Pq ASN .
 .It Sy 3 Sources
 The busiest individual addresses, with their network, country, packets,
 requests and when they were last seen.
@@ -308,7 +306,9 @@ Elsewhere they move one line, like the arrows.
 In detail views, the same as Up and Down.
 .It Ic v
 On Country and Networks, cycle through the NTP versions table and the
-validation table.
+validation table: UDP 123 packets by outcome (data, control, private,
+invalid, truncated) with Invalid%, starting with the most invalid
+packets.
 On Protocol, cycle through the combination tables.
 .It Ic /
 Search on Country, Networks and Sources: type a word, then Enter to keep
@@ -316,13 +316,19 @@ the filter or Esc to clear it.
 The search applies to every table on the page, including the NTP versions
 and validation tables.
 Totals and shares still describe all traffic.
-.It Ic s , P , S , a , r
-On Networks, sort by addresses, packets, share, packets in the last five
-minutes, or packets per address.
+.It Ic s , S
+On Country, Networks and Sources, sort the table on the next column to
+the right, or the left.
+The sorted column is marked
+.Sq *
+in its natural order: largest numbers, A to Z, newest first.
+Each table remembers its own sort.
+.It Ic r
+On Country, Networks and Sources, reverse the order; the marker becomes
+.Sq ^ .
+On Health, show or hide request rates and address activity.
 .It Ic n
 On Networks, switch tidied network names on or off.
-.It Ic r
-On Health, show or hide request rates and address activity.
 .It Ic b , p , m
 On Population, show request and lifetime buckets, cycle the polling views,
 or show the experimental scenarios.

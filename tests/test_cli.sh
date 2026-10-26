@@ -14,7 +14,7 @@ db=$(mktemp "${TMPDIR:-/tmp}/ntpgeo-test.XXXXXX")
 asn=$(mktemp "${TMPDIR:-/tmp}/ntpgeo-asn.XXXXXX")
 trap 'rm -f "$db" "$db-wal" "$db-shm" "$asn"' EXIT HUP INT TERM
 
-test "$("$prog" -V 2>/dev/null)" = "ntpgeo 3.10.0"
+test "$("$prog" -V 2>/dev/null)" = "ntpgeo 3.11.0"
 # Usage names every command once, in the man page's order, with no tabs, and
 # lists the capture-only options on the capture lines.
 usage=$("$prog" -h 2>&1 || true)
@@ -164,7 +164,7 @@ if "$prog" population -s 1 -f 5 -d "$db" >/dev/null 2>&1; then
 fi
 grep -F "Page %d/%d" ui_render.c >/dev/null
 grep -F "Tab or the Right arrow goes to the next" ui_help.c >/dev/null
-grep -F "s, P, S, a, r: sort by addresses, packets, share" ui_help.c >/dev/null
+grep -F "s, S and r: sort the table on the next column" ui_help.c >/dev/null
 grep -F "Finding something: the / key" ui_help.c >/dev/null
 grep -F '"Rank", "ASN", "CC", "Network", "Addresses"' ui_page_networks.c >/dev/null
 grep -F "DB backlog" ui_page_health.c >/dev/null

@@ -23,7 +23,7 @@ test_isolation(void)
 	    {.asn = 2, .sources = 1, .packets = 2}};
 	struct live_asn before[2];
 	ui_context_init(&a); ui_context_init(&b);
-	assert(a.sort_mode == ASN_SORT_SHARE && b.sort_mode == ASN_SORT_SHARE);
+	assert(a.sort_column[UI_TABLE_NETWORKS] == 6 && b.sort_column[UI_TABLE_NETWORKS] == 6);
 	va.environment = (struct ui_environment){.width = 80, .height = 24,
 	    .version = "first", .wall_now = 0, .monotonic_now = 1000000000};
 	va.health = (struct ui_health_view){.health = "WAITING/UNKNOWN", .ipv6 = "enabled",
@@ -37,7 +37,7 @@ test_isolation(void)
 	va.phase4 = vb.phase4 = &snapshot.phase4;
 	va.sources_complete = vb.sources_complete = 1;
 	snapshot_before = snapshot; memcpy(before, asns, sizeof(before));
-	a.sort_mode = ASN_SORT_SOURCES;
+	a.sort_column[UI_TABLE_NETWORKS] = 4; /* Addresses */
 	uint64_t total;
 	ui_context_prepare_networks(&a, &snapshot, &total);
 	ui_context_prepare_networks(&b, &snapshot, &total);
@@ -132,7 +132,7 @@ test_search(void)
 	    {.asn = 9808, .packets = 5, .sources = 1, .country = "CN"}};
 	struct row rows[2] = {{.country = "CN", .count = 30, .sources = 3, .requests_mode3 = 9, .pct = 75.0},
 	    {.country = "US", .count = 10, .sources = 2, .requests_mode3 = 4, .pct = 25.0}}, kept[2];
-	const struct live_source *filtered;
+	const struct live_source *const *filtered;
 	struct live_frame frame = {0};
 	uint64_t total;
 	strlcpy(asns[0].org, "CHINANET-BACKBONE", sizeof(asns[0].org));
@@ -173,8 +173,8 @@ test_search(void)
 	assert(ui_context_search(&ui, UI_PAGE_SOURCES) == NULL);
 	type(&ui, "/china\r");
 	assert(strcmp(ui_context_search(&ui, UI_PAGE_COUNTRY), "China") == 0);
-	assert(ui_context_filter_sources(&ui, sources, 3, &filtered) == 2 && filtered == ui.source_filter);
-	assert(strcmp(filtered[0].text, "192.0.2.1") == 0 && strcmp(filtered[1].text, "2001:db8::9") == 0);
+	assert(ui_context_order_sources(&ui, 1, sources, 3, &filtered) == 2);
+	assert(strcmp(filtered[0]->text, "192.0.2.1") == 0 && strcmp(filtered[1]->text, "2001:db8::9") == 0);
 	assert(ui_page_dispatch(&ctx) == 0);
 	live_frame_finish(&ctx, &frame);
 	assert(strstr(frame.data, "Filter \"china\": 2 of 3 sources match") != NULL);
@@ -256,7 +256,7 @@ test_scroll_every_view(void)
 	ui.traffic_row_count = 0;
 	assert(ui_context_scroll(&ui, 1, 10) == 0);
 	struct { int page; int setup; size_t *offset; } views[] = {
-		{UI_PAGE_COUNTRY, 1, &ui.traffic_detail_scroll}, {UI_PAGE_COUNTRY, 2, &ui.traffic_detail_offset},
+		{UI_PAGE_COUNTRY, 1, &ui.traffic_detail_scroll},
 		{UI_PAGE_NETWORKS, 3, &ui.asn_detail_scroll}, {UI_PAGE_SOURCES, 4, &ui.source_detail_scroll},
 		{UI_PAGE_PROTOCOL, 0, &ui.ntp_row_offset}, {UI_PAGE_POPULATION, 0, &ui.population_row_offset},
 		{UI_PAGE_HEALTH, 0, &ui.health_row_offset}, {UI_PAGE_HEALTH, 5, &ui.rates_offset},

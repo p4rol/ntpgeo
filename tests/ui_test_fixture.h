@@ -7,7 +7,7 @@
 #include "../ui_render.h"
 #include "../capture_schedule.h"
 
-#define VERSION "3.10.0"
+#define VERSION "3.11.0"
 enum output_mode { OUTPUT_AUTO, OUTPUT_FULL, OUTPUT_COMPACT, OUTPUT_PLAIN };
 static enum output_mode output_mode;
 static int live_stdout_tty;
@@ -74,7 +74,12 @@ test_sources(struct ui_render_context *ctx, const struct analysis_result *snapsh
 	view.traffic.sources = sources; view.traffic.nsources = nsources; view.traffic.total = total;
 	memcpy(view.traffic.diagnostics, diagnostics, sizeof(view.traffic.diagnostics));
 	struct ui_render_context child = {ctx->frame, ctx->ui, &view};
-	render_sources_page(&child, snapshot, sources, nsources, total, diagnostics);
+	const struct live_source *const *order;
+	/* Fixtures change rows in place, so never reuse a cached order. */
+	ctx->ui->source_order_valid = 0;
+	int count = ui_context_order_sources(ctx->ui, view.asof_ns, sources, nsources, &order);
+	assert(count >= 0);
+	render_sources_page(&child, snapshot, order, count, total, diagnostics);
 	ctx->frame = child.frame;
 }
 

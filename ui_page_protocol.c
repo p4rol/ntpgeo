@@ -280,11 +280,11 @@ render_page3(struct ui_render_context *ctx, const struct phase4_stats *stats, ui
 			ui_format_count(value, sizeof(value), stats->population.only[v]); ui_pair(ctx, line, value, NULL, NULL);
 		}
 		ui_format_count(third, sizeof(third), stats->population.mixed); ui_pair(ctx, "Addresses using several versions", third, NULL, NULL);
-		live_text(ctx, ""); live_text(ctx, "ATTRIBUTION (recognized UDP123 outcomes; not another packet total)");
-		ui_validation_rows(ctx, "Country attributed", &stats->attributed[ATTR_COUNTRY]);
-		ui_validation_rows(ctx, "Country UNATTR", &stats->unattributable[ATTR_COUNTRY]);
-		ui_validation_rows(ctx, "ASN attributed", &stats->attributed[ATTR_ASN]);
-		ui_validation_rows(ctx, "ASN UNATTR", &stats->unattributable[ATTR_ASN]);
+		live_text(ctx, ""); live_text(ctx, "ATTRIBUTION (UDP 123 packets by outcome; not another packet total)");
+		static const char *const labels[] = {"Country known", "No country", "Network known", "No network"};
+		const struct validation_stats *const rows[] = {&stats->attributed[ATTR_COUNTRY], &stats->unattributable[ATTR_COUNTRY],
+		    &stats->attributed[ATTR_ASN], &stats->unattributable[ATTR_ASN]};
+		ui_validation_summary(ctx, labels, rows, 4);
 	}
 	protocol_window(ctx, parent, &body);
 }

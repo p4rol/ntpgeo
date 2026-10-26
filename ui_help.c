@@ -25,7 +25,7 @@ static const char *const country_help[] = {
 	"",
 	"# The country table",
 	"Each row is a country. ntpgeo works out the country by looking up each sender's address in a location (GeoIP) database.",
-	"- Rank: position, from most packets to fewest.",
+	"- Rank: position in the current order: most packets first, until you sort on another column with s.",
 	"- CC: the two-letter country code, for example CN for China or US for the United States.",
 	"- Packets: how many counted packets came from that country.",
 	"- NTPv1 to NTPv4: how many of those packets used each NTP version, oldest first. Modern clients use version 4; large version 1 to 3 counts point to old devices or software.",
@@ -45,6 +45,8 @@ static const char *const country_help[] = {
 	"",
 	"# Keys on this page",
 	"- v: switch to the NTP versions table, then the validation table, then back. The versions table lists, for each country, how many addresses used NTPv1 to NTPv4 (- means none), and Old ver%: the share of its packets sent with versions 1 to 3. On a wide terminal it also shows packets per address for each version.",
+	"- The validation table lists every packet each country sent to port 123 (UDP 123), split into data, control, private, invalid and truncated packets, with Invalid%: the share that was invalid. It starts with the countries sending the most invalid packets. Sorting on Invalid% puts countries with at least 100 packets first, so one bad packet from a tiny sender does not top the list.",
+	"- s, S and r: sort the table on the next column to the right (s) or to the left (S), or reverse the order (r). The sorted column is marked * in its natural order (largest numbers, A to Z, newest first) and ^ when reversed. Each table remembers its own sort.",
 	"- d: show one country at a time in full. [ and ] choose the previous or next country.",
 	NULL
 };
@@ -77,6 +79,7 @@ static const char *const sources_help[] = {
 	"",
 	"# Keys on this page",
 	"- d: show one address at a time in full, including its original organisation text. [ and ] choose the previous or next address.",
+	"- s, S and r: sort the table on the next column to the right (s) or to the left (S), or reverse the order (r). The sorted column is marked * in its natural order (largest numbers, A to Z, newest first) and ^ when reversed. Each table remembers its own sort.",
 	NULL
 };
 
@@ -92,7 +95,7 @@ static const char *const networks_help[] = {
 	"- Top 3, Top 5 and Top 10 share: how much of all traffic comes from the busiest few networks. A high number means a handful of providers send most of the traffic.",
 	"",
 	"# The columns",
-	"- Rank: position in the current sort order. The column marked with * is the one being sorted on.",
+	"- Rank: position in the current sort order. The column marked with * (or ^ when reversed) is the one being sorted on.",
 	"- ASN: the network's number, for example 4134.",
 	"- CC or Country: where the network is registered. This is not necessarily where its users or devices are.",
 	"- Network: the name of the organisation that runs the network.",
@@ -111,8 +114,8 @@ static const char *const networks_help[] = {
 	"- Names are shown as plain text. Unusual or unsafe characters are replaced by ?, and n shows the exact stored name instead.",
 	"",
 	"# Keys on this page",
-	"- s, P, S, a, r: sort by addresses, packets, share, packets in the last five minutes, or packets per address.",
-	"- v: switch to the NTP versions table (addresses using each version and Old ver% for each network), then the validation table, then back.",
+	"- s, S and r: sort the table on the next column to the right (s) or to the left (S), or reverse the order (r). The sorted column is marked * in its natural order (largest numbers, A to Z, newest first) and ^ when reversed. Each table remembers its own sort.",
+	"- v: switch to the NTP versions table (addresses using each version and Old ver% for each network), then the validation table (each network's UDP 123 packets by outcome, with Invalid%), then back.",
 	"- n: switch tidied display names on or off.",
 	"- d: show every detail for the selected network, including its full original name. [ and ] choose the previous or next network.",
 	NULL
@@ -233,6 +236,7 @@ static const char *const words_help[] = {
 	"- Share: percentage of all counted packets. Addr share is a percentage of addresses.",
 	"- Packets 5m: packets in the last five minutes.",
 	"- Old ver%: share of packets sent with NTP versions 1 to 3.",
+	"- UDP 123: every packet sent to the NTP port, valid or not. Invalid% is the share of those that were invalid.",
 	"- Network: an independently run part of the internet, identified by its number, the ASN.",
 	"- N/A: not enough information yet. It never means zero.",
 	NULL

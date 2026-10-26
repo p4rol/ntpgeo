@@ -236,15 +236,17 @@ test_keys(void)
 	feed("\033[5~", 4); live_terminal_keyboard_poll(&t, clock_ns); assert(ui.source_row_offset == 0);
 	feed("\033[6~", 4); live_terminal_keyboard_poll(&t, clock_ns); assert(ui.source_row_offset > 0);
 	ui.source_row_count = ui.source_row_offset = 0;
-	ui.page = UI_PAGE_NETWORKS;
-	static const unsigned char sorts[] = {'s', 'P', 'S', 'a', 'r'};
-	static const enum asn_sort_mode modes[] = {ASN_SORT_SOURCES, ASN_SORT_PACKETS,
-	    ASN_SORT_SHARE, ASN_SORT_ACTIVE5, ASN_SORT_PACKET_SOURCE};
-	for (size_t i = 0; i < sizeof(sorts); i++) {
-		uint64_t generation = ui.cache_generation;
-		ui.sort_cache_count = 10;
-		live_terminal_key(&t, sorts[i]); assert(ui.sort_mode == modes[i] && !ui.sort_cache_count && ui.cache_generation == generation + 1);
-	}
+	/* s, S and r sort the table on screen and invalidate its cached order. */
+	ui.page = UI_PAGE_NETWORKS; ui.asn_view = 0; ui.asn_detail_visible = 0;
+	int column = ui.sort_column[UI_TABLE_NETWORKS];
+	uint64_t generation = ui.cache_generation;
+	live_terminal_key(&t, 's'); assert(ui.sort_column[UI_TABLE_NETWORKS] == column + 1 && ui.cache_generation == generation + 1);
+	live_terminal_key(&t, 'S'); assert(ui.sort_column[UI_TABLE_NETWORKS] == column);
+	live_terminal_key(&t, 'r'); assert(ui.sort_reverse[UI_TABLE_NETWORKS] == 1);
+	live_terminal_key(&t, 'r'); assert(ui.sort_reverse[UI_TABLE_NETWORKS] == 0);
+	ui.asn_detail_visible = 1; generation = ui.cache_generation;
+	live_terminal_key(&t, 's'); assert(ui.sort_column[UI_TABLE_NETWORKS] == column && ui.cache_generation == generation);
+	ui.asn_detail_visible = 0;
 	ui.page = UI_PAGE_PROTOCOL; ui.ntp_view = 0;
 	for (int i = 1; i <= 4; i++) { live_terminal_key(&t, 'v'); assert(ui.ntp_view == i % 4); }
 	ui.page = UI_PAGE_POPULATION; ui.population_bucket_view = ui.population_poll_view = ui.population_model_view = 0;

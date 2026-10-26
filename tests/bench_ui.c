@@ -49,7 +49,8 @@ bench_asn_compare(const void *a, const void *b)
 void
 __wrap_qsort(void *rows, size_t count, size_t size, int (*compare)(const void *, const void *))
 {
-	if (size == sizeof(struct live_asn) && count == BENCH_ASNS) {
+	/* Networks are ordered through their sort keys (ui_context.c). */
+	if (size == sizeof(struct ui_sort_entry) && count == BENCH_ASNS) {
 		asn_sorts++; asn_comparator = compare;
 		__real_qsort(rows, count, size, bench_asn_compare);
 	} else __real_qsort(rows, count, size, compare);
@@ -245,7 +246,8 @@ select_view(const struct bench_view *view)
 	ui_context.page = view->page;
 	ui_context.country_view = ui_context.rates_view = ui_context.asn_view = ui_context.ntp_view = 0;
 	ui_context.population_bucket_view = ui_context.population_poll_view = ui_context.population_model_view = 0;
-	ui_context.sort_mode = ASN_SORT_SOURCES;
+	ui_context.sort_column[UI_TABLE_NETWORKS] = 4; /* Addresses */
+	ui_context.sort_reverse[UI_TABLE_NETWORKS] = 0;
 	if (view->page == UI_PAGE_COUNTRY) ui_context.country_view = view->view == 2 ? 1 : view->view == 3 ? 2 : 0;
 	else if (view->page == UI_PAGE_HEALTH) ui_context.rates_view = view->view == 2;
 	else if (view->page == UI_PAGE_NETWORKS && view->view <= 2) ui_context.asn_view = view->view;
@@ -266,8 +268,9 @@ select_view(const struct bench_view *view)
 	ui_context.traffic_detail_offset = ui_context.source_detail_offset = ui_context.asn_row_offset = ui_context.asn_detail_scroll = 0;
 	ui_context.ntp_row_offset = ui_context.ntp_col_offset = ui_context.health_row_offset = ui_context.population_row_offset = 0;
 	if (view->page == UI_PAGE_NETWORKS && view->view >= 4 && view->view <= 7) {
-		static const enum asn_sort_mode sorts[] = {ASN_SORT_PACKETS, ASN_SORT_SHARE, ASN_SORT_ACTIVE5, ASN_SORT_PACKET_SOURCE};
-		ui_context.sort_mode = sorts[view->view - 4];
+		/* Packets, Share, Packets 5m, Pkts/addr */
+		static const int sorts[] = {6, 12, 5, 11};
+		ui_context.sort_column[UI_TABLE_NETWORKS] = sorts[view->view - 4];
 	}
 #endif
 }
@@ -494,7 +497,7 @@ main(int argc, char **argv)
 				for (size_t j = 0; j < BENCH_ASNS; j++) {
 					size_t original = (size_t)(ui_context.sort_cache[j].asn - 64512) * 973 % BENCH_ASNS;
 					assert(memcmp(&ui_context.sort_cache[j], &asn_rows[original], sizeof(asn_rows[0])) == 0);
-					if (j != 0) assert(ui_asn_compare(ui_context.sort_mode, &ui_context.sort_cache[j - 1], &ui_context.sort_cache[j]) <= 0);
+					if (j != 0) assert(ui_context_network_order(&ui_context, &ui_context.sort_cache[j - 1], &ui_context.sort_cache[j]) <= 0);
 				}
 			}
 			if (same_cache) assert(memcmp(cache_before, ui_context.sort_cache, sizeof(cache_before)) == 0);

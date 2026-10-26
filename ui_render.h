@@ -38,7 +38,9 @@ void ui_table_row(struct ui_render_context *ctx, char *line, size_t size, const 
 int ui_columns_width(struct ui_render_context *ctx, const int widths[], int count);
 void ui_window_at(struct ui_render_context *ctx, struct live_frame *parent, struct live_frame *body, size_t *position,     const char *keys);
 void ui_window(struct ui_render_context *ctx, struct live_frame *parent, struct live_frame *body);
-void ui_validation_rows(struct ui_render_context *ctx, const char *label, const struct validation_stats *stats);
+void ui_validation_cells(struct ui_render_context *ctx, const struct validation_stats *stats, char cells[UI_VALIDATION_KEYS][128]);
+void ui_outcome_rows(struct ui_render_context *ctx, const char *label, const struct validation_stats *stats);
+void ui_validation_summary(struct ui_render_context *ctx, const char *const labels[], const struct validation_stats *const stats[], int rows);
 void ui_version_rows(struct ui_render_context *ctx, const char *label, const struct version_stats *stats, int ratio_available);
 int ui_country_rows(const struct mem_country countries[NCOUNTRY], const struct obs_country stats[NCOUNTRY],
     uint64_t total, struct row rows[NCOUNTRY]);
@@ -51,7 +53,30 @@ void ui_version_cells(struct ui_render_context *ctx, const struct version_stats 
     int sources_complete, char cells[UI_VERSION_CELLS][32]);
 typedef void ui_version_identity(struct ui_render_context *ctx, const void *data, size_t row,
     char cells[UI_VERSION_IDS][128], const struct version_stats **stats, uint64_t *total);
+/* Ranked tables (version and validation views): rows already in the
+ * table's sort order; s, S and r change it (ui_context.c). */
+#define UI_RANKED_MAX 16
+typedef void ui_ranked_row(struct ui_render_context *ctx, const void *data, size_t index, char cells[UI_RANKED_MAX][128]);
+struct ui_ranked_layout {
+	int table;
+	const char *const *headers;	/* Rank first */
+	int columns;
+	unsigned int numeric;		/* right-aligned columns */
+	int name, fallback;		/* name shrinks to fit; fallback replaces a name that does not fit, or -1 */
+	int group_first, group_last;	/* dropped together, first, or -1 */
+	const int *drop;		/* then dropped one at a time; the sorted column never */
+	int drops;
+	const char *empty, *not_shown, *omitted;
+	const void *data;
+	ui_ranked_row *row;
+};
+void ui_ranked_table(struct ui_render_context *ctx, const struct ui_ranked_layout *layout, size_t count, size_t *offset);
+void ui_sort_header(struct ui_render_context *ctx, int table, int column, const char *name, char *out, size_t size);
+void ui_sort_mark(struct ui_render_context *ctx, int table, const char *const headers[], const int widths[], int columns, unsigned int numeric);
+void ui_sort_status(struct ui_render_context *ctx, int table, const char *const headers[]);
+
 struct ui_version_layout {
+	int table;
 	const char *const *headers;	/* identity headers, rank first */
 	int ids;			/* identity columns, at most UI_VERSION_IDS */
 	unsigned int numeric_ids;	/* right-aligned identity columns */
@@ -64,6 +89,19 @@ struct ui_version_layout {
 	ui_version_identity *identity;
 };
 void ui_version_table(struct ui_render_context *ctx, const struct ui_version_layout *layout, size_t count, size_t *offset);
+typedef void ui_validation_identity(struct ui_render_context *ctx, const void *data, size_t row,
+    char cells[UI_VERSION_IDS][128], const struct validation_stats **stats);
+struct ui_validation_layout {
+	int table;
+	const char *const *headers;	/* identity headers, rank first */
+	int ids;
+	unsigned int numeric_ids;
+	int name, fallback, optional;
+	const char *empty, *not_shown;
+	const void *data;
+	ui_validation_identity *identity;
+};
+void ui_validation_table(struct ui_render_context *ctx, const struct ui_validation_layout *layout, size_t count, size_t *offset);
 void ui_table(struct ui_render_context *ctx, const char *const headers[], char cells[][8][64], int rows, int columns, unsigned int numeric);
 
 void traffic_country_cells(struct ui_render_context *ctx, const struct row *row, uint64_t total, int sources_complete, char cells[5][128]);
@@ -71,7 +109,7 @@ void traffic_source_cells(struct ui_render_context *ctx, const struct live_sourc
 void render_country_page(struct ui_render_context *ctx, const struct row *rows, int nrows, uint64_t total,
     const uint64_t diagnostics[10]);
 void render_sources_page(struct ui_render_context *ctx, const struct analysis_result *snapshot,
-    const struct live_source *sources, int nsources, uint64_t total, const uint64_t diagnostics[10]);
+    const struct live_source *const *sources, int nsources, uint64_t total, const uint64_t diagnostics[10]);
 void render_country_alternate(struct ui_render_context *ctx, const struct analysis_result *snapshot);
 void render_country_versions(struct ui_render_context *ctx, const struct row *rows, int nrows, int sources_complete);
 void render_live_rates_page(struct ui_render_context *ctx, const struct analysis_result *snapshot);

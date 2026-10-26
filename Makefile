@@ -2,7 +2,7 @@ PROG=		ntpgeo
 # make install matches ntpgeo.rc and the man page's GETTING STARTED.
 BINDIR?=	/usr/local/sbin
 MANDIR?=	/usr/local/man/man
-SRCS=		ntpgeo.c capture_io.c shutdown_report.c ui_output.c diagnostics.c db_writer.c db_sql_context.c db_writer_sql.c history_query.c snapshot_store.c analysis_service.c analysis_worker.c ui_page_dispatch.c ui_page_country.c ui_page_sources.c ui_page_networks.c ui_page_protocol.c ui_page_health.c ui_page_population.c ui_context.c ui_frame.c ui_help.c ui_render.c
+SRCS=		ntpgeo.c capture_io.c shutdown_report.c ui_output.c diagnostics.c db_writer.c db_sql_context.c db_writer_sql.c history_query.c snapshot_store.c analysis_service.c analysis_worker.c ui_page_dispatch.c ui_page_country.c ui_page_sources.c ui_page_networks.c ui_page_protocol.c ui_page_health.c ui_page_population.c ui_context.c ui_sort.c ui_frame.c ui_help.c ui_render.c
 
 CFLAGS+=	-Wall -Wextra -O2
 CFLAGS+=	-Wshadow -Wconversion -Wpointer-arith -Wstrict-prototypes
@@ -20,10 +20,10 @@ LDADD+=		-L/usr/local/lib -lpcap -lmaxminddb -lsqlite3 -lcurl -lz -pthread
 
 MAN=		ntpgeo.1
 
-APPLICATION_HEADERS= capture_schedule.h capture_io.h db_writer.h db_value_types.h db_sql_context.h db_writer_sql.h history_query.h observability_stats.h polling_stats.h association_model.h historical_stats.h source_store.h source_persist.h source_capacity.h analysis_types.h analysis_snapshot.h snapshot_store.h analysis_service.h analysis_worker.h ui_view_input.h shutdown_result.h shutdown_report.h ui_output.h diagnostics.h ui_context.h ui_frame.h ui_help.h ui_format.h ui_presentation.h ui_catalog.h ui_render.h ui_row.h
-APPLICATION_OBJECTS= capture_io.o shutdown_report.o ui_output.o diagnostics.o db_writer.o db_sql_context.o db_writer_sql.o history_query.o snapshot_store.o analysis_service.o analysis_worker.o ui_page_dispatch.o ui_page_country.o ui_page_sources.o ui_page_networks.o ui_page_protocol.o ui_page_health.o ui_page_population.o ui_context.o ui_frame.o ui_help.o ui_render.o
+APPLICATION_HEADERS= capture_schedule.h capture_io.h db_writer.h db_value_types.h db_sql_context.h db_writer_sql.h history_query.h observability_stats.h polling_stats.h association_model.h historical_stats.h source_store.h source_persist.h source_capacity.h analysis_types.h analysis_snapshot.h snapshot_store.h analysis_service.h analysis_worker.h ui_view_input.h shutdown_result.h shutdown_report.h ui_output.h diagnostics.h ui_context.h ui_sort.h ui_frame.h ui_help.h ui_format.h ui_presentation.h ui_catalog.h ui_render.h ui_row.h
+APPLICATION_OBJECTS= capture_io.o shutdown_report.o ui_output.o diagnostics.o db_writer.o db_sql_context.o db_writer_sql.o history_query.o snapshot_store.o analysis_service.o analysis_worker.o ui_page_dispatch.o ui_page_country.o ui_page_sources.o ui_page_networks.o ui_page_protocol.o ui_page_health.o ui_page_population.o ui_context.o ui_sort.o ui_frame.o ui_help.o ui_render.o
 APPLICATION_TESTS= tests/test_ui_io tests/test_ui_acquisition tests/test_parser tests/test_stats tests/test_polling tests/test_versions tests/test_history tests/test_source_history tests/test_source_growth tests/bench_replay tests/test_shutdown tests/test_characterization
-UI_OBJECTS= ui_page_dispatch.o ui_page_country.o ui_page_sources.o ui_page_networks.o ui_page_protocol.o ui_page_health.o ui_page_population.o ui_context.o ui_frame.o ui_help.o ui_render.o
+UI_OBJECTS= ui_page_dispatch.o ui_page_country.o ui_page_sources.o ui_page_networks.o ui_page_protocol.o ui_page_health.o ui_page_population.o ui_context.o ui_sort.o ui_frame.o ui_help.o ui_render.o
 UI_HEADERS= ui_view_input.h ui_context.h ui_frame.h ui_help.h ui_render.h ui_row.h ui_format.h ui_presentation.h ui_catalog.h analysis_snapshot.h analysis_types.h db_value_types.h observability_stats.h polling_stats.h association_model.h
 STANDALONE_HEADERS= capture_schedule.h observability_stats.h polling_stats.h association_model.h historical_stats.h source_capacity.h analysis_types.h analysis_snapshot.h snapshot_store.h analysis_service.h analysis_worker.h db_writer_sql.h ui_view_input.h shutdown_result.h shutdown_report.h history_query.h ui_format.h ui_presentation.h ui_catalog.h
 
@@ -54,7 +54,8 @@ analysis_worker.o: analysis_worker.c analysis_worker.h analysis_service.h
 analysis.o tests/test_analysis_runtime tests/test_analysis_runtime_alloc: analysis.h analysis_snapshot.h analysis_types.h snapshot_store.h source_capacity.h db_value_types.h observability_stats.h polling_stats.h
 ui_page_dispatch.o: ui_page_dispatch.c ui_view_input.h
 ui_page_country.o ui_page_sources.o ui_page_networks.o ui_page_protocol.o ui_page_health.o ui_page_population.o: ui_view_input.h ui_context.h ui_frame.h analysis_snapshot.h
-ui_context.o: ui_context.h
+ui_context.o: ui_context.h ui_sort.h
+ui_sort.o: ui_sort.h analysis_types.h
 ui_frame.o: ui_frame.h
 ui_help.o: ui_help.h ui_frame.h
 
@@ -84,7 +85,7 @@ CLEANFILES+=	tests/test_ui_layout
 CLEANFILES+=	tests/bench_ui
 CLEANFILES+=	tests/test_snapshot_store
 CLEANFILES+=	tests/test_analysis_service
-CLEANFILES+=	tests/test_ui_pages
+CLEANFILES+=	tests/test_ui_pages tests/test_ui_sort
 CLEANFILES+=	tests/test_characterization
 CLEANFILES+=	tests/test_db_writer_sql
 CLEANFILES+=	tests/test_analysis_runtime tests/test_analysis_runtime_alloc
@@ -466,6 +467,8 @@ tests/test_ui_layout tests/test_health_layout tests/bench_ui tests/test_ui_pages
 
 tests/test_ui_pages: tests/test_ui_pages.c
 	${CC} ${CFLAGS} ${CPPFLAGS} -o ${.TARGET} tests/test_ui_pages.c ${UI_OBJECTS}
+tests/test_ui_sort: tests/test_ui_sort.c ${UI_OBJECTS} ${UI_HEADERS}
+	${CC} ${CFLAGS} ${CPPFLAGS} -o ${.TARGET} tests/test_ui_sort.c ${UI_OBJECTS}
 
 tests/test_ui_io: tests/test_ui_io.c
 	${CC} ${CFLAGS} ${COORDINATOR_TEST_CFLAGS} ${CPPFLAGS} -o ${.TARGET} tests/test_ui_io.c tests/coordinator.o ${APPLICATION_OBJECTS} ${LDADD} -Wl,--wrap=write -Wl,--wrap=poll
@@ -507,7 +510,7 @@ CLEANFILES+= tests/test_ui_alloc tests/ui_byte_compare
 test: test-ui-contracts
 .PHONY: test-ui-contracts
 
-UI_PAGE_SHARED_OBJECTS= ui_render.o ui_context.o ui_frame.o ui_help.o
+UI_PAGE_SHARED_OBJECTS= ui_render.o ui_context.o ui_sort.o ui_frame.o ui_help.o
 UI_PAGE_LINK_TESTS= tests/test_ui_link_country tests/test_ui_link_networks tests/test_ui_link_sources tests/test_ui_link_protocol tests/test_ui_link_population tests/test_ui_link_health
 ${UI_PAGE_LINK_TESTS}: tests/test_ui_page_link.c ${UI_PAGE_SHARED_OBJECTS} ${UI_HEADERS}
 .for page in country networks sources protocol population health
@@ -526,6 +529,10 @@ test: test-ui-page-link
 
 test-ui-pages: tests/test_ui_pages
 	@./tests/test_ui_pages
+test-ui-sort: tests/test_ui_sort
+	@./tests/test_ui_sort
+test: test-ui-sort
+.PHONY: test-ui-sort
 
 tests/test_db_writer_context: tests/test_db_writer_context.c db_writer.o db_writer.h
 	${CC} ${CFLAGS} ${CPPFLAGS} -o ${.TARGET} tests/test_db_writer_context.c db_writer.o -pthread

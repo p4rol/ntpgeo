@@ -23,6 +23,62 @@ country_version_cells(const struct row *row, char versions[4][32])
 	for (int v = 0; v < 4; v++) ui_format_count(versions[v], sizeof(versions[v]), row->versions.packets[v + 1]);
 }
 
+/* Country columns: 1 Country, 2 CC; main 3 Packets, 4-7 NTPv1-4 packets,
+ * 8 Addresses, 9 Reqs/addr, 10 Share; versions 3-11 and validation 3-10
+ * their shared keys (ui_sort.h). */
+static void
+country_key(const struct ui_context *ui, int table, const struct row *row, size_t index, struct ui_sort_entry *e)
+{
+	int column = ui->sort_column[table];
+	memset(e, 0, sizeof(*e));
+	e->packets = row->count; e->id = index; e->index = index;
+	e->reverse = ui->sort_reverse[table];
+	if (column < 1) { e->kind = UI_SORT_RANKING; return; }
+	if (column == 1) { e->kind = UI_SORT_TEXT; e->text = ui_country_name(row->country); return; }
+	if (column == 2) { e->kind = UI_SORT_TEXT; e->text = row->country; return; }
+	if (table == UI_TABLE_COUNTRY_VERSIONS) { ui_sort_version_key(e, &row->versions, row->count, column - 3); return; }
+	if (table == UI_TABLE_COUNTRY_VALIDATION) { ui_sort_validation_key(e, &row->validation, column - 3); return; }
+	e->kind = UI_SORT_COUNT;
+	if (column >= 4 && column <= 7) e->count = row->versions.packets[column - 3];
+	else if (column == 8) e->count = row->sources;
+	else if (column == 9) ui_sort_ratio(e, row->requests_mode3, row->sources);
+	else e->count = row->count;
+}
+
+/* Copies rows into out in the table's sort order. */
+static void
+country_sort(struct ui_render_context *ctx, int table, const struct row *rows, int nrows, struct row *out)
+{
+	struct ui_sort_entry entries[NCOUNTRY];
+	if (nrows > NCOUNTRY) nrows = NCOUNTRY;
+	for (int i = 0; i < nrows; i++) country_key(ctx->ui, table, &rows[i], (size_t)i, &entries[i]);
+	ui_sort_entries(entries, (size_t)nrows);
+	for (int i = 0; i < nrows; i++) out[i] = rows[entries[i].index];
+}
+
+/* Every country with packets or validation outcomes, from the snapshot:
+ * the validation table also lists countries that sent only bad packets. */
+static int
+country_validation_rows(struct ui_render_context *ctx, const struct analysis_result *snapshot, struct row rows[NCOUNTRY])
+{
+	struct row all[NCOUNTRY];
+	int count = 0;
+	for (int i = 0; i < NCOUNTRY; i++) {
+		const struct obs_country *country = &snapshot->country_stats[i];
+		if (snapshot->countries[i].total == 0 && validation_total(ctx, &country->validation) == 0) continue;
+		memset(&all[count], 0, sizeof(all[count]));
+		strlcpy(all[count].country, snapshot->countries[i].code, CODELEN);
+		all[count].count = snapshot->countries[i].total;
+		all[count].sources = country->sources;
+		all[count].requests_mode3 = country->requests_mode3;
+		all[count].versions = country->versions;
+		all[count].validation = country->validation;
+		all[count].pct = snapshot->requests ? 100.0 * (double)all[count].count / (double)snapshot->requests : 0.0;
+		count++;
+	}
+	return ui_context_filter_rows(ctx->ui, all, count, rows);
+}
+
 /* The search status line shared by the ranking and the version table. */
 static void
 country_search_status(struct ui_render_context *ctx, int nrows)
@@ -48,7 +104,7 @@ country_detail(struct ui_render_context *ctx, const struct row *rows, int nrows,
 	const struct row *country = &rows[ctx->ui->traffic_detail_offset];
 	ui_format_count(index, sizeof(index), ctx->ui->traffic_detail_offset + 1);
 	ui_format_count(count, sizeof(count), (uint64_t)nrows);
-	live_frame_printf(ctx, "Country %s of %s; [/] previous/next; d back to the ranking\n", index, count);
+	live_frame_printf(ctx, "Country %s of %s; [/] previous/next; d back to the table\n", index, count);
 	traffic_country_cells(ctx, country, total, sources_complete, cells);
 	ui_pair(ctx, "Country", ui_country_name(country->country), "Code", cells[0]);
 	static const char *const fields[] = {"Packets", "Addresses", "Reqs/addr", "Share"};
@@ -57,6 +113,7 @@ country_detail(struct ui_render_context *ctx, const struct row *rows, int nrows,
 	ui_pair(ctx, "Requests", number, NULL, NULL);
 	live_text(ctx, "Reqs/addr = requests / addresses; Share = part of all counted packets.");
 	ui_version_rows(ctx, "By NTP version:", &country->versions, sources_complete);
+	ui_outcome_rows(ctx, "By validation outcome (UDP 123 packets):", &country->validation);
 done:
 	ui_window_at(ctx, parent, &body, &ctx->ui->traffic_detail_scroll, "; arrows scroll");
 }
@@ -68,11 +125,33 @@ render_country_page(struct ui_render_context *ctx, const struct row *rows, int n
 	static const char *const headers[] = {"Rank", "Country", "CC", "Packets", "NTPv1", "NTPv2", "NTPv3", "NTPv4",
 	    "Addresses", "Reqs/addr", "Share"};
 	char data[32], countries[32], unknown[32], cells[5][128], rank[32], line[512], count[32], versions[4][32];
+	char marked[11][48];
+	const char *header_values[11];
+	struct row sorted[NCOUNTRY];
 	int width = ctx->view->environment.width > 0 ? ctx->view->environment.width : 80;
 	int height = ctx->view->environment.height > 0 ? ctx->view->environment.height : 24;
 	int cw[] = {4, 7, 2, 7, 5, 5, 5, 5, 9, 9, 5}, omitted = 0, shown, rows_left;
 	int sources_complete = source_tracking_complete(diagnostics[4], diagnostics[9]);
-	if (ctx->ui->traffic_detail_view != 0) { country_detail(ctx, rows, nrows, total, sources_complete); return; }
+	int sort = ctx->ui->sort_column[UI_TABLE_COUNTRY];
+	if (nrows > NCOUNTRY) nrows = NCOUNTRY;
+	if (ctx->ui->traffic_detail_view != 0) {
+		/* Detail steps through the table it was opened from, in its order. */
+		struct row listed[NCOUNTRY];
+		int table = ui_context_view_table(ctx->ui);
+		if (table < UI_TABLE_COUNTRY || table > UI_TABLE_COUNTRY_VALIDATION) table = UI_TABLE_COUNTRY;
+		if (table == UI_TABLE_COUNTRY_VALIDATION && ctx->view->analysis != NULL)
+			nrows = country_validation_rows(ctx, ctx->view->analysis, listed), rows = listed;
+		country_sort(ctx, table, rows, nrows, sorted);
+		country_detail(ctx, sorted, nrows, total, sources_complete);
+		return;
+	}
+	country_sort(ctx, UI_TABLE_COUNTRY, rows, nrows, sorted);
+	rows = sorted;
+	for (int c = 0; c < 11; c++) {
+		ui_sort_header(ctx, UI_TABLE_COUNTRY, c, headers[c], marked[c], sizeof(marked[c]));
+		header_values[c] = marked[c];
+		if ((int)strlen(marked[c]) > cw[c]) cw[c] = (int)strlen(marked[c]);
+	}
 	ctx->ui->traffic_row_count = (size_t)nrows;
 	if (nrows != 0) ctx->ui->traffic_row_offset %= (size_t)nrows;
 	else ctx->ui->traffic_row_offset = 0;
@@ -84,6 +163,7 @@ render_country_page(struct ui_render_context *ctx, const struct row *rows, int n
 	ui_pair(ctx, "Packets", data, "Countries", countries);
 	ui_pair(ctx, "Unknown country", unknown, NULL, NULL);
 	live_text(ctx, "Share = part of all counted packets; Reqs/addr = requests per address.");
+	ui_sort_status(ctx, UI_TABLE_COUNTRY, headers);
 	if (!sources_complete) live_text(ctx, "N/A: address tracking incomplete; Reqs/addr unavailable; packet totals are complete.");
 	for (int i = 0; i < nrows; i++) {
 		traffic_country_cells(ctx, &rows[i], total, sources_complete, cells);
@@ -97,6 +177,7 @@ render_country_page(struct ui_render_context *ctx, const struct row *rows, int n
 	/* Narrow terminals drop the least important columns first. */
 	static const int drop[] = {9, 8, 2, 4, 5, 6, 7};
 	for (size_t i = 0; i < sizeof(drop) / sizeof(drop[0]) && ui_columns_width(ctx, cw, 11) > width; i++) {
+		if (drop[i] == sort) continue;
 		cw[drop[i]] = 0; omitted = 1;
 	}
 	if (ui_columns_width(ctx, cw, 11) > width) {
@@ -110,7 +191,8 @@ render_country_page(struct ui_render_context *ctx, const struct row *rows, int n
 	if (shown > rows_left) shown = rows_left;
 	ctx->frame->focus_row = (size_t)ui_rows(ctx, ctx->frame) + 1;
 	ctx->frame->focus_row_set = ctx->ui->traffic_row_count != 0;
-	ui_table_row(ctx, line, sizeof(line), headers, cw, 11, 2040);
+	ui_sort_mark(ctx, UI_TABLE_COUNTRY, header_values, cw, 11, 2040);
+	ui_table_row(ctx, line, sizeof(line), header_values, cw, 11, 2040);
 	live_text(ctx, line);
 	if (nrows == 0) live_text(ctx, "No accounted country rows.");
 	for (int i = 0; i < shown; i++) {
@@ -147,66 +229,71 @@ void
 render_country_versions(struct ui_render_context *ctx, const struct row *rows, int nrows, int sources_complete)
 {
 	static const char *const headers[] = {"Rank", "Country", "CC"};
-	const struct ui_version_layout layout = {.headers = headers, .ids = 3, .numeric_ids = 0,
+	static const char *const all_headers[] = {"Rank", "Country", "CC", "NTPv1", "NTPv2", "NTPv3", "NTPv4", "Old ver%",
+	    "v1 Pkts/addr", "v2 Pkts/addr", "v3 Pkts/addr", "v4 Pkts/addr"};
+	struct row sorted[NCOUNTRY];
+	if (nrows > NCOUNTRY) nrows = NCOUNTRY;
+	country_sort(ctx, UI_TABLE_COUNTRY_VERSIONS, rows, nrows, sorted);
+	const struct ui_version_layout layout = {.table = UI_TABLE_COUNTRY_VERSIONS, .headers = headers, .ids = 3, .numeric_ids = 0,
 	    .name = 1, .fallback = 2, .optional = 2, .sources_complete = sources_complete,
-	    .empty = "No accounted country rows.", .not_shown = "Countries not shown",
-	    .data = rows, .identity = country_version_identity};
+	    .empty = ui_context_search(ctx->ui, UI_PAGE_COUNTRY) != NULL ? "No countries match the search." : "No accounted country rows.",
+	    .not_shown = "Countries not shown", .data = sorted, .identity = country_version_identity};
 	ctx->ui->traffic_row_count = (size_t)nrows;
 	live_page_begin(ctx, "Country NTP versions");
 	country_search_status(ctx, nrows);
 	live_text(ctx, "Addresses seen using each NTP version; one address can use several.");
 	live_text(ctx, "Old ver% = share of a country's packets sent as NTPv1 to NTPv3.");
+	ui_sort_status(ctx, UI_TABLE_COUNTRY_VERSIONS, all_headers);
 	if (!sources_complete) live_text(ctx, "N/A: address tracking incomplete; address counts are a retained subset.");
 	ui_version_table(ctx, &layout, (size_t)nrows, &ctx->ui->traffic_row_offset);
 }
 
-static int
-cmp_row_desc(const void *a, const void *b)
+static void
+country_validation_identity(struct ui_render_context *ctx, const void *data, size_t index,
+    char cells[UI_VERSION_IDS][128], const struct validation_stats **stats)
 {
-	return ui_row_compare_desc(a, b);
+	(void)ctx;
+	const struct row *row = (const struct row *)data + index;
+	ui_format_count(cells[0], 128, (uint64_t)index + 1);
+	ui_format_sanitize(cells[2], 128, row->country);
+	strlcpy(cells[1], ui_country_name(cells[2]), 128);
+	*stats = &row->validation;
 }
 
+/* One row per country: its UDP 123 packets by validation outcome. */
 void
 render_country_alternate(struct ui_render_context *ctx, const struct analysis_result *snapshot)
 {
-	(void)ctx;
-	struct live_frame *parent = ctx->frame, body = {0};
+	static const char *const headers[] = {"Rank", "Country", "CC"};
+	static const char *const all_headers[] = {"Rank", "Country", "CC", "UDP 123", "Data", "Control", "Private",
+	    "Invalid", "Truncated", "Invalid%", "Valid%"};
+	struct row rows[NCOUNTRY], sorted[NCOUNTRY];
+	char line[256], total_text[32], invalid_text[32], percent[32], truncated_text[32], unattributed[32];
 	live_page_begin(ctx, "Country validation outcomes");
-	if (snapshot == NULL) { live_text(ctx, "N/A: waiting for immutable snapshot; v=next"); return; }
-	ctx->frame = &body;
-	if (!analysis_sources_complete(snapshot))
-		live_text(ctx, "N/A: address tracking incomplete; address columns describe the addresses kept.");
-	struct row groups[NCOUNTRY];
-	int count = 0;
-	for (int i = 0; i < NCOUNTRY; i++) {
-		const struct obs_country *country = &snapshot->country_stats[i];
-		if (validation_total(ctx, &country->validation) == 0) continue;
-		strlcpy(groups[count].country, snapshot->countries[i].code, CODELEN);
-		groups[count].count = snapshot->countries[i].total;
-		groups[count++].sources = (uint64_t)i; /* snapshot slot, not source count */
-	}
-	qsort(groups, (size_t)count, sizeof(groups[0]), cmp_row_desc);
-	if (ui_context_search(ctx->ui, UI_PAGE_COUNTRY) != NULL) {
-		struct row matching[NCOUNTRY];
-		count = ui_context_filter_rows(ctx->ui, groups, count, matching);
-		memcpy(groups, matching, (size_t)count * sizeof(groups[0]));
-	}
-	/* The search line stays above the scrolled body. */
-	ctx->frame = parent;
+	if (snapshot == NULL) { live_text(ctx, "N/A: waiting for the first analysis."); return; }
+	int count = country_validation_rows(ctx, snapshot, rows);
+	country_sort(ctx, UI_TABLE_COUNTRY_VALIDATION, rows, count, sorted);
+	ctx->ui->traffic_row_count = (size_t)count;
 	country_search_status(ctx, count);
-	ctx->frame = &body;
-	if (count == 0) live_text(ctx, ui_context_search(ctx->ui, UI_PAGE_COUNTRY) != NULL ?
-	    "No countries match the search." : "No attributed country rows.");
-	live_text(ctx, "Invalid% = invalid / recognized UDP123; unsafe pre-IP rejects excluded");
-	ui_validation_rows(ctx, "UNATTR", &snapshot->phase4.unattributable[ATTR_COUNTRY]);
-	int shown = 0;
-	for (; shown < count; shown++) {
-		const struct obs_country *country = &snapshot->country_stats[groups[shown].sources];
-		char label[128];
-		snprintf(label, sizeof(label), "%s [%s]", ui_country_name(groups[shown].country), groups[shown].country);
-		ui_validation_rows(ctx, label, &country->validation);
-	}
-	ui_window(ctx, parent, &body);
+	/* Totals cover every country, attributed or not, whatever the search. */
+	const struct validation_stats *all = &snapshot->phase4.attributed[ATTR_COUNTRY], *none = &snapshot->phase4.unattributable[ATTR_COUNTRY];
+	uint64_t total = validation_total(ctx, all) + validation_total(ctx, none);
+	uint64_t invalid = all->outcomes[3] + none->outcomes[3], truncated = all->outcomes[4] + none->outcomes[4];
+	ui_format_count(total_text, sizeof(total_text), total);
+	ui_format_count(invalid_text, sizeof(invalid_text), invalid);
+	ui_format_count(truncated_text, sizeof(truncated_text), truncated);
+	ui_format_percent(percent, sizeof(percent), total ? 100.0 * (double)invalid / (double)total : 0.0, total != 0);
+	snprintf(line, sizeof(line), "UDP 123 packets %s | Invalid %s (%s) | Truncated %s", total_text, invalid_text, percent, truncated_text);
+	live_text(ctx, line);
+	ui_format_count(unattributed, sizeof(unattributed), validation_total(ctx, none));
+	snprintf(line, sizeof(line), "Not attributed to a country: %s packets", unattributed);
+	live_text(ctx, line);
+	ui_sort_status(ctx, UI_TABLE_COUNTRY_VALIDATION, all_headers);
+	const struct ui_validation_layout layout = {.table = UI_TABLE_COUNTRY_VALIDATION, .headers = headers, .ids = 3,
+	    .numeric_ids = 0, .name = 1, .fallback = 2, .optional = 2,
+	    .empty = ui_context_search(ctx->ui, UI_PAGE_COUNTRY) != NULL ? "No countries match the search." : "No UDP 123 packets yet.",
+	    .not_shown = "Countries not shown", .data = sorted, .identity = country_validation_identity};
+	ui_validation_table(ctx, &layout, (size_t)count, &ctx->ui->traffic_row_offset);
 }
 
 int

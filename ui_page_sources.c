@@ -47,7 +47,7 @@ source_original(struct ui_render_context *ctx, const char *label, const char *or
 }
 
 static void
-source_detail(struct ui_render_context *ctx, const struct live_source *sources, int nsources, uint64_t total, int sources_complete)
+source_detail(struct ui_render_context *ctx, const struct live_source *const *sources, int nsources, uint64_t total, int sources_complete)
 {
 	struct live_frame *parent = ctx->frame, body = {0};
 	char cells[6][128], index[32], count[32], number[32], seen[64];
@@ -56,7 +56,7 @@ source_detail(struct ui_render_context *ctx, const struct live_source *sources, 
 	if (!sources_complete) live_text(ctx, "N/A: address tracking incomplete; address counts are a retained subset.");
 	if (nsources == 0 || sources == NULL) { live_text(ctx, "No addresses to show."); goto done; }
 	ctx->ui->source_detail_offset %= (size_t)nsources;
-	const struct live_source *source = &sources[ctx->ui->source_detail_offset];
+	const struct live_source *source = sources[ctx->ui->source_detail_offset];
 	ui_format_count(index, sizeof(index), ctx->ui->source_detail_offset + 1);
 	ui_format_count(count, sizeof(count), (uint64_t)nsources);
 	live_frame_printf(ctx, "Address %s of %s; [/] previous/next; d back to the table\n", index, count);
@@ -76,10 +76,13 @@ done:
 
 void
 render_sources_page(struct ui_render_context *ctx, const struct analysis_result *snapshot,
-    const struct live_source *sources, int nsources, uint64_t total, const uint64_t diagnostics[10])
+    const struct live_source *const *sources, int nsources, uint64_t total, const uint64_t diagnostics[10])
 {
 	static const char *const headers[] = {"Rank", "Address", "Org", "ASN", "CC", "Packets", "Share", "Requests", "Last seen"};
 	char retained[32], rows_text[32], count[32], cells[6][128], rank[32], requests[32], seen[64], line[512];
+	char marked[9][48];
+	const char *header_values[9];
+	int sort = ctx->ui->sort_column[UI_TABLE_SOURCES];
 	int width = ctx->view->environment.width > 0 ? ctx->view->environment.width : 80;
 	int height = ctx->view->environment.height > 0 ? ctx->view->environment.height : 24;
 	int sw[] = {4, 16, 8, 7, 2, 8, 6, 8, 9}, omitted = 0, shown, rows_left, space;
@@ -99,7 +102,8 @@ render_sources_page(struct ui_render_context *ctx, const struct analysis_result 
 	ui_format_count(retained, sizeof(retained), diagnostics[3]);
 	ui_format_count(rows_text, sizeof(rows_text), (uint64_t)ctx->view->traffic.nsources);
 	ui_pair(ctx, "Addresses kept", retained, "Busiest shown", rows_text);
-	live_text(ctx, "Busiest first. Share = part of all counted packets; Requests = client time requests.");
+	live_text(ctx, "Share = part of all counted packets; Requests = client time requests.");
+	ui_sort_status(ctx, UI_TABLE_SOURCES, headers);
 	if (snapshot == NULL) live_text(ctx, "Addresses N/A: waiting for the first analysis.");
 	else if ((uint64_t)ctx->view->traffic.nsources < diagnostics[3]) {
 		ui_format_count(count, sizeof(count), (uint64_t)ctx->view->traffic.nsources);
@@ -107,18 +111,24 @@ render_sources_page(struct ui_render_context *ctx, const struct analysis_result 
 	}
 	if (diagnostics[4] != 0) live_text(ctx, "Address tracking ran out of memory; page 6 (d) has the exact counts.");
 	if (!sources_complete) live_text(ctx, "N/A: address tracking incomplete; rows describe the addresses kept.");
+	for (int c = 0; c < 9; c++) {
+		ui_sort_header(ctx, UI_TABLE_SOURCES, c, headers[c], marked[c], sizeof(marked[c]));
+		header_values[c] = marked[c];
+		if ((int)strlen(marked[c]) > sw[c]) sw[c] = (int)strlen(marked[c]);
+	}
 	for (int i = 0; i < nsources; i++) {
-		traffic_source_cells(ctx, &sources[i], total, cells);
+		traffic_source_cells(ctx, sources[i], total, cells);
 		int fields[] = {1, 2, 3, 5, 6, 4};
 		for (int c = 0; c < 6; c++) if (c != 1 && (int)strlen(cells[c]) > sw[fields[c]]) sw[fields[c]] = (int)strlen(cells[c]);
-		ui_format_count(requests, sizeof(requests), sources[i].requests_mode3);
+		ui_format_count(requests, sizeof(requests), sources[i]->requests_mode3);
 		if ((int)strlen(requests) > sw[7]) sw[7] = (int)strlen(requests);
-		source_last_seen(ctx, &sources[i], seen, sizeof(seen));
+		source_last_seen(ctx, sources[i], seen, sizeof(seen));
 		if ((int)strlen(seen) > sw[8]) sw[8] = (int)strlen(seen);
 	}
 	/* Narrow terminals drop the least important columns first; Org takes the rest. */
 	static const int drop[] = {8, 7, 0, 4, 3, 6, 2};
 	for (size_t i = 0; i < sizeof(drop) / sizeof(drop[0]) && ui_columns_width(ctx, sw, 9) > width; i++) {
+		if (drop[i] == sort) continue;
 		sw[drop[i]] = 0; omitted = 1;
 	}
 	if (ui_columns_width(ctx, sw, 9) > width) sw[1] -= ui_columns_width(ctx, sw, 9) - width;
@@ -132,11 +142,12 @@ render_sources_page(struct ui_render_context *ctx, const struct analysis_result 
 	if (shown > rows_left) shown = rows_left;
 	ctx->frame->focus_row = (size_t)ui_rows(ctx, ctx->frame) + 1;
 	ctx->frame->focus_row_set = ctx->ui->source_row_count != 0;
-	ui_table_row(ctx, line, sizeof(line), headers, sw, 9, 480);
+	ui_sort_mark(ctx, UI_TABLE_SOURCES, header_values, sw, 9, 480);
+	ui_table_row(ctx, line, sizeof(line), header_values, sw, 9, 480);
 	live_text(ctx, line);
 	if (nsources == 0) live_text(ctx, snapshot == NULL ? "Addresses unavailable." : "No addresses yet.");
 	for (int i = 0; i < shown; i++) {
-		const struct live_source *source = &sources[ctx->ui->source_row_offset + (size_t)i];
+		const struct live_source *source = sources[ctx->ui->source_row_offset + (size_t)i];
 		ui_format_count(rank, sizeof(rank), (uint64_t)ctx->ui->source_row_offset + (uint64_t)i + 1);
 		traffic_source_cells(ctx, source, total, cells);
 		ui_format_count(requests, sizeof(requests), source->requests_mode3);
@@ -153,14 +164,11 @@ int
 ui_page_sources_render(struct ui_render_context *ctx)
 {
 	const struct ui_traffic_view *v = &ctx->view->traffic;
-	const struct live_source *sources = v->sources;
-	int nsources = v->nsources;
-	if (ui_context_search(ctx->ui, UI_PAGE_SOURCES) != NULL) {
-		int kept = ui_context_filter_sources(ctx->ui, v->sources, v->nsources, &sources);
-		/* Unfiltered rows under a "N of M match" status would mislead. */
-		if (kept < 0) { ctx->frame->failed = 1; return -1; }
-		nsources = kept;
-	}
+	const struct live_source *const *sources;
+	/* Filtered and sorted as pointers into the snapshot, cached per snapshot. */
+	int nsources = ui_context_order_sources(ctx->ui, ctx->view->asof_ns, v->sources, v->nsources, &sources);
+	/* Unfiltered or unsorted rows under the status lines would mislead. */
+	if (nsources < 0) { ctx->frame->failed = 1; return -1; }
 	render_sources_page(ctx, ctx->view->analysis, sources, nsources, v->total, v->diagnostics);
 	return ctx->frame->failed ? -1 : 0;
 }

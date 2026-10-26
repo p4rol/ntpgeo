@@ -389,16 +389,23 @@ main(void)
 	analysis_result_free(r);
 	struct live_asn a = {.asn=1, .sources=2, .packets=100, .active5=1};
 	struct live_asn b = {.asn=2, .sources=1, .packets=60, .active5=2};
-	ui_context.sort_mode = ASN_SORT_PACKET_SOURCE; assert(ui_asn_compare(ui_context.sort_mode, &a, &b) > 0);
-	ui_context.sort_mode = ASN_SORT_ACTIVE5; assert(ui_asn_compare(ui_context.sort_mode, &a, &b) > 0);
+	/* Pkts/addr (column 11) and Packets 5m (5) order the Networks table. */
+	ui_context.page = UI_PAGE_NETWORKS; ui_context.asn_view = 0;
+	ui_context.sort_column[UI_TABLE_NETWORKS] = 11; assert(ui_context_network_order(&ui_context, &a, &b) > 0);
+	ui_context.sort_column[UI_TABLE_NETWORKS] = 5; assert(ui_context_network_order(&ui_context, &a, &b) > 0);
+	/* Ratios compare exactly, even at the 64-bit limits. */
 	a.packets = UINT64_MAX; a.sources = UINT64_MAX;
 	b.packets = UINT64_MAX - 1; b.sources = UINT64_MAX - 2;
-	ui_context.sort_mode = ASN_SORT_PACKET_SOURCE; assert(ui_asn_compare(ui_context.sort_mode, &a, &b) > 0);
-	ui_context.page = 2; live_terminal_key(&terminal, 'r'); assert(ui_context.sort_mode == ASN_SORT_PACKET_SOURCE);
-	live_terminal_key(&terminal, 'a'); assert(ui_context.sort_mode == ASN_SORT_ACTIVE5);
-	live_terminal_key(&terminal, 'P'); assert(ui_context.sort_mode == ASN_SORT_PACKETS);
-	live_terminal_key(&terminal, 's'); assert(ui_context.sort_mode == ASN_SORT_SOURCES);
-	live_terminal_key(&terminal, 'S'); assert(ui_context.sort_mode == ASN_SORT_SHARE);
+	ui_context.sort_column[UI_TABLE_NETWORKS] = 11; assert(ui_context_network_order(&ui_context, &a, &b) > 0);
+	ui_context.sort_reverse[UI_TABLE_NETWORKS] = 1; assert(ui_context_network_order(&ui_context, &a, &b) < 0);
+	ui_context.sort_reverse[UI_TABLE_NETWORKS] = 0;
+	/* s and S visit the columns the last frame showed; show them all. */
+	ui_context.sort_shown[UI_TABLE_NETWORKS] = 0x1ffe;
+	live_terminal_key(&terminal, 's'); assert(ui_context.sort_column[UI_TABLE_NETWORKS] == 12);
+	live_terminal_key(&terminal, 's'); assert(ui_context.sort_column[UI_TABLE_NETWORKS] == 1);
+	live_terminal_key(&terminal, 'S'); assert(ui_context.sort_column[UI_TABLE_NETWORKS] == 12);
+	live_terminal_key(&terminal, 'r'); assert(ui_context.sort_reverse[UI_TABLE_NETWORKS]);
+	live_terminal_key(&terminal, 's'); assert(ui_context.sort_column[UI_TABLE_NETWORKS] == 1 && !ui_context.sort_reverse[UI_TABLE_NETWORKS]);
 	test_complete_concentration();
 	printf("ntpgeo stats integration tests passed: %u callbacks, %llu retained sources; sizeof(source)=%llu ASN=%llu ASN-ring=%llu global-rings=%llu country-stats=%llu snapshot=%llu; ASN rings allocated=%llu bytes\n",
 	    callbacks, (unsigned long long)accounting.live_source_store.count, (unsigned long long)sizeof(struct live_source),

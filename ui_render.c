@@ -133,7 +133,7 @@ live_frame_finish(struct ui_render_context *ctx, struct live_frame *frame)
 		} else if (ui_page_searchable(ctx->ui->page) && colors && frame->focus_row_set &&
 		    (size_t)rows == frame->focus_row) {
 			live_styled_row(ctx, &laid_out, row, UI_STYLE_FOCUS, colors);
-		} else if (ctx->ui->page == UI_PAGE_NETWORKS && colors && frame->sort_length != 0 &&
+		} else if (colors && frame->sort_length != 0 &&
 		    (size_t)rows == frame->sort_row && frame->sort_start <= strlen(row) &&
 		    frame->sort_length <= strlen(row) - frame->sort_start) {
 			/* Header span is UI-owned metadata, applied only after plain clipping. */
@@ -160,12 +160,12 @@ live_frame_finish(struct ui_render_context *ctx, struct live_frame *frame)
 		live_frame_append(ctx, &laid_out, "\n", 1);
 	/* Page keys; the arrows scroll every view, so they are listed once. */
 	const char *keys = ctx->ui->page == UI_PAGE_COUNTRY && ctx->ui->traffic_detail_view != 0 ? "  d Back [/] Country" :
-	    ctx->ui->page == UI_PAGE_COUNTRY ? "  v Views d Detail" :
+	    ctx->ui->page == UI_PAGE_COUNTRY ? "  s/S/r Sort v Views d Detail" :
 	    ctx->ui->page == UI_PAGE_NETWORKS && ctx->ui->asn_detail_visible ? "  d Back [/] Network n Names" :
-	    ctx->ui->page == UI_PAGE_NETWORKS && ctx->ui->asn_view != 0 ? "  v Views d Detail" :
-	    ctx->ui->page == UI_PAGE_NETWORKS ? "  s/P/S/a/r Sort v Views n Names d Detail" :
+	    ctx->ui->page == UI_PAGE_NETWORKS && ctx->ui->asn_view != 0 ? "  s/S/r Sort v Views d Detail" :
+	    ctx->ui->page == UI_PAGE_NETWORKS ? "  s/S/r Sort v Views n Names d Detail" :
 	    ctx->ui->page == UI_PAGE_SOURCES && ctx->ui->source_detail_visible ? "  d Back [/] Source" :
-	    ctx->ui->page == UI_PAGE_SOURCES ? "  d Detail" :
+	    ctx->ui->page == UI_PAGE_SOURCES ? "  s/S/r Sort d Detail" :
 	    ctx->ui->page == UI_PAGE_PROTOCOL && ctx->ui->ntp_detail_visible ? "  d Back v Views" :
 	    ctx->ui->page == UI_PAGE_PROTOCOL && ctx->ui->ntp_view != 0 ? "  v Views [/] Columns d Detail" :
 	    ctx->ui->page == UI_PAGE_PROTOCOL ? "  v Views d Detail" :
@@ -174,10 +174,11 @@ live_frame_finish(struct ui_render_context *ctx, struct live_frame *frame)
 	    ctx->ui->page == UI_PAGE_HEALTH ? "  r Rates d Technical" : "";
 	if (strlen(footer) + strlen(keys) <= (size_t)width)
 		strlcat(footer, keys, sizeof(footer));
-	if (!ctx->ui->help_visible && strlen(footer) + 15 <= (size_t)width)
-		strlcat(footer, "  Arrows Scroll", sizeof(footer));
+	/* Search before the arrows: help describes the arrows on every page. */
 	if (ui_page_searchable(ctx->ui->page) && !ctx->ui->help_visible && strlen(footer) + 10 <= (size_t)width)
 		strlcat(footer, "  / Search", sizeof(footer));
+	if (!ctx->ui->help_visible && strlen(footer) + 15 <= (size_t)width)
+		strlcat(footer, "  Arrows Scroll", sizeof(footer));
 	if (ctx->ui->help_visible && strlen(footer) + 11 <= (size_t)width)
 		strlcat(footer, "  Esc Close", sizeof(footer));
 	if (strlen(footer) + 8 <= (size_t)width)
@@ -300,31 +301,49 @@ ui_window(struct ui_render_context *ctx, struct live_frame *parent, struct live_
 	ui_window_at(ctx, parent, body, &ctx->ui->traffic_detail_offset, "; arrows scroll");
 }
 
+/* UDP 123, Data, Control, Private, Invalid, Truncated, Invalid%, Valid%. */
 void
-ui_validation_rows(struct ui_render_context *ctx, const char *label, const struct validation_stats *stats)
+ui_validation_cells(struct ui_render_context *ctx, const struct validation_stats *stats, char cells[UI_VALIDATION_KEYS][128])
 {
-	(void)ctx;
 	uint64_t total = validation_total(ctx, stats);
-	char cells[7][128], line[1024], pct[32];
-	static const char *const headers[] = {"UDP123", "Data", "Ctrl", "Priv", "Invalid", "Trunc", "Invalid%"};
-	const char *values[7];
-	int widths[7];
 	ui_format_count(cells[0], 128, total);
 	for (int i = 0; i < VALIDATION_OUTCOMES; i++) ui_format_count(cells[i + 1], 128, stats->outcomes[i]);
-	ui_format_percent(cells[6], 128, total ?
-	    100.0 * (double)stats->outcomes[3] / (double)total : 0.0, total != 0);
-	for (int i = 0; i < 7; i++) {
-		values[i] = cells[i];
-		widths[i] = (int)(strlen(headers[i]) > strlen(values[i]) ? strlen(headers[i]) : strlen(values[i]));
+	ui_format_percent(cells[6], 128, total ? 100.0 * (double)stats->outcomes[3] / (double)total : 0.0, total != 0);
+	ui_format_percent(cells[7], 128, total ? 100.0 * (double)(stats->outcomes[0] + stats->outcomes[1] +
+	    stats->outcomes[2]) / (double)total : 0.0, total != 0);
+}
+
+/* One country's or network's packets by validation outcome, for detail views. */
+void
+ui_outcome_rows(struct ui_render_context *ctx, const char *label, const struct validation_stats *stats)
+{
+	static const char *const headers[] = {"Outcome", "Packets", "Share"};
+	static const char *const names[] = {"Data", "Control", "Private", "Invalid", "Truncated", "UDP 123"};
+	char cells[6][8][64];
+	uint64_t total = validation_total(ctx, stats);
+	for (int i = 0; i < 6; i++) {
+		uint64_t value = i < VALIDATION_OUTCOMES ? stats->outcomes[i] : total;
+		strlcpy(cells[i][0], names[i], sizeof(cells[i][0]));
+		ui_format_count(cells[i][1], sizeof(cells[i][1]), value);
+		ui_format_percent(cells[i][2], sizeof(cells[i][2]), total ? 100.0 * (double)value / (double)total : 0.0, total != 0);
 	}
-	live_frame_printf(ctx, "%s\n", label);
-	if (ui_columns_width(ctx, widths, 7) <= ctx->view->environment.width) {
-		ui_table_row(ctx, line, sizeof(line), headers, widths, 7, 127); live_text(ctx, line);
-		ui_table_row(ctx, line, sizeof(line), values, widths, 7, 127); live_text(ctx, line);
-	} else {
-		for (int i = 0; i < 6; i += 2) ui_pair(ctx, headers[i], values[i], headers[i + 1], values[i + 1]);
-		strlcpy(pct, values[6], sizeof(pct)); ui_pair(ctx, "Invalid%", pct, NULL, NULL);
+	if (label != NULL) live_text(ctx, label);
+	ui_table(ctx, headers, cells, 6, 3, 6);
+}
+
+/* A few labelled validation rows in one table (Protocol detail). */
+void
+ui_validation_summary(struct ui_render_context *ctx, const char *const labels[], const struct validation_stats *const stats[], int rows)
+{
+	static const char *const headers[] = {"Packets", "UDP 123", "Data", "Control", "Private", "Invalid", "Truncated", "Invalid%"};
+	char cells[8][8][64], values[UI_VALIDATION_KEYS][128];
+	if (rows > 8) rows = 8;
+	for (int r = 0; r < rows; r++) {
+		ui_validation_cells(ctx, stats[r], values);
+		strlcpy(cells[r][0], labels[r], sizeof(cells[r][0]));
+		for (int c = 1; c < 8; c++) strlcpy(cells[r][c], values[c - 1], sizeof(cells[r][c]));
 	}
+	ui_table(ctx, headers, cells, rows, 8, 0xfe);
 }
 
 /* Per-version detail for one country or network: packets, addresses and
@@ -376,6 +395,7 @@ ui_country_rows(const struct mem_country countries[NCOUNTRY], const struct obs_c
 		rows[nrows].sources = stats[i].sources;
 		rows[nrows].requests_mode3 = stats[i].requests_mode3;
 		rows[nrows].versions = stats[i].versions;
+		rows[nrows].validation = stats[i].validation;
 		rows[nrows].pct = total != 0 ? ((double)rows[nrows].count * 100.0) / (double)total : 0.0;
 		nrows++;
 	}
@@ -406,47 +426,80 @@ ui_version_cells(struct ui_render_context *ctx, const struct version_stats *stat
 	ui_format_percent(cells[NTP_VERSION_MAX - 1], 32, total != 0 ? 100.0 * old / (double)total : 0.0, total != 0);
 }
 
+/* The sorted column's header carries * (natural order) or ^ (reversed). */
 void
-ui_version_table(struct ui_render_context *ctx, const struct ui_version_layout *layout, size_t count, size_t *offset)
+ui_sort_header(struct ui_render_context *ctx, int table, int column, const char *name, char *out, size_t size)
 {
-	static const char *const version_headers[] = {"NTPv1", "NTPv2", "NTPv3", "NTPv4", "Old ver%",
-	    "v1 Pkts/addr", "v2 Pkts/addr", "v3 Pkts/addr", "v4 Pkts/addr"};
-	enum { MAX_COLUMNS = UI_VERSION_IDS + UI_VERSION_CELLS };
-	char ids[UI_VERSION_IDS][128], cells[UI_VERSION_CELLS][32], line[1024], remaining[32];
-	const char *headers[MAX_COLUMNS], *values[MAX_COLUMNS];
-	const struct version_stats *stats;
-	uint64_t total;
-	int columns = layout->ids + UI_VERSION_CELLS, widths[MAX_COLUMNS], omitted = 0, shown, rows_left;
-	int first_version = layout->ids, old = layout->ids + NTP_VERSION_MAX - 1;
+	int sorted = table >= 0 && ctx->ui->sort_column[table] == column && column > 0;
+	snprintf(out, size, "%s%s", name, !sorted ? "" : ctx->ui->sort_reverse[table] ? "^" : "*");
+}
+
+/* After the widths are final and before the header row is written: the
+ * columns shown (which s and S visit) and the sorted header's span. */
+void
+ui_sort_mark(struct ui_render_context *ctx, int table, const char *const headers[], const int widths[], int columns, unsigned int numeric)
+{
+	int sort = ctx->ui->sort_column[table], start = 0;
+	uint32_t shown = 0;
+	for (int c = 1; c < columns && c < 32; c++) if (widths[c] != 0) shown |= 1U << c;
+	ctx->ui->sort_shown[table] = shown;
+	ctx->frame->sort_length = 0;
+	if (sort < 1 || sort >= columns || widths[sort] == 0) return;
+	for (int c = 0; c < sort; c++) if (widths[c] != 0) start += widths[c] + 1;
+	size_t length = strlen(headers[sort]);
+	if (length > (size_t)widths[sort]) length = (size_t)widths[sort];
+	if (numeric & (1U << sort)) start += widths[sort] - (int)length;
+	ctx->frame->sort_row = (size_t)ui_rows(ctx, ctx->frame);
+	ctx->frame->sort_start = (size_t)start;
+	ctx->frame->sort_length = length;
+}
+
+void
+ui_sort_status(struct ui_render_context *ctx, int table, const char *const headers[])
+{
+	char line[192], name[64];
+	int column = ctx->ui->sort_column[table];
+	if (column >= 1 && column < ui_table_columns(table)) strlcpy(name, headers[column], sizeof(name));
+	else strlcpy(name, "packets (the ranking)", sizeof(name));
+	snprintf(line, sizeof(line), "Sorted by %s%s; s next column, S previous, r reverse", name,
+	    ctx->ui->sort_reverse[table] ? ", reversed" : "");
+	live_text(ctx, line);
+}
+
+void
+ui_ranked_table(struct ui_render_context *ctx, const struct ui_ranked_layout *layout, size_t count, size_t *offset)
+{
+	char cells[UI_RANKED_MAX][128], marked[UI_RANKED_MAX][48], line[2048], remaining[32];
+	const char *headers[UI_RANKED_MAX], *values[UI_RANKED_MAX];
+	int columns = layout->columns < UI_RANKED_MAX ? layout->columns : UI_RANKED_MAX;
+	int widths[UI_RANKED_MAX], omitted = 0, shown, rows_left;
+	int sort = ctx->ui->sort_column[layout->table];
 	int width = ctx->view->environment.width > 0 ? ctx->view->environment.width : 80;
 	int height = ctx->view->environment.height > 0 ? ctx->view->environment.height : 24;
-	unsigned int numeric = layout->numeric_ids | (((1U << UI_VERSION_CELLS) - 1) << layout->ids);
 	for (int c = 0; c < columns; c++) {
-		headers[c] = c < layout->ids ? layout->headers[c] : version_headers[c - layout->ids];
+		ui_sort_header(ctx, layout->table, c, layout->headers[c], marked[c], sizeof(marked[c]));
+		headers[c] = marked[c];
 		widths[c] = (int)strlen(headers[c]);
 	}
 	for (size_t r = 0; r < count; r++) {
-		layout->identity(ctx, layout->data, r, ids, &stats, &total);
-		ui_version_cells(ctx, stats, total, layout->sources_complete, cells);
-		for (int c = 0; c < columns; c++) {
-			int length = (int)strlen(c < layout->ids ? ids[c] : cells[c - layout->ids]);
-			if (length > widths[c]) widths[c] = length;
-		}
+		layout->row(ctx, layout->data, r, cells);
+		for (int c = 0; c < columns; c++) if ((int)strlen(cells[c]) > widths[c]) widths[c] = (int)strlen(cells[c]);
 	}
 	if (widths[layout->name] > 40) widths[layout->name] = 40;
-	/* Packets per address is an extra for wide terminals: all four or none. */
-	if (ui_columns_width(ctx, widths, columns) > width)
-		for (int c = old + 1; c < columns; c++) widths[c] = 0;
-	const int drop[] = {layout->optional, old, first_version, first_version + 1};
-	for (size_t i = 0; i < sizeof(drop) / sizeof(drop[0]) && ui_columns_width(ctx, widths, columns) > width; i++) {
-		if (drop[i] < 0) continue;
-		widths[drop[i]] = 0; omitted = 1;
+	/* An all-or-nothing group goes first, unless it holds the sorted column. */
+	if (layout->group_first >= 0 && ui_columns_width(ctx, widths, columns) > width &&
+	    !(sort >= layout->group_first && sort <= layout->group_last))
+		for (int c = layout->group_first; c <= layout->group_last; c++) widths[c] = 0;
+	for (int i = 0; i < layout->drops && ui_columns_width(ctx, widths, columns) > width; i++) {
+		int c = layout->drop[i];
+		if (c < 0 || c == sort || widths[c] == 0) continue;
+		widths[c] = 0; omitted = 1;
 	}
 	if (ui_columns_width(ctx, widths, columns) > width) {
 		widths[layout->name] -= ui_columns_width(ctx, widths, columns) - width;
 		if (widths[layout->name] < 2) widths[layout->name] = 2;
 	}
-	if (omitted) live_text(ctx, "Some columns omitted for width; d shows every version.");
+	if (omitted && layout->omitted != NULL) live_text(ctx, layout->omitted);
 	if (count != 0) *offset %= count;
 	else *offset = 0;
 	rows_left = height - 2 - ui_rows(ctx, ctx->frame) - 2;
@@ -455,20 +508,89 @@ ui_version_table(struct ui_render_context *ctx, const struct ui_version_layout *
 	if (shown > rows_left) shown = rows_left;
 	ctx->frame->focus_row = (size_t)ui_rows(ctx, ctx->frame) + 1;
 	ctx->frame->focus_row_set = count != 0;
-	ui_table_row(ctx, line, sizeof(line), headers, widths, columns, numeric);
+	ui_sort_mark(ctx, layout->table, headers, widths, columns, layout->numeric);
+	ui_table_row(ctx, line, sizeof(line), headers, widths, columns, layout->numeric);
 	live_text(ctx, line);
 	if (count == 0) live_text(ctx, layout->empty);
 	for (int i = 0; i < shown; i++) {
-		layout->identity(ctx, layout->data, *offset + (size_t)i, ids, &stats, &total);
-		ui_version_cells(ctx, stats, total, layout->sources_complete, cells);
-		for (int c = 0; c < columns; c++) values[c] = c < layout->ids ? ids[c] : cells[c - layout->ids];
-		if (layout->fallback >= 0 && (int)strlen(ids[layout->name]) > widths[layout->name])
-			values[layout->name] = ids[layout->fallback];
-		ui_table_row(ctx, line, sizeof(line), values, widths, columns, numeric);
+		layout->row(ctx, layout->data, *offset + (size_t)i, cells);
+		for (int c = 0; c < columns; c++) values[c] = cells[c];
+		if (layout->fallback >= 0 && (int)strlen(cells[layout->name]) > widths[layout->name])
+			values[layout->name] = cells[layout->fallback];
+		ui_table_row(ctx, line, sizeof(line), values, widths, columns, layout->numeric);
 		live_text(ctx, line);
 	}
 	ui_format_count(remaining, sizeof(remaining), (uint64_t)count - (uint64_t)shown);
 	ui_pair(ctx, layout->not_shown, remaining, NULL, NULL);
+}
+
+static void
+version_row(struct ui_render_context *ctx, const void *data, size_t index, char cells[UI_RANKED_MAX][128])
+{
+	const struct ui_version_layout *layout = data;
+	char ids[UI_VERSION_IDS][128], versions[UI_VERSION_CELLS][32];
+	const struct version_stats *stats;
+	uint64_t total;
+	layout->identity(ctx, layout->data, index, ids, &stats, &total);
+	ui_version_cells(ctx, stats, total, layout->sources_complete, versions);
+	for (int c = 0; c < layout->ids; c++) strlcpy(cells[c], ids[c], 128);
+	for (int c = 0; c < UI_VERSION_CELLS; c++) strlcpy(cells[layout->ids + c], versions[c], 128);
+}
+
+void
+ui_version_table(struct ui_render_context *ctx, const struct ui_version_layout *layout, size_t count, size_t *offset)
+{
+	static const char *const version_headers[] = {"NTPv1", "NTPv2", "NTPv3", "NTPv4", "Old ver%",
+	    "v1 Pkts/addr", "v2 Pkts/addr", "v3 Pkts/addr", "v4 Pkts/addr"};
+	const char *headers[UI_RANKED_MAX];
+	int first = layout->ids, old = layout->ids + NTP_VERSION_MAX - 1;
+	const int drop[] = {layout->optional, old, first, first + 1};
+	for (int c = 0; c < layout->ids; c++) headers[c] = layout->headers[c];
+	for (int c = 0; c < UI_VERSION_CELLS; c++) headers[layout->ids + c] = version_headers[c];
+	/* Packets per address is an extra for wide terminals: all four or none. */
+	const struct ui_ranked_layout ranked = {.table = layout->table, .headers = headers,
+	    .columns = layout->ids + UI_VERSION_CELLS,
+	    .numeric = layout->numeric_ids | (((1U << UI_VERSION_CELLS) - 1) << layout->ids),
+	    .name = layout->name, .fallback = layout->fallback, .group_first = old + 1,
+	    .group_last = layout->ids + UI_VERSION_CELLS - 1, .drop = drop, .drops = 4,
+	    .empty = layout->empty, .not_shown = layout->not_shown,
+	    .omitted = "Some columns omitted for width; d shows every version.",
+	    .data = layout, .row = version_row};
+	ui_ranked_table(ctx, &ranked, count, offset);
+}
+
+static void
+validation_row(struct ui_render_context *ctx, const void *data, size_t index, char cells[UI_RANKED_MAX][128])
+{
+	const struct ui_validation_layout *layout = data;
+	char ids[UI_VERSION_IDS][128], values[UI_VALIDATION_KEYS][128];
+	const struct validation_stats *stats;
+	layout->identity(ctx, layout->data, index, ids, &stats);
+	ui_validation_cells(ctx, stats, values);
+	for (int c = 0; c < layout->ids; c++) strlcpy(cells[c], ids[c], 128);
+	for (int c = 0; c < UI_VALIDATION_KEYS; c++) strlcpy(cells[layout->ids + c], values[c], 128);
+}
+
+void
+ui_validation_table(struct ui_render_context *ctx, const struct ui_validation_layout *layout, size_t count, size_t *offset)
+{
+	static const char *const validation_headers[] = {"UDP 123", "Data", "Control", "Private", "Invalid",
+	    "Truncated", "Invalid%", "Valid%"};
+	const char *headers[UI_RANKED_MAX];
+	int first = layout->ids;
+	/* Valid% first, then Private, Control, Truncated and Data; UDP 123,
+	 * Invalid and Invalid% stay. */
+	const int drop[] = {first + 7, first + 3, first + 2, first + 5, first + 1, layout->optional};
+	for (int c = 0; c < layout->ids; c++) headers[c] = layout->headers[c];
+	for (int c = 0; c < UI_VALIDATION_KEYS; c++) headers[first + c] = validation_headers[c];
+	const struct ui_ranked_layout ranked = {.table = layout->table, .headers = headers,
+	    .columns = layout->ids + UI_VALIDATION_KEYS,
+	    .numeric = layout->numeric_ids | (((1U << UI_VALIDATION_KEYS) - 1) << layout->ids),
+	    .name = layout->name, .fallback = layout->fallback, .group_first = -1, .group_last = -1,
+	    .drop = drop, .drops = 6, .empty = layout->empty, .not_shown = layout->not_shown,
+	    .omitted = "Some columns omitted for width; d shows every outcome.",
+	    .data = layout, .row = validation_row};
+	ui_ranked_table(ctx, &ranked, count, offset);
 }
 
 void

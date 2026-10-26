@@ -73,8 +73,11 @@ attempt(const struct ui_context *initial, const struct ui_view_input *view, size
 	if (failure == 0) assert(rc == 0 && !frame.failed && frame.data != NULL);
 	else assert(frame.failed && count >= failure);
 	free(frame.data);
-	/* A Sources search owns its filtered copy in the context. */
-	if (ui.source_filter != initial->source_filter) free(ui.source_filter);
+	/* Orders and sort keys the frame allocated belong to the context. */
+	if (ui.source_order != initial->source_order) free(ui.source_order);
+	if (ui.sort_entries != initial->sort_entries) free(ui.sort_entries);
+	if (ui.sort_scratch != initial->sort_scratch) free(ui.sort_scratch);
+	if (ui.sort_cache != initial->sort_cache) free(ui.sort_cache);
 	assert(outstanding == 0);
 	return count;
 }

@@ -3,10 +3,23 @@
 #include "ui_catalog.h"
 #include "ui_row.h"
 
+#include <sys/socket.h>
 #include <ctype.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+
+/* Headers per ranked table, Rank included, and each table's default sort:
+ * Packets where it is a column, the packet ranking (-1) in the version
+ * tables, Invalid in the validation tables. */
+static const int table_columns[UI_TABLES] = {11, 12, 11, 13, 13, 12, 9};
+static const int table_default[UI_TABLES] = {3, -1, 7, 6, -1, 8, 5};
+
+int
+ui_table_columns(int table)
+{
+	return table >= 0 && table < UI_TABLES ? table_columns[table] : 0;
+}
 
 void
 ui_context_init(struct ui_context *c)
@@ -14,43 +27,80 @@ ui_context_init(struct ui_context *c)
 	memset(c, 0, sizeof(*c));
 	c->page = UI_PAGE_COUNTRY;
 	c->aliases_enabled = 1;
-	c->sort_mode = ASN_SORT_SHARE;
+	for (int t = 0; t < UI_TABLES; t++) {
+		c->sort_column[t] = table_default[t];
+		/* Every column after Rank until a frame says which are shown. */
+		c->sort_shown[t] = ((1U << table_columns[t]) - 1) & ~1U;
+	}
 }
 
 int ui_context_next_page(struct ui_context *c) { return c->page = ui_page_next(c->page); }
 int ui_context_previous_page(struct ui_context *c) { return c->page = ui_page_previous(c->page); }
 
 int
-ui_asn_compare(enum asn_sort_mode mode, const struct live_asn *aa, const struct live_asn *bb)
+ui_context_view_table(const struct ui_context *c)
 {
-	uint64_t av, bv;
-	if (mode == ASN_SORT_PACKET_SOURCE) {
-		__uint128_t left = (__uint128_t)aa->packets * (bb->sources ? bb->sources : 1);
-		__uint128_t right = (__uint128_t)bb->packets * (aa->sources ? aa->sources : 1);
-		if (left != right) return left > right ? -1 : 1;
-		return aa->asn > bb->asn ? 1 : aa->asn < bb->asn ? -1 : 0;
-	}
-	if (mode == ASN_SORT_ACTIVE5) { av = aa->active5; bv = bb->active5; }
-	else if (mode == ASN_SORT_SOURCES) { av = aa->sources; bv = bb->sources; }
-	else { av = aa->packets; bv = bb->packets; }
-	if (av != bv) return av < bv ? 1 : -1;
-	if (mode == ASN_SORT_SOURCES || mode == ASN_SORT_ACTIVE5) {
-		if (aa->packets != bb->packets) return aa->packets < bb->packets ? 1 : -1;
-	}
-	return aa->asn > bb->asn ? 1 : aa->asn < bb->asn ? -1 : 0;
+	if (c->page == UI_PAGE_COUNTRY)
+		return c->country_view == 1 ? UI_TABLE_COUNTRY_VERSIONS : c->country_view == 2 ? UI_TABLE_COUNTRY_VALIDATION : UI_TABLE_COUNTRY;
+	if (c->page == UI_PAGE_NETWORKS)
+		return c->asn_view == 1 ? UI_TABLE_NETWORK_VERSIONS : c->asn_view == 2 ? UI_TABLE_NETWORK_VALIDATION : UI_TABLE_NETWORKS;
+	if (c->page == UI_PAGE_SOURCES) return UI_TABLE_SOURCES;
+	return -1;
 }
 
-static int packets(const void *a, const void *b) { return ui_asn_compare(ASN_SORT_PACKETS, a, b); }
-static int sources(const void *a, const void *b) { return ui_asn_compare(ASN_SORT_SOURCES, a, b); }
-static int active(const void *a, const void *b) { return ui_asn_compare(ASN_SORT_ACTIVE5, a, b); }
-static int ratio(const void *a, const void *b) { return ui_asn_compare(ASN_SORT_PACKET_SOURCE, a, b); }
-
-void
-ui_asn_sort(struct ui_context *c, struct live_asn *rows, size_t count)
+int
+ui_context_table(const struct ui_context *c)
 {
-	int (*compare)(const void *, const void *) = c->sort_mode == ASN_SORT_SOURCES ? sources :
-	    c->sort_mode == ASN_SORT_ACTIVE5 ? active : c->sort_mode == ASN_SORT_PACKET_SOURCE ? ratio : packets;
-	if (count > 1) qsort(rows, count, sizeof(*rows), compare);
+	if ((c->page == UI_PAGE_COUNTRY && c->traffic_detail_view) || (c->page == UI_PAGE_NETWORKS && c->asn_detail_visible) ||
+	    (c->page == UI_PAGE_SOURCES && c->source_detail_visible) || c->help_visible) return -1;
+	return ui_context_view_table(c);
+}
+
+/* Network columns: 1 ASN, 2 CC, 3 Network, then per table: main 4
+ * Addresses, 5 Packets 5m, 6 Packets, 7-10 NTPv1-4 packets, 11 Pkts/addr,
+ * 12 Share; versions 4-12 the version keys; validation 4-11 its keys. */
+static void
+network_key(const struct ui_context *c, int table, const struct live_asn *a, size_t index, struct ui_sort_entry *e)
+{
+	int column = c->sort_column[table];
+	memset(e, 0, sizeof(*e));
+	e->packets = a->packets; e->id = a->asn; e->index = index;
+	e->reverse = c->sort_reverse[table];
+	if (column < 1) { e->kind = UI_SORT_RANKING; return; }
+	if (column == 1) { ui_sort_number_bytes(e, a->asn); return; }
+	if (column == 2) { e->kind = UI_SORT_TEXT; e->text = a->multi_country ? "MIXED" : a->country[0] ? a->country : "??"; return; }
+	if (column == 3) { e->kind = UI_SORT_TEXT; e->text = ui_asn_display_name(a->asn, a->org, c->aliases_enabled); return; }
+	if (table == UI_TABLE_NETWORK_VERSIONS) { ui_sort_version_key(e, &a->versions, a->packets, column - 4); return; }
+	if (table == UI_TABLE_NETWORK_VALIDATION) { ui_sort_validation_key(e, &a->validation, column - 4); return; }
+	e->kind = UI_SORT_COUNT;
+	if (column == 4) e->count = a->sources;
+	else if (column == 5) e->count = a->active5;
+	else if (column >= 7 && column <= 10) e->count = a->versions.packets[column - 6];
+	else if (column == 11) ui_sort_ratio(e, a->packets, a->sources);
+	else e->count = a->packets;
+}
+
+int
+ui_context_network_order(const struct ui_context *c, const struct live_asn *a, const struct live_asn *b)
+{
+	struct ui_sort_entry ea, eb;
+	int table = ui_context_view_table(c);
+	if (table < UI_TABLE_NETWORKS || table > UI_TABLE_NETWORK_VALIDATION) table = UI_TABLE_NETWORKS;
+	network_key(c, table, a, 0, &ea);
+	network_key(c, table, b, 0, &eb);
+	return ui_sort_compare(&ea, &eb);
+}
+
+static int
+reserve_entries(struct ui_context *c, size_t count)
+{
+	if (count <= c->sort_entries_capacity) return 0;
+	if (count > SIZE_MAX / sizeof(*c->sort_entries)) return -1;
+	struct ui_sort_entry *entries = realloc(c->sort_entries, count * sizeof(*entries));
+	if (entries == NULL) return -1;
+	c->sort_entries = entries;
+	c->sort_entries_capacity = count;
+	return 0;
 }
 
 static int asn_match(const char *, const struct live_asn *);
@@ -80,6 +130,9 @@ ui_context_prepare_networks(struct ui_context *c, const struct analysis_result *
 		struct live_asn *rows = realloc(c->sort_cache, capacity * sizeof(*rows));
 		if (rows == NULL) { c->sort_cache_count = 0; return; }
 		c->sort_cache = rows;
+		rows = realloc(c->sort_scratch, capacity * sizeof(*rows));
+		if (rows == NULL) { c->sort_cache_count = 0; return; }
+		c->sort_scratch = rows;
 		c->sort_cache_capacity = capacity;
 	}
 	if (count != 0) memcpy(c->sort_cache, snapshot->asns, count * sizeof(*c->sort_cache));
@@ -90,7 +143,15 @@ ui_context_prepare_networks(struct ui_context *c, const struct analysis_result *
 		count = kept;
 	}
 	c->sort_cache_count = count;
-	ui_asn_sort(c, c->sort_cache, count);
+	/* Order by the shown table's sort; keys first, then one permutation. */
+	int table = ui_context_view_table(c);
+	if (table < UI_TABLE_NETWORKS || table > UI_TABLE_NETWORK_VALIDATION) table = UI_TABLE_NETWORKS;
+	if (count > 1 && reserve_entries(c, count) == 0) {
+		for (size_t i = 0; i < count; i++) network_key(c, table, &c->sort_cache[i], i, &c->sort_entries[i]);
+		ui_sort_entries(c->sort_entries, count);
+		for (size_t i = 0; i < count; i++) c->sort_scratch[i] = c->sort_cache[c->sort_entries[i].index];
+		memcpy(c->sort_cache, c->sort_scratch, count * sizeof(*c->sort_cache));
+	}
 	c->cache_generation++;
 }
 
@@ -154,26 +215,70 @@ ui_context_filter_rows(const struct ui_context *c, const struct row *rows, int c
 	return kept;
 }
 
-/* Matching sources are copied into UI-owned storage; the snapshot is never
- * modified. On allocation failure the unfiltered rows are returned (-1). */
+/* Source columns: 1 Address, 2 Org, 3 ASN, 4 CC, 5 Packets, 6 Share,
+ * 7 Requests, 8 Last seen (most recent first). */
+static void
+source_key(const struct ui_context *c, const struct live_source *s, size_t index, struct ui_sort_entry *e)
+{
+	int column = c->sort_column[UI_TABLE_SOURCES];
+	memset(e, 0, sizeof(*e));
+	e->packets = s->packets; e->id = index; e->index = index;
+	e->reverse = c->sort_reverse[UI_TABLE_SOURCES];
+	e->kind = UI_SORT_COUNT;
+	if (column == 1) {
+		e->kind = UI_SORT_BYTES;
+		e->bytes[0] = s->family == AF_INET ? 4 : 6;
+		if (s->family == AF_INET) memcpy(e->bytes + 1, &s->addr4, sizeof(s->addr4));
+		else memcpy(e->bytes + 1, &s->addr6, sizeof(s->addr6));
+	} else if (column == 2) { e->kind = UI_SORT_TEXT; e->text = s->asn_org[0] ? s->asn_org : "unknown"; }
+	else if (column == 3) ui_sort_number_bytes(e, s->asn);
+	else if (column == 4) { e->kind = UI_SORT_TEXT; e->text = s->country[0] ? s->country : "??"; }
+	else if (column == 7) e->count = s->requests_mode3;
+	else if (column == 8) e->count = s->last_seen > 0 ? (uint64_t)s->last_seen : 0;
+	else e->count = s->packets;
+}
+
+/* The snapshot is never modified: the order is a list of pointers into it,
+ * rebuilt only when the snapshot, the search or the sort changes. The
+ * snapshot arrives in packet order, so that order needs no sort. */
 int
-ui_context_filter_sources(struct ui_context *c, const struct live_source *sources, int count,
-    const struct live_source **out)
+ui_context_order_sources(struct ui_context *c, uint64_t stamp, const struct live_source *sources, int count,
+    const struct live_source *const **out)
 {
 	const char *needle = ui_context_search(c, UI_PAGE_SOURCES);
-	int kept = 0;
-	*out = sources;
-	if (needle == NULL || sources == NULL || count <= 0) return count;
-	if ((size_t)count > c->source_filter_capacity) {
-		struct live_source *rows = realloc(c->source_filter, (size_t)count * sizeof(*rows));
-		if (rows == NULL) return -1;
-		c->source_filter = rows;
-		c->source_filter_capacity = (size_t)count;
+	size_t kept = 0, n = count > 0 && sources != NULL ? (size_t)count : 0;
+	if (c->source_order_valid && c->source_order_stamp == stamp && c->source_order_base == sources &&
+	    c->source_order_input == n && c->source_order_generation == c->cache_generation) {
+		*out = c->source_order;
+		return (int)c->source_order_count;
 	}
-	for (int i = 0; i < count; i++)
-		if (source_match(needle, &sources[i])) c->source_filter[kept++] = sources[i];
-	*out = c->source_filter;
-	return kept;
+	c->source_order_valid = 0;
+	if (n > c->source_order_capacity) {
+		if (n > SIZE_MAX / sizeof(*c->source_order)) return -1;
+		const struct live_source **order = realloc(c->source_order, n * sizeof(*order));
+		if (order == NULL) return -1;
+		c->source_order = order;
+		c->source_order_capacity = n;
+	}
+	for (size_t i = 0; i < n; i++)
+		if (needle == NULL || source_match(needle, &sources[i])) c->source_order[kept++] = &sources[i];
+	int column = c->sort_column[UI_TABLE_SOURCES];
+	if (kept > 1 && ((column != 5 && column != 6) || c->sort_reverse[UI_TABLE_SOURCES])) {
+		if (reserve_entries(c, kept) == -1) return -1;
+		for (size_t i = 0; i < kept; i++) source_key(c, c->source_order[i], i, &c->sort_entries[i]);
+		ui_sort_entries(c->sort_entries, kept);
+		/* Entries hold positions in the filtered list: permute in place. */
+		const struct live_source **scratch = malloc(kept * sizeof(*scratch));
+		if (scratch == NULL) return -1;
+		for (size_t i = 0; i < kept; i++) scratch[i] = c->source_order[c->sort_entries[i].index];
+		memcpy(c->source_order, scratch, kept * sizeof(*scratch));
+		free(scratch);
+	}
+	c->source_order_count = kept;
+	c->source_order_stamp = stamp; c->source_order_base = sources; c->source_order_input = n;
+	c->source_order_generation = c->cache_generation; c->source_order_valid = 1;
+	*out = c->source_order;
+	return (int)kept;
 }
 
 /* Esc starts both a cancel and every arrow-key sequence. Remember the search
@@ -221,7 +326,6 @@ ui_context_scroll(struct ui_context *c, int direction, size_t page_rows)
 	int table = 0;
 	if (c->page == UI_PAGE_COUNTRY) {
 		if (c->traffic_detail_view) offset = &c->traffic_detail_scroll;
-		else if (c->country_view == 2) offset = &c->traffic_detail_offset;
 		else { offset = &c->traffic_row_offset; count = c->traffic_row_count; table = 1; }
 	} else if (c->page == UI_PAGE_NETWORKS) {
 		if (c->asn_detail_visible) offset = &c->asn_detail_scroll;
@@ -252,17 +356,45 @@ search_key(struct ui_context *c, unsigned char ch)
 	else if (ch == 0x15) text[0] = '\0'; /* Ctrl-U clears the line */
 	else if (ch >= 0x20 && ch <= 0x7e && length + 1 < UI_SEARCH_MAX) { text[length] = (char)ch; text[length + 1] = '\0'; }
 	else return UI_ACTION_REDRAW;
-	if (c->search_editing == UI_PAGE_NETWORKS) { c->asn_row_offset = c->asn_detail_scroll = 0; c->cache_generation++; }
+	if (c->search_editing == UI_PAGE_NETWORKS) c->asn_row_offset = c->asn_detail_scroll = 0;
 	else if (c->search_editing == UI_PAGE_SOURCES) c->source_row_offset = c->source_detail_offset = c->source_detail_scroll = 0;
 	else c->traffic_row_offset = c->traffic_detail_offset = c->traffic_detail_scroll = 0;
+	c->cache_generation++;
 	return UI_ACTION_REDRAW | UI_ACTION_INVALIDATE;
 }
 void
 ui_context_destroy(struct ui_context *c)
 {
 	free(c->sort_cache);
-	free(c->source_filter);
+	free(c->sort_scratch);
+	free(c->sort_entries);
+	free(c->source_order);
 	ui_context_init(c);
+}
+
+/* s and S move the sort one shown column right or left, wrapping; a
+ * version table also stops at its packet ranking (-1). r reverses the
+ * current column; a new column starts in its natural direction. */
+static int
+sort_key(struct ui_context *c, int table, unsigned char key)
+{
+	int positions[33], count = 0, current = 0;
+	if (key == 'r') c->sort_reverse[table] = !c->sort_reverse[table];
+	else {
+		if (table == UI_TABLE_COUNTRY_VERSIONS || table == UI_TABLE_NETWORK_VERSIONS) positions[count++] = -1;
+		for (int column = 1; column < table_columns[table]; column++)
+			if (c->sort_shown[table] & (1U << column)) positions[count++] = column;
+		if (count == 0) return 0;
+		for (int i = 0; i < count; i++) if (positions[i] == c->sort_column[table]) current = i;
+		current = key == 's' ? (current + 1) % count : (current + count - 1) % count;
+		c->sort_column[table] = positions[current];
+		c->sort_reverse[table] = 0;
+	}
+	if (c->page == UI_PAGE_COUNTRY) c->traffic_row_offset = 0;
+	else if (c->page == UI_PAGE_NETWORKS) c->asn_row_offset = c->asn_detail_scroll = 0;
+	else c->source_row_offset = 0;
+	c->cache_generation++;
+	return UI_ACTION_REDRAW | UI_ACTION_INVALIDATE;
 }
 
 int
@@ -317,11 +449,14 @@ ui_context_key(struct ui_context *cxt, unsigned char c)
 			cxt->traffic_detail_offset = 0;
 			cxt->traffic_detail_scroll = 0;
 			cxt->country_view = (cxt->country_view + 1) % 3;
+			cxt->traffic_row_offset = 0;
 		}
 		else if (cxt->page == UI_PAGE_NETWORKS) {
 			cxt->asn_view = (cxt->asn_view + 1) % 3;
 			cxt->asn_detail_visible = 0;
 			cxt->asn_row_offset = cxt->asn_detail_scroll = 0;
+			cxt->cache_generation++; /* each table keeps its own order */
+			result |= UI_ACTION_INVALIDATE;
 		}
 		else {
 			cxt->ntp_view = (cxt->ntp_view + 1) % 4;
@@ -330,23 +465,24 @@ ui_context_key(struct ui_context *cxt, unsigned char c)
 		}
 		result |= UI_ACTION_REDRAW;
 	}
+	else if ((c == 's' || c == 'S' || c == 'r') && ui_context_table(cxt) >= 0)
+		result |= sort_key(cxt, ui_context_table(cxt), c);
 	else if (cxt->page == UI_PAGE_COUNTRY && c == 'd') {
+		/* Detail follows the order of the table it opens from, and d returns to it. */
 		cxt->traffic_detail_view = !cxt->traffic_detail_view;
-		cxt->country_view = 0;
 		/* Detail opens on the focused (top) row of the table. */
 		cxt->traffic_detail_offset = cxt->traffic_row_offset;
 		cxt->traffic_detail_scroll = 0;
 		result |= UI_ACTION_REDRAW;
 	}
 	else if (cxt->page == UI_PAGE_COUNTRY && (c == '[' || c == ']') &&
-	    cxt->traffic_detail_view == 0 && cxt->country_view == 1) {
-		/* The version table scrolls with the ranking, one row at a time. */
+	    cxt->traffic_detail_view == 0 && cxt->country_view != 0) {
+		/* The version and validation tables move one row at a time. */
 		if (c == ']' && cxt->traffic_row_offset + 1 < cxt->traffic_row_count) cxt->traffic_row_offset++;
 		else if (c == '[' && cxt->traffic_row_offset != 0) cxt->traffic_row_offset--;
 		result |= UI_ACTION_REDRAW;
 	}
-	else if (cxt->page == UI_PAGE_COUNTRY && (c == '[' || c == ']') &&
-	    (cxt->traffic_detail_view != 0 || cxt->country_view != 0)) {
+	else if (cxt->page == UI_PAGE_COUNTRY && (c == '[' || c == ']') && cxt->traffic_detail_view != 0) {
 		if (c == ']' && cxt->traffic_detail_offset < SIZE_MAX) cxt->traffic_detail_offset++;
 		else if (c == '[' && cxt->traffic_detail_offset != 0) cxt->traffic_detail_offset--;
 		cxt->traffic_detail_scroll = 0;
@@ -461,16 +597,6 @@ ui_context_key(struct ui_context *cxt, unsigned char c)
 	else if (cxt->page == UI_PAGE_POPULATION && (c == '[' || c == ']')) {
 		if (c == ']' && cxt->population_row_offset < SIZE_MAX) cxt->population_row_offset++;
 		else if (c == '[' && cxt->population_row_offset != 0) cxt->population_row_offset--;
-		result |= UI_ACTION_REDRAW;
-	}
-	else if (cxt->page == UI_PAGE_NETWORKS && (c == 's' || c == 'P' || c == 'S' || c == 'a' || c == 'r')) {
-		cxt->sort_mode = c == 's' ? ASN_SORT_SOURCES :
-		    c == 'P' ? ASN_SORT_PACKETS : c == 'S' ? ASN_SORT_SHARE :
-		    c == 'a' ? ASN_SORT_ACTIVE5 : ASN_SORT_PACKET_SOURCE;
-		cxt->sort_cache_count = 0;
-		cxt->cache_generation++;
-		result |= UI_ACTION_INVALIDATE;
-		cxt->asn_row_offset = cxt->asn_detail_scroll = 0;
 		result |= UI_ACTION_REDRAW;
 	}
 	return result;

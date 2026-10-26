@@ -182,7 +182,7 @@ check_layout(struct analysis_result *r)
 			else if (page == 2) { ui_context.asn_view = view; test_application_networks(&test_render, r); }
 			else { ui_context.ntp_view = view; render_live_ntp_page(&test_render, &r->phase4, r->asof_ns, r->start_ns, analysis_sources_complete(r)); }
 			test_render.frame = NULL; live_frame_finish(&test_render, &frame); assert(!frame.failed);
-			if (page <= 2 && view == 2) assert(strstr(frame.data, "Invalid%") != NULL && strstr(frame.data, "UNATTR") != NULL);
+			if (page <= 2 && view == 2) assert(strstr(frame.data, "Invalid%") != NULL && strstr(frame.data, "Not attributed to a") != NULL);
 			if (page == 3 && view >= 2) assert(strstr(frame.data, "s16") != NULL);
 			if (page == 3 && view == 0) assert(strstr(frame.data, "Version") != NULL && strstr(frame.data, "Pkts/addr") != NULL);
 			int lines = 0;
@@ -198,9 +198,14 @@ check_layout(struct analysis_result *r)
 		for (int i = 0; i < (page == 3 ? 4 : 3); i++) live_terminal_key(&terminal, 'v');
 		assert(ui_context.country_view == 0 && ui_context.asn_view == 0 && ui_context.ntp_view == 0);
 	}
-	ui_context.page = 2; live_terminal_key(&terminal, 'a'); assert(ui_context.sort_mode == ASN_SORT_ACTIVE5);
-	live_terminal_key(&terminal, 'r'); assert(ui_context.sort_mode == ASN_SORT_PACKET_SOURCE);
-	live_terminal_key(&terminal, 'P'); assert(ui_context.sort_mode == ASN_SORT_PACKETS);
+	/* Each Networks table keeps its own sort. */
+	ui_context.page = 2; ui_context.asn_view = 1;
+	int main_column = ui_context.sort_column[UI_TABLE_NETWORKS];
+	ui_context.sort_column[UI_TABLE_NETWORK_VERSIONS] = -1; ui_context.sort_shown[UI_TABLE_NETWORK_VERSIONS] = 0x1ffe;
+	live_terminal_key(&terminal, 's'); assert(ui_context.sort_column[UI_TABLE_NETWORK_VERSIONS] == 1);
+	assert(ui_context.sort_column[UI_TABLE_NETWORKS] == main_column);
+	live_terminal_key(&terminal, 'S'); assert(ui_context.sort_column[UI_TABLE_NETWORK_VERSIONS] == -1);
+	ui_context.asn_view = 0;
 	/* Validation-only aggregates have no data-source or traffic denominator. */
 	struct live_asn invalid_only = {0};
 	struct analysis_result empty = {0};

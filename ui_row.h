@@ -12,6 +12,7 @@ struct row {
 	uint64_t sources, requests_mode3;
 	struct version_stats versions;	/* data packets and addresses by NTP version */
 	double pct;
+	struct validation_stats validation;	/* UDP 123 packets by validation outcome */
 };
 
 /* Larger counts first, then country code: the order of every country table. */
