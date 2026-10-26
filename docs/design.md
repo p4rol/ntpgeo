@@ -875,3 +875,48 @@ storage became 4.2 GB (`source_history` 3.4 GB, its index 0.9 GB): 98 bytes per
 row instead of 526, about 0.37 GB per captured hour instead of 1.97 GB.
 Afterwards `VACUUM INTO` a file on another file system took 391 s and wrote a
 4.06 GB database (from 23.97 GB) with identical `stats 24h` output.
+
+## Run tables, schema 4 (3.9.0)
+
+This supersedes the run-key description in the schema-3 section above
+(`capture_run`) and the session-keyed per-run tables of Phase 6.
+
+- `capture_session(run INTEGER PRIMARY KEY, session_id UNIQUE, ...)` is the
+  only run table. Upgraded files keep the run numbers `capture_run` gave, so
+  `source_history` is not rewritten.
+- `capture_minute`, `capture_dimension` and `capture_interval` are WITHOUT
+  ROWID with minute-first keys: `(minute, run)`, `(minute, run, country, asn,
+  family)` and `(minute, run, bin)`. Every reader query and purge selects a
+  minute range and writers know both columns, so no other index is needed.
+  On 29 minutes of production traffic `capture_dimension` went from 5.08 MB
+  (158 bytes per row with its two indexes) to 1.37 MB (43 bytes).
+- Format tags are gone from sessions, minutes and intervals; `schema_version`
+  says what a file holds. Minutes whose old tags were not all 1 carry
+  `HISTORY_ERROR_INCOMPATIBLE` (256) in `errors`, which readers count exactly
+  as they counted the tags; interval bins of another format are not kept (no
+  report reads them). `capture_minute.interval_hist`, always empty, is gone.
+- `source_history.interval_format` stays: removing it rewrites the largest
+  table (a week of data and a WAL of the same size) to save one header byte
+  per row, and NULL would cost the same byte.
+- `source_minute` is not created in new files. Opening drops it when empty;
+  purge drops it once it empties. The legacy population fallback reads it
+  only when it exists and otherwise reports no legacy data.
+- Readers use only the views `run_rows`, `minute_rows`, `dimension_rows` and
+  `source_rows`. On schema 2 and 3 files `history_query.c` creates TEMP views
+  of the same shape with the session id as the opaque run; address rows still
+  in `capture_source` join `source_rows` on any schema.
+  `tests/test_ownership.sh` rejects reader queries naming stored tables.
+
+The writer upserts the session first, so every row in a job uses its run.
+Purge deletes a session only when no minute or address row uses its run.
+
+The upgrade runs inside the opening transaction: rename the old per-run
+tables, create the schema-4 ones, copy (keeping `capture_run` keys, then
+purge-leftover runs with address rows, then new numbers for the rest), drop
+the old tables and `capture_run`. Failure rolls back and the open fails.
+Any schema-2 `capture_source` rows then move as in 3.8.0. A snapshot of the
+production database upgraded in 0.1 s, passed `PRAGMA quick_check`, and
+3.8.0, 3.9.0 before and 3.9.0 after printed identical `stats 5m`, `stats 1h`,
+`population -s 1`, `top`, `rate` and `status` output. That rehearsal found a
+3.9.0 reader bug on finished schema-3 files (the compatibility view named its
+run column `session_id`); `test_schema3_read_and_upgrade` now covers it.

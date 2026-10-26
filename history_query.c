@@ -90,32 +90,78 @@ history_query_table_exists(struct history_query *query, const char *name, int *f
 	return rc == SQLITE_ROW || rc == SQLITE_DONE ? 0 : -1;
 }
 
-/* Address rows are read through source_rows, keyed by an opaque run. A
- * schema-2 file (not yet upgraded, or part way) gets TEMP views of the same
- * shape, with the session id itself as the run. */
 static int
-history_query_source_views(struct history_query *query)
+history_query_column_exists(struct history_query *query, const char *table, const char *column, int *found)
 {
-	char sql[2048];
-	int schema, old_rows, new_rows;
-	if (query->source_views) return 0;
-	if (history_query_schema_version(query, &schema) == -1) return -1;
-	if (schema < 3) {
-		if (history_query_table_exists(query, "capture_source", &old_rows) == -1 ||
-		    history_query_table_exists(query, "source_history", &new_rows) == -1) return -1;
-		if (!old_rows) {
-			history_query_set_error(query, "no such table: capture_source");
-			return -1;
-		}
-		(void)snprintf(sql, sizeof(sql),
-		    "DROP VIEW IF EXISTS temp.source_rows;DROP VIEW IF EXISTS temp.capture_run;"
-		    "CREATE TEMP VIEW capture_run AS SELECT session_id AS run,session_id FROM main.capture_session;"
-		    "CREATE TEMP VIEW source_rows AS SELECT session_id AS run," HISTORY_SOURCE_COLUMNS " FROM main.capture_source%s",
-		    new_rows ? " UNION ALL SELECT r.session_id," HISTORY_SOURCE_COLUMNS
-		    " FROM main.source_rows JOIN main.capture_run r USING(run)" : "");
-		if (history_query_exec(query, sql) == -1) return -1;
+	char sql[128];
+	sqlite3_stmt *statement = NULL;
+	int rc;
+	*found = 0;
+	(void)snprintf(sql, sizeof(sql), "PRAGMA main.table_info(%s)", table);
+	if (sqlite3_prepare_v2(query->database, sql, -1, &statement, NULL) != SQLITE_OK) return -1;
+	while ((rc = sqlite3_step(statement)) == SQLITE_ROW) {
+		const unsigned char *name = sqlite3_column_text(statement, 1);
+		if (name != NULL && strcmp((const char *)name, column) == 0) *found = 1;
 	}
-	query->source_views = 1;
+	sqlite3_finalize(statement);
+	return rc == SQLITE_DONE ? 0 : -1;
+}
+
+/* Readers use only run_rows, minute_rows, dimension_rows and source_rows,
+ * keyed by an opaque run. Schema 4 defines them. An older file, which only
+ * capture upgrades, gets TEMP views of the same shape with the session id as
+ * the run; minutes whose old format tags were not all 1 carry
+ * HISTORY_ERROR_INCOMPATIBLE, as the upgrade would set. Address rows still
+ * waiting in capture_source (a schema-2 move in progress) join source_rows. */
+static int
+history_query_views(struct history_query *query)
+{
+	char sql[4096];
+	int schema, sessions, minutes, old_rows, new_rows, runs, format, coverage;
+	size_t used = 0;
+	if (query->views_ready) return 0;
+	if (history_query_schema_version(query, &schema) == -1 ||
+	    history_query_table_exists(query, "capture_source", &old_rows) == -1) return -1;
+	if (schema >= 4) {
+		if (old_rows && history_query_exec(query,
+		    "DROP VIEW IF EXISTS temp.source_rows;"
+		    "CREATE TEMP VIEW source_rows AS SELECT run," HISTORY_SOURCE_COLUMNS " FROM main.source_rows "
+		    "UNION ALL SELECT run," HISTORY_SOURCE_COLUMNS " FROM main.capture_source JOIN main.capture_session USING(session_id)") == -1)
+			return -1;
+		query->views_ready = 1;
+		return 0;
+	}
+	if (history_query_table_exists(query, "capture_session", &sessions) == -1 ||
+	    history_query_table_exists(query, "capture_minute", &minutes) == -1 ||
+	    history_query_table_exists(query, "source_history", &new_rows) == -1 ||
+	    history_query_table_exists(query, "capture_run", &runs) == -1) return -1;
+	if (!sessions || !minutes) {
+		history_query_set_error(query, sessions ? "no such table: capture_minute" : "no such table: capture_session");
+		return -1;
+	}
+	if (history_query_column_exists(query, "capture_minute", "source_format", &format) == -1 ||
+	    history_query_column_exists(query, "capture_minute", "source_coverage", &coverage) == -1) return -1;
+	used = (size_t)snprintf(sql, sizeof(sql),
+	    "DROP VIEW IF EXISTS temp.run_rows;DROP VIEW IF EXISTS temp.minute_rows;"
+	    "DROP VIEW IF EXISTS temp.dimension_rows;DROP VIEW IF EXISTS temp.source_rows;"
+	    "CREATE TEMP VIEW run_rows AS SELECT session_id AS run," HISTORY_RUN_COLUMNS " FROM main.capture_session;"
+	    "CREATE TEMP VIEW minute_rows AS SELECT m.minute,m.session_id AS run,m.start_us,m.end_us,m.duration_us,"
+	    "m.closed,m.complete,m.errors|CASE WHEN m.metric_format=1 AND m.interval_format=1 AND s.session_format=1 AND "
+	    "s.metric_format=1 AND s.interval_format=1 THEN 0 ELSE %llu END AS errors,m.seen,m.rejected,m.ignored,"
+	    "m.pre_truncated,m.accounted,m.requests,m.data,m.control,m.private,m.invalid,m.truncated,m.interval_count,"
+	    "m.interval_sum,%s AS source_format,%s AS source_coverage "
+	    "FROM main.capture_minute m JOIN main.capture_session s USING(session_id);"
+	    "CREATE TEMP VIEW dimension_rows AS SELECT minute,session_id AS run," HISTORY_DIMENSION_COLUMNS " FROM main.capture_dimension;",
+	    HISTORY_ERROR_INCOMPATIBLE, format ? "m.source_format" : "0", coverage ? "m.source_coverage" : "0");
+	if (old_rows || (new_rows && runs)) {
+		used += (size_t)snprintf(sql + used, sizeof(sql) - used, "CREATE TEMP VIEW source_rows AS %s%s%s",
+		    old_rows ? "SELECT session_id AS run," HISTORY_SOURCE_COLUMNS " FROM main.capture_source" : "",
+		    old_rows && new_rows && runs ? " UNION ALL " : "",
+		    new_rows && runs ? "SELECT r.session_id AS run," HISTORY_SOURCE_COLUMNS
+		    " FROM main.source_rows JOIN main.capture_run r USING(run)" : "");
+	}
+	if (used >= sizeof(sql) || history_query_exec(query, sql) == -1) return -1;
+	query->views_ready = 1;
 	return 0;
 }
 
@@ -168,7 +214,8 @@ history_query_close(struct history_query *query)
 		(void)sqlite3_exec(query->database,
 		    "DROP TABLE IF EXISTS temp.source_population;DROP TABLE IF EXISTS temp.source_window;"
 		    "DROP VIEW IF EXISTS temp.source_minute;DROP TABLE IF EXISTS temp.pop_source;"
-		    "DROP TABLE IF EXISTS temp.pop_minute;DROP VIEW IF EXISTS temp.source_rows;DROP VIEW IF EXISTS temp.capture_run",
+		    "DROP TABLE IF EXISTS temp.pop_minute;DROP VIEW IF EXISTS temp.source_rows;DROP VIEW IF EXISTS temp.run_rows;"
+		    "DROP VIEW IF EXISTS temp.minute_rows;DROP VIEW IF EXISTS temp.dimension_rows",
 		    NULL, NULL, NULL);
 	if (query->database != NULL && query->transaction_active)
 		(void)sqlite3_exec(query->database, "ROLLBACK", NULL, NULL, NULL);
@@ -199,11 +246,11 @@ history_query_status(struct history_query *query, struct history_status_result *
 	if (sqlite3_prepare_v2(query->database, "SELECT COUNT(*),COALESCE(MIN(minute),0),COALESCE(MAX(minute),0) FROM traffic", -1, &statement, NULL) != SQLITE_OK) return -1;
 	if (sqlite3_step(statement) == SQLITE_ROW) { result->traffic_rows = (uint64_t)sqlite3_column_int64(statement, 0); result->oldest_minute = (uint64_t)sqlite3_column_int64(statement, 1); result->newest_minute = (uint64_t)sqlite3_column_int64(statement, 2); }
 	if (sqlite3_finalize(statement) != SQLITE_OK) return -1;
-	if (sqlite3_prepare_v2(query->database, "SELECT COUNT(*) FROM capture_session", -1, &statement, NULL) != SQLITE_OK) return -1;
+	if (history_query_views(query) == -1 ||
+	    sqlite3_prepare_v2(query->database, "SELECT COUNT(*) FROM run_rows", -1, &statement, NULL) != SQLITE_OK) return -1;
 	if (sqlite3_step(statement) == SQLITE_ROW) result->session_count = (uint64_t)sqlite3_column_int64(statement, 0);
 	if (sqlite3_finalize(statement) != SQLITE_OK) return -1;
-	if (history_query_source_views(query) == -1 ||
-	    sqlite3_prepare_v2(query->database, "SELECT COUNT(*) FROM source_rows", -1, &statement, NULL) != SQLITE_OK) return -1;
+	if (sqlite3_prepare_v2(query->database, "SELECT COUNT(*) FROM source_rows", -1, &statement, NULL) != SQLITE_OK) return -1;
 	if (sqlite3_step(statement) == SQLITE_ROW) result->source_count = (uint64_t)sqlite3_column_int64(statement, 0);
 	if (sqlite3_finalize(statement) != SQLITE_OK) return -1;
 	if (history_query_schema_version(query, &result->schema_version) == -1) return -1;
@@ -291,7 +338,8 @@ history_query_latest_minute(struct history_query *query, uint64_t *minute)
 	int rc;
 	if (query == NULL || query->database == NULL || minute == NULL) return -1;
 	*minute = 0;
-	if (sqlite3_prepare_v2(query->database, "SELECT MAX(minute) FROM capture_minute",
+	if (history_query_views(query) == -1 ||
+	    sqlite3_prepare_v2(query->database, "SELECT MAX(minute) FROM minute_rows",
 	    -1, &statement, NULL) != SQLITE_OK) return -1;
 	rc = sqlite3_step(statement);
 	if (rc == SQLITE_ROW && sqlite3_column_type(statement, 0) != SQLITE_NULL)
@@ -312,6 +360,9 @@ history_query_legacy_prepare(struct history_query *query, int hours,
 	if (query == NULL || query->database == NULL || hours <= 0 || country == NULL ||
 	    start == NULL || end == NULL || sources == NULL || packets == NULL) return -1;
 	*sources = *packets = 0;
+	/* Files created since schema 4 have no legacy table: no legacy data. */
+	if (history_query_table_exists(query, "source_minute", &bind) == -1) return -1;
+	if (!bind) { *start = *end = 0; return 0; }
 	if (sqlite3_prepare_v2(query->database, "SELECT COALESCE(MAX(minute),0) FROM source_minute",
 	    -1, &statement, NULL) != SQLITE_OK) return -1;
 	rc = sqlite3_step(statement);
@@ -709,8 +760,8 @@ history_query_historical(struct history_query *query, unsigned int window,
 	result->requested_minutes = result->missing_minutes = window;
 	if (history_query_schema_version(query, &schema) == -1) return -1;
 	if (schema == 0) return 0;
-	if (sqlite3_prepare_v2(query->database,
-	    "SELECT MAX(minute),MAX(end_us) FROM capture_minute", -1,
+	if (history_query_views(query) == -1 || sqlite3_prepare_v2(query->database,
+	    "SELECT MAX(minute),MAX(end_us) FROM minute_rows", -1,
 	    &statement, NULL) != SQLITE_OK) return -1;
 	rc = sqlite3_step(statement);
 	if (rc != SQLITE_ROW) { sqlite3_finalize(statement); return -1; }
@@ -722,12 +773,13 @@ history_query_historical(struct history_query *query, unsigned int window,
 	result->actual_end_us = (uint64_t)sqlite3_column_int64(statement, 1);
 	result->start_minute = result->end_minute > window ? result->end_minute - window : 0;
 	sqlite3_finalize(statement);
-	if (sqlite3_prepare_v2(query->database,
+	(void)snprintf(sql, sizeof(sql),
 	    "SELECT m.minute,COUNT(*),MIN(CASE WHEN m.complete=1 AND m.errors=0 AND m.duration_us=60000000 AND "
 	    "m.start_us=m.minute*60000000 AND m.end_us=(m.minute+1)*60000000 THEN 1 ELSE 0 END),MIN(m.closed),"
-	    "SUM(CASE WHEN m.metric_format=1 AND m.interval_format=1 AND s.session_format=1 AND s.metric_format=1 AND s.interval_format=1 THEN 0 ELSE 1 END),"
-	    "SUM(m.duration_us) FROM capture_minute m JOIN capture_session s USING(session_id) "
-	    "WHERE m.minute>=? AND m.minute<? GROUP BY m.minute", -1, &statement, NULL) != SQLITE_OK)
+	    "SUM(CASE WHEN m.errors&%d THEN 1 ELSE 0 END),"
+	    "SUM(m.duration_us) FROM minute_rows m "
+	    "WHERE m.minute>=? AND m.minute<? GROUP BY m.minute", (int)HISTORY_ERROR_INCOMPATIBLE);
+	if (sqlite3_prepare_v2(query->database, sql, -1, &statement, NULL) != SQLITE_OK)
 		return -1;
 	if (history_query_bind_window(statement, result->start_minute, result->end_minute) == -1) {
 		sqlite3_finalize(statement); return -1;
@@ -751,8 +803,8 @@ history_query_historical(struct history_query *query, unsigned int window,
 	    "COALESCE(SUM(d.m1),0),COALESCE(SUM(d.m2),0),COALESCE(SUM(d.m3),0),COALESCE(SUM(d.m4),0),"
 	    "COALESCE(SUM(d.m5),0),COALESCE(SUM(d.m6),0),COALESCE(SUM(d.m7),0),"
 	    "COUNT(DISTINCT CASE WHEN d.country!=char(63,63) THEN d.country END),COUNT(DISTINCT CASE WHEN d.asn>0 THEN d.asn END) "
-	    "FROM capture_dimension d JOIN capture_minute m USING(session_id,minute) JOIN capture_session s USING(session_id) "
-	    "WHERE d.minute>=? AND d.minute<? AND m.metric_format=1 AND m.interval_format=1 AND s.session_format=1 AND s.metric_format=1 AND s.interval_format=1%s%s%s",
+	    "FROM dimension_rows d JOIN minute_rows m USING(run,minute) "
+	    "WHERE d.minute>=? AND d.minute<? AND (m.errors&%d)=0%s%s%s", (int)HISTORY_ERROR_INCOMPATIBLE,
 	    country[0] ? " AND d.country=?" : "", asn >= 0 ? " AND d.asn=?" : "", family ? " AND d.family=?" : "");
 	if (sqlite3_prepare_v2(query->database, sql, -1, &statement, NULL) != SQLITE_OK) return -1;
 	int bind = 1;
@@ -776,7 +828,6 @@ history_query_historical(struct history_query *query, unsigned int window,
 	if (result->qps_available) result->request_qps = (double)result->protocol.requests / (double)(window * 60U);
 	if (schema >= 2 && result->qps_available &&
 	    history_query_source_coverage(query, result->start_minute, result->end_minute, "") == 1) {
-		if (history_query_source_views(query) == -1) return -1;
 		(void)snprintf(sql, sizeof(sql),
 		    "SELECT COUNT(*) FROM (SELECT c.family,c.source FROM source_rows c WHERE c.minute>=? AND c.minute<?%s%s%s GROUP BY c.family,c.source)",
 		    country[0] ? " AND c.country=?" : "", asn >= 0 ? " AND c.asn=?" : "", family ? " AND c.family=?" : "");
@@ -818,11 +869,11 @@ history_query_source_population(struct history_query *query, uint64_t start,
 		return -1;
 	db = query->database;
 	memset(result, 0, sizeof(*result));
-	if (history_query_source_views(query) == -1 ||
+	if (history_query_views(query) == -1 ||
 	    history_query_exec(query, "DROP TABLE IF EXISTS temp.source_window;DROP TABLE IF EXISTS temp.source_population") == -1) return -1;
 	(void)snprintf(sql, sizeof(sql), "CREATE TEMP TABLE source_window AS SELECT * FROM source_rows WHERE minute>=? AND minute<?%s%s%s%s",
 	    country[0] ? " AND country=?" : "", asn >= 0 ? " AND asn=?" : "", family ? " AND family=?" : "",
-	    session[0] ? " AND run=(SELECT run FROM capture_run WHERE session_id=?)" : "");
+	    session[0] ? " AND run=(SELECT run FROM run_rows WHERE session_id=?)" : "");
 	if (sqlite3_prepare_v2(db, sql, -1, &statement, NULL) != SQLITE_OK) return -1;
 	int bind = 1;
 	sqlite3_bind_int64(statement, bind++, (sqlite3_int64)start);
@@ -939,9 +990,11 @@ history_query_source_coverage(struct history_query *query, uint64_t start,
 	int rc;
 	if (query == NULL || query->database == NULL || session == NULL || end <= start) return -1;
 	sql = session[0] ?
-	    "SELECT COUNT(*) FROM capture_minute m JOIN capture_session s USING(session_id) WHERE minute>=? AND minute<? AND session_id=? AND complete=1 AND errors=0 AND source_format=1 AND source_coverage=1 AND m.metric_format=1 AND m.interval_format=1 AND s.session_format=1 AND s.metric_format=1 AND s.interval_format=1" :
-	    "SELECT COUNT(*) FROM (SELECT minute FROM capture_minute m JOIN capture_session s USING(session_id) WHERE minute>=? AND minute<? GROUP BY minute HAVING COUNT(*)=1 AND MIN(complete)=1 AND MAX(errors)=0 AND MIN(source_format)=1 AND MIN(source_coverage)=1 AND MIN(m.metric_format)=1 AND MAX(m.metric_format)=1 AND MIN(m.interval_format)=1 AND MAX(m.interval_format)=1 AND MIN(s.session_format)=1 AND MAX(s.session_format)=1 AND MIN(s.metric_format)=1 AND MAX(s.metric_format)=1 AND MIN(s.interval_format)=1 AND MAX(s.interval_format)=1)";
-	if (sqlite3_prepare_v2(query->database, sql, -1, &statement, NULL) != SQLITE_OK) return -1;
+	    "SELECT COUNT(*) FROM minute_rows WHERE minute>=? AND minute<? AND run=(SELECT run FROM run_rows WHERE session_id=?) "
+	    "AND complete=1 AND errors=0 AND source_format=1 AND source_coverage=1" :
+	    "SELECT COUNT(*) FROM (SELECT minute FROM minute_rows WHERE minute>=? AND minute<? GROUP BY minute HAVING COUNT(*)=1 "
+	    "AND MIN(complete)=1 AND MAX(errors)=0 AND MIN(source_format)=1 AND MIN(source_coverage)=1)";
+	if (history_query_views(query) == -1 || sqlite3_prepare_v2(query->database, sql, -1, &statement, NULL) != SQLITE_OK) return -1;
 	sqlite3_bind_int64(statement, 1, (sqlite3_int64)start); sqlite3_bind_int64(statement, 2, (sqlite3_int64)end); if (session[0]) sqlite3_bind_text(statement, 3, session, -1, SQLITE_STATIC);
 	rc = sqlite3_step(statement);
 	uint64_t count = rc == SQLITE_ROW ? (uint64_t)sqlite3_column_int64(statement, 0) : 0;
@@ -966,9 +1019,9 @@ history_query_has_source_history(struct history_query *query, int *found)
 	int rc;
 	if (query == NULL || query->database == NULL || found == NULL) return -1;
 	*found = 0;
-	if (history_query_source_views(query) == -1) return -1;
+	if (history_query_views(query) == -1) return -1;
 	if (sqlite3_prepare_v2(query->database, "SELECT EXISTS(SELECT 1 FROM source_rows) OR "
-	    "EXISTS(SELECT 1 FROM capture_minute WHERE source_format=1)", -1, &statement, NULL) != SQLITE_OK) {
+	    "EXISTS(SELECT 1 FROM minute_rows WHERE source_format=1)", -1, &statement, NULL) != SQLITE_OK) {
 		history_query_set_error(query, sqlite3_errmsg(query->database));
 		return -1;
 	}

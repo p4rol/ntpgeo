@@ -22,8 +22,8 @@ guard 'legacy source_minute reads belong to history_query.c' \
     'source_minute|pop_source|pop_minute' ntpgeo.c
 guard 'nothing writes the legacy source_minute table (one copy of each address row)' \
     '(INSERT|UPDATE|REPLACE)[^"]*source_minute' database.c db_writer_sql.c history_query.c reports.c
-guard 'readers use the source_rows view, never the stored layout' \
-    '(FROM|JOIN)[[:space:]]+(main\.)?source_history' history_query.c reports.c
+guard 'readers use the *_rows views; stored tables appear only as main.* inside compatibility views' \
+    '(FROM|JOIN)[[:space:]]+(source_history|capture_session|capture_minute|capture_dimension|capture_interval|capture_source|capture_run)\b' history_query.c reports.c
 guard 'legacy query helpers belong to history_query.c' \
     'history_query_legacy_prepare|_legacy\(' ntpgeo.c history_query.h
 guard 'unused migration remnants must be deleted, not silenced' \

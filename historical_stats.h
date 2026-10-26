@@ -9,15 +9,15 @@
 #include "polling_stats.h"
 #include "observability_stats.h"
 
-#define HISTORY_SCHEMA_VERSION 3
+#define HISTORY_SCHEMA_VERSION 4
 #define HISTORY_SOURCE_FORMAT 1
-#define HISTORY_SESSION_FORMAT 1
-#define HISTORY_METRIC_FORMAT 1
 #define HISTORY_GROUP_SLOTS 4096
 #define HISTORY_GROUP_LIMIT 3072
 #define DB_DRAIN_TIMEOUT_MS 5000
 #define DB_CANCEL_TIMEOUT_MS 1000
 #define HISTORY_ERROR_SOURCE_TRACKING 128ULL
+/* Set by the schema-4 upgrade where old per-row format tags were not 1. */
+#define HISTORY_ERROR_INCOMPATIBLE 256ULL
 #ifndef HIST_BINS
 #define HIST_BINS POLL_BINS
 #endif
@@ -123,42 +123,43 @@ history_window_minutes(const char *window)
 	return 0;
 }
 
+/* Schema 4. One row per run in capture_session, whose integer run keys
+ * every per-run table. Per-minute tables are keyed minute first: readers and
+ * purge select minute ranges, and writers know both minute and run. Readers
+ * use only the *_rows views, so schema 2 and 3 files can be read through
+ * TEMP views of the same shape (history_query.c). */
 static const char history_schema_sql[] =
 	"CREATE TABLE IF NOT EXISTS schema_version(id INTEGER PRIMARY KEY CHECK(id=1),version INTEGER NOT NULL);"
 	"CREATE TABLE IF NOT EXISTS capture_session("
-	"session_id TEXT PRIMARY KEY,session_format INTEGER NOT NULL,metric_format INTEGER NOT NULL,"
-	"interval_format INTEGER NOT NULL,start_us INTEGER NOT NULL,end_us INTEGER,closed INTEGER NOT NULL DEFAULT 0,"
-	"lost_jobs INTEGER NOT NULL DEFAULT 0,lost_packets INTEGER NOT NULL DEFAULT 0,write_failures INTEGER NOT NULL DEFAULT 0);"
+	"run INTEGER PRIMARY KEY,session_id TEXT NOT NULL UNIQUE,start_us INTEGER NOT NULL,end_us INTEGER,"
+	"closed INTEGER NOT NULL DEFAULT 0,lost_jobs INTEGER NOT NULL DEFAULT 0,lost_packets INTEGER NOT NULL DEFAULT 0,"
+	"write_failures INTEGER NOT NULL DEFAULT 0);"
 	"CREATE TABLE IF NOT EXISTS capture_minute("
-	"session_id TEXT NOT NULL,minute INTEGER NOT NULL,start_us INTEGER NOT NULL,end_us INTEGER NOT NULL,"
-	"duration_us INTEGER NOT NULL,closed INTEGER NOT NULL,complete INTEGER NOT NULL,"
-	"metric_format INTEGER NOT NULL,interval_format INTEGER NOT NULL,errors INTEGER NOT NULL,"
+	"minute INTEGER NOT NULL,run INTEGER NOT NULL,start_us INTEGER NOT NULL,end_us INTEGER NOT NULL,"
+	"duration_us INTEGER NOT NULL,closed INTEGER NOT NULL,complete INTEGER NOT NULL,errors INTEGER NOT NULL,"
 	"seen INTEGER NOT NULL,rejected INTEGER NOT NULL,ignored INTEGER NOT NULL,pre_truncated INTEGER NOT NULL,"
 	"accounted INTEGER NOT NULL,requests INTEGER NOT NULL,data INTEGER NOT NULL,control INTEGER NOT NULL,"
 	"private INTEGER NOT NULL,invalid INTEGER NOT NULL,truncated INTEGER NOT NULL,"
-	"interval_count INTEGER NOT NULL,interval_sum REAL NOT NULL,interval_hist TEXT NOT NULL,"
-	"PRIMARY KEY(session_id,minute));"
-	"CREATE INDEX IF NOT EXISTS capture_minute_time ON capture_minute(minute);"
+	"interval_count INTEGER NOT NULL,interval_sum REAL NOT NULL,"
+	"source_format INTEGER NOT NULL DEFAULT 0,source_coverage INTEGER NOT NULL DEFAULT 0,"
+	"PRIMARY KEY(minute,run)) WITHOUT ROWID;"
 	"CREATE TABLE IF NOT EXISTS capture_dimension("
-	"session_id TEXT NOT NULL,minute INTEGER NOT NULL,country TEXT NOT NULL,asn INTEGER NOT NULL,family INTEGER NOT NULL,"
+	"minute INTEGER NOT NULL,run INTEGER NOT NULL,country TEXT NOT NULL,asn INTEGER NOT NULL,family INTEGER NOT NULL,"
 	"requests INTEGER NOT NULL,data INTEGER NOT NULL,control INTEGER NOT NULL,private INTEGER NOT NULL,"
 	"invalid INTEGER NOT NULL,truncated INTEGER NOT NULL,"
 	"v1 INTEGER NOT NULL,v2 INTEGER NOT NULL,v3 INTEGER NOT NULL,v4 INTEGER NOT NULL,"
 	"m1 INTEGER NOT NULL,m2 INTEGER NOT NULL,m3 INTEGER NOT NULL,m4 INTEGER NOT NULL,"
 	"m5 INTEGER NOT NULL,m6 INTEGER NOT NULL,m7 INTEGER NOT NULL,"
-	"PRIMARY KEY(session_id,minute,country,asn,family));"
-	"CREATE INDEX IF NOT EXISTS capture_dimension_time ON capture_dimension(minute);"
-	"CREATE TABLE IF NOT EXISTS capture_interval(session_id TEXT NOT NULL,minute INTEGER NOT NULL,"
-	"bin INTEGER NOT NULL,interval_format INTEGER NOT NULL,count INTEGER NOT NULL,PRIMARY KEY(session_id,minute,bin));"
-	"CREATE INDEX IF NOT EXISTS capture_interval_time ON capture_interval(minute);";
+	"PRIMARY KEY(minute,run,country,asn,family)) WITHOUT ROWID;"
+	"CREATE TABLE IF NOT EXISTS capture_interval(minute INTEGER NOT NULL,run INTEGER NOT NULL,"
+	"bin INTEGER NOT NULL,count INTEGER NOT NULL,PRIMARY KEY(minute,run,bin)) WITHOUT ROWID;";
 
-/* Schema 3 keeps one row per address per run and minute. Readers use the
- * source_rows view: NULL in last_seen, client_first, client_last and
- * first_interval means "same as" first_seen, first_seen, last_seen and
- * interval_sum, and interval_hist is history_hist_pack() output. run is an
- * opaque key; capture_run maps it to the session id. */
+/* Address rows: one per address per run and minute. NULL in last_seen,
+ * client_first, client_last and first_interval means "same as" first_seen,
+ * first_seen, last_seen and interval_sum; interval_hist is
+ * history_hist_pack() output. interval_format stays (always 1 since schema
+ * 2): dropping it would rewrite the largest table to save one byte a row. */
 static const char history_source_schema_sql[] =
-	"CREATE TABLE IF NOT EXISTS capture_run(run INTEGER PRIMARY KEY,session_id TEXT NOT NULL UNIQUE);"
 	"CREATE TABLE IF NOT EXISTS source_history("
 	"run INTEGER NOT NULL,minute INTEGER NOT NULL,family INTEGER NOT NULL,source BLOB NOT NULL,"
 	"country TEXT NOT NULL,asn INTEGER NOT NULL,packets INTEGER NOT NULL,client_requests INTEGER NOT NULL,"
@@ -173,10 +174,21 @@ static const char history_source_schema_sql[] =
 	"COALESCE(client_last,last_seen,first_seen) AS client_last,interval_format,interval_count,interval_sum,interval_hist,"
 	"version_mask,poll_flags,first_interval_prev,COALESCE(first_interval,interval_sum) AS first_interval FROM source_history;";
 
-/* Columns of source_rows, in order, for schema-2 compatibility views. */
+/* Columns of the reader views after the run column, in order. */
+#define HISTORY_RUN_COLUMNS "session_id,start_us,end_us,closed,lost_jobs,lost_packets,write_failures"
+#define HISTORY_MINUTE_COLUMNS "start_us,end_us,duration_us,closed,complete,errors,seen,rejected,ignored," \
+	"pre_truncated,accounted,requests,data,control,private,invalid,truncated,interval_count,interval_sum," \
+	"source_format,source_coverage"
+#define HISTORY_DIMENSION_COLUMNS "country,asn,family,requests,data,control,private,invalid,truncated," \
+	"v1,v2,v3,v4,m1,m2,m3,m4,m5,m6,m7"
 #define HISTORY_SOURCE_COLUMNS "minute,family,source,country,asn,packets,client_requests," \
 	"first_seen,last_seen,client_first,client_last,interval_format,interval_count,interval_sum,interval_hist," \
 	"version_mask,poll_flags,first_interval_prev,first_interval"
+
+static const char history_view_sql[] =
+	"CREATE VIEW IF NOT EXISTS run_rows AS SELECT run," HISTORY_RUN_COLUMNS " FROM capture_session;"
+	"CREATE VIEW IF NOT EXISTS minute_rows AS SELECT minute,run," HISTORY_MINUTE_COLUMNS " FROM capture_minute;"
+	"CREATE VIEW IF NOT EXISTS dimension_rows AS SELECT minute,run," HISTORY_DIMENSION_COLUMNS " FROM capture_dimension;";
 
 /* Sparse histogram: (bin byte, LEB128 count) for each non-zero bin in bin
  * order; all-zero is the empty blob. At most HIST_BINS * 11 bytes. */

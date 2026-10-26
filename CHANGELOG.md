@@ -3,6 +3,26 @@
 What changed for people who run ntpgeo. Each release adds an entry here;
 `make test` checks that the current version has one.
 
+## 3.9.0
+
+- A simpler database (schema 4):
+  - One table per capture run, with a small number as its key everywhere.
+    The per-minute, per-country/network and interval tables are keyed by
+    minute first and need no separate indexes; the per-country/network table
+    is about 70% smaller (about 1.3 GB less per week at 2,300 requests per
+    second).
+  - Columns that were always the same value, or always empty, are gone.
+  - New databases no longer contain the old, unused address table. An older
+    database keeps it while it still holds rows; it is removed once expiry
+    empties it.
+- Report output is unchanged. Reports read databases from 3.8.0 and earlier
+  as they are, before capture upgrades them.
+- The first start upgrades the database in seconds. If the upgrade fails,
+  the database is unchanged and capture does not start. Versions before
+  3.9.0 cannot read the upgraded database; back it up first.
+- `population` now says why when it cannot read the address history,
+  instead of exiting silently.
+
 ## 3.8.0
 
 - The database grows about five times more slowly: on a server receiving

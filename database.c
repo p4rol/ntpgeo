@@ -127,24 +127,22 @@ rollback:
 	return -1;
 }
 
-int
-database_source_history_schema(struct database *database)
+static int
+database_column_exists(struct database *database, const char *table, const char *column, int *found)
 {
+	char sql[128];
 	sqlite3_stmt *st = NULL;
-	int format = 0, coverage = 0, rc;
-	if (database == NULL || database->handle == NULL) return -1;
-	rc = sqlite3_prepare_v2(database->handle, "PRAGMA table_info(capture_minute)", -1, &st, NULL);
+	int rc;
+	*found = 0;
+	(void)snprintf(sql, sizeof(sql), "PRAGMA table_info(%s)", table);
+	rc = sqlite3_prepare_v2(database->handle, sql, -1, &st, NULL);
 	if (rc != SQLITE_OK) return database_error(database, rc);
 	while ((rc = sqlite3_step(st)) == SQLITE_ROW) {
-		const char *name = (const char *)sqlite3_column_text(st, 1);
-		if (strcmp(name, "source_format") == 0) format = 1;
-		if (strcmp(name, "source_coverage") == 0) coverage = 1;
+		const unsigned char *name = sqlite3_column_text(st, 1);
+		if (name != NULL && strcmp((const char *)name, column) == 0) *found = 1;
 	}
 	sqlite3_finalize(st);
-	if (rc != SQLITE_DONE) return database_error(database, rc);
-	if (!format && database_exec(database, "ALTER TABLE capture_minute ADD COLUMN source_format INTEGER NOT NULL DEFAULT 0;") == -1) return -1;
-	if (!coverage && database_exec(database, "ALTER TABLE capture_minute ADD COLUMN source_coverage INTEGER NOT NULL DEFAULT 0;") == -1) return -1;
-	return database_exec(database, history_source_schema_sql);
+	return rc == SQLITE_DONE ? 0 : database_error(database, rc);
 }
 
 int
@@ -163,23 +161,21 @@ database_table_exists(struct database *database, const char *name, int *found)
 	return 0;
 }
 
-/* Read-only legacy table: the population report falls back to it for
- * databases that never stored session history. Nothing writes it. */
+/* source_minute is read-only legacy data for files that never stored
+ * session history. New files do not create it; an empty one is dropped. */
 static int
-database_legacy_source_schema(struct database *database)
+database_drop_empty_legacy(struct database *database)
 {
-	if (database_exec(database, "CREATE TABLE IF NOT EXISTS source_minute ("
-	    "minute INTEGER NOT NULL,family INTEGER NOT NULL,source BLOB NOT NULL,"
-	    "country TEXT NOT NULL,asn INTEGER NOT NULL,packets INTEGER NOT NULL,"
-	    "first_seen REAL NOT NULL,last_seen REAL NOT NULL,interval_count INTEGER NOT NULL,"
-	    "interval_sum REAL NOT NULL,interval_min REAL NOT NULL,interval_max REAL NOT NULL,"
-	    "interval_hist TEXT NOT NULL,PRIMARY KEY(minute,family,source));") == -1 ||
-	    database_exec(database, "CREATE INDEX IF NOT EXISTS source_minute_minute ON source_minute(minute);") == -1 ||
-	    database_exec(database, "CREATE INDEX IF NOT EXISTS source_minute_country_minute ON source_minute(country,minute);") == -1 ||
-	    database_exec(database, "CREATE INDEX IF NOT EXISTS source_minute_asn_minute ON source_minute(asn,minute);") == -1 ||
-	    database_exec(database, "CREATE INDEX IF NOT EXISTS source_minute_family_source ON source_minute(family,source);") == -1)
-		return -1;
-	return database_source_interval_schema(database);
+	sqlite3_stmt *st = NULL;
+	int found, rc;
+	if (database_table_exists(database, "source_minute", &found) == -1) return -1;
+	if (!found) return 0;
+	rc = sqlite3_prepare_v2(database->handle, "SELECT EXISTS(SELECT 1 FROM source_minute)", -1, &st, NULL);
+	if (rc == SQLITE_OK) rc = sqlite3_step(st);
+	found = rc == SQLITE_ROW && sqlite3_column_int(st, 0) != 0;
+	sqlite3_finalize(st);
+	if (rc != SQLITE_ROW) return database_error(database, rc);
+	return found ? 0 : database_exec(database, "DROP TABLE source_minute;");
 }
 
 /* ntpgeo_hist_pack(text): schema-2 histogram text to the sparse blob. Text
@@ -226,8 +222,11 @@ database_upgrade_run(struct database *database, const char *session, uint64_t *m
 	sqlite3_int64 run, first, last;
 	int rc = SQLITE_OK;
 	if (database_exec(database, "BEGIN IMMEDIATE;") == -1) return -1;
-	if (database_scalar(database, "INSERT INTO capture_run(session_id) VALUES(?) ON CONFLICT(session_id) DO NOTHING", session, &run) == -1 ||
-	    database_scalar(database, "SELECT run FROM capture_run WHERE session_id=?", session, &run) != 1 ||
+	/* A run without a session row (impossible unless damaged) gets one. */
+	if (database_scalar(database, "INSERT INTO capture_session(session_id,start_us,end_us,closed) "
+	    "SELECT ?1,MIN(minute)*60000000,(MAX(minute)+1)*60000000,1 FROM capture_source WHERE session_id=?1 "
+	    "ON CONFLICT(session_id) DO NOTHING", session, &run) == -1 ||
+	    database_scalar(database, "SELECT run FROM capture_session WHERE session_id=?", session, &run) != 1 ||
 	    database_scalar(database, "SELECT MIN(minute) FROM capture_source WHERE session_id=?", session, &first) != 1 ||
 	    database_scalar(database, "SELECT MAX(minute) FROM capture_source WHERE session_id=?", session, &last) != 1 ||
 	    database_exec(database, "COMMIT;") == -1) goto fail;
@@ -267,27 +266,28 @@ fail:
 	return -1;
 }
 
-/* Schema 2 to 3: one copy of each address row, in the smaller layout. */
+/* Schema 2 address rows to source_history: one copy of each, in the
+ * smaller layout. Resumable; the writer already uses source_history. */
 static int
 database_upgrade_sources(struct database *database)
 {
-	sqlite3_int64 history, legacy, runs = 0;
+	sqlite3_int64 history = 0, legacy = 0, runs = 0;
 	uint64_t moved = 0;
 	char session[256];
-	int rc;
+	int rc, found;
 	rc = sqlite3_create_function(database->handle, "ntpgeo_hist_pack", 1,
 	    SQLITE_UTF8 | SQLITE_DETERMINISTIC, NULL, database_hist_pack_sql, NULL, NULL);
 	if (rc != SQLITE_OK) return database_error(database, rc);
-	fprintf(stderr, "ntpgeo: upgrading database to schema 3 (smaller address history); "
+	fprintf(stderr, "ntpgeo: upgrading database to schema 4: moving address history to the smaller layout; "
 	    "a large database can take several minutes\n");
 	/* The legacy copy is never read once session history exists; free its
 	 * pages and the old secondary indexes before moving anything. */
 	if (database_exec(database, "BEGIN IMMEDIATE;") == -1 ||
+	    database_table_exists(database, "source_minute", &found) == -1 ||
 	    database_scalar(database, "SELECT EXISTS(SELECT 1 FROM capture_source) OR "
 	    "EXISTS(SELECT 1 FROM capture_minute WHERE source_format=1)", NULL, &history) != 1 ||
-	    database_scalar(database, "SELECT EXISTS(SELECT 1 FROM source_minute)", NULL, &legacy) != 1) goto fail;
-	if (history && legacy && (database_exec(database, "DROP TABLE source_minute;") == -1 ||
-	    database_legacy_source_schema(database) == -1)) goto fail;
+	    (found && database_scalar(database, "SELECT EXISTS(SELECT 1 FROM source_minute)", NULL, &legacy) != 1)) goto fail;
+	if (history && found && database_exec(database, "DROP TABLE source_minute;") == -1) goto fail;
 	if (database_exec(database, "DROP INDEX IF EXISTS capture_source_time;"
 	    "DROP INDEX IF EXISTS capture_source_country_time;DROP INDEX IF EXISTS capture_source_asn_time;") == -1 ||
 	    database_exec(database, "COMMIT;") == -1) goto fail;
@@ -310,10 +310,7 @@ database_upgrade_sources(struct database *database)
 		fprintf(stderr, "ntpgeo: database upgrade: %lld runs, %llu address rows moved\n",
 		    (long long)runs, (unsigned long long)moved);
 	}
-	if (database_exec(database, "BEGIN IMMEDIATE;") == -1 ||
-	    database_exec(database, "DROP TABLE capture_source;") == -1 ||
-	    database_exec(database, "UPDATE schema_version SET version=3;") == -1 ||
-	    database_exec(database, "COMMIT;") == -1) goto fail;
+	if (database_exec(database, "DROP TABLE capture_source;") == -1) goto fail;
 	(void)database_exec(database, "PRAGMA wal_checkpoint(TRUNCATE);");
 	fprintf(stderr, "ntpgeo: database upgrade complete; VACUUM returns the freed space to the disk\n");
 	return 0;
@@ -322,10 +319,78 @@ fail:
 	return -1;
 }
 
+static int
+database_rename_if_exists(struct database *database, const char *from, const char *to, int *found)
+{
+	char sql[160];
+	if (database_table_exists(database, from, found) == -1) return -1;
+	if (!*found) return 0;
+	(void)snprintf(sql, sizeof(sql), "ALTER TABLE %s RENAME TO %s;", from, to);
+	return database_exec(database, sql);
+}
+
+/* Schema 1-3 per-run tables, keyed by the session id text, to schema 4.
+ * Runs keep the keys capture_run gave them, so source_history is untouched.
+ * Minutes whose old format tags were not all 1 get HISTORY_ERROR_INCOMPATIBLE,
+ * which readers treat exactly as they treated the tags. One transaction (the
+ * caller's): these tables hold a few MB per day of capture. */
+static int
+database_upgrade_runs(struct database *database)
+{
+	char sql[2048];
+	int runs, minutes, dimensions, intervals, format, coverage, found;
+	fprintf(stderr, "ntpgeo: upgrading database to schema 4 (one run table)\n");
+	if (database_table_exists(database, "capture_run", &runs) == -1 ||
+	    database_rename_if_exists(database, "capture_session", "old_session", &found) == -1 ||
+	    database_rename_if_exists(database, "capture_minute", "old_minute", &minutes) == -1 ||
+	    database_rename_if_exists(database, "capture_dimension", "old_dimension", &dimensions) == -1 ||
+	    database_rename_if_exists(database, "capture_interval", "old_interval", &intervals) == -1 ||
+	    database_exec(database, history_schema_sql) == -1) return -1;
+	if (runs && database_exec(database,
+	    "INSERT INTO capture_session(run,session_id,start_us,end_us,closed,lost_jobs,lost_packets,write_failures) "
+	    "SELECT r.run,s.session_id,s.start_us,s.end_us,s.closed,s.lost_jobs,s.lost_packets,s.write_failures "
+	    "FROM old_session s JOIN capture_run r USING(session_id);") == -1) return -1;
+	/* Purge kept a run while it had address rows, even after its session.
+	 * Every old key is placed before new sessions take the next numbers. */
+	if (runs && (database_exec(database,
+	    "INSERT INTO capture_session(run,session_id,start_us,end_us,closed) "
+	    "SELECT r.run,r.session_id,COALESCE(MIN(h.minute),0)*60000000,(COALESCE(MAX(h.minute),-1)+1)*60000000,1 "
+	    "FROM capture_run r LEFT JOIN source_history h USING(run) "
+	    "WHERE NOT EXISTS(SELECT 1 FROM capture_session c WHERE c.session_id=r.session_id) GROUP BY r.run;") == -1 ||
+	    database_exec(database, "DROP TABLE capture_run;") == -1)) return -1;
+	if (database_exec(database,
+	    "INSERT INTO capture_session(session_id,start_us,end_us,closed,lost_jobs,lost_packets,write_failures) "
+	    "SELECT session_id,start_us,end_us,closed,lost_jobs,lost_packets,write_failures FROM old_session s "
+	    "WHERE session_id IS NOT NULL AND NOT EXISTS(SELECT 1 FROM capture_session c WHERE c.session_id=s.session_id) "
+	    "ORDER BY start_us,session_id;") == -1) return -1;
+	if (minutes) {
+		if (database_column_exists(database, "old_minute", "source_format", &format) == -1 ||
+		    database_column_exists(database, "old_minute", "source_coverage", &coverage) == -1) return -1;
+		(void)snprintf(sql, sizeof(sql),
+		    "INSERT INTO capture_minute SELECT m.minute,c.run,m.start_us,m.end_us,m.duration_us,m.closed,m.complete,"
+		    "m.errors|CASE WHEN m.metric_format=1 AND m.interval_format=1 AND o.session_format=1 AND "
+		    "o.metric_format=1 AND o.interval_format=1 THEN 0 ELSE %llu END,"
+		    "m.seen,m.rejected,m.ignored,m.pre_truncated,m.accounted,m.requests,m.data,m.control,m.private,"
+		    "m.invalid,m.truncated,m.interval_count,m.interval_sum,%s,%s "
+		    "FROM old_minute m JOIN old_session o USING(session_id) JOIN capture_session c USING(session_id);"
+		    "DROP TABLE old_minute;",
+		    HISTORY_ERROR_INCOMPATIBLE, format ? "m.source_format" : "0", coverage ? "m.source_coverage" : "0");
+		if (database_exec(database, sql) == -1) return -1;
+	}
+	if (dimensions && database_exec(database,
+	    "INSERT INTO capture_dimension SELECT minute,run," HISTORY_DIMENSION_COLUMNS
+	    " FROM old_dimension JOIN capture_session USING(session_id);DROP TABLE old_dimension;") == -1) return -1;
+	/* No report reads interval bins of another format; they are not kept. */
+	if (intervals && database_exec(database,
+	    "INSERT INTO capture_interval SELECT minute,run,bin,count FROM old_interval "
+	    "JOIN capture_session USING(session_id) WHERE interval_format=1;DROP TABLE old_interval;") == -1) return -1;
+	return found ? database_exec(database, "DROP TABLE old_session;") : 0;
+}
+
 int
 database_open(struct database *database)
 {
-	int schema, rc, upgrade = 0;
+	int schema, rc, legacy, sessions, current = 1, move = 0;
 	if (database == NULL || database->handle != NULL || database->path == NULL) return -1;
 	database->readonly = 0;
 	if (database_mkdir_parent(database->path) == -1) {
@@ -360,20 +425,29 @@ database_open(struct database *database)
 	    "ON traffic(minute);") == -1) goto fail;
 	if (database_exec(database, "CREATE TABLE IF NOT EXISTS minute_stats ("
 	    "minute INTEGER PRIMARY KEY,packets INTEGER NOT NULL);") == -1) goto fail;
-	if (database_legacy_source_schema(database) == -1 ||
-	    database_exec(database, history_schema_sql) == -1 ||
-	    database_source_history_schema(database) == -1 ||
-	    database_table_exists(database, "capture_source", &upgrade) == -1) goto fail;
-	/* Schema 2 stays until every capture_source row has moved. */
-	if (database_exec(database, upgrade ?
-	    "INSERT INTO schema_version(id,version) VALUES(1,2) ON CONFLICT(id) DO UPDATE SET version=2;" :
-	    "INSERT INTO schema_version(id,version) VALUES(1,3) ON CONFLICT(id) DO UPDATE SET version=3;") == -1 ||
+	/* Per-run tables without a run column predate schema 4. */
+	if (database_table_exists(database, "source_minute", &legacy) == -1 ||
+	    (legacy && database_source_interval_schema(database) == -1) ||
+	    database_table_exists(database, "capture_session", &sessions) == -1 ||
+	    (sessions && database_column_exists(database, "capture_session", "run", &current) == -1) ||
+	    database_exec(database, history_source_schema_sql) == -1) goto fail;
+	if (!current && database_upgrade_runs(database) == -1) {
+		fprintf(stderr, "ntpgeo: database upgrade to schema 4 failed; the database is unchanged\n");
+		goto fail;
+	}
+	/* Schema 2 address rows may remain in capture_source; they move below
+	 * and readers see them in the meantime. */
+	if (database_exec(database, history_schema_sql) == -1 ||
+	    database_exec(database, history_view_sql) == -1 ||
+	    database_drop_empty_legacy(database) == -1 ||
+	    database_table_exists(database, "capture_source", &move) == -1 ||
+	    database_exec(database, "INSERT INTO schema_version(id,version) VALUES(1,4) ON CONFLICT(id) DO UPDATE SET version=4;") == -1 ||
 	    database_exec(database, "COMMIT;") == -1) goto fail;
 	if (database_exec(database, "PRAGMA journal_mode=WAL;") == -1 ||
 	    database_exec(database, "PRAGMA synchronous=NORMAL;") == -1 ||
 	    database_exec(database, "PRAGMA cache_size=-32768;") == -1) goto fail;
-	/* A stopped upgrade is resumable and the writer already uses schema 3. */
-	if (upgrade && database_upgrade_sources(database) == -1) {
+	/* A stopped move is resumable and the writer already uses source_history. */
+	if (move && database_upgrade_sources(database) == -1) {
 		database_rollback_if_active(database);
 		fprintf(stderr, "ntpgeo: database upgrade stopped; it resumes at the next start\n");
 	}

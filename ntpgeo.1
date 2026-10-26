@@ -621,11 +621,15 @@ Check the interface with
 .It database shutdown timed out
 Some minutes could not be saved when stopping; the exit status is 1.
 Look for disk or permission problems.
-.It upgrading database to schema 3
-The first start of 3.8.0 on an older database moves the address history
-into a smaller layout and removes a duplicate copy of it.
-Capture starts when it finishes; a large database takes several minutes.
-If it is stopped, it continues at the next start.
+.It upgrading database to schema 4
+The first start of 3.9.0 on an older database rebuilds the per-run tables,
+which takes seconds.
+If that fails, nothing changes and capture does not start; the message
+before it says why.
+A database from before 3.8.0 also has its address history moved into a
+smaller layout, with a duplicate copy removed; that takes several minutes
+on a large database and continues at the next start if stopped.
+Capture starts when both are done.
 Older versions cannot read the upgraded database.
 .It database or disk is full
 Free space on the file system that holds the database.

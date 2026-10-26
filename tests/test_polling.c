@@ -291,9 +291,10 @@ test_schema_and_ui(void)
 	assert(history_hist_unpack(sqlite3_column_blob(st, 2), (size_t)sqlite3_column_bytes(st, 2), hist) == 0);
 	for (int i = 0; i < HIST_BINS; i++) assert(hist[i] == (i == 4 ? 4U : 0U));
 	sqlite3_finalize(st);
-	/* The legacy table keeps its shape check for tagged rows. */
-	assert(db_exec("INSERT INTO source_minute VALUES(1,2,X'01020304','US',1,1,0,0,0,0,0,0,'0,0,0,0,0,0,0,0,0,0,0',1);") == 0);
-	assert(sqlite3_exec(history_session.database_state.handle, "UPDATE source_minute SET interval_hist='0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0'", NULL, NULL, NULL) == SQLITE_CONSTRAINT);
+	/* New files have no legacy table. */
+	assert(sqlite3_prepare_v2(history_session.database_state.handle, "SELECT 1 FROM sqlite_master WHERE name='source_minute'", -1, &st, NULL) == SQLITE_OK);
+	assert(sqlite3_step(st) == SQLITE_DONE);
+	sqlite3_finalize(st);
 	db_close();
 	assert(sqlite3_open(":memory:", &history_session.database_state.handle) == SQLITE_OK);
 	assert(db_exec("CREATE TABLE source_minute(interval_hist TEXT NOT NULL);") == 0);
@@ -302,7 +303,11 @@ test_schema_and_ui(void)
 	assert(sqlite3_prepare_v2(history_session.database_state.handle, "SELECT interval_format,interval_hist FROM source_minute", -1, &st, NULL) == SQLITE_OK);
 	assert(sqlite3_step(st) == SQLITE_ROW && sqlite3_column_int(st, 0) == 0);
 	assert(strcmp((const char *)sqlite3_column_text(st, 1), "1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16") == 0);
-	sqlite3_finalize(st); db_close();
+	sqlite3_finalize(st);
+	/* An existing legacy table keeps its shape check for tagged rows. */
+	assert(db_exec("INSERT INTO source_minute VALUES('0,0,0,0,0,0,0,0,0,0,0',1);") == 0);
+	assert(sqlite3_exec(history_session.database_state.handle, "UPDATE source_minute SET interval_hist='0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0' WHERE interval_format=1", NULL, NULL, NULL) == SQLITE_CONSTRAINT);
+	db_close();
 	struct analysis_result r = {0};
 	r.start_ns = capture_start_ns; r.asof_ns = mono_ns;
 	r.intervals = polls.live_interval_count; r.interval_sum = polls.live_interval_sum;

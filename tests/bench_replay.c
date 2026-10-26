@@ -586,7 +586,7 @@ commit_snapshot(const struct reference *ref, unsigned int cache_kib)
 	    (long long)main_file.st_size, (long long)wal_bytes);
 	assert(scalar("SELECT COALESCE(SUM(packets),0) FROM traffic") == ref->data);
 	/* One copy of each address row: the legacy table is never written. */
-	assert(scalar("SELECT COUNT(*) FROM source_minute") == 0);
+	assert(scalar("SELECT COUNT(*) FROM sqlite_master WHERE name='source_minute'") == 0);
 	assert(scalar("SELECT SUM(seen) FROM capture_minute") == ref->seen);
 	assert(scalar("SELECT SUM(requests) FROM capture_minute") == ref->requests);
 	assert(scalar("SELECT SUM(data) FROM capture_minute") == ref->data);

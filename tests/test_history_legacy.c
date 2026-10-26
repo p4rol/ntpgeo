@@ -102,11 +102,11 @@ empty_and_malformed(void)
 	assert(!result.session_supported && !result.has_data && !result.sources);
 	history_query_close(&query);
 	assert(sqlite3_close(db) == SQLITE_OK);
-	/* A database without any legacy table fails with a reportable reason. */
+	/* Schema-4 files have no legacy table: that is no legacy data, not an error. */
 	assert(sqlite3_open(":memory:", &db) == SQLITE_OK);
 	history_query_attach(&query, db);
-	assert(history_query_legacy_population(&query, 1, "", -1, 0, "", &result) == -1);
-	assert(!result.has_data && strstr(history_query_error(&query), "no such table") != NULL);
+	assert(history_query_legacy_population(&query, 1, "", -1, 0, "", &result) == 0);
+	assert(!result.has_data && result.session_supported && !result.sources);
 	history_query_close(&query);
 	assert(sqlite3_get_autocommit(db));
 	assert(sqlite3_close(db) == SQLITE_OK);

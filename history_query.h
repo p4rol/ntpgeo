@@ -20,7 +20,7 @@
 struct history_query {
 	sqlite3 *database;
 	int readonly, owned, transaction_active;
-	int source_views; /* source_rows and capture_run are usable */
+	int views_ready; /* the *_rows reader views are usable */
 	char error[256];
 };
 

@@ -180,10 +180,12 @@ test_windows_filters_and_restart(void)
 	assert(scalar("SELECT COUNT(*) FROM capture_minute WHERE minute=30005")==2);
 	assert(scalar("SELECT COUNT(*) FROM capture_session")==2);
 	assert(report_historical(history_session.database_state.handle, 5,"",-1,0,&result)==0 && result.partial_minutes==1 && result.protocol.requests==30 && !result.qps_available);
-	assert(db_exec("UPDATE capture_minute SET metric_format=99 WHERE minute=30004")==0);
+	/* Schema 4 marks a minute whose old format tags were not 1 (see upgrade). */
+	assert(db_exec("UPDATE capture_minute SET errors=errors|256 WHERE minute=30004")==0);
 	assert(report_historical(history_session.database_state.handle, 5,"",-1,0,&result)==0 && result.incompatible_minutes==1 && !result.qps_available);
 	assert(result.protocol.requests==25); /* incompatible bucket's five requests excluded */
-	assert(db_exec("UPDATE capture_minute SET metric_format=1;UPDATE capture_session SET metric_format=99 WHERE session_id='run-a'")==0);
+	assert(db_exec("UPDATE capture_minute SET errors=errors&~256;UPDATE capture_minute SET errors=errors|256 "
+	    "WHERE run=(SELECT run FROM capture_session WHERE session_id='run-a')")==0);
 	assert(report_historical(history_session.database_state.handle, 5,"",-1,0,&result)==0 && result.incompatible_minutes==5 && !result.qps_available);
 	assert(result.protocol.requests==5); /* only independently compatible run-b survives */
 }

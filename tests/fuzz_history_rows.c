@@ -140,10 +140,13 @@ main(int argc, char **argv)
 		sqlite3 *db = NULL;
 		uint64_t base = UINT64_C(28000000) + next() % 600;
 		assert(sqlite3_open(":memory:", &db) == SQLITE_OK);
-		if (next() % 4 != 0) exec(db, history_schema_sql);
-		/* Schema 3, schema 2, both (an upgrade part way) or neither. */
+		/* Schema 4 or older per-run tables; address tables of either kind,
+		 * both (a move part way) or neither; with or without reader views. */
+		if (next() % 4 != 0) exec(db, next() % 2 ? history_schema_sql : history_v2_schema_sql);
 		if (next() % 2) exec(db, history_source_schema_sql);
 		if (next() % 2) exec(db, history_v2_source_schema_sql);
+		if (next() % 3 == 0) exec(db, history_v3_run_schema_sql);
+		if (next() % 2) (void)sqlite3_exec(db, history_view_sql, NULL, NULL, NULL);
 		if (next() % 2)
 			exec(db, "CREATE TABLE IF NOT EXISTS traffic(minute INTEGER,country TEXT,family INTEGER,packets INTEGER);"
 			    "CREATE TABLE IF NOT EXISTS minute_stats(minute INTEGER PRIMARY KEY,packets INTEGER);"

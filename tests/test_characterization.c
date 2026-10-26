@@ -171,7 +171,7 @@ failure_fixture(const char *scenario)
 	assert(scalar("SELECT COUNT(*) FROM capture_minute WHERE minute=28000020") == 0);
 	assert(scalar("SELECT COUNT(*) FROM traffic WHERE minute=28000020") == 0);
 	assert(scalar("SELECT COUNT(*) FROM minute_stats WHERE minute=28000020") == 0);
-	assert(scalar("SELECT COUNT(*) FROM source_minute WHERE minute=28000020") == 0);
+	assert(scalar("SELECT COUNT(*) FROM sqlite_master WHERE name='source_minute'") == 0);
 	assert(scalar("SELECT COUNT(*) FROM source_rows WHERE minute=28000020") == 0);
 	assert(scalar("SELECT COUNT(*) FROM capture_dimension WHERE minute=28000020") == 0);
 	assert(scalar("SELECT COUNT(*) FROM capture_interval WHERE minute=28000020") == 0);
@@ -179,7 +179,6 @@ failure_fixture(const char *scenario)
 	assert(scalar("SELECT COUNT(*) FROM capture_minute") == (sqlite3_int64)committed);
 	assert(scalar("SELECT COALESCE(SUM(packets),0) FROM traffic") == (sqlite3_int64)(committed * 5));
 	assert(scalar("SELECT COALESCE(SUM(packets),0) FROM minute_stats") == (sqlite3_int64)(committed * 5));
-	assert(scalar("SELECT COUNT(*) FROM source_minute") == 0);
 	assert(scalar("SELECT COUNT(*) FROM source_rows") == (sqlite3_int64)(committed * 2));
 	assert(scalar("SELECT COUNT(*) FROM capture_dimension") == (sqlite3_int64)(committed * 2));
 	assert(scalar("SELECT COUNT(*) FROM capture_interval") == (sqlite3_int64)committed);
@@ -314,7 +313,7 @@ main(int argc, char **argv)
 		if (strcmp(scenario, "legacy-migrated") == 0) {
 			db_close();
 			assert(db_open() == 0);
-			assert(scalar("SELECT version FROM schema_version") == 3);
+			assert(scalar("SELECT version FROM schema_version") == 4);
 			assert(scalar("SELECT SUM(packets) FROM source_minute WHERE interval_format=0") == 120);
 			assert(scalar("SELECT COUNT(*) FROM source_rows") == 0);
 		}

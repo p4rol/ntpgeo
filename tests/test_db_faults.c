@@ -344,7 +344,7 @@ assert_rolled_back(struct fixture *f, int warm)
 		assert(scalar(f->database.handle, query) ==
 		    (warm ? (i == 1 || i == 3 ? 1 : 2) : 0));
 	}
-	assert(scalar(f->database.handle, "SELECT count(*) FROM source_minute") == 0);
+	assert(scalar(f->database.handle, "SELECT count(*) FROM sqlite_master WHERE name='source_minute'") == 0);
 	assert(scalar(f->database.handle,
 	    "SELECT count(*) FROM capture_minute WHERE minute=10 AND complete=1") == 0);
 	assert(scalar(f->database.handle, "SELECT count(*) FROM capture_session") == warm);

@@ -394,6 +394,8 @@ report_source_population(const struct report_context *ctx, sqlite3 *db, int hour
 	printf("Physical devices not identifiable. Survival/ASN polling/churn: N/A (not retained cohorts).\n");
 	status=0;
 cleanup:
+	/* A report never fails silently (see the legacy path below). */
+	if(status && history_attached) fprintf(stderr, "ntpgeo: population query: %s\n", history_query_error(&history));
 	if(history_attached) history_query_close(&history);
 	return status;
 }

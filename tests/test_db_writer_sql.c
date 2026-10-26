@@ -148,7 +148,7 @@ test_rows_and_jobs(void)
 	assert(db_writer_sql_write_job(&f.sql, &job) == 0);
 	assert(scalar(f.database.handle, "SELECT packets FROM traffic") == 5);
 	assert(scalar(f.database.handle, "SELECT packets FROM minute_stats") == 5);
-	assert(scalar(f.database.handle, "SELECT count(*) FROM source_minute") == 0);
+	assert(scalar(f.database.handle, "SELECT count(*) FROM sqlite_master WHERE name='source_minute'") == 0);
 	assert(scalar(f.database.handle, "SELECT packets FROM source_rows") == 5);
 	assert(scalar(f.database.handle, "SELECT accounted FROM capture_minute") == 5);
 	assert(scalar(f.database.handle, "SELECT source_format*10+source_coverage FROM capture_minute") == 11);
@@ -271,9 +271,9 @@ test_failures(void)
 	assert(scalar(f.database.handle, "SELECT count(*) FROM capture_session") == 0);
 	sqlite3_commit_hook(f.database.handle, NULL, NULL);
 	/* The run inserted by the rejected transaction is gone; so is its cache. */
-	assert(!f.sql.run_valid && scalar(f.database.handle, "SELECT count(*) FROM capture_run") == 0);
+	assert(!f.sql.run_valid);
 	assert(db_writer_sql_process(&f.sql, &job) == 0);
-	assert(scalar(f.database.handle, "SELECT count(*) FROM source_history JOIN capture_run USING(run)") == 1);
+	assert(scalar(f.database.handle, "SELECT count(*) FROM source_history JOIN capture_session USING(run)") == 1);
 	assert(database_exec(&f.database, "CREATE TRIGGER fail_history BEFORE INSERT ON capture_minute BEGIN SELECT RAISE(ABORT,'injected'); END;") == 0);
 	job.minute = row.minute = job.history.minute = 11;
 	assert(db_writer_sql_process(&f.sql, &job) == -1);
@@ -307,7 +307,7 @@ test_failures(void)
 static void
 test_cached_failure_recovery(void)
 {
-	static const char *const tables[] = {"traffic", "minute_stats", "capture_run", "source_history"};
+	static const char *const tables[] = {"traffic", "minute_stats", "capture_session", "source_history"};
 	for (size_t i = 0; i < sizeof(tables) / sizeof(tables[0]); i++) {
 		struct fixture f;
 		struct flush_job job;
@@ -355,7 +355,7 @@ test_retention(void)
 	assert(database_exec(&f.database, "DROP TRIGGER fail_purge;") == 0);
 	assert(db_writer_sql_purge(&f.sql, 11) == 0);
 	assert(scalar(f.database.handle, "SELECT minute FROM traffic") == 11);
-	assert(scalar(f.database.handle, "SELECT count(*) FROM capture_run") == 1);
+	assert(scalar(f.database.handle, "SELECT count(*) FROM capture_session WHERE run=(SELECT run FROM source_history)") == 1);
 	assert(scalar(f.database.handle, "SELECT minute FROM minute_stats") == 11);
 	assert(scalar(f.database.handle, "SELECT minute FROM capture_minute") == 11);
 	assert(scalar(f.database.handle, "SELECT minute FROM source_rows") == 11);
@@ -364,7 +364,6 @@ test_retention(void)
 	assert(scalar(f.database.handle, "SELECT count(*) FROM capture_session") == 1);
 	assert(db_writer_sql_purge(&f.sql, 12) == 0);
 	assert(scalar(f.database.handle, "SELECT count(*) FROM capture_session") == 0);
-	assert(scalar(f.database.handle, "SELECT count(*) FROM capture_run") == 0);
 	fixture_close(&f);
 }
 
@@ -382,7 +381,7 @@ test_database(void)
 	assert(database_exec(&database, "CREATE TABLE source_minute(minute INTEGER,family INTEGER,source BLOB,country TEXT,asn INTEGER,packets INTEGER,first_seen REAL,last_seen REAL,interval_count INTEGER,interval_sum REAL,interval_min REAL,interval_max REAL,interval_hist TEXT,PRIMARY KEY(minute,family,source));INSERT INTO source_minute VALUES(1,2,X'01020304','US',1,2,0,1,0,0,0,0,'0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0');") == 0);
 	assert(database_close(&database) == 0);
 	assert(database_open(&database) == 0);
-	assert(database_schema_version(&database, &version) == 0 && version == 3);
+	assert(database_schema_version(&database, &version) == 0 && version == 4);
 	assert(scalar(database.handle, "SELECT interval_format FROM source_minute") == 0);
 	assert(database_exec(&database, "UPDATE source_minute SET interval_format=1;") == -1);
 	assert(database_source_interval_schema(&database) == 0);
