@@ -169,6 +169,42 @@ check_disk_and_sections(void)
 	test_view.health.health = "WAITING/UNKNOWN";
 }
 
+/* Wide terminals put sections side by side; each band's headings share a
+ * row, and a terminal big enough shows all nine with their meanings. */
+static void
+check_columns(void)
+{
+	char *data;
+	output_mode = OUTPUT_PLAIN;
+	test_health_values();
+	ui_context.health_row_offset = 0;
+	test_view.environment.width = 80; test_view.environment.height = 40;
+	data = render_page(UI_PAGE_HEALTH, 1);
+	assert(strstr(data, "\nPACKETS\n") != NULL && strstr(data, "Section 1 of 9: Packets;") != NULL);
+	free(data);
+	test_view.environment.width = 120;
+	data = render_page(UI_PAGE_HEALTH, 1);
+	const char *band = strstr(data, "\nPACKETS ");
+	assert(band != NULL && strstr(band, " CHECKS\n") == strchr(band + 1, '\n') - 7);
+	assert(strstr(data, "Sections 1-2 of 9: Packets, Checks;") != NULL);
+	free(data);
+	test_view.environment.width = 237; test_view.environment.height = 62;
+	data = render_page(UI_PAGE_HEALTH, 1);
+	band = strstr(data, "\nPACKETS ");
+	assert(band != NULL && strstr(band, " PERFORMANCE\n") == strchr(band + 1, '\n') - 12);
+	assert(strstr(data, "LOOKUPS") != NULL && strstr(data, "arrows scroll") == NULL);
+	assert(strstr(data, "ignored, not malformed") != NULL && strstr(data, "valid ASN 0 ranges") != NULL);
+	for (const char *line = data, *end; (end = strchr(line, '\n')) != NULL; line = end + 1) assert(end - line <= 237);
+	free(data);
+	/* ] steps band by band: the first band, then the second. */
+	assert(ui_context_key(&ui_context, ']') == UI_ACTION_REDRAW && ui_context.health_row_offset == ui_context.health_sections[0]);
+	assert(ui_context_key(&ui_context, ']') == UI_ACTION_REDRAW);
+	assert(ui_context.health_row_offset == ui_context.health_sections[3] &&
+	    ui_context.health_sections[3] == ui_context.health_sections[5]);
+	ui_context.health_row_offset = 0; ui_context.health_detail_visible = 0;
+	test_view.environment.width = 80; test_view.environment.height = 24;
+}
+
 int
 main(void)
 {
@@ -177,6 +213,7 @@ main(void)
 	check_layout(40, 80); check_layout(45, 120); check_layout(60, 120); check_layout(62, 237);
 	check_rates_view();
 	check_disk_and_sections();
+	check_columns();
 	puts("ntpgeo standalone health layout tests passed");
 	return 0;
 }

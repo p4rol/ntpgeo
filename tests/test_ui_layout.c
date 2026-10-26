@@ -1101,11 +1101,7 @@ test_page4_scroll_coverage(void)
 		for (size_t h = 0; h < sizeof(headings) / sizeof(headings[0]); h++)
 			assert(strstr(reference.data, headings[h]) != NULL);
 		assert(strstr(reference.data, "Status ") != NULL && strstr(reference.data, "Snapshot network") != NULL);
-		/* Meaning columns drop before numbers do when the terminal is narrow. */
-		if (test_view.environment.width >= 100) {
-			assert(strstr(reference.data, "ignored, not malformed") != NULL);
-			assert(strstr(reference.data, "valid ASN 0 ranges") != NULL);
-		}
+		/* Meaning columns drop before numbers do when a column is narrow. */
 		assert(strstr(reference.data, "IPv4 non-UDP") != NULL && strstr(reference.data, "Unrouted rows") != NULL);
 		assert(strstr(reference.data, "Drops since start") != NULL);
 		ui_format_count(number, sizeof(number), UINT32_MAX);

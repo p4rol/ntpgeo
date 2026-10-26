@@ -3,6 +3,15 @@
 What changed for people who run ntpgeo. Each release adds an entry here;
 `make test` checks that the current version has one.
 
+## 3.13.0
+
+- Health's technical view (`d`) uses the width of the terminal: sections sit
+  side by side in rows, as many columns as needed to fit the screen and no
+  more, so the explanations stay when there is room. At 237 by 62 all nine
+  sections fit without scrolling; at 120 columns two sit side by side, at 80
+  one. `[` and `]` move a row of sections at a time, and the line above names
+  the sections in the top row.
+
 ## 3.12.0
 
 - The Health page fits one screen and says what matters in a line each:

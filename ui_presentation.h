@@ -66,7 +66,7 @@ ui_presentation_row_style(int page, const char *row)
 		if (strstr(row, "WAITING/UNKNOWN") != NULL) return UI_STYLE_WARNING;
 		if (strstr(row, " OK") != NULL) return UI_STYLE_HEALTHY;
 	}
-	if (page == UI_PAGE_HEALTH && strncmp(row, "Capture ", 8) == 0 && strstr(row, "BPF drops ") != NULL) {
+	if (page == UI_PAGE_HEALTH && strncmp(row, "Capture   BPF drops ", 20) == 0) {
 		const char *drops = strstr(row, "BPF drops ") + 10;
 		if (strncmp(drops, "N/A", 3) == 0) return UI_STYLE_WARNING;
 		return drops[0] == '0' && drops[1] == ' ' ? UI_STYLE_HEALTHY : UI_STYLE_FAILURE;

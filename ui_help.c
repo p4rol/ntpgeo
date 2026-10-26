@@ -172,7 +172,7 @@ static const char *const health_help[] = {
 	"Dispatch time and processing lag show how quickly packets are handled. DB commit is how long saving a minute takes. Analysis duration is how long one pass over the counts takes, and completion age is how old the numbers on screen are; if the age keeps growing, the other pages are out of date. Peak is the worst value seen so far. Times measured in whole milliseconds show 0ms when shorter.",
 	"",
 	"# The technical view: the d key",
-	"Every counter, in nine sections: packets, checks, performance, database, capture, memory, validation reasons, parser stages and lookups. [ and ] jump to the previous or next section; the arrows scroll.",
+	"Every counter, in nine sections: packets, checks, performance, database, capture, memory, validation reasons, parser stages and lookups. A wide terminal shows sections side by side, in rows; at 237 by 62 all nine fit. [ and ] jump to the previous or next row of sections; the arrows scroll.",
 	"- Packets: every packet seen is put in exactly one group. The first table shares are of packets seen (callbacks from the packet filter, not raw BPF receive); the second table shares are of UDP 123 packets.",
 	"- Validation reasons and parser stages can overlap, because one packet can have several problems. Each packet is still counted in only one group above.",
 	"- Accounted means counted in memory for the other pages; it does not mean saved to the database.",
