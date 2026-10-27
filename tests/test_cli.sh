@@ -14,7 +14,7 @@ db=$(mktemp "${TMPDIR:-/tmp}/ntpgeo-test.XXXXXX")
 asn=$(mktemp "${TMPDIR:-/tmp}/ntpgeo-asn.XXXXXX")
 trap 'rm -f "$db" "$db-wal" "$db-shm" "$asn"' EXIT HUP INT TERM
 
-test "$("$prog" -V 2>/dev/null)" = "ntpgeo 3.13.0"
+test "$("$prog" -V 2>/dev/null)" = "ntpgeo 3.14.0"
 # Usage names every command once, in the man page's order, with no tabs, and
 # lists the capture-only options on the capture lines.
 usage=$("$prog" -h 2>&1 || true)
@@ -70,6 +70,13 @@ if "$prog" top -U >/dev/null 2>&1; then
 	echo "ASN update option accepted for report mode" >&2
 	exit 1
 fi
+if "$prog" capture -u http://example.invalid/ip2asn.tsv.gz -d /nonexistent/ntpgeo.db >/dev/null 2>"$asn.err" ||
+    ! grep -qF 'must start with https://' "$asn.err"; then
+	echo "plain http ASN URL accepted" >&2
+	rm -f "$asn.err"
+	exit 1
+fi
+rm -f "$asn.err"
 if "$prog" top -u https://example.invalid/ip2asn.tsv.gz >/dev/null 2>&1; then
 	echo "ASN URL option accepted for report mode" >&2
 	exit 1

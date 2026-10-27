@@ -66,6 +66,7 @@ health_disk_text(const struct ui_health_view *view, char *text, size_t size)
 		strlcat(text, " | disk free ", size); strlcat(text, free_space, size);
 		strlcat(text, " (", size); strlcat(text, percent, size); strlcat(text, ")", size);
 	} else strlcat(text, " | disk free N/A", size);
+	if (view->db_directory_shared) strlcat(text, " | directory readable by others", size);
 }
 
 /* Reconciliation gaps, accounting and address tracking: one line when all
@@ -139,8 +140,8 @@ health_main(struct ui_render_context *ctx, const struct ui_health_view *view)
 	health_line(ctx, "Status", view->health);
 	if (view->bpf_available) {
 		ui_format_count(first, sizeof(first), view->bpf_drop); ui_format_count(second, sizeof(second), view->bpf_recv);
-		snprintf(text, sizeof(text), "BPF drops %s of %s received | IPv6 decoder %s | DLT %d", first, second,
-		    strcmp(view->ipv6, "enabled") == 0 ? "on" : "off", view->dlt);
+		snprintf(text, sizeof(text), "BPF drops %s of %s received | IPv6 decoder %s | DLT %d%s", first, second,
+		    strcmp(view->ipv6, "enabled") == 0 ? "on" : "off", view->dlt, view->bpf_locked ? " | inbound, locked" : "");
 	} else snprintf(text, sizeof(text), "BPF drops N/A (no statistics) | IPv6 decoder %s | DLT %d",
 	    strcmp(view->ipv6, "enabled") == 0 ? "on" : "off", view->dlt);
 	health_line(ctx, "Capture", text);
@@ -302,6 +303,9 @@ health_technical_section(struct ui_render_context *ctx, const struct ui_health_v
 			ui_format_count(value, sizeof(value), view->bpf_delta); health_value_row(cells[n++], "Drops since start", value, NULL);
 		} else health_value_row(cells[n++], "BPF drops", "N/A", "statistics unavailable");
 		health_value_row(cells[n++], "Filter", view->filter, NULL);
+		health_value_row(cells[n++], "Direction", view->bpf_locked ? "inbound" : "all", view->bpf_locked ? NULL : "not limited");
+		health_value_row(cells[n++], "Descriptor", view->bpf_locked ? "locked" : "not locked",
+		    view->bpf_locked ? "writes blocked, filter fixed" : "filter could change");
 		health_value_row(cells[n++], "IPv6 decoder", view->ipv6, NULL);
 		snprintf(value, sizeof(value), "%d", view->dlt); health_value_row(cells[n++], "Link type (DLT)", value, NULL);
 		snprintf(value, sizeof(value), "%s, %d ms", view->wait_mode, view->wait_ms); health_value_row(cells[n++], "Wait", value, NULL);

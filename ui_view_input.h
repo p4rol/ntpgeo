@@ -59,7 +59,10 @@ struct ui_health_view {
 	/* The database file and its WAL, and its file system's space; known
 	 * says whether stat/statvfs succeeded. disk_low sets the header warning. */
 	uint64_t db_file_bytes, db_wal_bytes, disk_free_bytes, disk_total_bytes;
-	int db_known, disk_known, disk_low;
+	int db_known, disk_known, disk_low, db_directory_shared;
+	/* The capture descriptor takes inbound packets only, rejects writes and
+	 * is locked against changes. */
+	int bpf_locked;
 };
 
 struct ui_view_input {

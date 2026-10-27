@@ -11,7 +11,7 @@
 
 #define DEFAULT_DB "/var/db/ntpgeo/ntpgeo.db"
 #define DEFAULT_GEOIP "/var/db/GeoIP/GeoLite2-Country.mmdb"
-#define DEFAULT_ASN_MODE "/var/db/GeoIP/ip2asn-combined.tsv"
+#define DEFAULT_ASN_MODE "/var/db/ntpgeo/ip2asn-combined.tsv"
 #define DEFAULT_ASN_URL "https://iptoasn.com/data/ip2asn-combined.tsv.gz"
 #define DEFAULT_IFACE "pppoe0"
 #define DEFAULT_UPDATE_INTERVAL 2

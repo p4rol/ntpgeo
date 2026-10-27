@@ -17,6 +17,8 @@ struct capture_io {
 	int selectable_fd;
 	int dlt;
 	int filter_installed;
+	/* Inbound only, writes rejected and the descriptor locked (OpenBSD). */
+	int locked;
 	unsigned int effective_buffer;
 	int wait_timeout_ms;
 	int (*stats_override)(pcap_t *, struct pcap_stat *);
@@ -33,6 +35,7 @@ int capture_io_is_open(const struct capture_io *);
 int capture_io_fd(const struct capture_io *);
 int capture_io_datalink(const struct capture_io *);
 int capture_io_filter_installed(const struct capture_io *);
+int capture_io_locked(const struct capture_io *);
 unsigned int capture_io_effective_buffer(const struct capture_io *);
 int capture_io_wait_timeout_ms(const struct capture_io *);
 int capture_io_dispatch(struct capture_io *, int, pcap_handler, u_char *);

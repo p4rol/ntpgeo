@@ -59,6 +59,7 @@ database_usage(const char *path, struct database_usage *usage)
 	if (slash == NULL) strlcpy(directory, ".", sizeof(directory));
 	else if (slash == directory) slash[1] = '\0';
 	else *slash = '\0';
+	if (stat(directory, &st) == 0) usage->directory_shared = (st.st_mode & 077) != 0;
 	if (statvfs(directory, &fs) == 0) {
 		usage->free_bytes = (uint64_t)fs.f_bavail * (uint64_t)fs.f_frsize;
 		usage->total_bytes = (uint64_t)fs.f_blocks * (uint64_t)fs.f_frsize;

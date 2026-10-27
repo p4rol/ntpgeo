@@ -29,6 +29,7 @@ int database_open(struct database *);
 struct database_usage {
 	uint64_t file_bytes, wal_bytes, free_bytes, total_bytes;
 	int file_known, disk_known;
+	int directory_shared;   /* group or others may read the directory */
 };
 void database_usage(const char *path, struct database_usage *);
 /* Under 1 GB or under 10% free: the disk is nearly full. */

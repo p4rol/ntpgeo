@@ -50,7 +50,7 @@ int
 asn_source_refresh(struct asn_table *t, const char *path, const char *url, int force)
 {
 	struct stat st;
-	struct asn_fetch_limits limits = {ASN_MAX_DOWNLOAD, ASN_MAX_OUTPUT, 15, 120};
+	struct asn_fetch_limits limits = {ASN_MAX_DOWNLOAD, ASN_MAX_OUTPUT, 15, 120, NULL};
 	char dir[PATH_MAX], tmppath[PATH_MAX], lockpath[PATH_MAX];
 	char *slash;
 	int lockfd = -1, out = -1, pipefd = -1, rc = -1, child_status;

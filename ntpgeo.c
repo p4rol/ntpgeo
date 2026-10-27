@@ -9,7 +9,7 @@
 
 #include "coordinator.h"
 
-#define VERSION "3.13.0"
+#define VERSION "3.14.0"
 
 struct coordinator_clock coordinator_clock = {clock_gettime, time};
 const char coordinator_version[] = VERSION;
@@ -938,7 +938,8 @@ collect_ui_health(struct ui_health_view *result)
 		    bpf_available && analysis_state.analysis_last_completed ? "OK" : "WAITING/UNKNOWN",
 		.db_file_bytes = usage.file_bytes, .db_wal_bytes = usage.wal_bytes, .db_known = usage.file_known,
 		.disk_free_bytes = usage.free_bytes, .disk_total_bytes = usage.total_bytes,
-		.disk_known = usage.disk_known, .disk_low = disk_low,
+		.disk_known = usage.disk_known, .disk_low = disk_low, .db_directory_shared = usage.directory_shared,
+		.bpf_locked = capture_io_locked(&capture_state.io),
 		.ipv6 = capture_io_datalink(&capture_state.io) == DLT_PPP_ETHER || capture_io_datalink(&capture_state.io) == DLT_PPP || capture_io_datalink(&capture_state.io) == DLT_LOOP ||
 		    capture_io_datalink(&capture_state.io) == DLT_EN10MB ? "enabled" : "unavailable",
 		.filter = capture_io_filter_installed(&capture_state.io) ? "udp dst 123" : "not installed",
@@ -1048,6 +1049,8 @@ main(int argc, char **argv)
 	const char *source_limit_env;
 	int status;
 
+	/* The database holds client addresses: owner-only files from the start. */
+	(void)umask(077);
 	options_init(&options);
 	if (argc < 2) {
 		options_usage(stderr);

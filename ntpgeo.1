@@ -106,16 +106,51 @@ gives up root once capture has started, as described in
 .Sx SECURITY CONSIDERATIONS .
 .Sh GETTING STARTED
 .Ss Install
-Install the libraries, then build and install:
+Install the libraries, then build a package and install it:
 .Bd -literal -offset indent
 # pkg_add libmaxminddb sqlite3 curl
-$ make
-# make install
+$ make package
+# pkg_add ./ntpgeo-VERSION.tgz
 .Ed
 .Pp
-This installs
-.Pa /usr/local/sbin/ntpgeo
-and this manual.
+The package installs
+.Pa /usr/local/sbin/ntpgeo ,
+this manual and
+.Pa /etc/rc.d/ntpgeo ,
+creates the users
+.Dq _ntpgeo
+(uid 990, for the capture and download processes) and
+.Dq _ntpgeodb
+(uid 991, for the main process), and creates
+.Pa /var/db/ntpgeo
+owned by
+.Dq _ntpgeodb
+with mode 700.
+.Ql make package
+signs the package when the key
+.Pa ~/.ntpgeo-signing/ntpgeo-local-pkg.sec
+exists; copy its public half to
+.Pa /etc/signify/ntpgeo-local-pkg.pub
+so that
+.Xr pkg_add 1
+checks it.
+An unsigned package needs
+.Ql pkg_add -D unsigned .
+.Pp
+To install a new version, stop
+.Nm ,
+then remove the old package and add the new one:
+.Bd -literal -offset indent
+# pkg_delete ntpgeo
+# pkg_add ./ntpgeo-VERSION.tgz
+.Ed
+.Pp
+Removing the package keeps the users, the database directory and its
+files.
+Without a package,
+.Ql make install
+installs the program, manual and service script, and the users and
+directory are created by hand as below.
 .Ss Get a country database
 Create a free MaxMind account, install
 .Sy geoipupdate
@@ -125,17 +160,19 @@ the default path.
 To use another file, such as DB-IP Lite, pass its path with
 .Fl g .
 Update the database regularly: country assignments change.
-.Ss Create the database directory
-Capture saves its data as the owner of the database directory, so give the
-directory to an unprivileged user:
+.Ss Create the users and the database directory
+The package does this.
+Without it:
 .Bd -literal -offset indent
-# useradd -L daemon -d /var/empty -s /sbin/nologin _ntpgeo
-# install -d -o _ntpgeo -g _ntpgeo -m 755 /var/db/ntpgeo
+# useradd -u 990 -g =uid -c "ntpgeo capture" -L daemon \e
+    -d /var/empty -s /sbin/nologin _ntpgeo
+# useradd -u 991 -g =uid -c "ntpgeo database" -L daemon \e
+    -d /var/empty -s /sbin/nologin _ntpgeodb
+# install -d -o _ntpgeodb -g _ntpgeodb -m 700 /var/db/ntpgeo
 .Ed
 .Pp
-If the directory belongs to root,
-.Nm
-keeps root privileges and warns.
+Capture runs as the owner of the database directory, and refuses to start
+when that is root.
 .Ss Watch the traffic
 .Bd -literal -offset indent
 # ntpgeo live -i em0
@@ -153,9 +190,8 @@ To try
 without root, replay a recorded capture file:
 .Ql ntpgeo live -F trace.pcap .
 .Ss Collect at boot
-Install the service script and start it:
+The package installs the service script; set the interface and start it:
 .Bd -literal -offset indent
-# install -m 555 ntpgeo.rc /etc/rc.d/ntpgeo
 # rcctl set ntpgeo flags capture -i em0
 # rcctl enable ntpgeo
 # rcctl start ntpgeo
@@ -439,6 +475,9 @@ Download the IPtoASN file from
 .Ar url
 instead of
 .Lk https://iptoasn.com/data/ip2asn-combined.tsv.gz .
+Only
+.Ql https://
+addresses are accepted, also for redirects.
 .It Fl V
 Print the version and exit.
 .It Fl v
@@ -527,8 +566,11 @@ addresses a minute, that is about 0.4 GB per hour of capture, roughly
 seven days at your traffic.
 .It Pa /var/db/GeoIP/GeoLite2-Country.mmdb
 The default country database.
-.It Pa /var/db/GeoIP/ip2asn-combined.tsv
+.It Pa /var/db/ntpgeo/ip2asn-combined.tsv
 The default network database, refreshed daily.
+Before 3.14.0 it was in
+.Pa /var/db/GeoIP ;
+copy it over or let the next start download it.
 .It Pa /etc/rc.d/ntpgeo
 The service script, installed from
 .Pa ntpgeo.rc .
@@ -608,10 +650,25 @@ and
 .Pa \-shm
 files to be readable, or its directory to be writable; run reports as
 root or as the directory's owner.
-.It main process keeps root privileges
-The database directory or files belong to root.
-Give them to an unprivileged user, as in
+.It database directory is owned by root , is not owned by the owner of
+Capture does not keep root: the database directory and its files must
+belong to one unprivileged user.
+The message gives the
+.Xr chown 8
+command; for the package's layout:
+.Ql chown -R _ntpgeodb:_ntpgeodb /var/db/ntpgeo .
+.It user _ntpgeo does not exist
+The capture process runs only as
+.Dq _ntpgeo .
+Install the package, or create the user as in
 .Sx GETTING STARTED .
+.It can be read by other users , directory readable by others
+The database directory lets other users read the client addresses; run
+.Ql chmod 700
+on it.
+.It BIOCSDIRFILT , BIOCSETWF , BIOCLOCK
+The packet filter could not be limited to inbound packets, made
+read-only, or locked; capture does not start without all three.
 .It cannot open GeoIP database
 The country file is missing or unreadable.
 Run
@@ -688,20 +745,28 @@ than the real traffic.
 .Sh SECURITY CONSIDERATIONS
 .Nm
 must start as root to open the packet filter.
+Before anything else reads it, the filter is limited to inbound packets,
+writes to it are rejected and it is locked
+.Pq Dv BIOCSDIRFILT , BIOCSETWF , BIOCLOCK ,
+so it cannot be used to send packets or to see more than NTP requests.
 Packets are then read and parsed in a separate process that runs chrooted in
 .Pa /var/empty
 as the user
-.Dq _ntpgeo ,
-or
-.Dq nobody
-if that user does not exist, and can do nothing but read packets.
+.Dq _ntpgeo
+and can do nothing but read packets; without that user capture does not
+start.
 The main process never parses packets; it changes to the owner of the
-database directory, or keeps root with a warning if that owner is root.
-The daily IPtoASN download also runs in a separate, restricted process.
-Both processes limit themselves with
-.Xr pledge 2
-and
+database directory, and refuses to start if that owner is root.
+The daily IPtoASN download also runs in a separate, restricted process,
+over HTTPS only.
+All three processes limit themselves with
+.Xr pledge 2 ,
+and the main and download processes with
 .Xr unveil 2 .
+.Pp
+Files are created readable by their owner only.
+Because only inbound packets are seen, the host's own queries to its
+upstream NTP servers are not counted.
 .Pp
 The database holds client IP addresses for seven days.
 Consider whether that needs to be declared or limited where you operate.

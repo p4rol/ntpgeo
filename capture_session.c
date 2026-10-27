@@ -129,7 +129,7 @@ capture_session_separate(struct capture_session *cs, int offline,
 {
 	struct pollfd pfd;
 	pid_t pid;
-	int fd;
+	int fd, locked = capture_io_locked(&cs->io);
 	if (capture_child_spawn(&cs->io, offline, &pid, &fd) == -1)
 		return -1;
 	cs->child_pid = pid;
@@ -151,6 +151,7 @@ capture_session_separate(struct capture_session *cs, int offline,
 	capture_io_attach_remote(&cs->io, fd, cs->channel.hello.dlt,
 	    cs->channel.hello.wait_timeout_ms, cs->channel.hello.effective_buffer,
 	    (int)cs->channel.hello.filter_installed);
+	cs->io.locked = locked;
 	return 0;
 }
 
@@ -200,48 +201,69 @@ capture_session_end_child(struct capture_session *cs)
 	cs->child_pid = -1;
 }
 
-/* Once the capture process holds BPF, nothing here needs root: become the
- * owner of the database directory. A root-owned database keeps root, with a
- * warning, so existing installations keep working unchanged. */
+/* The user the main process becomes when started as root: the owner of the
+ * database directory, who must own the database files too. Root, or files
+ * owned by someone else, are refused with the command that fixes it. */
 int
-capture_session_drop_privileges(const char *db_path)
+capture_session_database_owner(const char *db_path, uid_t *uid, gid_t *gid, char *error, size_t size,
+    char *warning, size_t warning_size)
 {
 	char dir[PATH_MAX], path[PATH_MAX + 8];
 	static const char *const suffixes[] = {"", "-wal", "-shm"};
 	struct stat directory, file;
 	char *slash;
 	struct passwd *owner;
-	gid_t gid;
-	if (geteuid() != 0) return 0;
-	if (strlcpy(dir, db_path, sizeof(dir)) >= sizeof(dir)) return -1;
+	if (warning_size != 0) warning[0] = '\0';
+	if (strlcpy(dir, db_path, sizeof(dir)) >= sizeof(dir)) { snprintf(error, size, "database path too long"); return -1; }
 	slash = strrchr(dir, '/');
 	if (slash != NULL && slash != dir) *slash = '\0';
 	else if (slash == dir) dir[1] = '\0';
 	else strlcpy(dir, ".", sizeof(dir));
 	if (stat(dir, &directory) == -1) {
-		fprintf(stderr, "ntpgeo: database directory %s: %s\n", dir, strerror(errno));
+		snprintf(error, size, "database directory %s: %s", dir, strerror(errno));
 		return -1;
 	}
 	if (directory.st_uid == 0) {
-		fprintf(stderr, "ntpgeo: warning: database directory %s is owned by root; the main process keeps root privileges (chown it to an unprivileged user to drop them)\n", dir);
-		return 0;
+		snprintf(error, size, "database directory %s is owned by root; capture does not keep root. "
+		    "Fix: chown -R _ntpgeodb:_ntpgeodb %s && chmod 700 %s", dir, dir, dir);
+		return -1;
 	}
 	for (size_t i = 0; i < sizeof(suffixes) / sizeof(suffixes[0]); i++) {
 		(void)snprintf(path, sizeof(path), "%s%s", db_path, suffixes[i]);
 		if (stat(path, &file) == 0 && file.st_uid != directory.st_uid) {
-			fprintf(stderr, "ntpgeo: warning: %s is not owned by the database directory owner; the main process keeps root privileges\n", path);
-			return 0;
+			snprintf(error, size, "%s is not owned by the owner of %s. Fix: chown uid %u %s",
+			    path, dir, (unsigned int)directory.st_uid, path);
+			return -1;
 		}
 	}
+	if ((directory.st_mode & 077) != 0 && warning_size != 0)
+		snprintf(warning, warning_size, "database directory %s can be read by other users; chmod 700 %s", dir, dir);
 	/* The owner's primary group, not the directory's (often wheel in /tmp). */
 	owner = getpwuid(directory.st_uid);
-	gid = owner != NULL ? owner->pw_gid : directory.st_gid;
-	if (setgroups(1, &gid) == -1 || setresgid(gid, gid, gid) == -1 ||
-	    setresuid(directory.st_uid, directory.st_uid, directory.st_uid) == -1) {
+	*uid = directory.st_uid;
+	*gid = owner != NULL ? owner->pw_gid : directory.st_gid;
+	return 0;
+}
+
+/* Once the capture process holds BPF, nothing here needs root: become the
+ * owner of the database directory. Not root: nothing to change. */
+int
+capture_session_drop_privileges(const char *db_path)
+{
+	char error[PATH_MAX * 3 + 160], warning[PATH_MAX + 80];
+	uid_t uid;
+	gid_t gid;
+	if (geteuid() != 0) return 0;
+	if (capture_session_database_owner(db_path, &uid, &gid, error, sizeof(error), warning, sizeof(warning)) == -1) {
+		fprintf(stderr, "ntpgeo: %s\n", error);
+		return -1;
+	}
+	if (warning[0] != '\0') fprintf(stderr, "ntpgeo: warning: %s\n", warning);
+	if (setgroups(1, &gid) == -1 || setresgid(gid, gid, gid) == -1 || setresuid(uid, uid, uid) == -1) {
 		fprintf(stderr, "ntpgeo: cannot drop privileges: %s\n", strerror(errno));
 		return -1;
 	}
 	fprintf(stderr, "ntpgeo: main process dropped privileges to uid=%u gid=%u (database directory owner)\n",
-	    (unsigned int)directory.st_uid, (unsigned int)gid);
+	    (unsigned int)uid, (unsigned int)gid);
 	return 0;
 }

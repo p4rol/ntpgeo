@@ -22,7 +22,7 @@ MAN=		ntpgeo.1
 
 APPLICATION_HEADERS= capture_schedule.h capture_io.h db_writer.h db_value_types.h db_sql_context.h db_writer_sql.h history_query.h observability_stats.h polling_stats.h association_model.h historical_stats.h source_store.h source_persist.h source_capacity.h analysis_types.h analysis_snapshot.h snapshot_store.h analysis_service.h analysis_worker.h ui_view_input.h shutdown_result.h shutdown_report.h ui_output.h diagnostics.h ui_context.h ui_sort.h ui_frame.h ui_help.h ui_format.h ui_presentation.h ui_catalog.h ui_render.h ui_row.h
 APPLICATION_OBJECTS= capture_io.o shutdown_report.o ui_output.o diagnostics.o db_writer.o db_sql_context.o db_writer_sql.o history_query.o snapshot_store.o analysis_service.o analysis_worker.o ui_page_dispatch.o ui_page_country.o ui_page_sources.o ui_page_networks.o ui_page_protocol.o ui_page_health.o ui_page_population.o ui_context.o ui_sort.o ui_frame.o ui_help.o ui_render.o
-APPLICATION_TESTS= tests/test_ui_io tests/test_ui_acquisition tests/test_parser tests/test_stats tests/test_polling tests/test_versions tests/test_history tests/test_source_history tests/test_source_growth tests/bench_replay tests/test_shutdown tests/test_characterization
+APPLICATION_TESTS= tests/test_privileges tests/test_ui_io tests/test_ui_acquisition tests/test_parser tests/test_stats tests/test_polling tests/test_versions tests/test_history tests/test_source_history tests/test_source_growth tests/bench_replay tests/test_shutdown tests/test_characterization
 UI_OBJECTS= ui_page_dispatch.o ui_page_country.o ui_page_sources.o ui_page_networks.o ui_page_protocol.o ui_page_health.o ui_page_population.o ui_context.o ui_sort.o ui_frame.o ui_help.o ui_render.o
 UI_HEADERS= ui_view_input.h ui_context.h ui_frame.h ui_help.h ui_render.h ui_row.h ui_format.h ui_presentation.h ui_catalog.h analysis_snapshot.h analysis_types.h db_value_types.h observability_stats.h polling_stats.h association_model.h
 STANDALONE_HEADERS= capture_schedule.h observability_stats.h polling_stats.h association_model.h historical_stats.h source_capacity.h analysis_types.h analysis_snapshot.h snapshot_store.h analysis_service.h analysis_worker.h db_writer_sql.h ui_view_input.h shutdown_result.h shutdown_report.h history_query.h ui_format.h ui_presentation.h ui_catalog.h
@@ -196,6 +196,40 @@ tests/test_history: tests/test_history.c
 
 test-history: tests/test_history
 	@./tests/test_history
+
+tests/test_privileges: tests/test_privileges.c
+	${CC} ${CFLAGS} ${CPPFLAGS} -o ${.TARGET} tests/test_privileges.c tests/coordinator.o ${APPLICATION_OBJECTS} ${LDADD}
+
+test-privileges: tests/test_privileges
+	@./tests/test_privileges
+
+CLEANFILES+= tests/test_privileges
+test: test-privileges
+.PHONY: test-privileges
+
+# Needs root to do anything (doas make test-bpf-lock); skips otherwise.
+tests/test_bpf_lock: tests/test_bpf_lock.c capture_io.o capture_io.h
+	${CC} ${CFLAGS} ${CPPFLAGS} -o ${.TARGET} tests/test_bpf_lock.c capture_io.o -lpcap
+
+test-bpf-lock: tests/test_bpf_lock
+	@./tests/test_bpf_lock
+
+CLEANFILES+= tests/test_bpf_lock
+test: test-bpf-lock
+.PHONY: test-bpf-lock
+
+# The OpenBSD package (pkg/build.sh, docs/packaging.md): signed when the
+# secret key exists, checked against the public key when that exists.
+PKG_KEY?=	${HOME}/.ntpgeo-signing/ntpgeo-local-pkg.sec
+PKG_PUB?=	/etc/signify/ntpgeo-local-pkg.pub
+
+package: ${PROG}
+	@sh pkg/build.sh ./${PROG} ${PKG_KEY}
+
+package-check: package
+	@pub=; [ -f ${PKG_PUB} ] && [ -f ${PKG_KEY} ] && pub=${PKG_PUB}; 	    sh tests/test_package.sh ntpgeo-$$(./${PROG} -V | awk '{print $$2}').tgz ./${PROG} $$pub
+
+.PHONY: package package-check
 
 tests/test_shutdown: tests/test_shutdown.c
 	${CC} ${CFLAGS} ${COORDINATOR_TEST_CFLAGS} -o ${.TARGET} tests/test_shutdown.c tests/coordinator.o ${APPLICATION_OBJECTS} ${LDADD}

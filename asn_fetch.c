@@ -116,7 +116,7 @@ fetch_main(const char *url, const struct asn_fetch_limits *limits, int out)
 	curl_easy_setopt(curl, CURLOPT_WRITEDATA, &s);
 	curl_easy_setopt(curl, CURLOPT_FOLLOWLOCATION, 1L);
 	curl_easy_setopt(curl, CURLOPT_MAXREDIRS, 5L);
-	curl_easy_setopt(curl, CURLOPT_PROTOCOLS_STR, "http,https");
+	curl_easy_setopt(curl, CURLOPT_PROTOCOLS_STR, limits->protocols != NULL ? limits->protocols : "https");
 	curl_easy_setopt(curl, CURLOPT_REDIR_PROTOCOLS_STR, "https");
 	curl_easy_setopt(curl, CURLOPT_CONNECTTIMEOUT, limits->connect_timeout);
 	curl_easy_setopt(curl, CURLOPT_TIMEOUT, limits->timeout);

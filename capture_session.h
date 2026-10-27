@@ -52,8 +52,12 @@ int capture_session_lag(struct capture_session *, double delivered, double captu
 int capture_session_drops_changed(struct capture_session *, uint64_t now_ns);
 void capture_session_report(struct capture_session *, const char *reason,
     const struct capture_report_counts *, enum shutdown_report_style);
-/* Becomes the database directory owner when running as root (see the
- * implementation for when root is kept). */
+/* The database directory's owner, who the main process becomes when run as
+ * root; -1 with a message (and the fix) when that would be root or the files
+ * have another owner. warning is set when others can read the directory. */
+int capture_session_database_owner(const char *db_path, uid_t *uid, gid_t *gid, char *error, size_t size,
+    char *warning, size_t warning_size);
+/* As root: become that owner, or fail. Not root: nothing to do. */
 int capture_session_drop_privileges(const char *db_path);
 
 #endif

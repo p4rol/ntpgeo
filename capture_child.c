@@ -112,8 +112,11 @@ close_other_descriptors(int keep_a, int keep_b)
 static int
 restrict_child(const struct capture_child_identity *id, int offline)
 {
+	/* Errors go back over the socket (send_error); the terminal is not
+	 * reachable from here, so stderr is closed too. */
 	int null = open("/dev/null", O_RDWR);
-	if (null == -1 || dup2(null, STDIN_FILENO) == -1 || dup2(null, STDOUT_FILENO) == -1) return -1;
+	if (null == -1 || dup2(null, STDIN_FILENO) == -1 || dup2(null, STDOUT_FILENO) == -1 ||
+	    dup2(null, STDERR_FILENO) == -1) return -1;
 	if (null > STDERR_FILENO) (void)close(null);
 	if (geteuid() == 0) {
 		if (!id->valid) { errno = ENOENT; return -1; }
@@ -189,13 +192,9 @@ child_main(struct capture_io *io, int sock, int offline, const struct capture_ch
 int
 capture_child_identity(struct capture_child_identity *id)
 {
+	/* No fallback to nobody: that user is shared with other programs. */
 	struct passwd *pw = getpwnam(CAPTURE_CHILD_USER);
 	memset(id, 0, sizeof(*id));
-	if (pw == NULL) {
-		pw = getpwnam("nobody");
-		if (pw != NULL)
-			fprintf(stderr, "ntpgeo: warning: user %s not found; unprivileged ntpgeo processes run as nobody\n", CAPTURE_CHILD_USER);
-	}
 	if (pw == NULL) return -1;
 	id->uid = pw->pw_uid; id->gid = pw->pw_gid; id->valid = 1;
 	strlcpy(id->name, pw->pw_name, sizeof(id->name));
@@ -209,7 +208,9 @@ capture_child_spawn(struct capture_io *io, int offline, pid_t *pid, int *fd)
 	int sv[2], size = 1 << 20;
 	pid_t child;
 	if (geteuid() == 0 && capture_child_identity(&id) == -1) {
-		fprintf(stderr, "ntpgeo: no unprivileged user (%s or nobody) for the capture process\n", CAPTURE_CHILD_USER);
+		fprintf(stderr, "ntpgeo: user %s does not exist; install the ntpgeo package or create it: "
+		    "useradd -u 990 -g =uid -c \"ntpgeo capture\" -L daemon -d /var/empty -s /sbin/nologin %s\n",
+		    CAPTURE_CHILD_USER, CAPTURE_CHILD_USER);
 		return -1;
 	} else if (geteuid() != 0) memset(&id, 0, sizeof(id));
 	if (socketpair(AF_UNIX, SOCK_SEQPACKET, 0, sv) == -1) {

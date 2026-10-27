@@ -1,0 +1,14 @@
+@comment ntpgeo packing list for pkg_create(1); built by pkg/build.sh.
+@comment The users are never removed by pkg_delete, and the database
+@comment directory only when empty, so data survives an upgrade.
+@newgroup _ntpgeo:990
+@newgroup _ntpgeodb:991
+@newuser _ntpgeo:990:_ntpgeo:daemon:ntpgeo capture:/var/empty:/sbin/nologin
+@newuser _ntpgeodb:991:_ntpgeodb:daemon:ntpgeo database:/var/empty:/sbin/nologin
+@bin sbin/ntpgeo
+@man man/man1/ntpgeo.1
+@rcscript ${RCDIR}/ntpgeo
+@mode 0700
+@owner _ntpgeodb
+@group _ntpgeodb
+@sample /var/db/ntpgeo/

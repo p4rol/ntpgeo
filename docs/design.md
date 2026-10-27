@@ -742,7 +742,7 @@ Source records remain at stable addresses in blocks of 32 records. A dual-genera
 
 ### IPtoASN database file and updates
 
-ASN lookups use the IPtoASN combined TSV database, `/var/db/GeoIP/ip2asn-combined.tsv`
+ASN lookups use the IPtoASN combined TSV database, `/var/db/ntpgeo/ip2asn-combined.tsv`
 by default; `-a off` disables them. Automatic provisioning uses libcurl and zlib.
 
 - `-a path`: a local IPtoASN combined TSV for capture and live. Custom paths are

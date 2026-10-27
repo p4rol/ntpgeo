@@ -1,0 +1,87 @@
+# Packaging and deployment
+
+ntpgeo is installed as an OpenBSD package built with `pkg_create(1)` from
+`pkg/PLIST`, without the ports tree. This note is for whoever builds and
+deploys a release.
+
+## What the package contains
+
+| Entry | Installed as |
+|---|---|
+| `@newgroup`/`@newuser _ntpgeo:990` | capture and ASN download processes; home `/var/empty`, shell `/sbin/nologin`, class `daemon` |
+| `@newgroup`/`@newuser _ntpgeodb:991` | the main process; owns the database directory |
+| `@bin sbin/ntpgeo` | `/usr/local/sbin/ntpgeo`, stripped |
+| `@man man/man1/ntpgeo.1` | the manual |
+| `@rcscript ${RCDIR}/ntpgeo` | `/etc/rc.d/ntpgeo`, from `ntpgeo.rc` |
+| `@sample /var/db/ntpgeo/` | the database directory, `0700 _ntpgeodb` |
+
+Dependencies are sqlite3, curl and libmaxminddb, with the versions
+installed on the build host as minimums. libpcap and zlib are in base.
+
+The user ids come after the ports tree's registered ids, which ended at 905
+in October 2026 (`infrastructure/db/user.list`). If a future port takes 990
+or 991, `pkg_add` stops before changing anything; pick new ids in
+`pkg/PLIST`, the manual and `tests/test_package.sh` together.
+
+`pkg_create` wants `PORTSDIR` defined but does not use it here;
+`pkg/build.sh` passes `/nonexistent`. `RCDIR` is `/etc/rc.d`.
+
+## Building
+
+```sh
+make package          # ntpgeo-VERSION.tgz in the source directory
+make package-check    # tests/test_package.sh on it
+```
+
+`pkg/build.sh` installs the program, manual and rc script into a temporary
+fake root, runs `pkg_create`, and signs the result with `pkg_sign` when the
+secret key exists. `make package-check` unpacks the package and checks the
+packing list, the users, the directory annotations, that the program is
+this version, that the manual and rc script match the sources, and the
+signature when the public key is installed.
+
+## Signing key
+
+Created once on the build host:
+
+```sh
+install -d -m 700 ~/.ntpgeo-signing
+signify -G -n -p ~/.ntpgeo-signing/ntpgeo-local-pkg.pub \
+    -s ~/.ntpgeo-signing/ntpgeo-local-pkg.sec
+doas install -m 644 ~/.ntpgeo-signing/ntpgeo-local-pkg.pub /etc/signify/
+```
+
+`pkg_add` takes the signer from the key's name and looks for
+`/etc/signify/ntpgeo-local-pkg.pub`; names must end in `-pkg`. The secret
+key is not in git. Without it, packages are unsigned and need
+`pkg_add -D unsigned` (`NTPGEO_UNSIGNED=1` for `pkg/deploy.sh`).
+
+## Deploying a release
+
+1. Build, test and validate as usual; `make package package-check`.
+2. Stop ntpgeo: quit the live display, or `rcctl stop ntpgeo`.
+3. `doas sh pkg/deploy.sh ntpgeo-VERSION.tgz`. It refuses while ntpgeo runs,
+   runs `pkg_delete ntpgeo` and `pkg_add`, then checks the package, the
+   program version, both user ids, the directory's owner and mode, and that
+   the database file is still there at the same size.
+4. Start ntpgeo again.
+
+`pkg_delete` keeps the users (it lists them as left behind) and keeps
+`/var/db/ntpgeo` because it is not empty. It removes `/etc/rc.d/ntpgeo`;
+`rc.conf.local` settings stay and apply again once the new package adds
+the script back.
+
+## Moving from 3.13.0 or earlier
+
+`pkg/migrate-3.14.sh`, run once as root after the package is installed and
+while ntpgeo is stopped: gives `/var/db/ntpgeo` to `_ntpgeodb`, sets the
+directory to 0700 and its files to 0600, and copies
+`/var/db/GeoIP/ip2asn-combined.tsv` to `/var/db/ntpgeo/` keeping its date.
+
+Rollback to 3.13.0: `pkg_delete ntpgeo`, `chown -R root:wheel
+/var/db/ntpgeo`, and run the old binary. The schema is unchanged.
+
+## Testing the BPF lock
+
+`tests/test_bpf_lock` needs root and opens `lo0`; `make test` runs it as a
+skip. Run it with `doas ./tests/test_bpf_lock` during validation.

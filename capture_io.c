@@ -42,6 +42,27 @@ capture_io_open_file(struct capture_io *io, const char *path)
 	return 0;
 }
 
+#ifdef __OpenBSD__
+/* After the filter: inbound packets only, every write rejected, and no
+ * further changes. A compromised capture process can then neither send
+ * frames on the interface nor widen what it sees. Failing any of these
+ * stops capture; there is no unlocked fallback. */
+static int
+capture_io_lock(struct capture_io *io)
+{
+	struct bpf_insn reject[] = {BPF_STMT(BPF_RET + BPF_K, 0)};
+	struct bpf_program none = {1, reject};
+	u_int direction = BPF_DIRECTION_OUT;
+	int fd = pcap_fileno(io->handle);
+	if (ioctl(fd, BIOCSDIRFILT, &direction) == -1) { fprintf(stderr, "ntpgeo: BIOCSDIRFILT: %s\n", strerror(errno)); return -1; }
+	if (ioctl(fd, BIOCSETWF, &none) == -1) { fprintf(stderr, "ntpgeo: BIOCSETWF: %s\n", strerror(errno)); return -1; }
+	if (ioctl(fd, BIOCLOCK) == -1) { fprintf(stderr, "ntpgeo: BIOCLOCK: %s\n", strerror(errno)); return -1; }
+	io->locked = 1;
+	fprintf(stderr, "ntpgeo: bpf: inbound only, writes blocked, locked\n");
+	return 0;
+}
+#endif
+
 int
 capture_io_open(struct capture_io *io, const struct capture_io_config *config)
 {
@@ -89,7 +110,11 @@ capture_io_open(struct capture_io *io, const struct capture_io_config *config)
 	fprintf(stderr, "ntpgeo: capturing NTP on %s, DLT=%d (%s)\n", config->interface_name, io->dlt, pcap_datalink_val_to_name(io->dlt));
 	if (pcap_compile(io->handle, &filter, "udp dst port 123", 1, PCAP_NETMASK_UNKNOWN) == -1) { fprintf(stderr, "ntpgeo: pcap_compile: %s\n", pcap_geterr(io->handle)); capture_io_close(io); return -1; }
 	if (pcap_setfilter(io->handle, &filter) == -1) { fprintf(stderr, "ntpgeo: pcap_setfilter: %s\n", pcap_geterr(io->handle)); pcap_freecode(&filter); capture_io_close(io); return -1; }
-	pcap_freecode(&filter); io->filter_installed = 1; active_capture = io; return 0;
+	pcap_freecode(&filter); io->filter_installed = 1;
+#ifdef __OpenBSD__
+	if (capture_io_lock(io) == -1) { capture_io_close(io); return -1; }
+#endif
+	active_capture = io; return 0;
 }
 
 void capture_io_close(struct capture_io *io) { if (active_capture == io) active_capture = NULL; if (io->handle != NULL) pcap_close(io->handle); capture_io_init(io); }
@@ -135,6 +160,7 @@ int capture_io_is_open(const struct capture_io *io) { return io->handle != NULL 
 int capture_io_fd(const struct capture_io *io) { return io->selectable_fd; }
 int capture_io_datalink(const struct capture_io *io) { return io->dlt; }
 int capture_io_filter_installed(const struct capture_io *io) { return io->filter_installed; }
+int capture_io_locked(const struct capture_io *io) { return io->locked; }
 unsigned int capture_io_effective_buffer(const struct capture_io *io) { return io->effective_buffer; }
 int capture_io_wait_timeout_ms(const struct capture_io *io) { return io->wait_timeout_ms; }
 int capture_io_dispatch(struct capture_io *io, int count, pcap_handler callback, u_char *user) { return pcap_dispatch(io->handle, count, callback, user); }

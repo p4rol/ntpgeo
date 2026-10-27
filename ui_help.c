@@ -162,7 +162,7 @@ static const char *const health_help[] = {
 	"",
 	"# The summary",
 	"- Status: OK, WAITING/UNKNOWN (not enough information yet), LOSS/FAILURE (something below is not zero) or DISK LOW. LOSS/FAILURE and DISK LOW also appear at the top of every other page.",
-	"- Capture: BPF drops are packets the operating system threw away before ntpgeo could see them, because ntpgeo fell behind. Drops mean the counts on other pages are lower than reality. They do not mean NTP itself failed.",
+	"- Capture: BPF drops are packets the operating system threw away before ntpgeo could see them, because ntpgeo fell behind. Drops mean the counts on other pages are lower than reality. They do not mean NTP itself failed. \"inbound, locked\" means the packet filter sees only packets arriving at this host and cannot be changed or used to send packets.",
 	"- Database: the size of the database file and of its write-ahead log (WAL, recent writes not yet copied into the file), and the free space on the disk that holds them. DISK LOW means less than 1 GB or less than 10% is free: make room, or ntpgeo will soon be unable to save.",
 	"- Writes: minutes saved and not saved, the backlog of minutes waiting to be written, and minutes given up because the queue was full.",
 	"- Memory: how many addresses ntpgeo is keeping a record of, and the memory that takes. This is the address storage only, not all the memory ntpgeo uses.",

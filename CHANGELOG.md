@@ -3,6 +3,30 @@
 What changed for people who run ntpgeo. Each release adds an entry here;
 `make test` checks that the current version has one.
 
+## 3.14.0
+
+- ntpgeo is installed as an OpenBSD package (`make package`, then
+  `pkg_add`). The package creates the users `_ntpgeo` (990) and `_ntpgeodb`
+  (991) and `/var/db/ntpgeo` (mode 700, owned by `_ntpgeodb`), and installs
+  the program, manual and rc.d script. Upgrades are `pkg_delete ntpgeo`
+  then `pkg_add`; the users and database stay.
+- The packet filter takes inbound packets only, rejects writes and is
+  locked before the capture process starts, so even a compromised packet
+  parser cannot send packets or see more. The host's own queries to its
+  upstream NTP servers are no longer counted, so totals drop by that much.
+  Health shows "inbound, locked" on the Capture line.
+- Capture started as root no longer keeps root: it refuses a database
+  directory or files owned by root, with the `chown` command to fix it.
+  The capture process runs as `_ntpgeo` only; the fallback to `nobody` is
+  gone.
+- The database and its WAL files are readable by their owner only. A
+  database directory others can read is a warning, also on Health.
+- The network database moved to `/var/db/ntpgeo/ip2asn-combined.tsv`, where
+  the unprivileged main process can refresh it. Downloads are HTTPS only;
+  `-u` refuses `http://` addresses.
+- Moving an existing installation: install the package, stop ntpgeo, run
+  `pkg/migrate-3.14.sh` as root, start ntpgeo.
+
 ## 3.13.0
 
 - Health's technical view (`d`) uses the width of the terminal: sections sit

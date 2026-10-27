@@ -100,7 +100,7 @@ main(void)
 {
 	static unsigned char body[4096], corrupt[4096];
 	static char out[65536];
-	struct asn_fetch_limits limits = {1 << 20, 1 << 20, 5, 20}, small;
+	struct asn_fetch_limits limits = {1 << 20, 1 << 20, 5, 20, "http"}, small;
 	size_t length = gzip(tsv, sizeof(tsv) - 1, body, sizeof(body)), received;
 	/* Success: the decompressed body arrives exactly. */
 	assert(fetch(200, body, length, &limits, out, sizeof(out), &received) == 0);

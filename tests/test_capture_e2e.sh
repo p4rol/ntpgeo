@@ -35,13 +35,19 @@ trap 'exit 143' TERM
 
 requests=1000
 "$helper" --write-pcap "$work/input.pcap" "$requests"
-if ! "$prog" capture -F "$work/input.pcap" -d "$work/capture.db" -g "$geoip" -a off \
+# A permissive umask here: ntpgeo itself must create owner-only files.
+if ! (umask 022; exec "$prog" capture -F "$work/input.pcap" -d "$work/capture.db" -g "$geoip" -a off) \
     >"$work/capture.stdout" 2>"$work/capture.stderr"; then
 	echo "capture from file failed" >&2
 	tail -20 "$work/capture.stderr" >&2
 	exit 1
 fi
 grep -F 'capture process pid=' "$work/capture.stderr" >/dev/null
+for file in "$work/capture.db" "$work/capture.db-wal" "$work/capture.db-shm"; do
+	[ -e "$file" ] || continue
+	mode=$(stat -f %Lp "$file")
+	[ "$mode" = 600 ] || { echo "$file has mode $mode, not 600" >&2; exit 1; }
+done
 grep -F 'capture file complete' "$work/capture.stderr" >/dev/null
 if grep -F 'capture process exited with status' "$work/capture.stderr" >/dev/null; then
 	echo "capture process did not exit cleanly" >&2

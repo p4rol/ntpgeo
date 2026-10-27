@@ -8,5 +8,6 @@ the manual: `man ntpgeo` (source: `ntpgeo.1`).
 | [design.md](design.md) | How packets are admitted, counted, analysed and stored, the module and lock maps, and reference details and measurements moved out of the manual and README. |
 | [privilege-separation.md](privilege-separation.md) | The capture and download processes, their sandboxes, and the IPC between them. |
 | [release-and-rollback.md](release-and-rollback.md) | Verifying a release candidate, promoting it and rolling back. |
+| [packaging.md](packaging.md) | Building the OpenBSD package, the signing key, deploying a release with `pkg_delete` and `pkg_add`. |
 
 The user-facing record of changes is [../CHANGELOG.md](../CHANGELOG.md).

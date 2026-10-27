@@ -50,13 +50,17 @@ in MaxMind format, such as MaxMind GeoLite2 Country (free account,
 
 ```sh
 doas pkg_add libmaxminddb sqlite3 curl
-make
-doas make install
+make package
+doas pkg_add -D unsigned ./ntpgeo-VERSION.tgz
 ```
 
-This installs `/usr/local/sbin/ntpgeo` and its manual. `man ntpgeo` has the
-full setup under GETTING STARTED: the database directory and its owner, the
-rc.d script (`ntpgeo.rc`), and when reports start showing data.
+The package installs `/usr/local/sbin/ntpgeo`, its manual and the rc.d
+script, and creates the users `_ntpgeo` and `_ntpgeodb` and the database
+directory `/var/db/ntpgeo`. To upgrade, stop ntpgeo, `pkg_delete ntpgeo`,
+then `pkg_add` the new package; the database and users stay. Signing the
+package, so that `-D unsigned` is not needed, is described in
+[docs/packaging.md](docs/packaging.md). `man ntpgeo` has the full setup
+under GETTING STARTED.
 
 ## Quick start
 

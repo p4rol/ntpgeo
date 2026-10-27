@@ -12,6 +12,8 @@
 struct asn_fetch_limits {
 	uint64_t max_download, max_output;
 	long connect_timeout, timeout;
+	/* curl protocol list; NULL is "https". Only tests use plain http. */
+	const char *protocols;
 };
 
 int asn_fetch_spawn(const char *url, const struct asn_fetch_limits *, pid_t *pid, int *fd);

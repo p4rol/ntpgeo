@@ -1,0 +1,6 @@
+ntpgeo watches the NTP requests an NTP server receives and shows where
+they come from: countries, networks, addresses, NTP versions and modes,
+live on a terminal and as reports from a seven-day SQLite history.
+
+Packets are parsed in a chrooted process running as _ntpgeo; the main
+process runs as _ntpgeodb, the owner of /var/db/ntpgeo.

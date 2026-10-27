@@ -222,6 +222,10 @@ parse_flags(struct options *o, struct seen *seen, int argc, char **argv,
 				fprintf(stderr, "ntpgeo: invalid ASN update URL\n");
 				FAIL();
 			}
+			if (strncmp(optarg, "https://", 8) != 0) {
+				fprintf(stderr, "ntpgeo: the ASN update URL must start with https://\n");
+				FAIL();
+			}
 			strlcpy(o->asn_url, optarg, sizeof(o->asn_url));
 			break;
 		case 's':

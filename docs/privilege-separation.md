@@ -4,6 +4,28 @@ Status: the capture/parse split (1.1.0) and the ASN download child (1.2.0)
 are implemented. A separate writer process was considered and rejected; see
 "Process boundaries".
 
+## Implemented in 3.14.0
+
+- The BPF descriptor is limited before the fork, in the main process while
+  it is still root: `BIOCSDIRFILT` drops outbound packets, `BIOCSETWF`
+  installs a write filter that rejects everything (writes fail with
+  `EPERM`), and `BIOCLOCK` fixes the filter, write filter and direction.
+  Any failure stops capture. The capture process's `stdio` pledge allows
+  `write(2)` on descriptors it holds, so before this a parser compromise
+  could have sent frames on the interface.
+- The capture and download processes run as `_ntpgeo` or not at all; the
+  fallback to `nobody` is gone.
+- The main process refuses to start capture as root when the database
+  directory, or the database or its sidecars, are owned by root or by
+  another user. It used to keep root with a warning.
+- `umask(077)` first thing in `main`, so the database and its sidecars are
+  owner-only. A directory readable by others is a warning and shows on
+  Health.
+- The default ASN file is inside the database directory, which the main
+  process can write after dropping root. Downloads are HTTPS only.
+- The capture process's stderr is `/dev/null`; errors go over the socket.
+- Users and the directory come from the package (`docs/packaging.md`).
+
 ## Implemented in 1.2.0
 
 - `asn_fetch.c`: the ASN refresh forks a child that drops to `_ntpgeo` (or
@@ -149,4 +171,4 @@ Process separation ships only when these tests exist and pass:
 This was the OPENBSD section of the man page before 3.6.0; the man page now has
 a short SECURITY section that links here.
 
-Capture runs as two processes. The capture process holds only the BPF device (or capture file) and a socketpair(2) to the main process. When started as root it chroots to `/var/empty`, becomes the unprivileged user "_ntpgeo" ("nobody" if that user does not exist), and promises only "stdio bpf". It parses packets and sends fixed-size records that the main process validates field by field before use. The main process never reads or parses packets; once the capture process is running it drops to the owner of the database directory and promises no "bpf". If that directory, the database, or its sidecar files are owned by root, the main process keeps root and prints a warning. Refreshing the default ASN database also runs in a separate short-lived process. It drops to the same unprivileged user, can read only `/etc/ssl`, `/etc/resolv.conf` and `/etc/hosts`, promises "stdio rpath inet dns", downloads and decompresses the file, and streams plain text back. The main process validates it with the same parser used at load time before replacing the existing database. Redirects are followed only to HTTPS. OpenBSD, after initialization capture and reporting modes restrict their filesystem view with unveil(2) and apply mode-specific pledge(2) promises. Capture needs BPF access, read access to the GeoIP and ASN files when ASN mode is enabled; live additionally promises "tty" when either standard input or standard output is a terminal. Terminal status is cached before sandboxing; redirected standard output uses an 80x24 fallback without terminal ioctls. Fully redirected live and non-live capture omit the "tty" promise; capture also promises "fattr" for SQLite WAL/shared-memory sidecar attributes after initialization. Read-only reports omit file-attribute promises. Reporting modes need read access to the database directory; capture requires it to be writable by the runtime account. Worker shutdown and writer success/failure telemetry use atomic counters. Queue state and last commit duration are protected by the queue mutex. Invalid and truncated packets do not enter successful accounting or valid header tables. Valid control/private packets enter only version/mode tables, never data-stratum or source tables.
+Capture runs as two processes. The capture process holds only the BPF device (or capture file) and a socketpair(2) to the main process. When started as root it chroots to `/var/empty`, becomes the unprivileged user "_ntpgeo" (capture does not start without it), and promises only "stdio bpf". The descriptor it inherits is inbound only, rejects writes and is locked (3.14.0). It parses packets and sends fixed-size records that the main process validates field by field before use. The main process never reads or parses packets; once the capture process is running it drops to the owner of the database directory and promises no "bpf". If that directory, the database, or its sidecar files are owned by root or by another user, capture refuses to start and prints the chown command. Refreshing the default ASN database also runs in a separate short-lived process. It drops to the same unprivileged user, can read only `/etc/ssl`, `/etc/resolv.conf` and `/etc/hosts`, promises "stdio rpath inet dns", downloads and decompresses the file, and streams plain text back. The main process validates it with the same parser used at load time before replacing the existing database. Redirects are followed only to HTTPS. OpenBSD, after initialization capture and reporting modes restrict their filesystem view with unveil(2) and apply mode-specific pledge(2) promises. Capture needs BPF access, read access to the GeoIP and ASN files when ASN mode is enabled; live additionally promises "tty" when either standard input or standard output is a terminal. Terminal status is cached before sandboxing; redirected standard output uses an 80x24 fallback without terminal ioctls. Fully redirected live and non-live capture omit the "tty" promise; capture also promises "fattr" for SQLite WAL/shared-memory sidecar attributes after initialization. Read-only reports omit file-attribute promises. Reporting modes need read access to the database directory; capture requires it to be writable by the runtime account. Worker shutdown and writer success/failure telemetry use atomic counters. Queue state and last commit duration are protected by the queue mutex. Invalid and truncated packets do not enter successful accounting or valid header tables. Valid control/private packets enter only version/mode tables, never data-stratum or source tables.
