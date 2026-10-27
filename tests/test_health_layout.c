@@ -265,6 +265,29 @@ check_lookups(void)
 	assert(strstr(data, "PeeringDB names") != NULL && strstr(data, "fetched 2026-10-27") != NULL);
 	assert(strstr(data, "PeeringDB file") != NULL);
 	free(data);
+	/* In colour, side by side: only the stale entry is yellow, not the other
+	 * sections' parts of the same screen line; headings stay bold per part. */
+	output_mode = OUTPUT_AUTO; live_stdout_tty = 1;
+	assert(setenv("TERM", "xterm", 1) == 0 && unsetenv("NO_COLOR") == 0);
+	test_view.environment.width = 237; test_view.environment.height = 62; /* Lookups beside Parser stages */
+	test_view.health.health = "OK"; /* WAITING/UNKNOWN would be yellow too */
+	data = render_page(UI_PAGE_HEALTH, 1);
+	int yellow = 0, shared = 0;
+	for (char *line = data, *end; (end = strchr(line, '\n')) != NULL; line = end + 1) {
+		*end = '\0';
+		for (char *span = strstr(line, "\033[33m"); span != NULL; span = strstr(span + 1, "\033[33m")) {
+			char *close = strstr(span, "\033[0m");
+			assert(close != NULL);
+			*close = '\0'; assert(strstr(span, "stale") != NULL); *close = '\033';
+			yellow++;
+			if (span != line) shared++;
+		}
+		*end = '\n';
+	}
+	assert(yellow == 2 && shared >= 1); /* MaxMind built and PeeringDB file */
+	assert(strstr(data, "\033[1mPACKETS\033[0m") != NULL && strstr(data, "\033[1mLOOKUPS\033[0m") != NULL);
+	free(data);
+	live_stdout_tty = 0; output_mode = OUTPUT_PLAIN;
 	ui_context.peeringdb = NULL; peeringdb_clear(&table);
 	test_view.health = (struct ui_health_view){0}; test_view.environment.wall_now = 0;
 	ui_context.health_detail_visible = 0; ui_context.health_row_offset = 0;

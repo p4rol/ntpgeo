@@ -514,18 +514,31 @@ health_technical(struct ui_render_context *ctx, const struct ui_health_view *vie
 			while (more) {
 				char line[1024] = "";
 				more = 0;
+				size_t row = (size_t)ui_rows(ctx, ctx->frame);
+				int styles[UI_HEALTH_SECTIONS] = {0};
+				size_t starts[UI_HEALTH_SECTIONS] = {0}, lengths[UI_HEALTH_SECTIONS] = {0};
 				for (int i = band; i < last; i++) {
 					const char *text = cursor[i] != NULL ? cursor[i] : "";
 					const char *end = strchr(text, '\n');
 					int length = end != NULL ? (int)(end - text) : 0;
+					char part[512];
 					if (end != NULL) { cursor[i] = end + 1; more = 1; } else cursor[i] = NULL;
 					if (length > column_width) length = column_width;
 					size_t used = strlen(line);
 					snprintf(line + used, sizeof(line) - used, "%s%-*.*s", i == band ? "" : "   ",
 					    i + 1 < last ? column_width : length, length, text);
+					/* Each section's part keeps the style it would have alone. */
+					snprintf(part, sizeof(part), "%.*s", length, text);
+					styles[i] = (int)ui_presentation_row_style(UI_PAGE_HEALTH, part);
+					starts[i] = used + (i == band ? 0 : 3); lengths[i] = (size_t)length;
 				}
 				if (!more) break;
 				for (size_t used = strlen(line); used > 0 && line[used - 1] == ' '; used--) line[used - 1] = '\0';
+				if (columns > 1) {
+					ui_frame_span(ctx->frame, row, 0, 0, UI_STYLE_NONE); /* styled by parts */
+					for (int i = band; i < last; i++)
+						if (styles[i] != UI_STYLE_NONE) ui_frame_span(ctx->frame, row, starts[i], lengths[i], styles[i]);
+				}
 				live_text(ctx, line);
 			}
 		}
@@ -578,6 +591,13 @@ health_window(struct ui_render_context *ctx, struct live_frame *parent, struct l
 		    last_section + 1, UI_HEALTH_SECTIONS, names);
 	}
 	for (size_t i = 0; i < offset && line != NULL; i++) { end = strchr(line, '\n'); line = end != NULL ? end + 1 : NULL; }
+	/* Spans move with their rows into the window. */
+	size_t base = (size_t)ui_rows(ctx, parent);
+	for (size_t i = 0; i < body->span_count; i++) {
+		const struct ui_frame_span *span = &body->spans[i];
+		if (span->row >= offset && span->row < offset + (size_t)limit)
+			ui_frame_span(parent, base + span->row - offset, span->start, span->length, span->style);
+	}
 	while (shown < limit && line != NULL && *line != '\0') {
 		end = strchr(line, '\n'); if (end == NULL) break;
 		*end = '\0'; live_frame_printf(ctx, "%s\n", line); line = end + 1; shown++;

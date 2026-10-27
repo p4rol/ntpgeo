@@ -102,6 +102,34 @@ live_styled_row(struct ui_render_context *ctx, struct live_frame *frame, const c
 	live_frame_append(ctx, frame, "\n", 1);
 }
 
+/* A row made of side-by-side parts: each span in its own style, the rest
+ * plain. Spans are in row order, left to right, and clipped to the row. */
+static int
+live_span_row(struct ui_render_context *ctx, struct live_frame *out, const struct live_frame *frame, size_t index,
+    const char *row, int colors)
+{
+	size_t length = strlen(row), at = 0;
+	int found = 0;
+	for (size_t i = 0; i < frame->span_count; i++) {
+		const struct ui_frame_span *span = &frame->spans[i];
+		if (span->row != index) continue;
+		found = 1;
+		size_t start = span->start < length ? span->start : length;
+		size_t end = start + span->length < length ? start + span->length : length;
+		const char *sgr = colors ? ui_presentation_style((enum ui_style)span->style) : "";
+		if (start < at || end == start || *sgr == '\0') continue;
+		live_frame_append(ctx, out, row + at, start - at);
+		live_frame_append(ctx, out, sgr, strlen(sgr));
+		live_frame_append(ctx, out, row + start, end - start);
+		live_frame_append(ctx, out, "\033[0m", 4);
+		at = end;
+	}
+	if (!found) return 0;
+	live_frame_append(ctx, out, row + at, length - at);
+	live_frame_append(ctx, out, "\n", 1);
+	return 1;
+}
+
 void
 live_frame_finish(struct ui_render_context *ctx, struct live_frame *frame)
 {
@@ -152,6 +180,8 @@ live_frame_finish(struct ui_render_context *ctx, struct live_frame *frame)
 			    strlen(row) - frame->sort_start - frame->sort_length);
 			live_frame_append(ctx, &laid_out, "\033[0m", 4);
 			live_frame_append(ctx, &laid_out, "\n", 1);
+		} else if (rows > 2 && live_span_row(ctx, &laid_out, frame, (size_t)rows, row, colors)) {
+			/* styled part by part */
 		} else
 			live_styled_row(ctx, &laid_out, row, rows == 0 ? UI_STYLE_SELECTED :
 			    rows == 2 ? (strstr(row, "! capture loss") != NULL || strstr(row, "! disk nearly full") != NULL ?

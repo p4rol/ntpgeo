@@ -3,6 +3,13 @@
 What changed for people who run ntpgeo. Each release adds an entry here;
 `make test` checks that the current version has one.
 
+## 3.19.0
+
+- Health's technical view colours each section's part of a line on its
+  own. Before, a warning in one section (such as a stale "MaxMind built")
+  coloured the whole screen line, including the unrelated row beside it
+  (such as "IPv6 UDP"). Headings of side-by-side sections are bold each.
+
 ## 3.18.0
 
 - Health shows the lookup data on a Lookups line: the MaxMind country
