@@ -19,9 +19,12 @@ live_view_render(struct live_terminal *t, const struct live_view_sample *sample,
 	int compact, wide, width, height;
 	uint64_t total = sample->total, v4 = sample->v4, v6 = sample->v6;
 	uint64_t unknown = sample->unknown, source_total = sample->source_total;
-	uint64_t source_failures = sample->source_failures, source_rejections = sample->source_rejections;
-	uint64_t asn_unknown = sample->asn_unknown, asn_failures = sample->asn_failures;
-	uint64_t asn_malformed = sample->asn_malformed, asn_unrouted = sample->asn_unrouted;
+	uint64_t source_failures = sample->source_failures,
+		 source_rejections = sample->source_rejections;
+	uint64_t asn_unknown = sample->asn_unknown,
+		 asn_failures = sample->asn_failures;
+	uint64_t asn_malformed = sample->asn_malformed,
+		 asn_unrouted = sample->asn_unrouted;
 
 	memcpy(countries, sample->countries, sizeof(countries));
 	memcpy(country_stats, sample->country_stats, sizeof(country_stats));
@@ -29,8 +32,10 @@ live_view_render(struct live_terminal *t, const struct live_view_sample *sample,
 	view.analysis = snapshot;
 	view.phase4 = snapshot != NULL ? &snapshot->phase4 : &sample->phase4;
 	view.asof_ns = snapshot != NULL ? snapshot->asof_ns : sample->asof_ns;
-	view.start_ns = snapshot != NULL ? snapshot->start_ns : sample->capture_start_ns;
-	view.sources_complete = source_tracking_complete(source_failures, source_rejections);
+	view.start_ns =
+	    snapshot != NULL ? snapshot->start_ns : sample->capture_start_ns;
+	view.sources_complete =
+	    source_tracking_complete(source_failures, source_rejections);
 	if (snapshot != NULL) {
 		total = snapshot->requests;
 		v4 = snapshot->live_v4;
@@ -44,7 +49,8 @@ live_view_render(struct live_terminal *t, const struct live_view_sample *sample,
 		asn_malformed = snapshot->asn_malformed_rows;
 		asn_unrouted = snapshot->asn_unrouted_rows;
 		memcpy(countries, snapshot->countries, sizeof(countries));
-		memcpy(country_stats, snapshot->country_stats, sizeof(country_stats));
+		memcpy(country_stats, snapshot->country_stats,
+		    sizeof(country_stats));
 	}
 	if (t->resize_requested || !t->size_initialized)
 		live_terminal_update_size(t);
@@ -60,31 +66,46 @@ live_view_render(struct live_terminal *t, const struct live_view_sample *sample,
 	nrows = ui_country_rows(countries, country_stats, total, rows);
 
 	double elapsed = snapshot != NULL && snapshot->start_ns != 0 ?
-	    (double)(snapshot->asof_ns - snapshot->start_ns) / 1000000000.0 : sample->uptime;
+	    (double)(snapshot->asof_ns - snapshot->start_ns) / 1000000000.0 :
+	    sample->uptime;
 	sources = snapshot != NULL ? snapshot->sources : NULL;
 	nsources = snapshot != NULL ? (int)snapshot->source_count : 0;
-	const uint64_t diagnostics[] = {v4, v6, unknown, source_total, source_failures,
-	    asn_unknown, asn_failures, asn_malformed, asn_unrouted, source_rejections};
-	view.traffic = (struct ui_traffic_view){.rows = rows, .nrows = nrows,
-	    .sources = sources, .nsources = nsources, .total = total,
-	    .requests = snapshot != NULL ? snapshot->mode3_requests : sample->mode3_requests,
-	    .elapsed = elapsed, .data_sample = sample->data_sample, .wide = wide};
+	const uint64_t diagnostics[] = {v4, v6, unknown, source_total,
+	    source_failures, asn_unknown, asn_failures, asn_malformed,
+	    asn_unrouted, source_rejections};
+	view.traffic = (struct ui_traffic_view){.rows = rows,
+	    .nrows = nrows,
+	    .sources = sources,
+	    .nsources = nsources,
+	    .total = total,
+	    .requests = snapshot != NULL ? snapshot->mode3_requests :
+					   sample->mode3_requests,
+	    .elapsed = elapsed,
+	    .data_sample = sample->data_sample,
+	    .wide = wide};
 	memcpy(view.traffic.diagnostics, diagnostics, sizeof(diagnostics));
-	view.environment = (struct ui_environment){.width = width, .height = height,
-	    .wall_now = sample->wall_now, .monotonic_now = sample->monotonic_now,
-	    .capture_started = sample->capture_start_ns != 0, .uptime = (uint64_t)sample->uptime,
+	view.environment = (struct ui_environment){.width = width,
+	    .height = height,
+	    .wall_now = sample->wall_now,
+	    .monotonic_now = sample->monotonic_now,
+	    .capture_started = sample->capture_start_ns != 0,
+	    .uptime = (uint64_t)sample->uptime,
 	    .version = sample->version,
-	    .terminal_controls = ui_presentation_terminal(t->stdout_tty, sample->plain, getenv("TERM")),
+	    .terminal_controls = ui_presentation_terminal(t->stdout_tty,
+		sample->plain, getenv("TERM")),
 	    .colors = ui_presentation_color(t->stdout_tty, sample->plain,
-	        getenv("TERM"), getenv("NO_COLOR"), ui->monochrome)};
+		getenv("TERM"), getenv("NO_COLOR"), ui->monochrome)};
 	if (ui->page == UI_PAGE_NETWORKS && !ui->help_visible) {
 		uint64_t asn_total;
 		ui_context_prepare_networks(ui, snapshot, &asn_total);
 		view.networks = (struct ui_networks_view){ui->sort_cache,
-		    (int)ui->sort_cache_count, asn_total, snapshot != NULL ? snapshot->asn_unknown : 0,
-		    snapshot != NULL ? snapshot->asn_tracking_alloc_failures : 0};
+		    (int)ui->sort_cache_count, asn_total,
+		    snapshot != NULL ? snapshot->asn_unknown : 0,
+		    snapshot != NULL ? snapshot->asn_tracking_alloc_failures :
+				       0};
 	}
-	if (health != NULL) view.health = *health;
+	if (health != NULL)
+		view.health = *health;
 	struct ui_render_context render = {&frame, ui, &view};
 	(void)ui_page_dispatch(&render);
 	live_frame_finish(&render, &frame);

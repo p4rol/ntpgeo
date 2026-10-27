@@ -8,41 +8,54 @@
 #include "../capture_schedule.h"
 #include "../ui_render.h"
 
-#define VERSION "3.20.0"
-enum output_mode { OUTPUT_AUTO, OUTPUT_FULL, OUTPUT_COMPACT, OUTPUT_PLAIN };
+#define VERSION "3.21.0"
+enum output_mode {
+	OUTPUT_AUTO,
+	OUTPUT_FULL,
+	OUTPUT_COMPACT,
+	OUTPUT_PLAIN
+};
 static enum output_mode output_mode;
 static int live_stdout_tty;
 static struct ui_context ui_context;
 static struct ui_view_input test_view;
 static struct capture_schedule capture_schedule __attribute__((unused));
-static struct ui_render_context test_render __attribute__((unused)) = {NULL, &ui_context, &test_view};
+static struct ui_render_context test_render
+    __attribute__((unused)) = {NULL, &ui_context, &test_view};
 
 _Static_assert(sizeof(struct live_source) == 744, "source footprint changed");
 _Static_assert(sizeof(struct live_asn) == 296, "ASN footprint changed");
-_Static_assert(sizeof(struct phase4_stats) == 2704, "protocol footprint changed");
-_Static_assert(sizeof(struct analysis_result) == 47632, "snapshot footprint changed");
+_Static_assert(sizeof(struct phase4_stats) == 2704,
+    "protocol footprint changed");
+_Static_assert(sizeof(struct analysis_result) == 47632,
+    "snapshot footprint changed");
 
 static inline void
 test_fixture_init(void)
 {
 	ui_context_init(&ui_context);
 	ui_view_input_init(&test_view);
-	test_view.environment = (struct ui_environment){.width = 80, .height = 24,
-	    .version = VERSION, .monotonic_now = 1000000000ULL};
+	test_view.environment = (struct ui_environment){.width = 80,
+	    .height = 24,
+	    .version = VERSION,
+	    .monotonic_now = 1000000000ULL};
 }
 
 static inline void
 test_sync(void)
 {
-	test_view.environment.terminal_controls = ui_presentation_terminal(live_stdout_tty,
-	    output_mode == OUTPUT_PLAIN, getenv("TERM"));
-	test_view.environment.colors = ui_presentation_color(live_stdout_tty,
-	    output_mode == OUTPUT_PLAIN, getenv("TERM"), getenv("NO_COLOR"), ui_context.monochrome);
+	test_view.environment.terminal_controls =
+	    ui_presentation_terminal(live_stdout_tty,
+		output_mode == OUTPUT_PLAIN, getenv("TERM"));
+	test_view.environment.colors =
+	    ui_presentation_color(live_stdout_tty, output_mode == OUTPUT_PLAIN,
+		getenv("TERM"), getenv("NO_COLOR"), ui_context.monochrome);
 }
 
 static inline void
-test_networks(struct ui_render_context *ctx, const struct analysis_result *snapshot,
-    uint64_t total, uint64_t unknown, uint64_t failures)
+test_networks(struct ui_render_context *ctx,
+    const struct analysis_result *snapshot, uint64_t total, uint64_t unknown,
+    uint64_t failures)
 {
 	struct ui_view_input view = *ctx->view;
 	view.analysis = snapshot;
@@ -54,38 +67,48 @@ test_networks(struct ui_render_context *ctx, const struct analysis_result *snaps
 }
 
 static inline void
-test_country(struct ui_render_context *ctx, const struct analysis_result *snapshot,
-    const struct row *rows, int nrows, uint64_t total, const uint64_t diagnostics[10])
+test_country(struct ui_render_context *ctx,
+    const struct analysis_result *snapshot, const struct row *rows, int nrows,
+    uint64_t total, const uint64_t diagnostics[10])
 {
 	struct ui_view_input view = *ctx->view;
 	view.analysis = snapshot;
-	view.traffic.rows = rows; view.traffic.nrows = nrows; view.traffic.total = total;
-	memcpy(view.traffic.diagnostics, diagnostics, sizeof(view.traffic.diagnostics));
+	view.traffic.rows = rows;
+	view.traffic.nrows = nrows;
+	view.traffic.total = total;
+	memcpy(view.traffic.diagnostics, diagnostics,
+	    sizeof(view.traffic.diagnostics));
 	struct ui_render_context child = {ctx->frame, ctx->ui, &view};
 	render_country_page(&child, rows, nrows, total, diagnostics);
 	ctx->frame = child.frame;
 }
 
 static inline void
-test_sources(struct ui_render_context *ctx, const struct analysis_result *snapshot,
-    const struct live_source *sources, int nsources, uint64_t total, const uint64_t diagnostics[10])
+test_sources(struct ui_render_context *ctx,
+    const struct analysis_result *snapshot, const struct live_source *sources,
+    int nsources, uint64_t total, const uint64_t diagnostics[10])
 {
 	struct ui_view_input view = *ctx->view;
 	view.analysis = snapshot;
-	view.traffic.sources = sources; view.traffic.nsources = nsources; view.traffic.total = total;
-	memcpy(view.traffic.diagnostics, diagnostics, sizeof(view.traffic.diagnostics));
+	view.traffic.sources = sources;
+	view.traffic.nsources = nsources;
+	view.traffic.total = total;
+	memcpy(view.traffic.diagnostics, diagnostics,
+	    sizeof(view.traffic.diagnostics));
 	struct ui_render_context child = {ctx->frame, ctx->ui, &view};
 	const struct live_source *const *order;
 	/* Fixtures change rows in place, so never reuse a cached order. */
 	ctx->ui->source_order_valid = 0;
-	int count = ui_context_order_sources(ctx->ui, view.asof_ns, sources, nsources, &order);
+	int count = ui_context_order_sources(ctx->ui, view.asof_ns, sources,
+	    nsources, &order);
 	assert(count >= 0);
 	render_sources_page(&child, snapshot, order, count, total, diagnostics);
 	ctx->frame = child.frame;
 }
 
 static inline void
-test_networks_alternate(struct ui_render_context *ctx, const struct analysis_result *snapshot)
+test_networks_alternate(struct ui_render_context *ctx,
+    const struct analysis_result *snapshot)
 {
 	struct ui_view_input view = *ctx->view;
 	view.analysis = snapshot;

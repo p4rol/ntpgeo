@@ -15,10 +15,12 @@
 #include "snapshot_store.h"
 #include "thread_safety.h"
 
-/* The analysis worker's side of the program: what it copies from live state
+/*
+ * The analysis worker's side of the program: what it copies from live state
  * (under state_lock, briefly), the polling work it runs, its clock, the
  * published snapshot the live view reads, and its status for the Health
- * page. The worker thread and runtime live here too. */
+ * page. The worker thread and runtime live here too.
+ */
 struct analysis_bridge {
 	/* Wiring */
 	struct accounting *accounting;

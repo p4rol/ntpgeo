@@ -30,9 +30,11 @@ int
 ui_output_submit(struct ui_output_state *state, const char *data, size_t length)
 {
 	struct ui_output_frame next = {0};
-	if (length == 0) return 0;
+	if (length == 0)
+		return 0;
 	next.data = malloc(length);
-	if (next.data == NULL) return -1;
+	if (next.data == NULL)
+		return -1;
 	memcpy(next.data, data, length);
 	next.length = length;
 	if (state->pending.data != NULL) {
@@ -44,23 +46,29 @@ ui_output_submit(struct ui_output_state *state, const char *data, size_t length)
 }
 
 int
-ui_output_drain(struct ui_output_state *state, ui_output_write_fn write_fn, void *context)
+ui_output_drain(struct ui_output_state *state, ui_output_write_fn write_fn,
+    void *context)
 {
 	ssize_t written;
 	size_t budget = UI_OUTPUT_DRAIN_BYTES;
 	unsigned int calls = 0;
-	if (write_fn == NULL) { errno = EINVAL; return -1; }
+	if (write_fn == NULL) {
+		errno = EINVAL;
+		return -1;
+	}
 	if (state->active.data == NULL && state->pending.data != NULL) {
 		state->active = state->pending;
 		memset(&state->pending, 0, sizeof(state->pending));
 	}
 	while (state->active.data != NULL) {
 		size_t length = state->active.length - state->active.offset;
-		if (budget == 0 || calls == UI_OUTPUT_DRAIN_CALLS) return 1;
-		if (length > budget) length = budget;
+		if (budget == 0 || calls == UI_OUTPUT_DRAIN_CALLS)
+			return 1;
+		if (length > budget)
+			length = budget;
 		calls++;
-		written = write_fn(context, state->active.data + state->active.offset,
-		    length);
+		written = write_fn(context,
+		    state->active.data + state->active.offset, length);
 		if (written > 0) {
 			state->active.offset += (size_t)written;
 			budget -= (size_t)written;
@@ -68,14 +76,18 @@ ui_output_drain(struct ui_output_state *state, ui_output_write_fn write_fn, void
 				ui_output_frame_clear(&state->active);
 				if (state->pending.data != NULL) {
 					state->active = state->pending;
-					memset(&state->pending, 0, sizeof(state->pending));
+					memset(&state->pending, 0,
+					    sizeof(state->pending));
 				}
 			}
 			continue;
 		}
-		if (written < 0 && errno == EINTR) continue;
-		if (written < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) return 1;
-		if (written == 0) errno = EIO;
+		if (written < 0 && errno == EINTR)
+			continue;
+		if (written < 0 && (errno == EAGAIN || errno == EWOULDBLOCK))
+			return 1;
+		if (written == 0)
+			errno = EIO;
 		state->write_failures++;
 		return -1;
 	}

@@ -1,7 +1,9 @@
-/* The capture sandbox leaves a writable SQLite database: the database module
+/*
+ * The capture sandbox leaves a writable SQLite database: the database module
  * opens (and creates) it, sandbox_apply() pledges and unveils, and a write
  * plus the attribute changes SQLite makes on its sidecars still succeed.
- * Links sandbox.o and database.o only. */
+ * Links sandbox.o and database.o only.
+ */
 #include <sys/stat.h>
 #include <sys/wait.h>
 
@@ -40,7 +42,8 @@ check_writable_database(int terminal_needed)
 		assert(fchown(database_fd, (uid_t)-1, (gid_t)-1) == 0);
 		assert(fchmod(database_fd, 0600) == 0);
 		assert(close(database_fd) == 0);
-		assert(database_exec(&database, "INSERT INTO traffic VALUES(1,'US',2,3);") == 0);
+		assert(database_exec(&database,
+			   "INSERT INTO traffic VALUES(1,'US',2,3);") == 0);
 		assert(database_close(&database) == 0);
 		_exit(0);
 	}
@@ -49,10 +52,12 @@ check_writable_database(int terminal_needed)
 	sqlite3 *reader = NULL;
 	sqlite3_stmt *statement = NULL;
 	assert(WIFEXITED(status) && WEXITSTATUS(status) == 0);
-	assert(sqlite3_open_v2(path, &reader, SQLITE_OPEN_READONLY, NULL) == SQLITE_OK);
-	assert(sqlite3_prepare_v2(reader, "SELECT SUM(packets) FROM traffic", -1,
-	    &statement, NULL) == SQLITE_OK);
-	assert(sqlite3_step(statement) == SQLITE_ROW && sqlite3_column_int(statement, 0) == 3);
+	assert(sqlite3_open_v2(path, &reader, SQLITE_OPEN_READONLY, NULL) ==
+	    SQLITE_OK);
+	assert(sqlite3_prepare_v2(reader, "SELECT SUM(packets) FROM traffic",
+		   -1, &statement, NULL) == SQLITE_OK);
+	assert(sqlite3_step(statement) == SQLITE_ROW &&
+	    sqlite3_column_int(statement, 0) == 3);
 	sqlite3_finalize(statement);
 	assert(sqlite3_close(reader) == SQLITE_OK);
 	assert(unlink(path) == 0 && unlink(geo) == 0);
@@ -74,7 +79,8 @@ check_report_mode(void)
 	pid_t child = fork();
 	assert(child >= 0);
 	if (child == 0) {
-		const struct sandbox_paths paths = {path, "/nonexistent", "off"};
+		const struct sandbox_paths paths = {path, "/nonexistent",
+		    "off"};
 		assert(sandbox_apply(&paths, 0, 0) == 0);
 #ifdef __OpenBSD__
 		assert(open("/etc/passwd", O_RDONLY) == -1);
@@ -82,7 +88,8 @@ check_report_mode(void)
 		_exit(0);
 	}
 	int status;
-	assert(waitpid(child, &status, 0) == child && WIFEXITED(status) && WEXITSTATUS(status) == 0);
+	assert(waitpid(child, &status, 0) == child && WIFEXITED(status) &&
+	    WEXITSTATUS(status) == 0);
 	assert(rmdir(directory) == 0);
 }
 
@@ -92,6 +99,7 @@ main(void)
 	check_writable_database(0);
 	check_writable_database(1);
 	check_report_mode();
-	puts("ntpgeo SQLite sandbox tests passed (capture/live writable with sidecar attributes, report read-only)");
+	puts("ntpgeo SQLite sandbox tests passed (capture/live writable with "
+	     "sidecar attributes, report read-only)");
 	return 0;
 }

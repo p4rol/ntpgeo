@@ -4,10 +4,14 @@
 #include <stdarg.h>
 #include <stddef.h>
 
-/* A styled part of one row. A row with any span (even an empty one) is
+/*
+ * A styled part of one row. A row with any span (even an empty one) is
  * styled by its spans only, not as a whole: side-by-side sections each
- * keep their own colour. */
-enum { UI_FRAME_SPANS = 160 };
+ * keep their own colour.
+ */
+enum {
+	UI_FRAME_SPANS = 160
+};
 struct ui_frame_span {
 	size_t row;
 	unsigned short start, length;
@@ -25,7 +29,8 @@ struct live_frame {
 };
 
 /* Adds a span; when the table is full the row falls back to whole-row style. */
-void ui_frame_span(struct live_frame *, size_t row, size_t start, size_t length, int style);
+void ui_frame_span(struct live_frame *, size_t row, size_t start, size_t length,
+    int style);
 
 int ui_frame_reserve(struct live_frame *, size_t);
 void ui_frame_append(struct live_frame *, const char *, size_t);

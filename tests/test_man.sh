@@ -20,7 +20,8 @@ $lint"
 section() { awk -v s=".Sh $1" '$0 == s { on = 1; next } /^\.Sh / { on = 0 } on' "$man"; }
 
 # Options: the getopt string and the OPTIONS entries name the same letters.
-getopt_letters=$(sed -n 's/.*getopt(argc, argv, "\([^"]*\)").*/\1/p' options.c | tr -d ':' | fold -w1 | sort | tr -d '\n')
+getopt_letters=$(tr '\n' ' ' <options.c | sed -n 's/.*getopt([[:space:]]*argc,[[:space:]]*argv,[[:space:]]*"\([^"]*\)").*/\1/p' |
+    tr -d ':' | fold -w1 | sort | tr -d '\n')
 man_letters=$(section OPTIONS | sed -n 's/^\.It Fl \([A-Za-z]\).*/\1/p' | sort | tr -d '\n')
 [ "$getopt_letters" = "$man_letters" ] || problem "options: getopt has '$getopt_letters', OPTIONS has '$man_letters'"
 

@@ -11,9 +11,11 @@
 #include "ui_context.h"
 #include "ui_row.h"
 
-/* Headers per ranked table, Rank included, and each table's default sort:
+/*
+ * Headers per ranked table, Rank included, and each table's default sort:
  * Packets where it is a column, the packet ranking (-1) in the version
- * tables, Invalid in the validation tables. */
+ * tables, Invalid in the validation tables.
+ */
 static const int table_columns[UI_TABLES] = {11, 12, 11, 13, 13, 12, 9};
 static const int table_default[UI_TABLES] = {3, -1, 7, 6, -1, 8, 5};
 
@@ -32,71 +34,126 @@ ui_context_init(struct ui_context *c)
 	c->health_view_auto = 1;
 	for (int t = 0; t < UI_TABLES; t++) {
 		c->sort_column[t] = table_default[t];
-		/* Every column after Rank until a frame says which are shown. */
+		/*
+		 * Every column after Rank until a frame says which are shown.
+		 */
 		c->sort_shown[t] = ((1U << table_columns[t]) - 1) & ~1U;
 	}
 }
 
 const char *
-ui_context_network_name(const struct ui_context *c, uint32_t asn, const char *original)
+ui_context_network_name(const struct ui_context *c, uint32_t asn,
+    const char *original)
 {
-	const struct peeringdb_entry *entry = c->aliases_enabled ? peeringdb_find(c->peeringdb, asn) : NULL;
-	return ui_asn_display_name(asn, original, entry != NULL ? peeringdb_name(c->peeringdb, entry) : NULL,
+	const struct peeringdb_entry *entry =
+	    c->aliases_enabled ? peeringdb_find(c->peeringdb, asn) : NULL;
+	return ui_asn_display_name(asn, original,
+	    entry != NULL ? peeringdb_name(c->peeringdb, entry) : NULL,
 	    c->aliases_enabled);
 }
 
-int ui_context_next_page(struct ui_context *c) { return c->page = ui_page_next(c->page); }
-int ui_context_previous_page(struct ui_context *c) { return c->page = ui_page_previous(c->page); }
+int
+ui_context_next_page(struct ui_context *c)
+{
+	return c->page = ui_page_next(c->page);
+}
+int
+ui_context_previous_page(struct ui_context *c)
+{
+	return c->page = ui_page_previous(c->page);
+}
 
 int
 ui_context_view_table(const struct ui_context *c)
 {
 	if (c->page == UI_PAGE_COUNTRY)
-		return c->country_view == 1 ? UI_TABLE_COUNTRY_VERSIONS : c->country_view == 2 ? UI_TABLE_COUNTRY_VALIDATION : UI_TABLE_COUNTRY;
+		return c->country_view == 1 ? UI_TABLE_COUNTRY_VERSIONS :
+		    c->country_view == 2    ? UI_TABLE_COUNTRY_VALIDATION :
+					      UI_TABLE_COUNTRY;
 	if (c->page == UI_PAGE_NETWORKS)
-		return c->asn_view == 1 ? UI_TABLE_NETWORK_VERSIONS : c->asn_view == 2 ? UI_TABLE_NETWORK_VALIDATION : UI_TABLE_NETWORKS;
-	if (c->page == UI_PAGE_SOURCES) return UI_TABLE_SOURCES;
+		return c->asn_view == 1 ? UI_TABLE_NETWORK_VERSIONS :
+		    c->asn_view == 2    ? UI_TABLE_NETWORK_VALIDATION :
+					  UI_TABLE_NETWORKS;
+	if (c->page == UI_PAGE_SOURCES)
+		return UI_TABLE_SOURCES;
 	return -1;
 }
 
 int
 ui_context_table(const struct ui_context *c)
 {
-	if ((c->page == UI_PAGE_COUNTRY && c->traffic_detail_view) || (c->page == UI_PAGE_NETWORKS && c->asn_detail_visible) ||
-	    (c->page == UI_PAGE_SOURCES && c->source_detail_visible) || c->help_visible) return -1;
+	if ((c->page == UI_PAGE_COUNTRY && c->traffic_detail_view) ||
+	    (c->page == UI_PAGE_NETWORKS && c->asn_detail_visible) ||
+	    (c->page == UI_PAGE_SOURCES && c->source_detail_visible) ||
+	    c->help_visible)
+		return -1;
 	return ui_context_view_table(c);
 }
 
-/* Network columns: 1 ASN, 2 CC, 3 Network, then per table: main 4
+/*
+ * Network columns: 1 ASN, 2 CC, 3 Network, then per table: main 4
  * Addresses, 5 Packets 5m, 6 Packets, 7-10 NTPv1-4 packets, 11 Pkts/addr,
- * 12 Share; versions 4-12 the version keys; validation 4-11 its keys. */
+ * 12 Share; versions 4-12 the version keys; validation 4-11 its keys.
+ */
 static void
-network_key(const struct ui_context *c, int table, const struct live_asn *a, size_t index, struct ui_sort_entry *e)
+network_key(const struct ui_context *c, int table, const struct live_asn *a,
+    size_t index, struct ui_sort_entry *e)
 {
 	int column = c->sort_column[table];
 	memset(e, 0, sizeof(*e));
-	e->packets = a->packets; e->id = a->asn; e->index = index;
+	e->packets = a->packets;
+	e->id = a->asn;
+	e->index = index;
 	e->reverse = c->sort_reverse[table];
-	if (column < 1) { e->kind = UI_SORT_RANKING; return; }
-	if (column == 1) { ui_sort_number_bytes(e, a->asn); return; }
-	if (column == 2) { e->kind = UI_SORT_TEXT; e->text = a->multi_country ? "MIXED" : a->country[0] ? a->country : "??"; return; }
-	if (column == 3) { e->kind = UI_SORT_TEXT; e->text = ui_context_network_name(c, a->asn, a->org); return; }
-	if (table == UI_TABLE_NETWORK_VERSIONS) { ui_sort_version_key(e, &a->versions, a->packets, column - 4); return; }
-	if (table == UI_TABLE_NETWORK_VALIDATION) { ui_sort_validation_key(e, &a->validation, column - 4); return; }
+	if (column < 1) {
+		e->kind = UI_SORT_RANKING;
+		return;
+	}
+	if (column == 1) {
+		ui_sort_number_bytes(e, a->asn);
+		return;
+	}
+	if (column == 2) {
+		e->kind = UI_SORT_TEXT;
+		e->text = a->multi_country ? "MIXED" :
+		    a->country[0]          ? a->country :
+					     "??";
+		return;
+	}
+	if (column == 3) {
+		e->kind = UI_SORT_TEXT;
+		e->text = ui_context_network_name(c, a->asn, a->org);
+		return;
+	}
+	if (table == UI_TABLE_NETWORK_VERSIONS) {
+		ui_sort_version_key(e, &a->versions, a->packets, column - 4);
+		return;
+	}
+	if (table == UI_TABLE_NETWORK_VALIDATION) {
+		ui_sort_validation_key(e, &a->validation, column - 4);
+		return;
+	}
 	e->kind = UI_SORT_COUNT;
-	if (column == 4) e->count = a->sources;
-	else if (column == 5) e->count = a->active5;
-	else if (column >= 7 && column <= 10) e->count = a->versions.packets[column - 6];
-	else if (column == 11) ui_sort_ratio(e, a->packets, a->sources);
-	else e->count = a->packets;
+	if (column == 4)
+		e->count = a->sources;
+	else if (column == 5)
+		e->count = a->active5;
+	else if (column >= 7 && column <= 10)
+		e->count = a->versions.packets[column - 6];
+	else if (column == 11)
+		ui_sort_ratio(e, a->packets, a->sources);
+	else
+		e->count = a->packets;
 }
 
 int
-ui_context_network_order(const struct ui_context *c, const struct live_asn *a, const struct live_asn *b)
+ui_context_network_order(const struct ui_context *c, const struct live_asn *a,
+    const struct live_asn *b)
 {
 	struct ui_sort_entry ea, eb;
 	int table = ui_context_view_table(c);
-	if (table < UI_TABLE_NETWORKS || table > UI_TABLE_NETWORK_VALIDATION) table = UI_TABLE_NETWORKS;
+	if (table < UI_TABLE_NETWORKS || table > UI_TABLE_NETWORK_VALIDATION)
+		table = UI_TABLE_NETWORKS;
 	network_key(c, table, a, 0, &ea);
 	network_key(c, table, b, 0, &eb);
 	return ui_sort_compare(&ea, &eb);
@@ -105,61 +162,92 @@ ui_context_network_order(const struct ui_context *c, const struct live_asn *a, c
 static int
 reserve_entries(struct ui_context *c, size_t count)
 {
-	if (count <= c->sort_entries_capacity) return 0;
-	struct ui_sort_entry *entries = reallocarray(c->sort_entries, count, sizeof(*entries));
-	if (entries == NULL) return -1;
+	if (count <= c->sort_entries_capacity)
+		return 0;
+	struct ui_sort_entry *entries =
+	    reallocarray(c->sort_entries, count, sizeof(*entries));
+	if (entries == NULL)
+		return -1;
 	c->sort_entries = entries;
 	c->sort_entries_capacity = count;
 	return 0;
 }
 
-static int asn_match(const struct ui_context *, const char *, const struct live_asn *);
+static int asn_match(const struct ui_context *, const char *,
+    const struct live_asn *);
 
 /* The row offset a page's search and scrolling move. */
 static size_t *
 search_offset(struct ui_context *c, int page)
 {
 	return page == UI_PAGE_NETWORKS ? &c->asn_row_offset :
-	    page == UI_PAGE_SOURCES ? &c->source_row_offset : &c->traffic_row_offset;
+	    page == UI_PAGE_SOURCES     ? &c->source_row_offset :
+					  &c->traffic_row_offset;
 }
 
 void
-ui_context_prepare_networks(struct ui_context *c, const struct analysis_result *snapshot, uint64_t *total)
+ui_context_prepare_networks(struct ui_context *c,
+    const struct analysis_result *snapshot, uint64_t *total)
 {
 	size_t count;
-	if (snapshot == NULL) { *total = 0; c->sort_cache_count = 0; return; }
+	if (snapshot == NULL) {
+		*total = 0;
+		c->sort_cache_count = 0;
+		return;
+	}
 	count = snapshot->asn_count;
 	*total = snapshot->requests;
 	if (count > c->sort_cache_capacity) {
-		size_t capacity = c->sort_cache_capacity == 0 ? 64 : c->sort_cache_capacity;
+		size_t capacity =
+		    c->sort_cache_capacity == 0 ? 64 : c->sort_cache_capacity;
 		while (capacity < count) {
-			if (capacity > SIZE_MAX / 2) { capacity = count; break; }
+			if (capacity > SIZE_MAX / 2) {
+				capacity = count;
+				break;
+			}
 			capacity *= 2;
 		}
-		struct live_asn *rows = reallocarray(c->sort_cache, capacity, sizeof(*rows));
-		if (rows == NULL) { c->sort_cache_count = 0; return; }
+		struct live_asn *rows =
+		    reallocarray(c->sort_cache, capacity, sizeof(*rows));
+		if (rows == NULL) {
+			c->sort_cache_count = 0;
+			return;
+		}
 		c->sort_cache = rows;
 		rows = reallocarray(c->sort_scratch, capacity, sizeof(*rows));
-		if (rows == NULL) { c->sort_cache_count = 0; return; }
+		if (rows == NULL) {
+			c->sort_cache_count = 0;
+			return;
+		}
 		c->sort_scratch = rows;
 		c->sort_cache_capacity = capacity;
 	}
-	if (count != 0) memcpy(c->sort_cache, snapshot->asns, count * sizeof(*c->sort_cache));
+	if (count != 0)
+		memcpy(c->sort_cache, snapshot->asns,
+		    count * sizeof(*c->sort_cache));
 	if (ui_context_search(c, UI_PAGE_NETWORKS) != NULL) {
 		size_t kept = 0;
 		for (size_t i = 0; i < count; i++)
-			if (asn_match(c, c->search[UI_PAGE_NETWORKS], &c->sort_cache[i])) c->sort_cache[kept++] = c->sort_cache[i];
+			if (asn_match(c, c->search[UI_PAGE_NETWORKS],
+				&c->sort_cache[i]))
+				c->sort_cache[kept++] = c->sort_cache[i];
 		count = kept;
 	}
 	c->sort_cache_count = count;
 	/* Order by the shown table's sort; keys first, then one permutation. */
 	int table = ui_context_view_table(c);
-	if (table < UI_TABLE_NETWORKS || table > UI_TABLE_NETWORK_VALIDATION) table = UI_TABLE_NETWORKS;
+	if (table < UI_TABLE_NETWORKS || table > UI_TABLE_NETWORK_VALIDATION)
+		table = UI_TABLE_NETWORKS;
 	if (count > 1 && reserve_entries(c, count) == 0) {
-		for (size_t i = 0; i < count; i++) network_key(c, table, &c->sort_cache[i], i, &c->sort_entries[i]);
+		for (size_t i = 0; i < count; i++)
+			network_key(c, table, &c->sort_cache[i], i,
+			    &c->sort_entries[i]);
 		ui_sort_entries(c->sort_entries, count);
-		for (size_t i = 0; i < count; i++) c->sort_scratch[i] = c->sort_cache[c->sort_entries[i].index];
-		memcpy(c->sort_cache, c->sort_scratch, count * sizeof(*c->sort_cache));
+		for (size_t i = 0; i < count; i++)
+			c->sort_scratch[i] =
+			    c->sort_cache[c->sort_entries[i].index];
+		memcpy(c->sort_cache, c->sort_scratch,
+		    count * sizeof(*c->sort_cache));
 	}
 	c->cache_generation++;
 }
@@ -169,14 +257,19 @@ int
 ui_search_match(const char *needle, const char *text)
 {
 	size_t n;
-	if (needle == NULL || needle[0] == '\0') return 1;
-	if (text == NULL) return 0;
+	if (needle == NULL || needle[0] == '\0')
+		return 1;
+	if (text == NULL)
+		return 0;
 	n = strlen(needle);
 	for (const char *start = text; *start != '\0'; start++) {
 		size_t i = 0;
 		while (i < n && start[i] != '\0' &&
-		    tolower((unsigned char)start[i]) == tolower((unsigned char)needle[i])) i++;
-		if (i == n) return 1;
+		    tolower((unsigned char)start[i]) ==
+			tolower((unsigned char)needle[i]))
+			i++;
+		if (i == n)
+			return 1;
 	}
 	return 0;
 }
@@ -184,7 +277,9 @@ ui_search_match(const char *needle, const char *text)
 const char *
 ui_context_search(const struct ui_context *c, int page)
 {
-	if (c == NULL || !ui_page_searchable(page) || c->search[page][0] == '\0') return NULL;
+	if (c == NULL || !ui_page_searchable(page) ||
+	    c->search[page][0] == '\0')
+		return NULL;
 	return c->search[page];
 }
 
@@ -192,135 +287,194 @@ ui_context_search(const struct ui_context *c, int page)
 static int
 country_match(const char *needle, const char *code)
 {
-	return ui_search_match(needle, code) || ui_search_match(needle, ui_country_name(code));
+	return ui_search_match(needle, code) ||
+	    ui_search_match(needle, ui_country_name(code));
 }
 
 /* The PeeringDB name and aka of asn match too. */
 static int
 peeringdb_match(const struct ui_context *c, const char *needle, uint32_t asn)
 {
-	const struct peeringdb_entry *entry = asn != 0 ? peeringdb_find(c->peeringdb, asn) : NULL;
-	return entry != NULL && (ui_search_match(needle, peeringdb_name(c->peeringdb, entry)) ||
-	    ui_search_match(needle, peeringdb_aka(c->peeringdb, entry)));
+	const struct peeringdb_entry *entry =
+	    asn != 0 ? peeringdb_find(c->peeringdb, asn) : NULL;
+	return entry != NULL &&
+	    (ui_search_match(needle, peeringdb_name(c->peeringdb, entry)) ||
+		ui_search_match(needle, peeringdb_aka(c->peeringdb, entry)));
 }
 
 static int
-source_match(const struct ui_context *c, const char *needle, const struct live_source *s)
+source_match(const struct ui_context *c, const char *needle,
+    const struct live_source *s)
 {
 	char asn[16];
 	(void)snprintf(asn, sizeof(asn), "%u", (unsigned int)s->asn);
-	return ui_search_match(needle, s->text) || ui_search_match(needle, s->asn_org) ||
+	return ui_search_match(needle, s->text) ||
+	    ui_search_match(needle, s->asn_org) ||
 	    peeringdb_match(c, needle, s->asn) ||
 	    (s->asn != 0 && ui_search_match(needle, asn)) ||
 	    country_match(needle, s->country[0] ? s->country : "??");
 }
 
 static int
-asn_match(const struct ui_context *c, const char *needle, const struct live_asn *a)
+asn_match(const struct ui_context *c, const char *needle,
+    const struct live_asn *a)
 {
 	char asn[16];
 	(void)snprintf(asn, sizeof(asn), "%u", (unsigned int)a->asn);
-	return ui_search_match(needle, asn) || ui_search_match(needle, a->org) ||
-	    ui_search_match(needle, ui_context_network_name(c, a->asn, a->org)) || peeringdb_match(c, needle, a->asn) ||
+	return ui_search_match(needle, asn) ||
+	    ui_search_match(needle, a->org) ||
+	    ui_search_match(needle,
+		ui_context_network_name(c, a->asn, a->org)) ||
+	    peeringdb_match(c, needle, a->asn) ||
 	    country_match(needle, a->country);
 }
 
 int
-ui_context_filter_rows(const struct ui_context *c, const struct row *rows, int count, struct row *out)
+ui_context_filter_rows(const struct ui_context *c, const struct row *rows,
+    int count, struct row *out)
 {
 	const char *needle = ui_context_search(c, UI_PAGE_COUNTRY);
 	int kept = 0;
 	for (int i = 0; i < count; i++)
-		if (needle == NULL || country_match(needle, rows[i].country)) out[kept++] = rows[i];
+		if (needle == NULL || country_match(needle, rows[i].country))
+			out[kept++] = rows[i];
 	return kept;
 }
 
-/* Source columns: 1 Address, 2 Org, 3 ASN, 4 CC, 5 Packets, 6 Share,
- * 7 Requests, 8 Last seen (most recent first). */
+/*
+ * Source columns: 1 Address, 2 Org, 3 ASN, 4 CC, 5 Packets, 6 Share,
+ * 7 Requests, 8 Last seen (most recent first).
+ */
 static void
-source_key(const struct ui_context *c, const struct live_source *s, size_t index, struct ui_sort_entry *e)
+source_key(const struct ui_context *c, const struct live_source *s,
+    size_t index, struct ui_sort_entry *e)
 {
 	int column = c->sort_column[UI_TABLE_SOURCES];
 	memset(e, 0, sizeof(*e));
-	e->packets = s->packets; e->id = index; e->index = index;
+	e->packets = s->packets;
+	e->id = index;
+	e->index = index;
 	e->reverse = c->sort_reverse[UI_TABLE_SOURCES];
 	e->kind = UI_SORT_COUNT;
 	if (column == 1) {
 		e->kind = UI_SORT_BYTES;
 		e->bytes[0] = s->family == AF_INET ? 4 : 6;
-		if (s->family == AF_INET) memcpy(e->bytes + 1, &s->addr4, sizeof(s->addr4));
-		else memcpy(e->bytes + 1, &s->addr6, sizeof(s->addr6));
-	} else if (column == 2) { e->kind = UI_SORT_TEXT; e->text = s->asn != 0 ? ui_context_network_name(c, s->asn, s->asn_org) : s->asn_org[0] ? s->asn_org : "unknown"; }
-	else if (column == 3) ui_sort_number_bytes(e, s->asn);
-	else if (column == 4) { e->kind = UI_SORT_TEXT; e->text = s->country[0] ? s->country : "??"; }
-	else if (column == 7) e->count = s->requests_mode3;
-	else if (column == 8) e->count = s->last_seen > 0 ? (uint64_t)s->last_seen : 0;
-	else e->count = s->packets;
+		if (s->family == AF_INET)
+			memcpy(e->bytes + 1, &s->addr4, sizeof(s->addr4));
+		else
+			memcpy(e->bytes + 1, &s->addr6, sizeof(s->addr6));
+	} else if (column == 2) {
+		e->kind = UI_SORT_TEXT;
+		e->text = s->asn != 0 ?
+		    ui_context_network_name(c, s->asn, s->asn_org) :
+		    s->asn_org[0] ? s->asn_org :
+				    "unknown";
+	} else if (column == 3)
+		ui_sort_number_bytes(e, s->asn);
+	else if (column == 4) {
+		e->kind = UI_SORT_TEXT;
+		e->text = s->country[0] ? s->country : "??";
+	} else if (column == 7)
+		e->count = s->requests_mode3;
+	else if (column == 8)
+		e->count = s->last_seen > 0 ? (uint64_t)s->last_seen : 0;
+	else
+		e->count = s->packets;
 }
 
-/* The snapshot is never modified: the order is a list of pointers into it,
+/*
+ * The snapshot is never modified: the order is a list of pointers into it,
  * rebuilt only when the snapshot, the search or the sort changes. The
- * snapshot arrives in packet order, so that order needs no sort. */
+ * snapshot arrives in packet order, so that order needs no sort.
+ */
 int
-ui_context_order_sources(struct ui_context *c, uint64_t stamp, const struct live_source *sources, int count,
+ui_context_order_sources(struct ui_context *c, uint64_t stamp,
+    const struct live_source *sources, int count,
     const struct live_source *const **out)
 {
 	const char *needle = ui_context_search(c, UI_PAGE_SOURCES);
 	size_t kept = 0, n = count > 0 && sources != NULL ? (size_t)count : 0;
-	if (c->source_order_valid && c->source_order_stamp == stamp && c->source_order_base == sources &&
-	    c->source_order_input == n && c->source_order_generation == c->cache_generation) {
+	if (c->source_order_valid && c->source_order_stamp == stamp &&
+	    c->source_order_base == sources && c->source_order_input == n &&
+	    c->source_order_generation == c->cache_generation) {
 		*out = c->source_order;
 		return (int)c->source_order_count;
 	}
 	c->source_order_valid = 0;
 	if (n > c->source_order_capacity) {
-		const struct live_source **order = reallocarray(c->source_order, n, sizeof(*order));
-		if (order == NULL) return -1;
+		const struct live_source **order =
+		    reallocarray(c->source_order, n, sizeof(*order));
+		if (order == NULL)
+			return -1;
 		c->source_order = order;
 		c->source_order_capacity = n;
 	}
 	for (size_t i = 0; i < n; i++)
-		if (needle == NULL || source_match(c, needle, &sources[i])) c->source_order[kept++] = &sources[i];
+		if (needle == NULL || source_match(c, needle, &sources[i]))
+			c->source_order[kept++] = &sources[i];
 	int column = c->sort_column[UI_TABLE_SOURCES];
-	if (kept > 1 && ((column != 5 && column != 6) || c->sort_reverse[UI_TABLE_SOURCES])) {
-		if (reserve_entries(c, kept) == -1) return -1;
-		for (size_t i = 0; i < kept; i++) source_key(c, c->source_order[i], i, &c->sort_entries[i]);
+	if (kept > 1 &&
+	    ((column != 5 && column != 6) ||
+		c->sort_reverse[UI_TABLE_SOURCES])) {
+		if (reserve_entries(c, kept) == -1)
+			return -1;
+		for (size_t i = 0; i < kept; i++)
+			source_key(c, c->source_order[i], i,
+			    &c->sort_entries[i]);
 		ui_sort_entries(c->sort_entries, kept);
-		/* Entries hold positions in the filtered list: permute in place. */
-		const struct live_source **scratch = malloc(kept * sizeof(*scratch));
-		if (scratch == NULL) return -1;
-		for (size_t i = 0; i < kept; i++) scratch[i] = c->source_order[c->sort_entries[i].index];
+		/*
+		 * Entries hold positions in the filtered list: permute in
+		 * place.
+		 */
+		const struct live_source **scratch =
+		    malloc(kept * sizeof(*scratch));
+		if (scratch == NULL)
+			return -1;
+		for (size_t i = 0; i < kept; i++)
+			scratch[i] = c->source_order[c->sort_entries[i].index];
 		memcpy(c->source_order, scratch, kept * sizeof(*scratch));
 		free(scratch);
 	}
 	c->source_order_count = kept;
-	c->source_order_stamp = stamp; c->source_order_base = sources; c->source_order_input = n;
-	c->source_order_generation = c->cache_generation; c->source_order_valid = 1;
+	c->source_order_stamp = stamp;
+	c->source_order_base = sources;
+	c->source_order_input = n;
+	c->source_order_generation = c->cache_generation;
+	c->source_order_valid = 1;
 	*out = c->source_order;
 	return (int)kept;
 }
 
-/* Esc starts both a cancel and every arrow-key sequence. Remember the search
- * (typed or applied) and its scroll position so an arrow sequence restores it. */
+/*
+ * Esc starts both a cancel and every arrow-key sequence. Remember the search
+ * (typed or applied) and its scroll position so an arrow sequence restores it.
+ */
 void
 ui_context_escape_begin(struct ui_context *c)
 {
 	int page = c->search_editing;
-	if (page == 0 && !c->help_visible && ui_context_search(c, c->page) != NULL) page = c->page;
+	if (page == 0 && !c->help_visible &&
+	    ui_context_search(c, c->page) != NULL)
+		page = c->page;
 	c->escape_search = page;
 	c->escape_was_editing = c->search_editing != 0;
-	if (page == 0) return;
+	if (page == 0)
+		return;
 	memcpy(c->escape_text, c->search[page], sizeof(c->escape_text));
 	c->escape_offset = *search_offset(c, page);
 }
 
-/* Returns 1 when the restored search was being typed: the arrow is then ignored. */
+/*
+ * Returns 1 when the restored search was being typed: the arrow is then
+ * ignored.
+ */
 int
 ui_context_escape_sequence(struct ui_context *c)
 {
 	int page = c->escape_search;
 	c->escape_search = 0;
-	if (page == 0) return 0;
+	if (page == 0)
+		return 0;
 	memcpy(c->search[page], c->escape_text, sizeof(c->search[page]));
 	*search_offset(c, page) = c->escape_offset;
 	c->search_editing = c->escape_was_editing ? page : 0;
@@ -330,37 +484,74 @@ ui_context_escape_sequence(struct ui_context *c)
 void
 ui_context_scroll_help(struct ui_context *c, int direction, size_t page_rows)
 {
-	size_t step = direction == 2 || direction == -2 ? (page_rows > 1 ? page_rows - 1 : 1) : 1;
-	if (direction < 0) c->help_scroll = c->help_scroll > step ? c->help_scroll - step : 0;
-	else if (c->help_scroll <= SIZE_MAX - step) c->help_scroll += step; /* clamped when drawn */
+	size_t step = direction == 2 || direction == -2 ?
+	    (page_rows > 1 ? page_rows - 1 : 1) :
+	    1;
+	if (direction < 0)
+		c->help_scroll =
+		    c->help_scroll > step ? c->help_scroll - step : 0;
+	else if (c->help_scroll <= SIZE_MAX - step)
+		c->help_scroll += step; /* clamped when drawn */
 }
 
-/* Tables move their first row and clamp to their row count here; text views
- * move their first line and clamp when drawn, where the length is known. */
+/*
+ * Tables move their first row and clamp to their row count here; text views
+ * move their first line and clamp when drawn, where the length is known.
+ */
 int
 ui_context_scroll(struct ui_context *c, int direction, size_t page_rows)
 {
 	size_t *offset, count = 0, before;
-	size_t step = direction == 2 || direction == -2 ? (page_rows > 1 ? page_rows : 1) : 1;
+	size_t step = direction == 2 || direction == -2 ?
+	    (page_rows > 1 ? page_rows : 1) :
+	    1;
 	int table = 0;
 	if (c->page == UI_PAGE_COUNTRY) {
-		if (c->traffic_detail_view) offset = &c->traffic_detail_scroll;
-		else { offset = &c->traffic_row_offset; count = c->traffic_row_count; table = 1; }
+		if (c->traffic_detail_view)
+			offset = &c->traffic_detail_scroll;
+		else {
+			offset = &c->traffic_row_offset;
+			count = c->traffic_row_count;
+			table = 1;
+		}
 	} else if (c->page == UI_PAGE_NETWORKS) {
-		if (c->asn_detail_visible) offset = &c->asn_detail_scroll;
-		else { offset = &c->asn_row_offset; count = c->sort_cache_count; table = 1; }
+		if (c->asn_detail_visible)
+			offset = &c->asn_detail_scroll;
+		else {
+			offset = &c->asn_row_offset;
+			count = c->sort_cache_count;
+			table = 1;
+		}
 	} else if (c->page == UI_PAGE_SOURCES) {
-		if (c->source_detail_visible) offset = &c->source_detail_scroll;
-		else { offset = &c->source_row_offset; count = c->source_row_count; table = 1; }
-	} else if (c->page == UI_PAGE_PROTOCOL) offset = &c->ntp_row_offset;
-	else if (c->page == UI_PAGE_POPULATION) offset = &c->population_row_offset;
-	else if (c->page == UI_PAGE_HEALTH) offset = c->rates_view ? &c->rates_offset : &c->health_row_offset;
-	else return 0;
-	if (table && count == 0) return 0;
+		if (c->source_detail_visible)
+			offset = &c->source_detail_scroll;
+		else {
+			offset = &c->source_row_offset;
+			count = c->source_row_count;
+			table = 1;
+		}
+	} else if (c->page == UI_PAGE_PROTOCOL)
+		offset = &c->ntp_row_offset;
+	else if (c->page == UI_PAGE_POPULATION)
+		offset = &c->population_row_offset;
+	else if (c->page == UI_PAGE_HEALTH)
+		offset =
+		    c->rates_view ? &c->rates_offset : &c->health_row_offset;
+	else
+		return 0;
+	if (table && count == 0)
+		return 0;
 	before = *offset;
-	if (direction < 0) *offset = *offset > step ? *offset - step : 0;
-	else if (table) *offset = *offset + step < count - 1 && *offset + step > *offset ? *offset + step : count - 1;
-	else *offset = *offset <= SIZE_MAX - step ? *offset + step : SIZE_MAX;
+	if (direction < 0)
+		*offset = *offset > step ? *offset - step : 0;
+	else if (table)
+		*offset =
+		    *offset + step < count - 1 && *offset + step > *offset ?
+		    *offset + step :
+		    count - 1;
+	else
+		*offset =
+		    *offset <= SIZE_MAX - step ? *offset + step : SIZE_MAX;
 	return *offset != before ? UI_ACTION_REDRAW : 0;
 }
 
@@ -369,15 +560,29 @@ search_key(struct ui_context *c, unsigned char ch)
 {
 	char *text = c->search[c->search_editing];
 	size_t length = strlen(text);
-	if (ch == '\r' || ch == '\n') c->search_editing = 0;
-	else if (ch == 0x1b) { text[0] = '\0'; c->search_editing = 0; }
-	else if (ch == 0x7f || ch == 0x08) { if (length) text[length - 1] = '\0'; }
-	else if (ch == 0x15) text[0] = '\0'; /* Ctrl-U clears the line */
-	else if (ch >= 0x20 && ch <= 0x7e && length + 1 < UI_SEARCH_MAX) { text[length] = (char)ch; text[length + 1] = '\0'; }
-	else return UI_ACTION_REDRAW;
-	if (c->search_editing == UI_PAGE_NETWORKS) c->asn_row_offset = c->asn_detail_scroll = 0;
-	else if (c->search_editing == UI_PAGE_SOURCES) c->source_row_offset = c->source_detail_offset = c->source_detail_scroll = 0;
-	else c->traffic_row_offset = c->traffic_detail_offset = c->traffic_detail_scroll = 0;
+	if (ch == '\r' || ch == '\n')
+		c->search_editing = 0;
+	else if (ch == 0x1b) {
+		text[0] = '\0';
+		c->search_editing = 0;
+	} else if (ch == 0x7f || ch == 0x08) {
+		if (length)
+			text[length - 1] = '\0';
+	} else if (ch == 0x15)
+		text[0] = '\0'; /* Ctrl-U clears the line */
+	else if (ch >= 0x20 && ch <= 0x7e && length + 1 < UI_SEARCH_MAX) {
+		text[length] = (char)ch;
+		text[length + 1] = '\0';
+	} else
+		return UI_ACTION_REDRAW;
+	if (c->search_editing == UI_PAGE_NETWORKS)
+		c->asn_row_offset = c->asn_detail_scroll = 0;
+	else if (c->search_editing == UI_PAGE_SOURCES)
+		c->source_row_offset = c->source_detail_offset =
+		    c->source_detail_scroll = 0;
+	else
+		c->traffic_row_offset = c->traffic_detail_offset =
+		    c->traffic_detail_scroll = 0;
 	c->cache_generation++;
 	return UI_ACTION_REDRAW | UI_ACTION_INVALIDATE;
 }
@@ -391,27 +596,40 @@ ui_context_destroy(struct ui_context *c)
 	ui_context_init(c);
 }
 
-/* s and S move the sort one shown column right or left, wrapping; a
+/*
+ * s and S move the sort one shown column right or left, wrapping; a
  * version table also stops at its packet ranking (-1). r reverses the
- * current column; a new column starts in its natural direction. */
+ * current column; a new column starts in its natural direction.
+ */
 static int
 sort_key(struct ui_context *c, int table, unsigned char key)
 {
 	int positions[33], count = 0, current = 0;
-	if (key == 'r') c->sort_reverse[table] = !c->sort_reverse[table];
+	if (key == 'r')
+		c->sort_reverse[table] = !c->sort_reverse[table];
 	else {
-		if (table == UI_TABLE_COUNTRY_VERSIONS || table == UI_TABLE_NETWORK_VERSIONS) positions[count++] = -1;
+		if (table == UI_TABLE_COUNTRY_VERSIONS ||
+		    table == UI_TABLE_NETWORK_VERSIONS)
+			positions[count++] = -1;
 		for (int column = 1; column < table_columns[table]; column++)
-			if (c->sort_shown[table] & (1U << column)) positions[count++] = column;
-		if (count == 0) return 0;
-		for (int i = 0; i < count; i++) if (positions[i] == c->sort_column[table]) current = i;
-		current = key == 's' ? (current + 1) % count : (current + count - 1) % count;
+			if (c->sort_shown[table] & (1U << column))
+				positions[count++] = column;
+		if (count == 0)
+			return 0;
+		for (int i = 0; i < count; i++)
+			if (positions[i] == c->sort_column[table])
+				current = i;
+		current = key == 's' ? (current + 1) % count :
+				       (current + count - 1) % count;
 		c->sort_column[table] = positions[current];
 		c->sort_reverse[table] = 0;
 	}
-	if (c->page == UI_PAGE_COUNTRY) c->traffic_row_offset = 0;
-	else if (c->page == UI_PAGE_NETWORKS) c->asn_row_offset = c->asn_detail_scroll = 0;
-	else c->source_row_offset = 0;
+	if (c->page == UI_PAGE_COUNTRY)
+		c->traffic_row_offset = 0;
+	else if (c->page == UI_PAGE_NETWORKS)
+		c->asn_row_offset = c->asn_detail_scroll = 0;
+	else
+		c->source_row_offset = 0;
 	c->cache_generation++;
 	return UI_ACTION_REDRAW | UI_ACTION_INVALIDATE;
 }
@@ -420,12 +638,17 @@ int
 ui_context_key(struct ui_context *cxt, unsigned char c)
 {
 	int result = 0;
-	/* While typing a search every printable key, including q and digits, is text. */
-	if (cxt->search_editing && cxt->search_editing != cxt->page) cxt->search_editing = 0;
-	if (cxt->search_editing && c != 3) return search_key(cxt, c);
+	/*
+	 * While typing a search every printable key, including q and digits, is
+	 * text.
+	 */
+	if (cxt->search_editing && cxt->search_editing != cxt->page)
+		cxt->search_editing = 0;
+	if (cxt->search_editing && c != 3)
+		return search_key(cxt, c);
 	if (c == 'q' || c == 3) {
 		result |= UI_ACTION_STOP;
-	
+
 		return result;
 	}
 	if (c == '?') {
@@ -442,12 +665,19 @@ ui_context_key(struct ui_context *cxt, unsigned char c)
 			cxt->cache_generation++;
 			result |= UI_ACTION_REDRAW | UI_ACTION_INVALIDATE;
 		}
-	} else if (c == '/' && !cxt->help_visible && ui_page_searchable(cxt->page)) {
-		/* Search filters the table the view shows, so the view stays; only a
-		 * detail view, which shows one item, goes back to its table. */
-		if (cxt->page == UI_PAGE_COUNTRY) cxt->traffic_detail_view = 0;
-		else if (cxt->page == UI_PAGE_SOURCES) cxt->source_detail_visible = 0;
-		else cxt->asn_detail_visible = 0;
+	} else if (c == '/' && !cxt->help_visible &&
+	    ui_page_searchable(cxt->page)) {
+		/*
+		 * Search filters the table the view shows, so the view stays;
+		 * only a detail view, which shows one item, goes back to its
+		 * table.
+		 */
+		if (cxt->page == UI_PAGE_COUNTRY)
+			cxt->traffic_detail_view = 0;
+		else if (cxt->page == UI_PAGE_SOURCES)
+			cxt->source_detail_visible = 0;
+		else
+			cxt->asn_detail_visible = 0;
 		cxt->search_editing = cxt->page;
 		result |= UI_ACTION_REDRAW;
 	} else if (c == 'C') {
@@ -461,174 +691,203 @@ ui_context_key(struct ui_context *cxt, unsigned char c)
 		cxt->page = c - '0';
 		cxt->help_scroll = 0;
 		result |= UI_ACTION_REDRAW;
-	}
-	else if (c == 'v' && (cxt->page == UI_PAGE_COUNTRY || cxt->page == UI_PAGE_NETWORKS || cxt->page == UI_PAGE_PROTOCOL)) {
+	} else if (c == 'v' &&
+	    (cxt->page == UI_PAGE_COUNTRY || cxt->page == UI_PAGE_NETWORKS ||
+		cxt->page == UI_PAGE_PROTOCOL)) {
 		if (cxt->page == UI_PAGE_COUNTRY) {
 			cxt->traffic_detail_view = 0;
 			cxt->traffic_detail_offset = 0;
 			cxt->traffic_detail_scroll = 0;
 			cxt->country_view = (cxt->country_view + 1) % 3;
 			cxt->traffic_row_offset = 0;
-		}
-		else if (cxt->page == UI_PAGE_NETWORKS) {
+		} else if (cxt->page == UI_PAGE_NETWORKS) {
 			cxt->asn_view = (cxt->asn_view + 1) % 3;
 			cxt->asn_detail_visible = 0;
 			cxt->asn_row_offset = cxt->asn_detail_scroll = 0;
-			cxt->cache_generation++; /* each table keeps its own order */
+			/* each table keeps its own order */
+			cxt->cache_generation++;
 			result |= UI_ACTION_INVALIDATE;
-		}
-		else {
+		} else {
 			cxt->ntp_view = (cxt->ntp_view + 1) % 4;
 			cxt->ntp_detail_visible = 0;
 			cxt->ntp_row_offset = cxt->ntp_col_offset = 0;
 		}
 		result |= UI_ACTION_REDRAW;
-	}
-	else if ((c == 's' || c == 'S' || c == 'r') && ui_context_table(cxt) >= 0)
+	} else if ((c == 's' || c == 'S' || c == 'r') &&
+	    ui_context_table(cxt) >= 0)
 		result |= sort_key(cxt, ui_context_table(cxt), c);
 	else if (cxt->page == UI_PAGE_COUNTRY && c == 'd') {
-		/* Detail follows the order of the table it opens from, and d returns to it. */
+		/*
+		 * Detail follows the order of the table it opens from, and d
+		 * returns to it.
+		 */
 		cxt->traffic_detail_view = !cxt->traffic_detail_view;
 		/* Detail opens on the focused (top) row of the table. */
 		cxt->traffic_detail_offset = cxt->traffic_row_offset;
 		cxt->traffic_detail_scroll = 0;
 		result |= UI_ACTION_REDRAW;
-	}
-	else if (cxt->page == UI_PAGE_COUNTRY && (c == '[' || c == ']') &&
+	} else if (cxt->page == UI_PAGE_COUNTRY && (c == '[' || c == ']') &&
 	    cxt->traffic_detail_view == 0 && cxt->country_view != 0) {
 		/* The version and validation tables move one row at a time. */
-		if (c == ']' && cxt->traffic_row_offset + 1 < cxt->traffic_row_count) cxt->traffic_row_offset++;
-		else if (c == '[' && cxt->traffic_row_offset != 0) cxt->traffic_row_offset--;
+		if (c == ']' &&
+		    cxt->traffic_row_offset + 1 < cxt->traffic_row_count)
+			cxt->traffic_row_offset++;
+		else if (c == '[' && cxt->traffic_row_offset != 0)
+			cxt->traffic_row_offset--;
 		result |= UI_ACTION_REDRAW;
-	}
-	else if (cxt->page == UI_PAGE_COUNTRY && (c == '[' || c == ']') && cxt->traffic_detail_view != 0) {
-		if (c == ']' && cxt->traffic_detail_offset < SIZE_MAX) cxt->traffic_detail_offset++;
-		else if (c == '[' && cxt->traffic_detail_offset != 0) cxt->traffic_detail_offset--;
+	} else if (cxt->page == UI_PAGE_COUNTRY && (c == '[' || c == ']') &&
+	    cxt->traffic_detail_view != 0) {
+		if (c == ']' && cxt->traffic_detail_offset < SIZE_MAX)
+			cxt->traffic_detail_offset++;
+		else if (c == '[' && cxt->traffic_detail_offset != 0)
+			cxt->traffic_detail_offset--;
 		cxt->traffic_detail_scroll = 0;
 		result |= UI_ACTION_REDRAW;
-	}
-	else if (cxt->page == UI_PAGE_COUNTRY && cxt->traffic_detail_view != 0 && (c == '{' || c == '}')) {
-		if (c == '}' && cxt->traffic_detail_scroll < SIZE_MAX) cxt->traffic_detail_scroll++;
-		else if (c == '{' && cxt->traffic_detail_scroll != 0) cxt->traffic_detail_scroll--;
+	} else if (cxt->page == UI_PAGE_COUNTRY &&
+	    cxt->traffic_detail_view != 0 && (c == '{' || c == '}')) {
+		if (c == '}' && cxt->traffic_detail_scroll < SIZE_MAX)
+			cxt->traffic_detail_scroll++;
+		else if (c == '{' && cxt->traffic_detail_scroll != 0)
+			cxt->traffic_detail_scroll--;
 		result |= UI_ACTION_REDRAW;
-	}
-	else if (cxt->page == UI_PAGE_NETWORKS && c == 'n') {
+	} else if (cxt->page == UI_PAGE_NETWORKS && c == 'n') {
 		cxt->aliases_enabled = !cxt->aliases_enabled;
 		result |= UI_ACTION_REDRAW;
-	}
-	else if (cxt->page == UI_PAGE_NETWORKS && c == 'd') {
+	} else if (cxt->page == UI_PAGE_NETWORKS && c == 'd') {
 		cxt->asn_detail_visible = !cxt->asn_detail_visible;
 		cxt->asn_detail_scroll = 0;
 		result |= UI_ACTION_REDRAW;
-	}
-	else if (cxt->page == UI_PAGE_NETWORKS && (c == '[' || c == ']')) {
-		if (c == ']' && cxt->asn_row_offset < SIZE_MAX) cxt->asn_row_offset++;
-		else if (c == '[' && cxt->asn_row_offset != 0) cxt->asn_row_offset--;
+	} else if (cxt->page == UI_PAGE_NETWORKS && (c == '[' || c == ']')) {
+		if (c == ']' && cxt->asn_row_offset < SIZE_MAX)
+			cxt->asn_row_offset++;
+		else if (c == '[' && cxt->asn_row_offset != 0)
+			cxt->asn_row_offset--;
 		cxt->asn_detail_scroll = 0;
 		result |= UI_ACTION_REDRAW;
-	}
-	else if (cxt->page == UI_PAGE_NETWORKS && (cxt->asn_detail_visible || cxt->asn_view != 0) && (c == '{' || c == '}')) {
-		if (c == '}' && cxt->asn_detail_scroll < SIZE_MAX) cxt->asn_detail_scroll++;
-		else if (c == '{' && cxt->asn_detail_scroll != 0) cxt->asn_detail_scroll--;
+	} else if (cxt->page == UI_PAGE_NETWORKS &&
+	    (cxt->asn_detail_visible || cxt->asn_view != 0) &&
+	    (c == '{' || c == '}')) {
+		if (c == '}' && cxt->asn_detail_scroll < SIZE_MAX)
+			cxt->asn_detail_scroll++;
+		else if (c == '{' && cxt->asn_detail_scroll != 0)
+			cxt->asn_detail_scroll--;
 		result |= UI_ACTION_REDRAW;
-	}
-	else if (cxt->page == UI_PAGE_PROTOCOL && c == 'd') {
+	} else if (cxt->page == UI_PAGE_PROTOCOL && c == 'd') {
 		cxt->ntp_detail_visible = !cxt->ntp_detail_visible;
 		cxt->ntp_row_offset = 0;
 		result |= UI_ACTION_REDRAW;
-	}
-	else if (cxt->page == UI_PAGE_PROTOCOL && (c == '[' || c == ']')) {
-		size_t *offset = cxt->ntp_view != 0 && !cxt->ntp_detail_visible ? &cxt->ntp_col_offset : &cxt->ntp_row_offset;
-		if (c == ']' && *offset < SIZE_MAX) (*offset)++;
-		else if (c == '[' && *offset != 0) (*offset)--;
+	} else if (cxt->page == UI_PAGE_PROTOCOL && (c == '[' || c == ']')) {
+		size_t *offset =
+		    cxt->ntp_view != 0 && !cxt->ntp_detail_visible ?
+		    &cxt->ntp_col_offset :
+		    &cxt->ntp_row_offset;
+		if (c == ']' && *offset < SIZE_MAX)
+			(*offset)++;
+		else if (c == '[' && *offset != 0)
+			(*offset)--;
 		result |= UI_ACTION_REDRAW;
-	}
-	else if (cxt->page == UI_PAGE_PROTOCOL && cxt->ntp_view != 0 && !cxt->ntp_detail_visible && (c == '{' || c == '}')) {
-		if (c == '}' && cxt->ntp_row_offset < SIZE_MAX) cxt->ntp_row_offset++;
-		else if (c == '{' && cxt->ntp_row_offset != 0) cxt->ntp_row_offset--;
+	} else if (cxt->page == UI_PAGE_PROTOCOL && cxt->ntp_view != 0 &&
+	    !cxt->ntp_detail_visible && (c == '{' || c == '}')) {
+		if (c == '}' && cxt->ntp_row_offset < SIZE_MAX)
+			cxt->ntp_row_offset++;
+		else if (c == '{' && cxt->ntp_row_offset != 0)
+			cxt->ntp_row_offset--;
 		result |= UI_ACTION_REDRAW;
-	}
-	else if (cxt->page == UI_PAGE_SOURCES && c == 'd') {
+	} else if (cxt->page == UI_PAGE_SOURCES && c == 'd') {
 		cxt->source_detail_visible = !cxt->source_detail_visible;
 		cxt->source_detail_offset = cxt->source_row_offset;
 		cxt->source_detail_scroll = 0;
 		result |= UI_ACTION_REDRAW;
-	}
-	else if (cxt->page == UI_PAGE_SOURCES && cxt->source_detail_visible && (c == '[' || c == ']')) {
-		if (c == ']' && cxt->source_detail_offset < SIZE_MAX) cxt->source_detail_offset++;
-		else if (c == '[' && cxt->source_detail_offset != 0) cxt->source_detail_offset--;
+	} else if (cxt->page == UI_PAGE_SOURCES && cxt->source_detail_visible &&
+	    (c == '[' || c == ']')) {
+		if (c == ']' && cxt->source_detail_offset < SIZE_MAX)
+			cxt->source_detail_offset++;
+		else if (c == '[' && cxt->source_detail_offset != 0)
+			cxt->source_detail_offset--;
 		cxt->source_detail_scroll = 0;
 		result |= UI_ACTION_REDRAW;
-	}
-	else if (cxt->page == UI_PAGE_SOURCES && cxt->source_detail_visible && (c == '{' || c == '}')) {
-		if (c == '}' && cxt->source_detail_scroll < SIZE_MAX) cxt->source_detail_scroll++;
-		else if (c == '{' && cxt->source_detail_scroll != 0) cxt->source_detail_scroll--;
+	} else if (cxt->page == UI_PAGE_SOURCES && cxt->source_detail_visible &&
+	    (c == '{' || c == '}')) {
+		if (c == '}' && cxt->source_detail_scroll < SIZE_MAX)
+			cxt->source_detail_scroll++;
+		else if (c == '{' && cxt->source_detail_scroll != 0)
+			cxt->source_detail_scroll--;
 		result |= UI_ACTION_REDRAW;
-	}
-	else if (cxt->page == UI_PAGE_HEALTH && c == 'r') {
+	} else if (cxt->page == UI_PAGE_HEALTH && c == 'r') {
 		cxt->rates_view = !cxt->rates_view;
 		cxt->rates_offset = 0;
 		cxt->health_detail_visible = 0;
 		cxt->health_row_offset = 0;
 		result |= UI_ACTION_REDRAW;
-	}
-	else if (cxt->page == UI_PAGE_HEALTH && cxt->rates_view && (c == '[' || c == ']')) {
-		if (c == ']' && cxt->rates_offset < SIZE_MAX) cxt->rates_offset++;
-		else if (c == '[' && cxt->rates_offset != 0) cxt->rates_offset--;
+	} else if (cxt->page == UI_PAGE_HEALTH && cxt->rates_view &&
+	    (c == '[' || c == ']')) {
+		if (c == ']' && cxt->rates_offset < SIZE_MAX)
+			cxt->rates_offset++;
+		else if (c == '[' && cxt->rates_offset != 0)
+			cxt->rates_offset--;
 		result |= UI_ACTION_REDRAW;
-	}
-	else if (cxt->page == UI_PAGE_HEALTH && c == 'd') {
+	} else if (cxt->page == UI_PAGE_HEALTH && c == 'd') {
 		cxt->rates_view = 0;
 		cxt->health_detail_visible = !cxt->health_detail_visible;
 		cxt->health_view_auto = 0;
 		cxt->health_row_offset = 0;
 		result |= UI_ACTION_REDRAW;
-	}
-	else if (cxt->page == UI_PAGE_HEALTH && cxt->health_detail_visible && (c == '[' || c == ']')) {
-		/* Jump to the previous or next section heading the last frame drew. */
+	} else if (cxt->page == UI_PAGE_HEALTH && cxt->health_detail_visible &&
+	    (c == '[' || c == ']')) {
+		/*
+		 * Jump to the previous or next section heading the last frame
+		 * drew.
+		 */
 		size_t target = cxt->health_row_offset;
 		for (int i = 0; i < UI_HEALTH_SECTIONS; i++) {
 			size_t line = cxt->health_sections[i];
-			if (c == ']' && line > cxt->health_row_offset) { target = line; break; }
-			if (c == '[' && line < cxt->health_row_offset) target = line;
+			if (c == ']' && line > cxt->health_row_offset) {
+				target = line;
+				break;
+			}
+			if (c == '[' && line < cxt->health_row_offset)
+				target = line;
 		}
-		if (c == '[' && target == cxt->health_row_offset) target = 0;
+		if (c == '[' && target == cxt->health_row_offset)
+			target = 0;
 		cxt->health_row_offset = target;
 		result |= UI_ACTION_REDRAW;
-	}
-	else if (cxt->page == UI_PAGE_HEALTH && (c == '[' || c == ']')) {
-		if (c == ']' && cxt->health_row_offset < SIZE_MAX) cxt->health_row_offset++;
-		else if (c == '[' && cxt->health_row_offset != 0) cxt->health_row_offset--;
+	} else if (cxt->page == UI_PAGE_HEALTH && (c == '[' || c == ']')) {
+		if (c == ']' && cxt->health_row_offset < SIZE_MAX)
+			cxt->health_row_offset++;
+		else if (c == '[' && cxt->health_row_offset != 0)
+			cxt->health_row_offset--;
 		result |= UI_ACTION_REDRAW;
-	}
-	else if (cxt->page == UI_PAGE_POPULATION && c == 'b') {
-		cxt->population_detail_visible = 0; cxt->population_row_offset = 0;
+	} else if (cxt->page == UI_PAGE_POPULATION && c == 'b') {
+		cxt->population_detail_visible = 0;
+		cxt->population_row_offset = 0;
 		cxt->population_model_view = 0;
 		cxt->population_poll_view = 0;
 		cxt->population_bucket_view = !cxt->population_bucket_view;
 		result |= UI_ACTION_REDRAW;
-	}
-	else if (cxt->page == UI_PAGE_POPULATION && c == 'p') {
-		cxt->population_detail_visible = 0; cxt->population_row_offset = 0;
+	} else if (cxt->page == UI_PAGE_POPULATION && c == 'p') {
+		cxt->population_detail_visible = 0;
+		cxt->population_row_offset = 0;
 		cxt->population_model_view = 0;
 		cxt->population_bucket_view = 0;
 		cxt->population_poll_view = (cxt->population_poll_view + 1) % 3;
 		result |= UI_ACTION_REDRAW;
-	}
-	else if (cxt->page == UI_PAGE_POPULATION && c == 'm') {
-		cxt->population_detail_visible = 0; cxt->population_row_offset = 0;
+	} else if (cxt->page == UI_PAGE_POPULATION && c == 'm') {
+		cxt->population_detail_visible = 0;
+		cxt->population_row_offset = 0;
 		cxt->population_poll_view = cxt->population_bucket_view = 0;
 		cxt->population_model_view = !cxt->population_model_view;
 		result |= UI_ACTION_REDRAW;
-	}
-	else if (cxt->page == UI_PAGE_POPULATION && c == 'd') {
-		cxt->population_detail_visible = !cxt->population_detail_visible;
+	} else if (cxt->page == UI_PAGE_POPULATION && c == 'd') {
+		cxt->population_detail_visible =
+		    !cxt->population_detail_visible;
 		cxt->population_row_offset = 0;
 		result |= UI_ACTION_REDRAW;
-	}
-	else if (cxt->page == UI_PAGE_POPULATION && (c == '[' || c == ']')) {
-		if (c == ']' && cxt->population_row_offset < SIZE_MAX) cxt->population_row_offset++;
-		else if (c == '[' && cxt->population_row_offset != 0) cxt->population_row_offset--;
+	} else if (cxt->page == UI_PAGE_POPULATION && (c == '[' || c == ']')) {
+		if (c == ']' && cxt->population_row_offset < SIZE_MAX)
+			cxt->population_row_offset++;
+		else if (c == '[' && cxt->population_row_offset != 0)
+			cxt->population_row_offset--;
 		result |= UI_ACTION_REDRAW;
 	}
 	return result;

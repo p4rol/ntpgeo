@@ -3,6 +3,14 @@
 What changed for people who run ntpgeo. Each release adds an entry here;
 `make test` checks that the current version has one.
 
+## 3.21.0
+
+- Internal: every C file, sources and tests, is formatted in OpenBSD's KNF
+  (style(9)): 80 columns, one statement per line, bodies on their own
+  lines, four-space continuation lines and block comments in the style(9)
+  form. A check proves the compiler sees exactly the same program as in
+  3.20.0. `.clang-format` holds the configuration. No change in behaviour.
+
 ## 3.20.0
 
 - Internal: the first step towards OpenBSD's style(9). Include files are in

@@ -12,8 +12,12 @@ main(void)
 	struct analysis_result *first = calloc(1, sizeof(*first));
 	struct analysis_result *second = calloc(1, sizeof(*second));
 	assert(first != NULL && second != NULL);
-	atomic_init(&first->references, 1); first->heap_owned = 1; first->requests = 11;
-	atomic_init(&second->references, 1); second->heap_owned = 1; second->requests = 22;
+	atomic_init(&first->references, 1);
+	first->heap_owned = 1;
+	first->requests = 11;
+	atomic_init(&second->references, 1);
+	second->heap_owned = 1;
+	second->requests = 22;
 	assert(analysis_snapshot_publish(&publication, first) == 0);
 	assert(analysis_snapshot_generation(&publication) == 1);
 	assert(analysis_snapshot_publish(&publication, first) == 0);

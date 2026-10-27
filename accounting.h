@@ -23,13 +23,15 @@
 #include "source_capacity.h"
 #include "state_lock.h"
 
-/* Live accounting: per-packet counters, country and network attribution,
+/*
+ * Live accounting: per-packet counters, country and network attribution,
  * the live source table and the top-source heap, and the minute counters the
  * history flush persists. All state is guarded by state_lock; functions
  * that change it require the lock, and the clang analysis checks both.
  *
  * Everything outside accounting reaches it through the hooks: GeoIP and ASN
- * lookups, the clocks, session history, minute rollover and poll evidence. */
+ * lookups, the clocks, session history, minute rollover and poll evidence.
+ */
 
 #define LIVE_SOURCE_CACHE_MAX 1024
 
@@ -41,18 +43,22 @@ struct asn_index_entry {
 
 struct accounting_hooks {
 	void *context;
-	int (*country)(void *, const struct sockaddr *, char country[CODELEN]); /* 1: known */
+	int (*country)(void *, const struct sockaddr *,
+	    char country[CODELEN]); /* 1: known */
 	int (*asn_enabled)(void *);
 	const struct asn_range *(*asn)(void *, const struct sockaddr *);
-	int (*tracking)(void *);              /* track sources (capture is open) */
+	int (*tracking)(void *); /* track sources (capture is open) */
 	time_t (*wall)(void *);
 	uint64_t (*monotonic_ns)(void *);
 	int (*history)(void *, const char *country, uint32_t asn, int family,
 	    enum packet_outcome, unsigned int version, unsigned int mode);
-	/* The minute changed with no session history: flush it. -1 failed,
-	 * 0 flushed, 1 session history owns the rollover. */
+	/*
+	 * The minute changed with no session history: flush it. -1 failed,
+	 * 0 flushed, 1 session history owns the rollover.
+	 */
 	int (*rollover)(void *);
-	void (*poll_client)(void *, struct live_source *);  /* a mode-3 request */
+	/* a mode-3 request */
+	void (*poll_client)(void *, struct live_source *);
 };
 
 struct accounting {
@@ -78,9 +84,12 @@ struct accounting {
 	uint64_t packets_unknown GUARDED_BY(state_lock);
 	uint64_t live_unknown GUARDED_BY(state_lock);
 	uint64_t live_tracked_packets GUARDED_BY(state_lock);
-	uint64_t live_request_buckets[OBS_REQUEST_BUCKETS] GUARDED_BY(state_lock);
-	uint64_t live_bucket_requests[OBS_REQUEST_BUCKETS] GUARDED_BY(state_lock);
-	uint64_t live_bucket_packets[OBS_REQUEST_BUCKETS] GUARDED_BY(state_lock);
+	uint64_t live_request_buckets[OBS_REQUEST_BUCKETS]
+	    GUARDED_BY(state_lock);
+	uint64_t live_bucket_requests[OBS_REQUEST_BUCKETS]
+	    GUARDED_BY(state_lock);
+	uint64_t live_bucket_packets[OBS_REQUEST_BUCKETS]
+	    GUARDED_BY(state_lock);
 	uint64_t live_lifetime[OBS_LIFETIME_BUCKETS] GUARDED_BY(state_lock);
 	/* Sources */
 	struct source_store live_source_store GUARDED_BY(state_lock);
@@ -95,7 +104,8 @@ struct accounting {
 	uint64_t source_release_last_ns GUARDED_BY(state_lock);
 	uint64_t source_release_max_ns GUARDED_BY(state_lock);
 	size_t source_growth_callback_max_units GUARDED_BY(state_lock);
-	struct live_source *live_top_heap[LIVE_SOURCE_CACHE_MAX] GUARDED_BY(state_lock);
+	struct live_source *live_top_heap[LIVE_SOURCE_CACHE_MAX]
+	    GUARDED_BY(state_lock);
 	size_t live_top_heap_count GUARDED_BY(state_lock);
 	/* Networks */
 	struct live_asn *live_asns GUARDED_BY(state_lock);
@@ -127,20 +137,29 @@ accounting_counter_gap(uint64_t a, uint64_t b)
 }
 
 /* One packet: begin, apply the decoded result, finish. */
-void accounting_begin_packet(struct accounting *, int short_capture, uint64_t mono_tick,
-    double timestamp) REQUIRES(state_lock);
-enum packet_outcome accounting_apply(struct accounting *, const struct packet_parse *) REQUIRES(state_lock);
-void accounting_finish_packet(struct accounting *, enum packet_outcome) REQUIRES(state_lock);
+void accounting_begin_packet(struct accounting *, int short_capture,
+    uint64_t mono_tick, double timestamp) REQUIRES(state_lock);
+enum packet_outcome accounting_apply(struct accounting *,
+    const struct packet_parse *) REQUIRES(state_lock);
+void accounting_finish_packet(struct accounting *, enum packet_outcome)
+    REQUIRES(state_lock);
 
 /* Sources and networks */
-void accounting_track_source(struct accounting *, const struct sockaddr *, const char *country,
-    time_t seen, int request, unsigned int version) REQUIRES(state_lock);
-struct live_source *accounting_find_source(struct accounting *, int family, const void *address,
-    size_t length) REQUIRES(state_lock);
-struct live_source *accounting_source_for(struct accounting *, const struct sockaddr *) REQUIRES(state_lock);
-struct live_asn *accounting_asn(struct accounting *, uint32_t asn) REQUIRES(state_lock);
-/* The live country row for a code, created if needed; -1 when the table is full. */
-int accounting_live_country_slot(struct accounting *, const char *code) REQUIRES(state_lock);
+void accounting_track_source(struct accounting *, const struct sockaddr *,
+    const char *country, time_t seen, int request, unsigned int version)
+    REQUIRES(state_lock);
+struct live_source *accounting_find_source(struct accounting *, int family,
+    const void *address, size_t length) REQUIRES(state_lock);
+struct live_source *accounting_source_for(struct accounting *,
+    const struct sockaddr *) REQUIRES(state_lock);
+struct live_asn *accounting_asn(struct accounting *, uint32_t asn)
+    REQUIRES(state_lock);
+/*
+ * The live country row for a code, created if needed; -1 when the table is
+ * full.
+ */
+int accounting_live_country_slot(struct accounting *, const char *code)
+    REQUIRES(state_lock);
 void accounting_reset_minute_sources(struct accounting *) REQUIRES(state_lock);
 /* Index migration and retirement in short locked steps; takes the lock. */
 void accounting_service_sources(struct accounting *) EXCLUDES(state_lock);
@@ -148,9 +167,12 @@ void accounting_dispose_sources(struct accounting *) REQUIRES(state_lock);
 void accounting_reset(struct accounting *) REQUIRES(state_lock);
 
 /* Views */
-void accounting_phase4_copy(struct accounting *, struct phase4_stats *) REQUIRES(state_lock);
+void accounting_phase4_copy(struct accounting *, struct phase4_stats *)
+    REQUIRES(state_lock);
 /* Counter reconciliation gaps (all zero when consistent); take the lock. */
-void accounting_discrepancies(struct accounting *, uint64_t gaps[8]) EXCLUDES(state_lock);
-void accounting_phase4_discrepancies(struct accounting *, uint64_t gaps[5]) EXCLUDES(state_lock);
+void accounting_discrepancies(struct accounting *, uint64_t gaps[8])
+    EXCLUDES(state_lock);
+void accounting_phase4_discrepancies(struct accounting *, uint64_t gaps[5])
+    EXCLUDES(state_lock);
 
 #endif

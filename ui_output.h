@@ -22,7 +22,9 @@ struct ui_output_state {
 void ui_output_init(struct ui_output_state *);
 void ui_output_destroy(struct ui_output_state *);
 int ui_output_submit(struct ui_output_state *, const char *, size_t);
-/* Returns 1 while queued, including EAGAIN or exhaustion of the service budget. */
+/*
+ * Returns 1 while queued, including EAGAIN or exhaustion of the service budget.
+ */
 int ui_output_drain(struct ui_output_state *, ui_output_write_fn, void *);
 int ui_output_pending(const struct ui_output_state *);
 

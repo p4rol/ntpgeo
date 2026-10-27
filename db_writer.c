@@ -20,7 +20,8 @@ db_writer_context_init(struct db_writer_context *context)
 void
 db_writer_context_destroy(struct db_writer_context *context)
 {
-	if (context == NULL || !context->initialized) return;
+	if (context == NULL || !context->initialized)
+		return;
 	pthread_cond_destroy(&context->queue.condition);
 	ts_mutex_destroy(&context->queue.lock);
 	memset(context, 0, sizeof(*context));
@@ -30,7 +31,8 @@ void
 db_writer_context_set_processor(struct db_writer_context *context,
     db_writer_process_fn process, void *process_context)
 {
-	if (context == NULL || !context->initialized) return;
+	if (context == NULL || !context->initialized)
+		return;
 	context->process = process;
 	context->process_context = process_context;
 }
@@ -38,26 +40,37 @@ db_writer_context_set_processor(struct db_writer_context *context,
 struct db_writer_result
 db_writer_context_result(const struct db_writer_context *context)
 {
-	return context == NULL ? (struct db_writer_result){0} : context->queue.result;
+	return context == NULL ? (struct db_writer_result){0} :
+				 context->queue.result;
 }
 
 int
-db_writer_start(struct db_writer_queue *queue, void *(*worker)(void *), void *argument)
+db_writer_start(struct db_writer_queue *queue, void *(*worker)(void *),
+    void *argument)
 {
 	if (queue->worker_started && queue->worker_exited) {
 		(void)pthread_join(queue->worker, NULL);
 		queue->worker_started = 0;
 		queue->lifecycle = DB_WRITER_JOINED;
 	}
-	if (queue->worker_started) { errno = EBUSY; return -1; }
-	if (queue->worker_busy) { errno = EBUSY; return -1; }
+	if (queue->worker_started) {
+		errno = EBUSY;
+		return -1;
+	}
+	if (queue->worker_busy) {
+		errno = EBUSY;
+		return -1;
+	}
 	queue->worker_exited = 0;
 	queue->lifecycle = DB_WRITER_NEW;
 	memset(&queue->result, 0, sizeof(queue->result));
 	atomic_store(&queue->stop_requested, 0);
 	atomic_store(&queue->cancel_requested, 0);
 	int result = pthread_create(&queue->worker, NULL, worker, argument);
-	if (result != 0) { errno = result; return -1; }
+	if (result != 0) {
+		errno = result;
+		return -1;
+	}
 	queue->worker_started = 1;
 	queue->lifecycle = DB_WRITER_RUNNING;
 	return 0;
@@ -66,8 +79,10 @@ db_writer_start(struct db_writer_queue *queue, void *(*worker)(void *), void *ar
 int
 db_writer_join(struct db_writer_queue *queue)
 {
-	if (!queue->worker_started) return 0;
-	if (pthread_join(queue->worker, NULL) != 0) return -1;
+	if (!queue->worker_started)
+		return 0;
+	if (pthread_join(queue->worker, NULL) != 0)
+		return -1;
 	queue->worker_started = 0;
 	queue->worker_busy = 0;
 	queue->active_bytes = 0;
@@ -79,9 +94,13 @@ db_writer_join(struct db_writer_queue *queue)
 int
 db_writer_reset(struct db_writer_queue *queue)
 {
-	if (queue->worker_started || queue->count != 0 || queue->worker_busy) { errno = EBUSY; return -1; }
+	if (queue->worker_started || queue->count != 0 || queue->worker_busy) {
+		errno = EBUSY;
+		return -1;
+	}
 	queue->head = queue->tail = queue->count = 0;
-	queue->queued_bytes = queue->active_bytes = queue->payload_highwater = 0;
+	queue->queued_bytes = queue->active_bytes = queue->payload_highwater =
+	    0;
 	queue->worker_started = 0;
 	queue->worker_exited = 0;
 	queue->lifecycle = DB_WRITER_RESET;
@@ -98,34 +117,49 @@ db_writer_stop_and_reset(struct db_writer_queue *queue, unsigned int timeout_ms)
 	deadline = now;
 	deadline.tv_sec += timeout_ms / 1000;
 	deadline.tv_nsec += (long)(timeout_ms % 1000) * 1000000L;
-	if (deadline.tv_nsec >= 1000000000L) { deadline.tv_sec++; deadline.tv_nsec -= 1000000000L; }
+	if (deadline.tv_nsec >= 1000000000L) {
+		deadline.tv_sec++;
+		deadline.tv_nsec -= 1000000000L;
+	}
 	if (!queue->worker_started) {
 		while (queue->count != 0) {
 			struct flush_job job;
-			if (db_writer_queue_take(queue, &job) == -1) break;
-			 db_writer_job_destroy(&job);
+			if (db_writer_queue_take(queue, &job) == -1)
+				break;
+			db_writer_job_destroy(&job);
 		}
 		queue->worker_busy = 0;
 		return db_writer_reset(queue);
 	}
-	/* Under the lock: the worker checks stop_requested and waits atomically,
-	 * so an unlocked wakeup could arrive between the two and be lost. */
+	/*
+	 * Under the lock: the worker checks stop_requested and waits
+	 * atomically, so an unlocked wakeup could arrive between the two and be
+	 * lost.
+	 */
 	ts_mutex_lock(&queue->lock);
 	atomic_store(&queue->stop_requested, 1);
-	queue->lifecycle = atomic_load(&queue->cancel_requested) ? DB_WRITER_CANCEL_REQUESTED : DB_WRITER_STOP_REQUESTED;
+	queue->lifecycle = atomic_load(&queue->cancel_requested) ?
+	    DB_WRITER_CANCEL_REQUESTED :
+	    DB_WRITER_STOP_REQUESTED;
 	pthread_cond_broadcast(&queue->condition);
 	int exited = queue->worker_exited;
 	ts_mutex_unlock(&queue->lock);
 	while (!exited) {
 		clock_gettime(CLOCK_MONOTONIC, &now);
-		if (now.tv_sec > deadline.tv_sec || (now.tv_sec == deadline.tv_sec && now.tv_nsec >= deadline.tv_nsec)) break;
-		struct timespec pause = {0, 1000000L}; nanosleep(&pause, NULL);
+		if (now.tv_sec > deadline.tv_sec ||
+		    (now.tv_sec == deadline.tv_sec &&
+			now.tv_nsec >= deadline.tv_nsec))
+			break;
+		struct timespec pause = {0, 1000000L};
+		nanosleep(&pause, NULL);
 		ts_mutex_lock(&queue->lock);
 		exited = queue->worker_exited;
 		ts_mutex_unlock(&queue->lock);
 	}
-	if (!exited) return -1;
-	if (db_writer_join(queue) == -1) return -1;
+	if (!exited)
+		return -1;
+	if (db_writer_join(queue) == -1)
+		return -1;
 	return db_writer_reset(queue);
 }
 
@@ -140,11 +174,16 @@ db_writer_worker(void *argument)
 		if (atomic_load(&context->queue.cancel_requested)) {
 			while (context->queue.count != 0) {
 				struct flush_job lost;
-				if (db_writer_queue_take(&context->queue, &lost) == -1) break;
+				if (db_writer_queue_take(&context->queue,
+					&lost) == -1)
+					break;
 				context->queue.result.discarded++;
-				context->queue.result.lost_packets += lost.packets;
-				if (context->queue.active_bytes >= lost.payload_bytes)
-					context->queue.active_bytes -= lost.payload_bytes;
+				context->queue.result.lost_packets +=
+				    lost.packets;
+				if (context->queue.active_bytes >=
+				    lost.payload_bytes)
+					context->queue.active_bytes -=
+					    lost.payload_bytes;
 				db_writer_job_destroy(&lost);
 			}
 			context->queue.lifecycle = DB_WRITER_CANCEL_REQUESTED;
@@ -153,16 +192,23 @@ db_writer_worker(void *argument)
 			ts_mutex_unlock(&context->queue.lock);
 			return NULL;
 		}
-		while (context->queue.count == 0 && !atomic_load(&context->queue.stop_requested))
-			ts_cond_wait(&context->queue.condition, &context->queue.lock);
+		while (context->queue.count == 0 &&
+		    !atomic_load(&context->queue.stop_requested))
+			ts_cond_wait(&context->queue.condition,
+			    &context->queue.lock);
 		if (atomic_load(&context->queue.cancel_requested)) {
 			while (context->queue.count != 0) {
 				struct flush_job lost;
-				if (db_writer_queue_take(&context->queue, &lost) == -1) break;
+				if (db_writer_queue_take(&context->queue,
+					&lost) == -1)
+					break;
 				context->queue.result.discarded++;
-				context->queue.result.lost_packets += lost.packets;
-				if (context->queue.active_bytes >= lost.payload_bytes)
-					context->queue.active_bytes -= lost.payload_bytes;
+				context->queue.result.lost_packets +=
+				    lost.packets;
+				if (context->queue.active_bytes >=
+				    lost.payload_bytes)
+					context->queue.active_bytes -=
+					    lost.payload_bytes;
 				db_writer_job_destroy(&lost);
 			}
 			context->queue.lifecycle = DB_WRITER_CANCEL_REQUESTED;
@@ -171,7 +217,8 @@ db_writer_worker(void *argument)
 			ts_mutex_unlock(&context->queue.lock);
 			return NULL;
 		}
-		if (context->queue.count == 0 && atomic_load(&context->queue.stop_requested)) {
+		if (context->queue.count == 0 &&
+		    atomic_load(&context->queue.stop_requested)) {
 			context->queue.worker_exited = 1;
 			context->lifecycle = DB_WRITER_EXITED;
 			context->queue.result.worker_stopped = 1;
@@ -183,10 +230,17 @@ db_writer_worker(void *argument)
 			continue;
 		}
 		ts_mutex_unlock(&context->queue.lock);
-		int result = context->process == NULL ? -1 : context->process(context->process_context, &job);
+		int result = context->process == NULL ?
+		    -1 :
+		    context->process(context->process_context, &job);
 		ts_mutex_lock(&context->queue.lock);
-		if (result == 0) context->queue.result.committed++;
-		else { context->queue.result.failed++; context->queue.result.discarded++; context->queue.result.lost_packets += job.packets; }
+		if (result == 0)
+			context->queue.result.committed++;
+		else {
+			context->queue.result.failed++;
+			context->queue.result.discarded++;
+			context->queue.result.lost_packets += job.packets;
+		}
 		if (context->queue.active_bytes >= job.payload_bytes)
 			context->queue.active_bytes -= job.payload_bytes;
 		context->queue.worker_busy = 0;
@@ -199,7 +253,8 @@ db_writer_worker(void *argument)
 void
 db_writer_job_destroy(struct flush_job *job)
 {
-	if (job == NULL) return;
+	if (job == NULL)
+		return;
 	free(job->sources);
 	free(job->persist_rows);
 	free(job->groups);
@@ -207,22 +262,31 @@ db_writer_job_destroy(struct flush_job *job)
 }
 
 int
-db_writer_queue_enqueue(struct db_writer_queue *queue, const struct flush_job *job)
+db_writer_queue_enqueue(struct db_writer_queue *queue,
+    const struct flush_job *job)
 {
-	if (queue == NULL || job == NULL) return DB_SUBMIT_INVALID;
-	if (atomic_load(&queue->stop_requested)) return DB_SUBMIT_STOPPED;
-	if (job->payload_bytes > DB_WRITER_PAYLOAD_LIMIT) return DB_SUBMIT_OVERSIZE;
-	if (queue->count == DB_QUEUE_CAPACITY) return DB_SUBMIT_JOB_FULL;
+	if (queue == NULL || job == NULL)
+		return DB_SUBMIT_INVALID;
+	if (atomic_load(&queue->stop_requested))
+		return DB_SUBMIT_STOPPED;
+	if (job->payload_bytes > DB_WRITER_PAYLOAD_LIMIT)
+		return DB_SUBMIT_OVERSIZE;
+	if (queue->count == DB_QUEUE_CAPACITY)
+		return DB_SUBMIT_JOB_FULL;
 	if (queue->active_bytes > DB_WRITER_PAYLOAD_LIMIT ||
-	    queue->queued_bytes > DB_WRITER_PAYLOAD_LIMIT - queue->active_bytes ||
-	    job->payload_bytes > DB_WRITER_PAYLOAD_LIMIT - queue->queued_bytes - queue->active_bytes)
+	    queue->queued_bytes >
+		DB_WRITER_PAYLOAD_LIMIT - queue->active_bytes ||
+	    job->payload_bytes > DB_WRITER_PAYLOAD_LIMIT - queue->queued_bytes -
+		    queue->active_bytes)
 		return DB_SUBMIT_BYTE_FULL;
 	queue->jobs[queue->tail] = *job;
 	queue->tail = (queue->tail + 1) % DB_QUEUE_CAPACITY;
 	queue->count++;
 	queue->queued_bytes += job->payload_bytes;
-	if (queue->queued_bytes + queue->active_bytes > queue->payload_highwater)
-		queue->payload_highwater = queue->queued_bytes + queue->active_bytes;
+	if (queue->queued_bytes + queue->active_bytes >
+	    queue->payload_highwater)
+		queue->payload_highwater =
+		    queue->queued_bytes + queue->active_bytes;
 	queue->result.submitted++;
 	pthread_cond_broadcast(&queue->condition);
 	return 0;
@@ -231,7 +295,8 @@ db_writer_queue_enqueue(struct db_writer_queue *queue, const struct flush_job *j
 int
 db_writer_queue_take(struct db_writer_queue *queue, struct flush_job *job)
 {
-	if (queue->count == 0) return -1;
+	if (queue->count == 0)
+		return -1;
 	*job = queue->jobs[queue->head];
 	queue->head = (queue->head + 1) % DB_QUEUE_CAPACITY;
 	queue->count--;

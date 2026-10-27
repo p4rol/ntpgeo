@@ -1,6 +1,8 @@
-/* The report commands link and run without the coordinator: reports.o reads
+/*
+ * The report commands link and run without the coordinator: reports.o reads
  * a fixture database inside the report sandbox and formats each report.
- * Links reports.o, sandbox.o, history_query.o and the database module only. */
+ * Links reports.o, sandbox.o, history_query.o and the database module only.
+ */
 #include <sys/wait.h>
 
 #include <assert.h>
@@ -27,23 +29,27 @@ fixture(void)
 	assert(snprintf(path, sizeof(path), "%s/fixture.db", directory) > 0);
 	database_init(&database, path);
 	assert(database_open(&database) == 0);
-	assert(snprintf(sql, sizeof(sql), "INSERT INTO traffic VALUES(%llu,'US',4,100),(%llu,'GB',4,300);"
-	    "INSERT INTO minute_stats VALUES(%llu,100),(%llu,300);",
-	    (unsigned long long)minute, (unsigned long long)minute - 1,
-	    (unsigned long long)minute, (unsigned long long)minute - 1) > 0);
+	assert(
+	    snprintf(sql, sizeof(sql),
+		"INSERT INTO traffic VALUES(%llu,'US',4,100),(%llu,'GB',4,300);"
+		"INSERT INTO minute_stats VALUES(%llu,100),(%llu,300);",
+		(unsigned long long)minute, (unsigned long long)minute - 1,
+		(unsigned long long)minute,
+		(unsigned long long)minute - 1) > 0);
 	assert(database_exec(&database, sql) == 0);
 	assert(database_close(&database) == 0);
 }
 
 /* Runs one report in a child (the sandbox is permanent) and captures stdout. */
 static int
-run(int (*report)(const struct report_context *, const char *), const char *argument,
-    const char *db, char *text, size_t size)
+run(int (*report)(const struct report_context *, const char *),
+    const char *argument, const char *db, char *text, size_t size)
 {
-	const struct report_context ctx = {
-		.db_path = db, .geoip_path = "/nonexistent", .asn_mode = "off",
-		.version = "test-version", .filters = {"", -1, 0, ""}
-	};
+	const struct report_context ctx = {.db_path = db,
+	    .geoip_path = "/nonexistent",
+	    .asn_mode = "off",
+	    .version = "test-version",
+	    .filters = {"", -1, 0, ""}};
 	FILE *output = tmpfile();
 	int status;
 	assert(output != NULL);
@@ -64,12 +70,41 @@ run(int (*report)(const struct report_context *, const char *), const char *argu
 	return WEXITSTATUS(status);
 }
 
-static int top(const struct report_context *c, const char *a) { (void)a; return report_top(c, 1, 15); }
-static int countries(const struct report_context *c, const char *a) { (void)a; return report_countries(c); }
-static int status(const struct report_context *c, const char *a) { (void)a; return report_status(c); }
-static int rate(const struct report_context *c, const char *a) { (void)a; return report_rate(c, 1); }
-static int stats(const struct report_context *c, const char *a) { return report_stats(c, a); }
-static int population(const struct report_context *c, const char *a) { (void)a; return report_population(c, 1); }
+static int
+top(const struct report_context *c, const char *a)
+{
+	(void)a;
+	return report_top(c, 1, 15);
+}
+static int
+countries(const struct report_context *c, const char *a)
+{
+	(void)a;
+	return report_countries(c);
+}
+static int
+status(const struct report_context *c, const char *a)
+{
+	(void)a;
+	return report_status(c);
+}
+static int
+rate(const struct report_context *c, const char *a)
+{
+	(void)a;
+	return report_rate(c, 1);
+}
+static int
+stats(const struct report_context *c, const char *a)
+{
+	return report_stats(c, a);
+}
+static int
+population(const struct report_context *c, const char *a)
+{
+	(void)a;
+	return report_population(c, 1);
+}
 
 int
 main(void)
@@ -79,23 +114,29 @@ main(void)
 
 	assert(run(top, NULL, path, text, sizeof(text)) == 0);
 	assert(strstr(text, "NTP PACKET ORIGINS - LAST 1h") != NULL);
-	assert(strstr(text, "1    GB") != NULL && strstr(text, "2    US") != NULL);
+	assert(
+	    strstr(text, "1    GB") != NULL && strstr(text, "2    US") != NULL);
 	assert(strstr(text, "Total packets: 400") != NULL);
 
 	assert(run(report_country, "gb", path, text, sizeof(text)) == 0);
-	assert(strncmp(text, "GB\n\n", 4) == 0 && strstr(text, " 1h  300") != NULL);
+	assert(strncmp(text, "GB\n\n", 4) == 0 &&
+	    strstr(text, " 1h  300") != NULL);
 	assert(run(report_country, "ZZ", path, text, sizeof(text)) == 0);
-	assert(strncmp(text, "ZZ\n\n", 4) == 0 && strstr(text, " 1h  0\n") != NULL);
+	assert(strncmp(text, "ZZ\n\n", 4) == 0 &&
+	    strstr(text, " 1h  0\n") != NULL);
 	assert(run(report_country, "G1", path, text, sizeof(text)) == 1);
 
 	assert(run(countries, NULL, path, text, sizeof(text)) == 0);
-	assert(strstr(text, "No complete reporting windows available yet.") != NULL);
+	assert(strstr(text, "No complete reporting windows available yet.") !=
+	    NULL);
 
 	assert(run(status, NULL, path, text, sizeof(text)) == 0);
-	assert(strstr(text, "ntpgeo test-version\n") != NULL && strstr(text, "rows:     2\n") != NULL);
+	assert(strstr(text, "ntpgeo test-version\n") != NULL &&
+	    strstr(text, "rows:     2\n") != NULL);
 
 	assert(run(rate, NULL, path, text, sizeof(text)) == 0);
-	assert(strstr(text, "NTP TRAFFIC RATE - LAST 1h") != NULL && strstr(text, "Total packets (legacy rows untyped): 400") != NULL);
+	assert(strstr(text, "NTP TRAFFIC RATE - LAST 1h") != NULL &&
+	    strstr(text, "Total packets (legacy rows untyped): 400") != NULL);
 
 	assert(run(stats, "7x", path, text, sizeof(text)) == 1);
 	assert(run(stats, "1h", path, text, sizeof(text)) == 0);
@@ -104,13 +145,18 @@ main(void)
 	assert(run(population, NULL, path, text, sizeof(text)) == 0);
 	assert(strstr(text, "SOURCE POPULATION") != NULL);
 
-	/* A missing database is an error, never an empty report or a new file. */
-	assert(snprintf(missing, sizeof(missing), "%s/missing.db", directory) > 0);
-	assert(run(top, NULL, missing, text, sizeof(text)) == 1 && text[0] == '\0');
+	/*
+	 * A missing database is an error, never an empty report or a new file.
+	 */
+	assert(
+	    snprintf(missing, sizeof(missing), "%s/missing.db", directory) > 0);
+	assert(run(top, NULL, missing, text, sizeof(text)) == 1 &&
+	    text[0] == '\0');
 	assert(access(missing, F_OK) == -1);
 
 	assert(unlink(path) == 0);
 	(void)rmdir(directory);
-	puts("report module tests passed: top, country, countries, status, rate, stats, population, missing database");
+	puts("report module tests passed: top, country, countries, status, "
+	     "rate, stats, population, missing database");
 	return 0;
 }

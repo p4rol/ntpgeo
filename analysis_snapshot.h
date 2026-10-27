@@ -18,13 +18,16 @@ struct analysis_result {
 	size_t asn_count;
 	size_t asn_total;
 	struct mem_country countries[NCOUNTRY];
-	uint64_t requests, active, intervals, request_buckets[OBS_REQUEST_BUCKETS];
-	uint64_t bucket_requests[OBS_REQUEST_BUCKETS], bucket_packets[OBS_REQUEST_BUCKETS];
+	uint64_t requests, active, intervals,
+	    request_buckets[OBS_REQUEST_BUCKETS];
+	uint64_t bucket_requests[OBS_REQUEST_BUCKETS],
+	    bucket_packets[OBS_REQUEST_BUCKETS];
 	uint64_t lifetime[OBS_LIFETIME_BUCKETS], hist[HIST_BINS];
 	struct obs_country country_stats[NCOUNTRY];
 	struct phase4_stats phase4;
 	struct obs_rate_view rates[2];
-	uint64_t active_windows[OBS_WINDOWS], new_windows[OBS_WINDOWS], departed_windows[OBS_WINDOWS];
+	uint64_t active_windows[OBS_WINDOWS], new_windows[OBS_WINDOWS],
+	    departed_windows[OBS_WINDOWS];
 	uint64_t asof_ns, start_ns, mode3_requests;
 	uint64_t source_concentration[6], asn_concentration[3];
 	uint64_t country_top2, country_top5, country_count;
@@ -44,7 +47,8 @@ struct analysis_result {
 static inline int
 analysis_sources_complete(const struct analysis_result *snapshot)
 {
-	return source_tracking_complete(snapshot->source_tracking_alloc_failures,
+	return source_tracking_complete(snapshot
+					    ->source_tracking_alloc_failures,
 	    snapshot->source_limit_rejections);
 }
 
@@ -54,9 +58,11 @@ struct analysis_publication {
 	uint64_t generation;
 };
 
-struct analysis_result *analysis_snapshot_acquire(struct analysis_publication *);
+struct analysis_result *analysis_snapshot_acquire(
+    struct analysis_publication *);
 void analysis_snapshot_release(struct analysis_result *);
-int analysis_snapshot_publish(struct analysis_publication *, struct analysis_result *);
+int analysis_snapshot_publish(struct analysis_publication *,
+    struct analysis_result *);
 uint64_t analysis_snapshot_generation(const struct analysis_publication *);
 
 #endif

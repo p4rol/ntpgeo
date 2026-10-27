@@ -12,14 +12,16 @@
 #include "ui_output.h"
 #include "ui_presentation.h"
 
-/* The live display's terminal: raw-mode setup and restore, keyboard input,
+/*
+ * The live display's terminal: raw-mode setup and restore, keyboard input,
  * terminal size, and non-blocking frame output. Owned by the capture thread
- * only, so it needs no lock. Keys act on the UI context it is given. */
+ * only, so it needs no lock. Keys act on the UI context it is given.
+ */
 struct live_terminal {
 	struct ui_context *ui;
 	struct diagnostic_sink *diagnostics;
-	void (*on_stop)(void);            /* a stop key (q, Ctrl-C) was pressed */
-	int plain;                        /* -o plain: no terminal controls */
+	void (*on_stop)(void); /* a stop key (q, Ctrl-C) was pressed */
+	int plain; /* -o plain: no terminal controls */
 	int stdin_tty, stdout_tty;
 	/* Raw mode */
 	int tty_enabled, tty_saved;
@@ -40,8 +42,8 @@ struct live_terminal {
 
 #define LIVE_TERMINAL_INITIALIZER {.width = 80, .height = 24}
 
-void live_terminal_attach(struct live_terminal *, struct ui_context *, struct diagnostic_sink *,
-    void (*on_stop)(void), int plain);
+void live_terminal_attach(struct live_terminal *, struct ui_context *,
+    struct diagnostic_sink *, void (*on_stop)(void), int plain);
 int live_terminal_setup(struct live_terminal *);
 void live_terminal_restore(struct live_terminal *);
 void live_terminal_update_size(struct live_terminal *);
@@ -49,7 +51,8 @@ void live_terminal_update_size(struct live_terminal *);
 void live_terminal_keyboard_poll(struct live_terminal *, uint64_t now_ns);
 void live_terminal_key(struct live_terminal *, unsigned char);
 /* Output: queue a frame, then drain it as stdout becomes writable. */
-int live_terminal_write_frame(struct live_terminal *, const struct live_frame *);
+int live_terminal_write_frame(struct live_terminal *,
+    const struct live_frame *);
 int live_terminal_output_pollfd(struct live_terminal *, struct pollfd *);
 int live_terminal_output_dispatch(struct live_terminal *, short events);
 

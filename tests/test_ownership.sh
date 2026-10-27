@@ -124,8 +124,10 @@ guard 'UI text must use the glossary terms (Packets, Addresses, Pkts/addr, Share
     '"[^"]*(DataPkts|Data pkts|Pkt/src|Pkts/src|PKT/SRC|M3/src|Data%|Src%|ACTIVE5|5m packets|SOURCES \(retained\)|NETWORK TRAFFIC|NTP PROTOCOL|EXPERIMENTAL ASSOCIATIONS|DistSrc|UNATTR|"Ctrl"|"Priv"|"Trunc"|UDP123|Allocated blocks)' \
     ui_*.c ui_*.h
 # The coordinator stays small: wiring, the capture loop and report dispatch.
-if [ "$(wc -l < ntpgeo.c)" -gt 1200 ]; then
-	printf 'ownership guard failed: ntpgeo.c has grown past 1200 lines\n' >&2
+# 1,200 lines before the 80-column KNF reformat of 3.21.0, which lengthened
+# every file by about a third.
+if [ "$(wc -l < ntpgeo.c)" -gt 1650 ]; then
+	printf 'ownership guard failed: ntpgeo.c has grown past 1650 lines\n' >&2
 	fail=1
 fi
 

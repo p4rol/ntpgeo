@@ -1,11 +1,13 @@
 #ifndef NTPGEO_COORDINATOR_H
 #define NTPGEO_COORDINATOR_H
 
-/* The coordinator (ntpgeo.c): it owns one instance of each subsystem, wires
+/*
+ * The coordinator (ntpgeo.c): it owns one instance of each subsystem, wires
  * them together and runs the capture loop and the report commands. This
  * header is its interface for main() and for the coordinator's own tests,
  * which link ntpgeo.c built as tests/coordinator.o (main renamed) instead of
- * including it. Everything else goes through the subsystems' own modules. */
+ * including it. Everything else goes through the subsystems' own modules.
+ */
 
 #include <sys/types.h>
 #include <sys/file.h>
@@ -186,7 +188,8 @@ int run_capture(int live);
 int capture_poll_ready(int live);
 void poll_capture_check(uint64_t now_ns);
 void packet_begin(int short_capture) REQUIRES(state_lock);
-struct shutdown_result finish_capture_state(int capture_failed, unsigned int timeout_ms);
+struct shutdown_result finish_capture_state(int capture_failed,
+    unsigned int timeout_ms);
 void capture_close(void);
 void live_source_dispose(void);
 

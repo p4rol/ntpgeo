@@ -65,29 +65,31 @@ capture_schedule_result(struct capture_schedule *s, int result)
 }
 
 static inline int
-capture_schedule_continue(const struct capture_schedule *s, unsigned int batches,
-    uint64_t start, uint64_t now)
+capture_schedule_continue(const struct capture_schedule *s,
+    unsigned int batches, uint64_t start, uint64_t now)
 {
 	return s->capture_pending && batches < CAPTURE_MAX_BATCHES &&
 	    now - start < CAPTURE_BUDGET_NS;
 }
 
 static inline int
-capture_schedule_sample(struct capture_schedule *s, uint64_t now, uint64_t total)
+capture_schedule_sample(struct capture_schedule *s, uint64_t now,
+    uint64_t total)
 {
 	if (now - s->rate_time < RATE_SAMPLE_NS)
 		return 0;
 	s->instant_qps = total >= s->rate_total ?
 	    (double)(total - s->rate_total) * 1000000000.0 /
-	    (double)(now - s->rate_time) : 0.0;
+		(double)(now - s->rate_time) :
+	    0.0;
 	s->rate_time = now;
 	s->rate_total = total;
 	return 1;
 }
 
 static inline int
-capture_schedule_redraw(struct capture_schedule *s, uint64_t now,
-    int requested, uint64_t interval)
+capture_schedule_redraw(struct capture_schedule *s, uint64_t now, int requested,
+    uint64_t interval)
 {
 	int due = now >= s->redraw_deadline;
 	if (due)

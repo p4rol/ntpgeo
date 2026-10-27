@@ -7,7 +7,8 @@
 #include <stdio.h>
 #include <string.h>
 
-#define UI_FORMAT_COUNT_SIZE 27 /* UINT64_MAX with commas and terminating NUL. */
+#define UI_FORMAT_COUNT_SIZE \
+	27 /* UINT64_MAX with commas and terminating NUL. */
 
 /*
  * Presentation only: inputs are existing values, not samples or denominators.
@@ -18,7 +19,9 @@
  * dst must be non-NULL and is always terminated. NULL is allowed with size 0.
  * Short buffers get a marked prefix, never an unmarked partial number.
  */
-/* Internal plain-string/numeric machinery; untrusted text uses sanitize/field. */
+/*
+ * Internal plain-string/numeric machinery; untrusted text uses sanitize/field.
+ */
 static inline size_t
 ui_format_copy(char *dst, size_t size, const char *text)
 {
@@ -58,7 +61,8 @@ ui_format_count(char *dst, size_t size, uint64_t value)
 	return ui_format_integer(dst, size, value, 1);
 }
 
-/* Decimal construction, not %f: half-up on the supplied binary value.
+/*
+ * Decimal construction, not %f: half-up on the supplied binary value.
  * Internal callers use at most two decimal places. Finite, nonnegative values
  * beyond the uint64 integer range are explicitly bounded, never cast to it.
  */
@@ -100,7 +104,8 @@ ui_format_fixed(char *dst, size_t size, long double value,
 	return ui_format_copy(dst, size, text);
 }
 
-/* Optional summary only. Exact counts use ui_format_count. Decimal K/M/G,
+/*
+ * Optional summary only. Exact counts use ui_format_count. Decimal K/M/G,
  * one fractional digit (zero omitted), integer half-up, promoting 1000K/M.
  * Thus 999 stays 999, 999949 is 999.9K, and 999950 is 1M. G is the ceiling.
  */
@@ -155,7 +160,8 @@ ui_format_ratio(char *dst, size_t size, double value, int available)
 	return ui_format_fixed(dst, size, (long double)value, 2, 0);
 }
 
-/* Existing per-second rate; decimal K/M/G, at most two decimal places.
+/*
+ * Existing per-second rate; decimal K/M/G, at most two decimal places.
  * Positive rates below display resolution are bounded rather than shown as 0.
  */
 static inline size_t
@@ -180,29 +186,34 @@ ui_format_rate(char *dst, size_t size, double value, int available)
 }
 
 enum ui_time_unit {
-	UI_TIME_NS, UI_TIME_US, UI_TIME_MS, UI_TIME_S,
-	UI_TIME_MIN, UI_TIME_H, UI_TIME_D
+	UI_TIME_NS,
+	UI_TIME_US,
+	UI_TIME_MS,
+	UI_TIME_S,
+	UI_TIME_MIN,
+	UI_TIME_H,
+	UI_TIME_D
 };
 
-/* Caller MUST specify the input unit. Sub-minute durations use up to three
+/*
+ * Caller MUST specify the input unit. Sub-minute durations use up to three
  * significant digits, with zero fractional digits trimmed, and promote after
  * rounding. Longer durations round to seconds (m/s), minutes (h/m), or hours
  * (d/h). ASCII us is used instead of a locale-dependent micro sign.
  */
 static inline size_t
-ui_format_duration(char *dst, size_t size, double value,
-    enum ui_time_unit unit, int available)
+ui_format_duration(char *dst, size_t size, double value, enum ui_time_unit unit,
+    int available)
 {
-	static const long double seconds[] = {
-		1e-9L, 1e-6L, 1e-3L, 1, 60, 3600, 86400
-	};
+	static const long double seconds[] = {1e-9L, 1e-6L, 1e-3L, 1, 60, 3600,
+	    86400};
 	static const char *const suffix[] = {"ns", "us", "ms", "s"};
 	long double elapsed, scaled, rounded, days;
 	uint64_t major;
 	unsigned int index, decimals, minor;
 	char number[32], text[48];
-	if (!available || !isfinite(value) || value < 0 ||
-	    unit < UI_TIME_NS || unit > UI_TIME_D)
+	if (!available || !isfinite(value) || value < 0 || unit < UI_TIME_NS ||
+	    unit > UI_TIME_D)
 		return ui_format_copy(dst, size, "N/A");
 	elapsed = (long double)value * seconds[unit];
 	if (value == 0)
@@ -212,8 +223,10 @@ ui_format_duration(char *dst, size_t size, double value,
 	for (index = 0; index < 4; index++) {
 		scaled = elapsed / seconds[index];
 		decimals = scaled >= 100 ? 0 : scaled >= 10 ? 1 : 2;
-		rounded = scaled + (decimals == 0 ? 0.5L :
-		    decimals == 1 ? 0.05L : 0.005L);
+		rounded = scaled +
+		    (decimals == 0        ? 0.5L :
+			    decimals == 1 ? 0.05L :
+					    0.005L);
 		if (rounded >= (index == 3 ? 60 : 1000))
 			continue;
 		ui_format_fixed(number, sizeof(number), scaled, decimals, 1);
@@ -256,10 +269,12 @@ ui_format_uptime(char *dst, size_t size, uint64_t seconds)
 	ui_format_integer(hours, sizeof(hours), seconds / 3600, 0);
 	if (seconds / 3600 < 10)
 		snprintf(text, sizeof(text), "0%s:%02u:%02u", hours,
-		    (unsigned int)(seconds / 60 % 60), (unsigned int)(seconds % 60));
+		    (unsigned int)(seconds / 60 % 60),
+		    (unsigned int)(seconds % 60));
 	else
 		snprintf(text, sizeof(text), "%s:%02u:%02u", hours,
-		    (unsigned int)(seconds / 60 % 60), (unsigned int)(seconds % 60));
+		    (unsigned int)(seconds / 60 % 60),
+		    (unsigned int)(seconds % 60));
 	return ui_format_copy(dst, size, text);
 }
 
@@ -267,9 +282,8 @@ ui_format_uptime(char *dst, size_t size, uint64_t seconds)
 static inline size_t
 ui_format_bytes(char *dst, size_t size, uint64_t bytes)
 {
-	static const char *const suffix[] = {
-		"B", "KiB", "MiB", "GiB", "TiB", "PiB", "EiB"
-	};
+	static const char *const suffix[] = {"B", "KiB", "MiB", "GiB", "TiB",
+	    "PiB", "EiB"};
 	uint64_t unit = 1;
 	unsigned int index = 0;
 	long double scaled;
@@ -289,7 +303,8 @@ ui_format_bytes(char *dst, size_t size, uint64_t bytes)
 	return ui_format_copy(dst, size, text);
 }
 
-/* ASCII-only cell policy: each input byte becomes exactly one cell. Printable
+/*
+ * ASCII-only cell policy: each input byte becomes exactly one cell. Printable
  * ASCII is preserved; C0/DEL, ESC (including CSI/OSC), C1, and every non-ASCII
  * byte become '?'. UTF-8 is deliberately not interpreted: combining/wide and
  * invalid sequences cannot change width or introduce terminal controls.
@@ -298,8 +313,8 @@ ui_format_bytes(char *dst, size_t size, uint64_t bytes)
  * Padding is plain text. Apply trusted styles only AFTER this layout step.
  */
 static inline size_t
-ui_format_layout(char *dst, size_t size, const char *source,
-    size_t width, int right_align, int pad)
+ui_format_layout(char *dst, size_t size, const char *source, size_t width,
+    int right_align, int pad)
 {
 	size_t len, cells, used, offset, dots, i;
 	if (source == NULL)
@@ -333,8 +348,8 @@ ui_format_sanitize(char *dst, size_t size, const char *source)
 
 /* width is a maximum and a padded field width, not a minimum printf width. */
 static inline size_t
-ui_format_field(char *dst, size_t size, const char *source,
-    size_t width, int right_align)
+ui_format_field(char *dst, size_t size, const char *source, size_t width,
+    int right_align)
 {
 	return ui_format_layout(dst, size, source, width, right_align, 1);
 }

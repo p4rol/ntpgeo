@@ -1,0 +1,56 @@
+# OpenBSD KNF (style(9)) as near as clang-format gets; output is reviewed
+# by hand, and tests/test_tokens.sh proves a pass changes no tokens.
+Language: Cpp
+BasedOnStyle: LLVM
+ColumnLimit: 80
+IndentWidth: 8
+TabWidth: 8
+UseTab: ForContinuationAndIndentation
+ContinuationIndentWidth: 4
+BreakBeforeBraces: Custom
+BraceWrapping:
+  AfterFunction: true
+  AfterControlStatement: Never
+  AfterStruct: false
+  AfterEnum: false
+  AfterUnion: false
+  BeforeElse: false
+  SplitEmptyFunction: true
+AlwaysBreakAfterReturnType: TopLevelDefinitions
+AllowShortBlocksOnASingleLine: Never
+AllowShortCaseLabelsOnASingleLine: false
+AllowShortEnumsOnASingleLine: false
+AllowShortFunctionsOnASingleLine: None
+AllowShortIfStatementsOnASingleLine: Never
+AllowShortLoopsOnASingleLine: false
+AlignAfterOpenBracket: DontAlign
+AlignOperands: DontAlign
+AlignTrailingComments: false
+AlignEscapedNewlines: Left
+AlignConsecutiveMacros: None
+BinPackArguments: true
+BinPackParameters: true
+AllowAllArgumentsOnNextLine: false
+AllowAllParametersOfDeclarationOnNextLine: false
+BreakBeforeBinaryOperators: None
+BreakBeforeTernaryOperators: false
+BreakStringLiterals: true
+IndentCaseLabels: false
+IndentPPDirectives: None
+KeepEmptyLinesAtTheStartOfBlocks: false
+MaxEmptyLinesToKeep: 1
+PointerAlignment: Right
+ReflowComments: true
+SortIncludes: Never
+IncludeBlocks: Preserve
+SpaceAfterCStyleCast: false
+SpaceBeforeParens: ControlStatements
+SpacesInContainerLiterals: false
+Cpp11BracedListStyle: true
+InsertBraces: false
+PenaltyReturnTypeOnItsOwnLine: 300
+PenaltyBreakBeforeFirstCallParameter: 1000
+PenaltyBreakComment: 10
+PenaltyBreakString: 100
+PenaltyExcessCharacter: 1000000
+AttributeMacros: [GUARDED_BY, PT_GUARDED_BY, REQUIRES, EXCLUDES, ACQUIRE, RELEASE, TRY_ACQUIRE, CAPABILITY, SCOPED_CAPABILITY, NO_THREAD_SAFETY_ANALYSIS, RETURN_CAPABILITY, ACQUIRED_BEFORE, ACQUIRED_AFTER]

@@ -15,22 +15,22 @@
 #define POLL_WORK_ROUNDS 8
 
 enum poll_confidence {
-	POLL_SAME_SECOND = 1, POLL_REVERSED = 2, POLL_LATE = 4,
-	POLL_CAPTURE_GAP = 8, POLL_OVERLONG = 16
+	POLL_SAME_SECOND = 1,
+	POLL_REVERSED = 2,
+	POLL_LATE = 4,
+	POLL_CAPTURE_GAP = 8,
+	POLL_OVERLONG = 16
 };
 
-static const double poll_upper[POLL_BINS - 1] = {
-	8, 16, 32, 64, 128, 256, 512, 1024, 2048, 3600
-};
-static const char *const poll_ranges[POLL_BINS] = {
-	"<8s", "[8,16)s", "[16,32)s", "[32,64)s", "[64,128)s",
-	"[128,256)s", "[256,512)s", "[512,1024)s", "[1024,2048)s",
-	"[2048,3600)s", ">=3600s"
-};
-static const unsigned int poll_nominal[POLL_COMMON] = {16, 32, 64, 128, 256, 512, 1024, 2048};
-static const char *const poll_cohort_labels[POLL_COHORTS] = {
-	"All >=5r/4i", ">=5m >=5r", ">=15m >=5r", ">=30m >=10r", ">=1h >=10r"
-};
+static const double poll_upper[POLL_BINS - 1] = {8, 16, 32, 64, 128, 256, 512,
+    1024, 2048, 3600};
+static const char *const poll_ranges[POLL_BINS] = {"<8s", "[8,16)s", "[16,32)s",
+    "[32,64)s", "[64,128)s", "[128,256)s", "[256,512)s", "[512,1024)s",
+    "[1024,2048)s", "[2048,3600)s", ">=3600s"};
+static const unsigned int poll_nominal[POLL_COMMON] = {16, 32, 64, 128, 256,
+    512, 1024, 2048};
+static const char *const poll_cohort_labels[POLL_COHORTS] = {"All >=5r/4i",
+    ">=5m >=5r", ">=15m >=5r", ">=30m >=10r", ">=1h >=10r"};
 
 struct poll_source {
 	uint64_t hist[POLL_BINS];
@@ -39,7 +39,8 @@ struct poll_source {
 	double sum, previous_client;
 	uint64_t first_tick, last_tick, gap_epoch, revision, analyzed_ns;
 	uint64_t vote_requests, vote_intervals;
-	unsigned char have_previous, seen_client, dirty, queued, processing, analyzed;
+	unsigned char have_previous, seen_client, dirty, queued, processing,
+	    analyzed;
 	unsigned char flags, vote_flags, vote_mask;
 	signed char vote_bin, vote_common;
 };
@@ -61,8 +62,10 @@ struct poll_summary {
 	uint64_t common[POLL_COHORTS][POLL_COMMON + 1];
 	uint64_t low_confidence[POLL_COHORTS];
 	uint64_t requests[POLL_COHORTS], intervals[POLL_COHORTS];
-	uint64_t observations, client_sources, first, reversed, late, gap, overlong, same_second;
-	uint64_t gap_epoch, pending, overflows, reanalysis_passes, analyzed_sources;
+	uint64_t observations, client_sources, first, reversed, late, gap,
+	    overlong, same_second;
+	uint64_t gap_epoch, pending, overflows, reanalysis_passes,
+	    analyzed_sources;
 	uint64_t inferred_asof_ns, observed_asof_ns, scan_cursor;
 	int rescan;
 };
@@ -71,43 +74,59 @@ static inline int
 poll_bin(double seconds)
 {
 	for (int i = 0; i < POLL_BINS - 1; i++)
-		if (seconds < poll_upper[i]) return i;
+		if (seconds < poll_upper[i])
+			return i;
 	return POLL_BINS - 1;
 }
 
-/* Lower ordinal quantile, reported as its containing bucket, not an invented
- * millisecond midpoint. Histogram counts must sum to count. */
+/*
+ * Lower ordinal quantile, reported as its containing bucket, not an invented
+ * millisecond midpoint. Histogram counts must sum to count.
+ */
 static inline int
-poll_quantile(const uint64_t hist[POLL_BINS], uint64_t count, unsigned int percent)
+poll_quantile(const uint64_t hist[POLL_BINS], uint64_t count,
+    unsigned int percent)
 {
-	if (count == 0 || percent > 100) return -1;
-	uint64_t rank = (count - 1) / 100 * percent + (count - 1) % 100 * percent / 100;
+	if (count == 0 || percent > 100)
+		return -1;
+	uint64_t rank =
+	    (count - 1) / 100 * percent + (count - 1) % 100 * percent / 100;
 	for (int i = 0; i < POLL_BINS; i++) {
-		if (rank < hist[i]) return i;
+		if (rank < hist[i])
+			return i;
 		rank -= hist[i];
 	}
 	return -1;
 }
 
-/* Analysis only. The within-median-bin mean is an approximate representative,
- * not an exact median or a protocol fingerprint. No raw intervals are kept. */
+/*
+ * Analysis only. The within-median-bin mean is an approximate representative,
+ * not an exact median or a protocol fingerprint. No raw intervals are kept.
+ */
 static inline struct poll_vote
 poll_infer(const struct poll_input *input)
 {
 	struct poll_vote vote = {0, input->flags, -1, -1};
-	if (input->requests < 5 || input->count < 4) return vote;
+	if (input->requests < 5 || input->count < 4)
+		return vote;
 	int bin = poll_quantile(input->hist, input->count, 50);
-	if (bin < 0) return vote;
+	if (bin < 0)
+		return vote;
 	vote.bin = (signed char)bin;
 	vote.mask = 1;
 	uint64_t span = input->last_tick - input->first_tick;
-	if (span >= 300) vote.mask |= 2;
-	if (span >= 900) vote.mask |= 4;
-	if (input->requests >= 10 && span >= 1800) vote.mask |= 8;
-	if (input->requests >= 10 && span >= 3600) vote.mask |= 16;
+	if (span >= 300)
+		vote.mask |= 2;
+	if (span >= 900)
+		vote.mask |= 4;
+	if (input->requests >= 10 && span >= 1800)
+		vote.mask |= 8;
+	if (input->requests >= 10 && span >= 3600)
+		vote.mask |= 16;
 	double representative = input->sums[bin] / (double)input->hist[bin];
 	for (int i = 0; i < POLL_COMMON; i++)
-		if (representative >= 0.9 * poll_nominal[i] && representative <= 1.1 * poll_nominal[i]) {
+		if (representative >= 0.9 * poll_nominal[i] &&
+		    representative <= 1.1 * poll_nominal[i]) {
 			vote.common = (signed char)i;
 			break;
 		}

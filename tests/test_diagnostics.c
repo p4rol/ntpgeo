@@ -20,6 +20,7 @@ main(void)
 	assert(fclose(stream) == 0);
 	assert(sink.count == 0 && sink.dropped == 0);
 	diagnostic_destroy(&sink);
-	puts("diagnostic sink tests passed: bounded queue, retained events, drop accounting, flush and cleanup");
+	puts("diagnostic sink tests passed: bounded queue, retained events, "
+	     "drop accounting, flush and cleanup");
 	return 0;
 }

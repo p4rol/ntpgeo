@@ -6,7 +6,7 @@
 #if defined(__OpenBSD__)
 #include <net/bpf.h>
 #else
-#include <pcap/dlt.h>       /* DLT_* constants on other systems (libpcap) */
+#include <pcap/dlt.h> /* DLT_* constants on other systems (libpcap) */
 #endif
 #include <netinet/ip.h>
 #include <netinet/ip6.h>
@@ -19,8 +19,10 @@
 #define PACKET_NTP_VERSION_MAX 5
 #define PACKET_NTP_MODE_MAX 8
 
-/* Invalid visible fields take precedence over capture truncation; reason
- * bits may overlap, outcomes never do. */
+/*
+ * Invalid visible fields take precedence over capture truncation; reason
+ * bits may overlap, outcomes never do.
+ */
 enum packet_outcome
 packet_parse_ntp(const unsigned char *payload, size_t caplen, size_t wirelen,
     struct packet_parse *r)
@@ -63,8 +65,11 @@ packet_parse_ntp(const unsigned char *payload, size_t caplen, size_t wirelen,
 			invalid = 1;
 		}
 	} else if (mode == 7 && caplen >= 8) {
-		/* ntpd private format: 12-bit item count and size, not stratum.
-		 * Implementation/opcode and response/auth flags are not requests. */
+		/*
+		 * ntpd private format: 12-bit item count and size, not stratum.
+		 * Implementation/opcode and response/auth flags are not
+		 * requests.
+		 */
 		size_t items = ((size_t)(payload[4] & 15) << 8) | payload[5];
 		size_t size = ((size_t)(payload[6] & 15) << 8) | payload[7];
 		if ((payload[6] & 0xf0) != 0 || (items != 0 && size == 0) ||
@@ -85,18 +90,23 @@ packet_parse_ntp(const unsigned char *payload, size_t caplen, size_t wirelen,
 	return PACKET_DATA;
 }
 
-/* UDP payload: len is captured bytes after the UDP header, udplen the
- * declared datagram length including it. */
+/*
+ * UDP payload: len is captured bytes after the UDP header, udplen the
+ * declared datagram length including it.
+ */
 static enum packet_outcome
-parse_udp_ntp(const unsigned char *udp, size_t len, size_t udplen, struct packet_parse *r)
+parse_udp_ntp(const unsigned char *udp, size_t len, size_t udplen,
+    struct packet_parse *r)
 {
 	len -= sizeof(struct udphdr);
 	udplen -= sizeof(struct udphdr);
-	return packet_parse_ntp(udp + sizeof(struct udphdr), len < udplen ? len : udplen, udplen, r);
+	return packet_parse_ntp(udp + sizeof(struct udphdr),
+	    len < udplen ? len : udplen, udplen, r);
 }
 
 static enum packet_outcome
-parse_ipv4(const unsigned char *p, size_t len, size_t wirelen, struct packet_parse *r)
+parse_ipv4(const unsigned char *p, size_t len, size_t wirelen,
+    struct packet_parse *r)
 {
 	struct ip iphdr;
 	size_t ihl, iplen, udplen;
@@ -139,7 +149,8 @@ parse_ipv4(const unsigned char *p, size_t len, size_t wirelen, struct packet_par
 		return PACKET_IGNORED;
 	r->recognized = 1;
 	r->source.sin.sin_family = AF_INET;
-	memcpy(&r->source.sin.sin_addr, &iphdr.ip_src, sizeof(r->source.sin.sin_addr));
+	memcpy(&r->source.sin.sin_addr, &iphdr.ip_src,
+	    sizeof(r->source.sin.sin_addr));
 	if (udplen < sizeof(struct udphdr) || udplen > iplen - ihl) {
 		r->reasons |= PACKET_REASON_IPV4_UDP;
 		return PACKET_INVALID;
@@ -148,7 +159,8 @@ parse_ipv4(const unsigned char *p, size_t len, size_t wirelen, struct packet_par
 }
 
 static enum packet_outcome
-parse_ipv6(const unsigned char *p, size_t len, size_t wirelen, struct packet_parse *r)
+parse_ipv6(const unsigned char *p, size_t len, size_t wirelen,
+    struct packet_parse *r)
 {
 	struct ip6_hdr ip6;
 	uint8_t next;
@@ -173,8 +185,10 @@ parse_ipv6(const unsigned char *p, size_t len, size_t wirelen, struct packet_par
 	}
 	wirelen = sizeof(ip6) + payload_len;
 	next = ip6.ip6_nxt;
-	/* Walk common extension headers. Fragments cannot carry a first UDP
-	 * header for us and are ignored. */
+	/*
+	 * Walk common extension headers. Fragments cannot carry a first UDP
+	 * header for us and are ignored.
+	 */
 	while (next == IPPROTO_HOPOPTS || next == IPPROTO_ROUTING ||
 	    next == IPPROTO_DSTOPTS || next == IPPROTO_AH) {
 		size_t hlen;
@@ -221,8 +235,10 @@ parse_ipv6(const unsigned char *p, size_t len, size_t wirelen, struct packet_par
 		return PACKET_IGNORED;
 	r->recognized = 1;
 	r->source.sin6.sin6_family = AF_INET6;
-	memcpy(&r->source.sin6.sin6_addr, &ip6.ip6_src, sizeof(r->source.sin6.sin6_addr));
-	if (udplen < sizeof(struct udphdr) || udplen > payload_len - (off - sizeof(ip6))) {
+	memcpy(&r->source.sin6.sin6_addr, &ip6.ip6_src,
+	    sizeof(r->source.sin6.sin6_addr));
+	if (udplen < sizeof(struct udphdr) ||
+	    udplen > payload_len - (off - sizeof(ip6))) {
 		r->reasons |= PACKET_REASON_IPV6_UDP;
 		return PACKET_INVALID;
 	}
@@ -230,16 +246,19 @@ parse_ipv6(const unsigned char *p, size_t len, size_t wirelen, struct packet_par
 }
 
 static enum packet_outcome
-parse_network(uint32_t family, const unsigned char *p, size_t len, size_t wirelen,
-    struct packet_parse *r)
+parse_network(uint32_t family, const unsigned char *p, size_t len,
+    size_t wirelen, struct packet_parse *r)
 {
-	if (family == AF_INET) return parse_ipv4(p, len, wirelen, r);
-	if (family == AF_INET6) return parse_ipv6(p, len, wirelen, r);
+	if (family == AF_INET)
+		return parse_ipv4(p, len, wirelen, r);
+	if (family == AF_INET6)
+		return parse_ipv6(p, len, wirelen, r);
 	return PACKET_IGNORED;
 }
 
 static enum packet_outcome
-parse_link(int dlt, const unsigned char *p, size_t caplen, size_t wirelen, struct packet_parse *r)
+parse_link(int dlt, const unsigned char *p, size_t caplen, size_t wirelen,
+    struct packet_parse *r)
 {
 	size_t off;
 	uint16_t proto;
@@ -258,28 +277,48 @@ parse_link(int dlt, const unsigned char *p, size_t caplen, size_t wirelen, struc
 		 *   8..   network packet
 		 */
 		size_t payload;
-		if (wirelen < 8) { r->reasons |= PACKET_REASON_LINK; return PACKET_REJECT; }
-		if (caplen < 8) return PACKET_CAPTURE_TRUNCATED;
+		if (wirelen < 8) {
+			r->reasons |= PACKET_REASON_LINK;
+			return PACKET_REJECT;
+		}
+		if (caplen < 8)
+			return PACKET_CAPTURE_TRUNCATED;
 		payload = ((size_t)p[4] << 8) | p[5];
-		if (payload < 2 || payload > wirelen - 6) { r->reasons |= PACKET_REASON_LINK; return PACKET_REJECT; }
+		if (payload < 2 || payload > wirelen - 6) {
+			r->reasons |= PACKET_REASON_LINK;
+			return PACKET_REJECT;
+		}
 		proto = (uint16_t)(((uint16_t)p[6] << 8) | p[7]);
 		off = 8;
 		payload -= 2;
-		return parse_network(proto == 0x0021 ? AF_INET : proto == 0x0057 ? AF_INET6 : 0,
-		    p + off, caplen - off < payload ? caplen - off : payload, payload, r);
+		return parse_network(proto == 0x0021 ? AF_INET :
+			proto == 0x0057              ? AF_INET6 :
+						       0,
+		    p + off, caplen - off < payload ? caplen - off : payload,
+		    payload, r);
 	}
 	if (dlt == DLT_PPP) {
-		if (wirelen < 2) { r->reasons |= PACKET_REASON_LINK; return PACKET_REJECT; }
-		if (caplen < 2) return PACKET_CAPTURE_TRUNCATED;
+		if (wirelen < 2) {
+			r->reasons |= PACKET_REASON_LINK;
+			return PACKET_REJECT;
+		}
+		if (caplen < 2)
+			return PACKET_CAPTURE_TRUNCATED;
 		proto = (uint16_t)(((uint16_t)p[0] << 8) | p[1]);
 		off = 2;
-		return parse_network(proto == 0x0021 ? AF_INET : proto == 0x0057 ? AF_INET6 : 0,
+		return parse_network(proto == 0x0021 ? AF_INET :
+			proto == 0x0057              ? AF_INET6 :
+						       0,
 		    p + off, caplen - off, wirelen - off, r);
 	}
 	if (dlt == DLT_LOOP) {
 		uint32_t af;
-		if (wirelen < 4) { r->reasons |= PACKET_REASON_LINK; return PACKET_REJECT; }
-		if (caplen < 4) return PACKET_CAPTURE_TRUNCATED;
+		if (wirelen < 4) {
+			r->reasons |= PACKET_REASON_LINK;
+			return PACKET_REJECT;
+		}
+		if (caplen < 4)
+			return PACKET_CAPTURE_TRUNCATED;
 		memcpy(&af, p, sizeof(af));
 		af = ntohl(af);
 		off = 4;
@@ -287,19 +326,30 @@ parse_link(int dlt, const unsigned char *p, size_t caplen, size_t wirelen, struc
 		    p + off, caplen - off, wirelen - off, r);
 	}
 	if (dlt == DLT_EN10MB) {
-		if (wirelen < 14) { r->reasons |= PACKET_REASON_LINK; return PACKET_REJECT; }
-		if (caplen < 14) return PACKET_CAPTURE_TRUNCATED;
+		if (wirelen < 14) {
+			r->reasons |= PACKET_REASON_LINK;
+			return PACKET_REJECT;
+		}
+		if (caplen < 14)
+			return PACKET_CAPTURE_TRUNCATED;
 		proto = (uint16_t)(((uint16_t)p[12] << 8) | p[13]);
 		off = 14;
 		/* One or more VLAN/QinQ headers. */
 		while (proto == 0x8100 || proto == 0x88a8 || proto == 0x9100) {
-			if (wirelen < off + 4) { r->reasons |= PACKET_REASON_LINK; return PACKET_REJECT; }
-			if (caplen < off + 4) return PACKET_CAPTURE_TRUNCATED;
-			proto = (uint16_t)(((uint16_t)p[off + 2] << 8) | p[off + 3]);
+			if (wirelen < off + 4) {
+				r->reasons |= PACKET_REASON_LINK;
+				return PACKET_REJECT;
+			}
+			if (caplen < off + 4)
+				return PACKET_CAPTURE_TRUNCATED;
+			proto = (uint16_t)(((uint16_t)p[off + 2] << 8) |
+			    p[off + 3]);
 			off += 4;
 		}
 		return parse_network(proto == PACKET_ETHERTYPE_IPV4 ? AF_INET :
-		    proto == PACKET_ETHERTYPE_IPV6 ? AF_INET6 : 0, p + off, caplen - off, wirelen - off, r);
+			proto == PACKET_ETHERTYPE_IPV6              ? AF_INET6 :
+								      0,
+		    p + off, caplen - off, wirelen - off, r);
 	}
 	r->reasons |= PACKET_REASON_DLT;
 	return PACKET_REJECT;
@@ -314,5 +364,6 @@ packet_parse(int dlt, const unsigned char *bytes, size_t caplen, size_t wirelen,
 		result->reasons = PACKET_REASON_LINK;
 		return result->outcome = PACKET_REJECT;
 	}
-	return result->outcome = parse_link(dlt, bytes, caplen, wirelen, result);
+	return result->outcome =
+		   parse_link(dlt, bytes, caplen, wirelen, result);
 }

@@ -8,9 +8,11 @@
 
 #include "../asn_table.h"
 
-/* Deterministic mutation fuzzing of the standalone ASN table parser: random
+/*
+ * Deterministic mutation fuzzing of the standalone ASN table parser: random
  * TSV files with boundary values, long rows and broken fields. Links only
- * asn_table.c; built with UBSan in trap mode and guard-page malloc. */
+ * asn_table.c; built with UBSan in trap mode and guard-page malloc.
+ */
 #ifdef NDEBUG
 #error "fuzz_asn requires assertions"
 #endif
@@ -20,39 +22,53 @@ static uint64_t state = UINT64_C(0x13198a2e03707344);
 static uint64_t
 next(void)
 {
-	state ^= state << 13; state ^= state >> 7; state ^= state << 17;
+	state ^= state << 13;
+	state ^= state >> 7;
+	state ^= state << 17;
 	return state;
 }
 
 static void
 random_field(char *out, size_t size)
 {
-	static const char *const pieces[] = {"1.2.3.4", "255.255.255.255", "0.0.0.0", "::", "::1",
-	    "2001:db8::", "2001:db8::ffff", "fe80::1%em0", "1.2.3", "64512", "0", "4294967295",
-	    "4294967296", "-1", "US", "us", "None", "X", "Example Org", "", "\t", " "};
+	static const char *const pieces[] = {"1.2.3.4", "255.255.255.255",
+	    "0.0.0.0", "::", "::1", "2001:db8::", "2001:db8::ffff",
+	    "fe80::1%em0", "1.2.3", "64512", "0", "4294967295", "4294967296",
+	    "-1", "US", "us", "None", "X", "Example Org", "", "\t", " "};
 	size_t used = 0;
 	unsigned int parts = 1 + (unsigned int)(next() % 3);
 	out[0] = '\0';
 	for (unsigned int p = 0; p < parts && used < size - 1; p++) {
 		if (next() % 6 == 0) {
-			size_t n = 1 + (size_t)(next() % (next() % 8 == 0 ? 300 : 12));
-			for (size_t i = 0; i < n && used < size - 1; i++) out[used++] = (char)(32 + next() % 95);
+			size_t n =
+			    1 + (size_t)(next() % (next() % 8 == 0 ? 300 : 12));
+			for (size_t i = 0; i < n && used < size - 1; i++)
+				out[used++] = (char)(32 + next() % 95);
 			out[used] = '\0';
-		} else used = strlcat(out, pieces[next() % (sizeof(pieces) / sizeof(pieces[0]))], size);
-		if (used >= size) used = size - 1;
+		} else
+			used = strlcat(out,
+			    pieces[next() %
+				(sizeof(pieces) / sizeof(pieces[0]))],
+			    size);
+		if (used >= size)
+			used = size - 1;
 	}
 }
 
 int
 main(int argc, char **argv)
 {
-	unsigned long iterations = argc > 1 ? (unsigned long)strtonum(argv[1], 0, 10000000, NULL) : 4000;
+	unsigned long iterations = argc > 1 ?
+	    (unsigned long)strtonum(argv[1], 0, 10000000, NULL) :
+	    4000;
 	unsigned long loaded = 0, empty = 0;
 	char field[512];
 	struct asn_table table = {0};
-	if (argc > 2) state = strtoull(argv[2], NULL, 0) | 1;
+	if (argc > 2)
+		state = strtoull(argv[2], NULL, 0) | 1;
 	uint64_t seed = state;
-	if (iterations == 0 || iterations > 10000000) return 2;
+	if (iterations == 0 || iterations > 10000000)
+		return 2;
 	for (unsigned long i = 0; i < iterations; i++) {
 		FILE *f = tmpfile();
 		assert(f != NULL);
@@ -60,58 +76,92 @@ main(int argc, char **argv)
 		for (unsigned int l = 0; l < lines; l++) {
 			unsigned int fields = 3 + (unsigned int)(next() % 5);
 			if (next() % 3 == 0) {
-				/* A well-formed row, so loaded tables and lookups are exercised. */
-				unsigned int a = (unsigned int)(next() % 256), b = a + (unsigned int)(next() % (256 - a));
+				/*
+				 * A well-formed row, so loaded tables and
+				 * lookups are exercised.
+				 */
+				unsigned int a = (unsigned int)(next() % 256),
+					     b = a +
+				    (unsigned int)(next() % (256 - a));
 				if (next() % 2)
-					fprintf(f, "198.51.%u.0\t198.51.%u.255\t%u\t%s\tOrg %u\n", a, b,
-					    (unsigned int)(next() % 70000), next() % 4 ? "US" : "None", a);
+					fprintf(f,
+					    "198.51.%u.0\t198.51.%u.255\t%u\t%"
+					    "s\tOrg %u\n",
+					    a, b,
+					    (unsigned int)(next() % 70000),
+					    next() % 4 ? "US" : "None", a);
 				else
-					fprintf(f, "2001:db8:%x::\t2001:db8:%x::ffff\t%u\tGB\tOrg6\n", a, b,
+					fprintf(f,
+					    "2001:db8:%x::\t2001:db8:%x::"
+					    "ffff\t%u\tGB\tOrg6\n",
+					    a, b,
 					    (unsigned int)(1 + next() % 70000));
 				continue;
 			}
 			for (unsigned int k = 0; k < fields; k++) {
 				random_field(field, sizeof(field));
 				fputs(field, f);
-				if (k + 1 < fields) fputc(next() % 16 ? '\t' : ' ', f);
+				if (k + 1 < fields)
+					fputc(next() % 16 ? '\t' : ' ', f);
 			}
-			if (next() % 32 == 0) for (int n = 0; n < 5000; n++) fputc('a', f); /* overlong row */
-			if (next() % 16) fputc(next() % 8 ? '\n' : '\r', f);
-			if (next() % 8 == 0) fputs("\n", f);
+			if (next() % 32 == 0)
+				for (int n = 0; n < 5000; n++)
+					fputc('a', f); /* overlong row */
+			if (next() % 16)
+				fputc(next() % 8 ? '\n' : '\r', f);
+			if (next() % 8 == 0)
+				fputs("\n", f);
 		}
 		rewind(f);
 		int rc = asn_table_parse(&table, f);
 		fclose(f);
 		assert(rc == ASN_TABLE_OK || rc == ASN_TABLE_EMPTY);
-		if (rc == ASN_TABLE_EMPTY) { assert(table.count == 0 && table.ranges == NULL); empty++; }
-		else loaded++;
+		if (rc == ASN_TABLE_EMPTY) {
+			assert(table.count == 0 && table.ranges == NULL);
+			empty++;
+		} else
+			loaded++;
 		for (size_t r = 0; r < table.count; r++) {
 			const struct asn_range *range = &table.ranges[r];
 			size_t width = range->family == AF_INET ? 4 : 16;
-			assert(range->family == AF_INET || range->family == AF_INET6);
+			assert(range->family == AF_INET ||
+			    range->family == AF_INET6);
 			assert(memcmp(range->start, range->end, width) <= 0);
-			assert(memchr(range->org, '\0', sizeof(range->org)) != NULL);
-			assert(memchr(range->country, '\0', sizeof(range->country)) != NULL);
-			if (r) assert(asn_range_cmp(&table.ranges[r - 1], range) <= 0);
+			assert(memchr(range->org, '\0', sizeof(range->org)) !=
+			    NULL);
+			assert(memchr(range->country, '\0',
+				   sizeof(range->country)) != NULL);
+			if (r)
+				assert(asn_range_cmp(&table.ranges[r - 1],
+					   range) <= 0);
 		}
 		for (int q = 0; q < 16; q++) {
 			struct sockaddr_storage ss;
 			memset(&ss, 0, sizeof(ss));
 			if (next() % 2) {
-				struct sockaddr_in *in = (struct sockaddr_in *)&ss;
-				in->sin_family = AF_INET; in->sin_addr.s_addr = (in_addr_t)next();
+				struct sockaddr_in *in =
+				    (struct sockaddr_in *)&ss;
+				in->sin_family = AF_INET;
+				in->sin_addr.s_addr = (in_addr_t)next();
 			} else {
-				struct sockaddr_in6 *in6 = (struct sockaddr_in6 *)&ss;
+				struct sockaddr_in6 *in6 =
+				    (struct sockaddr_in6 *)&ss;
 				in6->sin6_family = AF_INET6;
-				for (int b = 0; b < 16; b++) in6->sin6_addr.s6_addr[b] = (uint8_t)next();
+				for (int b = 0; b < 16; b++)
+					in6->sin6_addr.s6_addr[b] =
+					    (uint8_t)next();
 			}
-			const struct asn_range *hit = asn_table_lookup(&table, (struct sockaddr *)&ss);
-			assert(hit == NULL || (hit >= table.ranges && hit < table.ranges + table.count));
+			const struct asn_range *hit =
+			    asn_table_lookup(&table, (struct sockaddr *)&ss);
+			assert(hit == NULL ||
+			    (hit >= table.ranges &&
+				hit < table.ranges + table.count));
 		}
 	}
 	asn_table_clear(&table);
 	assert(loaded > 0 && empty > 0); /* both outcomes must be exercised */
-	printf("ASN table fuzz passed: files=%lu loaded=%lu empty=%lu seed=0x%llx\n",
+	printf("ASN table fuzz passed: files=%lu loaded=%lu empty=%lu "
+	       "seed=0x%llx\n",
 	    iterations, loaded, empty, (unsigned long long)seed);
 	return 0;
 }

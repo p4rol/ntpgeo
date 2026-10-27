@@ -10,7 +10,8 @@
 
 #ifdef __OpenBSD__
 int
-sandbox_apply(const struct sandbox_paths *paths, int capture, int terminal_needed)
+sandbox_apply(const struct sandbox_paths *paths, int capture,
+    int terminal_needed)
 {
 	char dbdir[PATH_MAX];
 	char *slash;
@@ -23,9 +24,12 @@ sandbox_apply(const struct sandbox_paths *paths, int capture, int terminal_neede
 		*slash = '\0';
 	else
 		strlcpy(dbdir, ".", sizeof(dbdir));
-	if ((capture && (unveil(paths->geoip, "r") == -1 ||
-	    (strcmp(paths->asn, "off") != 0 && unveil(paths->asn, "r") == -1))) ||
-	    unveil(dbdir, capture ? "rwc" : "r") == -1 || unveil(NULL, NULL) == -1) {
+	if ((capture &&
+		(unveil(paths->geoip, "r") == -1 ||
+		    (strcmp(paths->asn, "off") != 0 &&
+			unveil(paths->asn, "r") == -1))) ||
+	    unveil(dbdir, capture ? "rwc" : "r") == -1 ||
+	    unveil(NULL, NULL) == -1) {
 		warn("unveil");
 		return -1;
 	}
@@ -45,7 +49,8 @@ sandbox_apply(const struct sandbox_paths *paths, int capture, int terminal_neede
 }
 #else
 int
-sandbox_apply(const struct sandbox_paths *paths, int capture, int terminal_needed)
+sandbox_apply(const struct sandbox_paths *paths, int capture,
+    int terminal_needed)
 {
 	(void)paths;
 	(void)capture;

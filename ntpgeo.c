@@ -9,7 +9,7 @@
 
 #include "coordinator.h"
 
-#define VERSION "3.20.0"
+#define VERSION "3.21.0"
 
 struct coordinator_clock coordinator_clock = {clock_gettime, time};
 const char coordinator_version[] = VERSION;
@@ -18,28 +18,34 @@ volatile sig_atomic_t stop_requested;
 /* Capture: the parent never holds BPF once the capture process runs. */
 struct capture_session capture_state = CAPTURE_SESSION_INITIALIZER;
 struct capture_schedule capture_schedule;
-/* Live accounting. The hooks connect it to GeoIP, the ASN table, the clocks,
- * session history, minute rollover and poll evidence. */
-static int accounting_country_hook(void *, const struct sockaddr *, char[CODELEN]);
+/*
+ * Live accounting. The hooks connect it to GeoIP, the ASN table, the clocks,
+ * session history, minute rollover and poll evidence.
+ */
+static int accounting_country_hook(void *, const struct sockaddr *,
+    char[CODELEN]);
 static int accounting_asn_enabled_hook(void *);
-static const struct asn_range *accounting_asn_hook(void *, const struct sockaddr *);
+static const struct asn_range *accounting_asn_hook(void *,
+    const struct sockaddr *);
 static int accounting_tracking_hook(void *);
 static time_t accounting_wall_hook(void *);
 static uint64_t accounting_monotonic_hook(void *);
-static int accounting_history_hook(void *, const char *, uint32_t, int, enum packet_outcome,
-    unsigned int, unsigned int) REQUIRES(state_lock);
+static int accounting_history_hook(void *, const char *, uint32_t, int,
+    enum packet_outcome, unsigned int, unsigned int) REQUIRES(state_lock);
 static int accounting_rollover_hook(void *) REQUIRES(state_lock);
-static void accounting_poll_hook(void *, struct live_source *) REQUIRES(state_lock);
-struct accounting accounting = {.hooks = {
-	.country = accounting_country_hook, .asn_enabled = accounting_asn_enabled_hook,
-	.asn = accounting_asn_hook, .tracking = accounting_tracking_hook,
-	.wall = accounting_wall_hook, .monotonic_ns = accounting_monotonic_hook,
-	.history = accounting_history_hook, .rollover = accounting_rollover_hook,
-	.poll_client = accounting_poll_hook
-}};
+static void accounting_poll_hook(void *, struct live_source *)
+    REQUIRES(state_lock);
+struct accounting accounting = {.hooks = {.country = accounting_country_hook,
+				    .asn_enabled = accounting_asn_enabled_hook,
+				    .asn = accounting_asn_hook,
+				    .tracking = accounting_tracking_hook,
+				    .wall = accounting_wall_hook,
+				    .monotonic_ns = accounting_monotonic_hook,
+				    .history = accounting_history_hook,
+				    .rollover = accounting_rollover_hook,
+				    .poll_client = accounting_poll_hook}};
 struct poll_scheduler polls = {.monotonic_ns = monotonic_ns};
 uint64_t capture_start_ns;
-
 
 /* Parsed command line; main() fills it before anything else runs. */
 struct options options = OPTIONS_INITIALIZER;
@@ -61,22 +67,23 @@ file_time(const char *path)
 }
 static int live_mode;
 
-struct ui_context ui_context = {.page = UI_PAGE_COUNTRY, .aliases_enabled = 1}; /* ui_context_init sets the rest */
+struct ui_context ui_context = {.page = UI_PAGE_COUNTRY,
+    .aliases_enabled = 1}; /* ui_context_init sets the rest */
 static enum shutdown_report_style capture_report_style;
 struct diagnostic_sink diagnostic_events;
 
 /* Session history and the database writer. */
 static time_t wall_clock(void);
-struct session_flush history_session = {
-	.accounting = &accounting, .polls = &polls, .diagnostics = &diagnostic_events,
-	.db_path = options.db_path, .monotonic_ns = monotonic_ns, .realtime_us = realtime_us,
-	.wall = wall_clock,
-	.db_writer_context = {
-		.queue.lock = TS_MUTEX_INITIALIZER,
-		.queue.condition = PTHREAD_COND_INITIALIZER,
-		.initialized = 1
-	}
-};
+struct session_flush history_session = {.accounting = &accounting,
+    .polls = &polls,
+    .diagnostics = &diagnostic_events,
+    .db_path = options.db_path,
+    .monotonic_ns = monotonic_ns,
+    .realtime_us = realtime_us,
+    .wall = wall_clock,
+    .db_writer_context = {.queue.lock = TS_MUTEX_INITIALIZER,
+	.queue.condition = PTHREAD_COND_INITIALIZER,
+	.initialized = 1}};
 
 /* A stop key in the live display ends capture like a signal does. */
 static void
@@ -86,17 +93,14 @@ live_stop_key(void)
 	capture_io_break_active();
 }
 
-/* The live display's terminal. plain follows -o and is set when capture starts. */
-struct live_terminal terminal = {
-	.ui = &ui_context, .diagnostics = &diagnostic_events, .on_stop = live_stop_key,
-	.width = 80, .height = 24
-};
-
-
-
-
-
-
+/*
+ * The live display's terminal. plain follows -o and is set when capture starts.
+ */
+struct live_terminal terminal = {.ui = &ui_context,
+    .diagnostics = &diagnostic_events,
+    .on_stop = live_stop_key,
+    .width = 80,
+    .height = 24};
 
 /* Functions that run with state_lock held. */
 
@@ -105,28 +109,26 @@ atomic_int workers_stop;
 /* The analysis worker and the snapshot it publishes for the live view. */
 static int analysis_monotonic(struct timespec *);
 static time_t wall_clock(void);
-struct analysis_bridge analysis_state = {
-	.accounting = &accounting, .polls = &polls, .asn = &asn_table,
-	.capture_start_ns = &capture_start_ns, .workers_stop = &workers_stop,
-	.diagnostics = &diagnostic_events, .monotonic = analysis_monotonic, .wall = wall_clock,
-	.analysis_lock = TS_MUTEX_INITIALIZER,
-	.analysis_publication = ANALYSIS_BRIDGE_PUBLICATION(analysis_state)
-};
-
+struct analysis_bridge analysis_state = {.accounting = &accounting,
+    .polls = &polls,
+    .asn = &asn_table,
+    .capture_start_ns = &capture_start_ns,
+    .workers_stop = &workers_stop,
+    .diagnostics = &diagnostic_events,
+    .monotonic = analysis_monotonic,
+    .wall = wall_clock,
+    .analysis_lock = TS_MUTEX_INITIALIZER,
+    .analysis_publication = ANALYSIS_BRIDGE_PUBLICATION(analysis_state)};
 
 double analysis_age_highwater;
-
-
-
-
-
 
 uint64_t
 monotonic_ns(void)
 {
 	struct timespec ts;
 	if (coordinator_clock.gettime(CLOCK_MONOTONIC, &ts) == -1) {
-		fprintf(stderr, "ntpgeo: CLOCK_MONOTONIC: %s\n", strerror(errno));
+		fprintf(stderr, "ntpgeo: CLOCK_MONOTONIC: %s\n",
+		    strerror(errno));
 		exit(1);
 	}
 	return (uint64_t)ts.tv_sec * 1000000000ULL + (uint64_t)ts.tv_nsec;
@@ -135,8 +137,9 @@ monotonic_ns(void)
 double
 capture_uptime(void)
 {
-	return capture_start_ns ? (double)(monotonic_ns() - capture_start_ns) /
-	    1000000000.0 : 0.0;
+	return capture_start_ns ?
+	    (double)(monotonic_ns() - capture_start_ns) / 1000000000.0 :
+	    0.0;
 }
 
 int
@@ -152,22 +155,20 @@ db_close(void)
 }
 
 int
-db_shutdown_with_result(unsigned int timeout_ms, struct db_writer_result *result)
+db_shutdown_with_result(unsigned int timeout_ms,
+    struct db_writer_result *result)
 {
 	workers_stop = 1;
 	return session_flush_shutdown(&history_session, timeout_ms, result);
 }
 
-
-
-
 static int
 apply_sandbox(int capture, int terminal_needed)
 {
-	const struct sandbox_paths paths = {options.db_path, options.geoip_path, options.asn_mode};
+	const struct sandbox_paths paths = {options.db_path, options.geoip_path,
+	    options.asn_mode};
 	return sandbox_apply(&paths, capture, terminal_needed);
 }
-
 
 void
 on_signal(int sig)
@@ -213,22 +214,15 @@ now_minute(void)
 	return (uint64_t)(coordinator_clock.time(NULL) / 60);
 }
 
-
-
-
-
-
-
 uint64_t
 realtime_us(void)
 {
 	struct timespec ts;
-	if (coordinator_clock.gettime(CLOCK_REALTIME, &ts) == -1) return (uint64_t)coordinator_clock.time(NULL) * 1000000ULL;
-	return (uint64_t)ts.tv_sec * 1000000ULL + (uint64_t)ts.tv_nsec / 1000ULL;
+	if (coordinator_clock.gettime(CLOCK_REALTIME, &ts) == -1)
+		return (uint64_t)coordinator_clock.time(NULL) * 1000000ULL;
+	return (uint64_t)ts.tv_sec * 1000000ULL +
+	    (uint64_t)ts.tv_nsec / 1000ULL;
 }
-
-
-
 
 int
 db_shutdown(unsigned int timeout_ms)
@@ -236,37 +230,15 @@ db_shutdown(unsigned int timeout_ms)
 	return db_shutdown_with_result(timeout_ms, NULL);
 }
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 /* The default ASN table refreshes itself daily; explicit paths never do. */
 static int
 asn_provision(void)
 {
-	if (strcmp(options.asn_mode, "off") == 0 || strcmp(options.asn_mode, DEFAULT_ASN_MODE) != 0)
+	if (strcmp(options.asn_mode, "off") == 0 ||
+	    strcmp(options.asn_mode, DEFAULT_ASN_MODE) != 0)
 		return 0;
-	return asn_source_refresh(&asn_table, options.asn_mode, options.asn_url, options.asn_force_update);
+	return asn_source_refresh(&asn_table, options.asn_mode, options.asn_url,
+	    options.asn_force_update);
 }
 
 static int
@@ -277,29 +249,40 @@ asn_load(void)
 	return asn_source_load(&asn_table, options.asn_mode, 1);
 }
 
-/* PeeringDB names are a convenience and never stop capture by themselves:
+/*
+ * PeeringDB names are a convenience and never stop capture by themselves:
  * the default file may be missing (silently) or broken (a warning). A file
- * given with -p must load. Read once, before the sandbox and the UI. */
+ * given with -p must load. Read once, before the sandbox and the UI.
+ */
 static int
 peeringdb_provision(void)
 {
 	char error[256];
-	int explicit_path = strcmp(options.peeringdb_path, DEFAULT_PEERINGDB) != 0;
-	if (strcmp(options.peeringdb_path, "off") == 0) { peeringdb_status = "off"; return 0; }
-	if (!explicit_path && access(options.peeringdb_path, F_OK) == -1 && errno == ENOENT) {
+	int explicit_path =
+	    strcmp(options.peeringdb_path, DEFAULT_PEERINGDB) != 0;
+	if (strcmp(options.peeringdb_path, "off") == 0) {
+		peeringdb_status = "off";
+		return 0;
+	}
+	if (!explicit_path && access(options.peeringdb_path, F_OK) == -1 &&
+	    errno == ENOENT) {
 		peeringdb_status = "not found";
 		return 0;
 	}
-	if (peeringdb_load(&peeringdb_table, options.peeringdb_path, error, sizeof(error)) == -1) {
-		fprintf(stderr, "ntpgeo: %sPeeringDB names %s: %s\n", explicit_path ? "" : "warning: ",
-		    options.peeringdb_path, error);
+	if (peeringdb_load(&peeringdb_table, options.peeringdb_path, error,
+		sizeof(error)) == -1) {
+		fprintf(stderr, "ntpgeo: %sPeeringDB names %s: %s\n",
+		    explicit_path ? "" : "warning: ", options.peeringdb_path,
+		    error);
 		peeringdb_status = "unreadable";
 		return explicit_path ? -1 : 0;
 	}
 	peeringdb_status = "loaded";
 	peeringdb_file_time = file_time(options.peeringdb_path);
-	fprintf(stderr, "ntpgeo: PeeringDB names: %zu networks%s%s\n", peeringdb_table.count,
-	    peeringdb_table.fetched[0] ? ", fetched " : "", peeringdb_table.fetched);
+	fprintf(stderr, "ntpgeo: PeeringDB names: %zu networks%s%s\n",
+	    peeringdb_table.count,
+	    peeringdb_table.fetched[0] ? ", fetched " : "",
+	    peeringdb_table.fetched);
 	return 0;
 }
 
@@ -309,26 +292,9 @@ asn_lookup(const struct sockaddr *sa)
 	return asn_table_lookup(&asn_table, sa);
 }
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 static int
-accounting_country_hook(void *context, const struct sockaddr *sa, char country[CODELEN])
+accounting_country_hook(void *context, const struct sockaddr *sa,
+    char country[CODELEN])
 {
 	(void)context;
 	return geoip_country(&geoip, sa, country);
@@ -371,11 +337,13 @@ accounting_monotonic_hook(void *context)
 }
 
 static int
-accounting_history_hook(void *context, const char *country, uint32_t asn, int family,
-    enum packet_outcome outcome, unsigned int version, unsigned int mode)
+accounting_history_hook(void *context, const char *country, uint32_t asn,
+    int family, enum packet_outcome outcome, unsigned int version,
+    unsigned int mode)
 {
 	(void)context;
-	return session_flush_record(&history_session, country, asn, family, outcome, version, mode);
+	return session_flush_record(&history_session, country, asn, family,
+	    outcome, version, mode);
 }
 
 /* Without session history the minute counters roll over here. */
@@ -392,7 +360,8 @@ static void
 accounting_poll_hook(void *context, struct live_source *src)
 {
 	(void)context;
-	poll_scheduler_record(&polls, src, accounting.packet_mono_tick, accounting.packet_timestamp);
+	poll_scheduler_record(&polls, src, accounting.packet_mono_tick,
+	    accounting.packet_timestamp);
 }
 
 /* Sources and the poll cursors that walk them go together. */
@@ -407,75 +376,56 @@ live_source_dispose(void)
 	owned_lock_release(&state_lock);
 }
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 void
 packet_begin(int short_capture)
 {
-	if(history_session.session_history.active) session_flush_advance(&history_session, realtime_us(), monotonic_ns());
+	if (history_session.session_history.active)
+		session_flush_advance(&history_session, realtime_us(),
+		    monotonic_ns());
 	packet_counters_begin(&accounting.packet_counts, short_capture);
 	accounting.packet_mono_tick = monotonic_ns() / 1000000000ULL;
 }
 
-
-
-/* Production path: one record from the capture process, already validated
- * by capture_state.channel. */
+/*
+ * Production path: one record from the capture process, already validated
+ * by capture_state.channel.
+ */
 static void
 packet_record(void *context, const struct capture_record *record)
 {
 	struct packet_parse r;
 	(void)context;
 	capture_record_to_parse(record, &r);
-	int late = capture_session_lag(&capture_state, record->delivered_usec > 0 ? (double)record->delivered_usec / 1000000.0 : 0.0,
+	int late = capture_session_lag(&capture_state,
+	    record->delivered_usec > 0 ?
+		(double)record->delivered_usec / 1000000.0 :
+		0.0,
 	    (double)record->ts_sec + (double)record->ts_usec / 1000000.0);
 	owned_lock_acquire(&state_lock);
 	polls.packet_poll_late = late;
 	packet_begin(record->caplen < record->wirelen);
-	accounting.packet_timestamp = (double)record->ts_sec + (double)record->ts_usec / 1000000.0;
-	accounting_finish_packet(&accounting, accounting_apply(&accounting, &r));
+	accounting.packet_timestamp =
+	    (double)record->ts_sec + (double)record->ts_usec / 1000000.0;
+	accounting_finish_packet(&accounting,
+	    accounting_apply(&accounting, &r));
 	owned_lock_release(&state_lock);
 }
-
-
 
 static int
 capture_open(void)
 {
-	struct capture_io_config config = {
-		.interface_name = options.iface_name,
-		.savefile = options.capture_file[0] ? options.capture_file : NULL,
-		.buffer_size = options.bpf_buffer_size,
-		.buffer_option_seen = options.bpf_buffer_set
-	};
+	struct capture_io_config config = {.interface_name = options.iface_name,
+	    .savefile = options.capture_file[0] ? options.capture_file : NULL,
+	    .buffer_size = options.bpf_buffer_size,
+	    .buffer_option_seen = options.bpf_buffer_set};
 	return capture_io_open(&capture_state.io, &config);
 }
-
-
-
-
-
-
-
-
-
 
 static void
 capture_stats(const char *reason)
 {
-	struct capture_report_counts report = {.requested_buffer = options.bpf_buffer_size};
+	struct capture_report_counts report = {
+	    .requested_buffer = options.bpf_buffer_size};
 	owned_lock_acquire(&state_lock);
 	report.counts = accounting.packet_counts;
 	report.accounted = accounting.packets_accounted;
@@ -483,7 +433,9 @@ capture_stats(const char *reason)
 	report.minute = accounting.mem_minute;
 	owned_lock_release(&state_lock);
 	capture_session_report(&capture_state, reason, &report,
-	    options.output_mode == OUTPUT_PLAIN || ui_context.monochrome ? SHUTDOWN_STYLE_PLAIN : capture_report_style);
+	    options.output_mode == OUTPUT_PLAIN || ui_context.monochrome ?
+		SHUTDOWN_STYLE_PLAIN :
+		capture_report_style);
 }
 
 /* Kernel drops open a gap: intervals across it are not polling evidence. */
@@ -500,7 +452,10 @@ poll_capture_check(uint64_t now)
 void
 capture_close(void)
 {
-	/* Workers have joined; manual fixture iterations also own reusable scratch. */
+	/*
+	 * Workers have joined; manual fixture iterations also own reusable
+	 * scratch.
+	 */
 	analysis_runtime_destroy(&analysis_state.analysis_runtime_state);
 	if (capture_io_is_open(&capture_state.io)) {
 		capture_session_final_stats(&capture_state);
@@ -524,10 +479,10 @@ capture_close(void)
 	ts_mutex_lock(&analysis_state.analysis_lock);
 	analysis_state.analysis_updating = 0;
 	ts_mutex_unlock(&analysis_state.analysis_lock);
-	(void)analysis_snapshot_publish(&analysis_state.analysis_publication, NULL);
+	(void)analysis_snapshot_publish(&analysis_state.analysis_publication,
+	    NULL);
 	asn_table_clear(&asn_table);
 }
-
 
 /* Service output readiness independently of the redraw deadline. */
 int
@@ -539,28 +494,37 @@ capture_poll_ready(int live)
 	int timeout, result;
 	if (live && terminal.tty_enabled) {
 		stdin_index = (int)poll_count;
-		pollfds[poll_count++] = (struct pollfd){STDIN_FILENO, POLLIN, 0};
+		pollfds[poll_count++] =
+		    (struct pollfd){STDIN_FILENO, POLLIN, 0};
 	}
 	if (capture_io_fd(&capture_state.io) != -1) {
 		pcap_index = (int)poll_count;
-		pollfds[poll_count++] = (struct pollfd){capture_io_fd(&capture_state.io), POLLIN, 0};
+		pollfds[poll_count++] =
+		    (struct pollfd){capture_io_fd(&capture_state.io), POLLIN,
+			0};
 	}
 	/* A partial frame must resume on writability, not the next redraw. */
-	if (live && live_terminal_output_pollfd(&terminal, &pollfds[poll_count])) {
+	if (live &&
+	    live_terminal_output_pollfd(&terminal, &pollfds[poll_count])) {
 		stdout_index = (int)poll_count;
 		poll_count++;
 	}
 	timeout = capture_schedule_timeout(&capture_schedule, monotonic_ns(),
 	    live && !terminal.output_disabled,
-	    !terminal.output_disabled && (terminal.redraw_requested || terminal.resize_requested));
+	    !terminal.output_disabled &&
+		(terminal.redraw_requested || terminal.resize_requested));
 	result = poll(pollfds, poll_count, timeout);
 	if (result == -1) {
 		if (errno != EINTR) {
 			fprintf(stderr, "ntpgeo: poll: %s\n", strerror(errno));
 			return -1;
 		}
-		/* Interrupted polls provide no valid readiness, including stdout. */
-		for (nfds_t i = 0; i < poll_count; i++) pollfds[i].revents = 0;
+		/*
+		 * Interrupted polls provide no valid readiness, including
+		 * stdout.
+		 */
+		for (nfds_t i = 0; i < poll_count; i++)
+			pollfds[i].revents = 0;
 	}
 	if (stdin_index != -1 && (pollfds[stdin_index].revents & POLLNVAL)) {
 		fprintf(stderr, "ntpgeo: poll: invalid stdin descriptor\n");
@@ -569,16 +533,23 @@ capture_poll_ready(int live)
 	if (stdin_index != -1 &&
 	    (pollfds[stdin_index].revents & (POLLIN | POLLHUP | POLLERR)))
 		live_terminal_keyboard_poll(&terminal, monotonic_ns());
-	if (stdin_index != -1 && (pollfds[stdin_index].revents & (POLLHUP | POLLERR))) {
-		fprintf(stderr, "ntpgeo: live input disconnected; disabling keyboard\n");
+	if (stdin_index != -1 &&
+	    (pollfds[stdin_index].revents & (POLLHUP | POLLERR))) {
+		fprintf(stderr,
+		    "ntpgeo: live input disconnected; disabling keyboard\n");
 		terminal.tty_enabled = 0;
 	}
-	if (stop_requested) return 0;
+	if (stop_requested)
+		return 0;
 	if (stdout_index != -1)
-		(void)live_terminal_output_dispatch(&terminal, pollfds[stdout_index].revents);
+		(void)live_terminal_output_dispatch(&terminal,
+		    pollfds[stdout_index].revents);
 	if (pcap_index != -1) {
-		if (pollfds[pcap_index].revents & (POLLERR | POLLHUP | POLLNVAL)) {
-			fprintf(stderr, "ntpgeo: capture poll descriptor error: revents=0x%x\n",
+		if (pollfds[pcap_index].revents &
+		    (POLLERR | POLLHUP | POLLNVAL)) {
+			fprintf(stderr,
+			    "ntpgeo: capture poll descriptor error: "
+			    "revents=0x%x\n",
 			    (unsigned int)pollfds[pcap_index].revents);
 			return -1;
 		}
@@ -593,16 +564,23 @@ finish_capture_state(int capture_failed, unsigned int timeout_ms)
 	struct shutdown_result result = {.capture_failed = capture_failed};
 	owned_lock_acquire(&state_lock);
 	history_session.session_history.shutdown = 1;
-	if (capture_failed) history_session.session_history.errors |= 64;
+	if (capture_failed)
+		history_session.session_history.errors |= 64;
 	int final_flush = session_flush_counters(&history_session, 1);
 	owned_lock_release(&state_lock);
 	if (final_flush == -1) {
-		uint64_t deadline = monotonic_ns() + (uint64_t)timeout_ms * 1000000ULL;
+		uint64_t deadline =
+		    monotonic_ns() + (uint64_t)timeout_ms * 1000000ULL;
 		ts_mutex_lock(&history_session.db_writer_context.queue.lock);
-		while (history_session.db_writer_context.queue.count == DB_QUEUE_CAPACITY && !history_session.db_writer_context.queue.worker_exited && monotonic_ns() < deadline) {
-			ts_mutex_unlock(&history_session.db_writer_context.queue.lock);
+		while (history_session.db_writer_context.queue.count ==
+			DB_QUEUE_CAPACITY &&
+		    !history_session.db_writer_context.queue.worker_exited &&
+		    monotonic_ns() < deadline) {
+			ts_mutex_unlock(
+			    &history_session.db_writer_context.queue.lock);
 			sqlite3_sleep(5);
-			ts_mutex_lock(&history_session.db_writer_context.queue.lock);
+			ts_mutex_lock(
+			    &history_session.db_writer_context.queue.lock);
 		}
 		ts_mutex_unlock(&history_session.db_writer_context.queue.lock);
 		owned_lock_acquire(&state_lock);
@@ -615,16 +593,26 @@ finish_capture_state(int capture_failed, unsigned int timeout_ms)
 	}
 	int drain_result = db_shutdown(timeout_ms);
 	if (analysis_state.analysis_worker_state.service.initialized) {
-		(void)analysis_worker_stop(&analysis_state.analysis_worker_state);
+		(void)analysis_worker_stop(
+		    &analysis_state.analysis_worker_state);
 		analysis_worker_destroy(&analysis_state.analysis_worker_state);
 	}
 	analysis_runtime_destroy(&analysis_state.analysis_runtime_state);
-	/* The writer has joined; no worker can change this result after collection. */
+	/*
+	 * The writer has joined; no worker can change this result after
+	 * collection.
+	 */
 	result.final_flush_submitted = final_flush == 0;
-	struct db_writer_result writer_result = history_session.db_writer_context.queue.result;
-	result.database_worker_stopped = writer_result.worker_stopped && !history_session.db_writer_context.queue.worker_started;
-	result.database_drain_complete = drain_result == 0 && writer_result.drain_complete && history_session.db_writer_context.queue.count == 0 && !history_session.db_writer_context.queue.worker_busy;
-	result.database_cancelled = writer_result.cancelled || history_session.db_writer_context.queue.cancel_requested;
+	struct db_writer_result writer_result =
+	    history_session.db_writer_context.queue.result;
+	result.database_worker_stopped = writer_result.worker_stopped &&
+	    !history_session.db_writer_context.queue.worker_started;
+	result.database_drain_complete = drain_result == 0 &&
+	    writer_result.drain_complete &&
+	    history_session.db_writer_context.queue.count == 0 &&
+	    !history_session.db_writer_context.queue.worker_busy;
+	result.database_cancelled = writer_result.cancelled ||
+	    history_session.db_writer_context.queue.cancel_requested;
 	result.flush_successes = writer_result.committed;
 	owned_lock_acquire(&state_lock);
 	result.flush_attempts = history_session.flush_attempts;
@@ -641,10 +629,14 @@ finish_capture_state(int capture_failed, unsigned int timeout_ms)
 	result.output_drops = terminal.output_drops;
 	owned_lock_acquire(&state_lock);
 	result.source_record_limit = accounting.source_capacity.record_limit;
-	result.source_limit_rejections = accounting.source_capacity.limit_rejections;
-	result.source_tracking_incomplete = accounting.source_capacity.tracking_incomplete || accounting.source_tracking_alloc_failures != 0;
+	result.source_limit_rejections =
+	    accounting.source_capacity.limit_rejections;
+	result.source_tracking_incomplete =
+	    accounting.source_capacity.tracking_incomplete ||
+	    accounting.source_tracking_alloc_failures != 0;
 	result.rollover_events = accounting.rollover_events;
-	result.accounting_rejection_events = accounting.accounting_rejection_events;
+	result.accounting_rejection_events =
+	    accounting.accounting_rejection_events;
 	owned_lock_release(&state_lock);
 	return result;
 }
@@ -653,119 +645,154 @@ int
 run_capture(int live)
 {
 	uint64_t accounted;
-        live_mode = live;
+	live_mode = live;
 	capture_report_style = shutdown_report_detect_style(stderr, 0);
-		time_t last_stats = 0;
-		int fatal = 0;
+	time_t last_stats = 0;
+	int fatal = 0;
 
-		/* isatty may issue terminal ioctls; cache both probes before pledge. */
-		terminal.stdin_tty = isatty(STDIN_FILENO);
-		terminal.stdout_tty = isatty(STDOUT_FILENO);
-		terminal.plain = options.output_mode == OUTPUT_PLAIN;
-		fprintf(stderr, "ntpgeo: opening packet capture\n");
-		if (capture_open() == -1)
-			return 1;
-		if (capture_session_separate(&capture_state, options.capture_file[0] != '\0', packet_record, NULL) == -1 || capture_session_drop_privileges(options.db_path) == -1) {
-			capture_close();
-			return 1;
-		}
-		fprintf(stderr, "ntpgeo: opening SQLite database\n");
-		if (db_open() == -1) {
-			capture_close();
-			return 1;
-		}
-		fprintf(stderr, "ntpgeo: opening GeoIP database\n");
-		if (geoip_open(&geoip, options.geoip_path) == -1) {
-			capture_close();
-			db_close();
-			return 1;
-		}
-		fprintf(stderr, "ntpgeo: checking/updating ASN database\n");
-		(void)asn_provision();
-		fprintf(stderr, "ntpgeo: loading ASN ranges\n");
-		if (asn_load() == -1) {
-			capture_close(); geoip_close(&geoip); db_close(); return 1;
-		}
-		if (strcmp(options.asn_mode, "off") != 0) asn_file_time = file_time(options.asn_mode);
-		if (peeringdb_provision() == -1) {
-			capture_close(); geoip_close(&geoip); db_close(); return 1;
-		}
-		history_session.last_flush = (uint64_t)coordinator_clock.time(NULL);
-		owned_lock_acquire(&state_lock);
-		accounting.mem_minute = now_minute();
-		owned_lock_release(&state_lock);
-		fprintf(stderr, "ntpgeo: applying sandbox\n");
-		if (apply_sandbox(1, live && (terminal.stdin_tty || terminal.stdout_tty)) == -1) {
-			capture_close();
-			geoip_close(&geoip);
-			db_close();
-			return 1;
-		}
-		ui_output_init(&terminal.output);
-		terminal.output_disabled = 0;
-		ui_context_init(&ui_context);
-		ui_context.peeringdb = peeringdb_table.count != 0 ? &peeringdb_table : NULL;
-		diagnostic_init(&diagnostic_events);
-		if (session_flush_prepare(&history_session) == -1) {
-			ui_output_destroy(&terminal.output);
-			diagnostic_destroy(&diagnostic_events);
-			capture_close(); geoip_close(&geoip); db_close();
-			return 1;
-		}
-		db_writer_context_set_processor(&history_session.db_writer_context, session_flush_process, &history_session);
-		if (live && live_terminal_setup(&terminal) == -1) {
-			ui_output_destroy(&terminal.output);
-			diagnostic_destroy(&diagnostic_events);
-			db_writer_context_destroy(&history_session.db_writer_context);
-			fprintf(stderr, "ntpgeo: cannot configure live terminal: %s\n", strerror(errno));
-			capture_close();
-			geoip_close(&geoip);
-			db_close();
-			return 1;
-		}
-	if (db_writer_start(&history_session.db_writer_context.queue, db_writer_worker, &history_session.db_writer_context) != 0) {
-			fprintf(stderr, "ntpgeo: unable to start database worker\n");
-			live_terminal_restore(&terminal); capture_close(); geoip_close(&geoip); db_close();
-			return 1;
-		}
-		history_session.db_writer_context.queue.worker_started = 1;
-		int analysis_start = analysis_bridge_prepare(&analysis_state);
-		if (analysis_start == 0)
-			analysis_start = analysis_worker_init_loop(&analysis_state.analysis_worker_state,
-			    analysis_runtime_iteration, &analysis_state.analysis_runtime_state, ANALYSIS_INTERVAL);
-		if (analysis_start == 0)
-			analysis_start = analysis_worker_start(&analysis_state.analysis_worker_state);
-		if (analysis_start != 0) {
-			fprintf(stderr, "ntpgeo: unable to start analysis worker\n");
-			if (analysis_state.analysis_worker_state.service.initialized)
-				analysis_worker_destroy(&analysis_state.analysis_worker_state);
-			analysis_runtime_destroy(&analysis_state.analysis_runtime_state);
-			(void)db_shutdown(DB_DRAIN_TIMEOUT_MS);
-			live_terminal_restore(&terminal); capture_close(); geoip_close(&geoip); db_close();
-			return 1;
-		}
-		fprintf(stderr, "ntpgeo: startup complete; starting capture in 1 second\n");
-		sleep(1);
-		owned_lock_acquire(&state_lock);
-		capture_schedule_init(&capture_schedule, monotonic_ns(), accounting.packets_accounted);
-		capture_start_ns = monotonic_ns();
-		session_flush_begin(&history_session, realtime_us(), capture_start_ns);
-		owned_lock_release(&state_lock);
-		if (capture_child_start(capture_state.channel.fd) == -1) {
-			fprintf(stderr, "ntpgeo: cannot start capture process\n");
-			fatal = 1;
-			stop_requested = 1;
-		}
+	/* isatty may issue terminal ioctls; cache both probes before pledge. */
+	terminal.stdin_tty = isatty(STDIN_FILENO);
+	terminal.stdout_tty = isatty(STDOUT_FILENO);
+	terminal.plain = options.output_mode == OUTPUT_PLAIN;
+	fprintf(stderr, "ntpgeo: opening packet capture\n");
+	if (capture_open() == -1)
+		return 1;
+	if (capture_session_separate(&capture_state,
+		options.capture_file[0] != '\0', packet_record, NULL) == -1 ||
+	    capture_session_drop_privileges(options.db_path) == -1) {
+		capture_close();
+		return 1;
+	}
+	fprintf(stderr, "ntpgeo: opening SQLite database\n");
+	if (db_open() == -1) {
+		capture_close();
+		return 1;
+	}
+	fprintf(stderr, "ntpgeo: opening GeoIP database\n");
+	if (geoip_open(&geoip, options.geoip_path) == -1) {
+		capture_close();
+		db_close();
+		return 1;
+	}
+	fprintf(stderr, "ntpgeo: checking/updating ASN database\n");
+	(void)asn_provision();
+	fprintf(stderr, "ntpgeo: loading ASN ranges\n");
+	if (asn_load() == -1) {
+		capture_close();
+		geoip_close(&geoip);
+		db_close();
+		return 1;
+	}
+	if (strcmp(options.asn_mode, "off") != 0)
+		asn_file_time = file_time(options.asn_mode);
+	if (peeringdb_provision() == -1) {
+		capture_close();
+		geoip_close(&geoip);
+		db_close();
+		return 1;
+	}
+	history_session.last_flush = (uint64_t)coordinator_clock.time(NULL);
+	owned_lock_acquire(&state_lock);
+	accounting.mem_minute = now_minute();
+	owned_lock_release(&state_lock);
+	fprintf(stderr, "ntpgeo: applying sandbox\n");
+	if (apply_sandbox(1,
+		live && (terminal.stdin_tty || terminal.stdout_tty)) == -1) {
+		capture_close();
+		geoip_close(&geoip);
+		db_close();
+		return 1;
+	}
+	ui_output_init(&terminal.output);
+	terminal.output_disabled = 0;
+	ui_context_init(&ui_context);
+	ui_context.peeringdb =
+	    peeringdb_table.count != 0 ? &peeringdb_table : NULL;
+	diagnostic_init(&diagnostic_events);
+	if (session_flush_prepare(&history_session) == -1) {
+		ui_output_destroy(&terminal.output);
+		diagnostic_destroy(&diagnostic_events);
+		capture_close();
+		geoip_close(&geoip);
+		db_close();
+		return 1;
+	}
+	db_writer_context_set_processor(&history_session.db_writer_context,
+	    session_flush_process, &history_session);
+	if (live && live_terminal_setup(&terminal) == -1) {
+		ui_output_destroy(&terminal.output);
+		diagnostic_destroy(&diagnostic_events);
+		db_writer_context_destroy(&history_session.db_writer_context);
+		fprintf(stderr, "ntpgeo: cannot configure live terminal: %s\n",
+		    strerror(errno));
+		capture_close();
+		geoip_close(&geoip);
+		db_close();
+		return 1;
+	}
+	if (db_writer_start(&history_session.db_writer_context.queue,
+		db_writer_worker, &history_session.db_writer_context) != 0) {
+		fprintf(stderr, "ntpgeo: unable to start database worker\n");
+		live_terminal_restore(&terminal);
+		capture_close();
+		geoip_close(&geoip);
+		db_close();
+		return 1;
+	}
+	history_session.db_writer_context.queue.worker_started = 1;
+	int analysis_start = analysis_bridge_prepare(&analysis_state);
+	if (analysis_start == 0)
+		analysis_start =
+		    analysis_worker_init_loop(&analysis_state
+						  .analysis_worker_state,
+			analysis_runtime_iteration,
+			&analysis_state.analysis_runtime_state,
+			ANALYSIS_INTERVAL);
+	if (analysis_start == 0)
+		analysis_start = analysis_worker_start(
+		    &analysis_state.analysis_worker_state);
+	if (analysis_start != 0) {
+		fprintf(stderr, "ntpgeo: unable to start analysis worker\n");
+		if (analysis_state.analysis_worker_state.service.initialized)
+			analysis_worker_destroy(
+			    &analysis_state.analysis_worker_state);
+		analysis_runtime_destroy(
+		    &analysis_state.analysis_runtime_state);
+		(void)db_shutdown(DB_DRAIN_TIMEOUT_MS);
+		live_terminal_restore(&terminal);
+		capture_close();
+		geoip_close(&geoip);
+		db_close();
+		return 1;
+	}
+	fprintf(stderr,
+	    "ntpgeo: startup complete; starting capture in 1 second\n");
+	sleep(1);
+	owned_lock_acquire(&state_lock);
+	capture_schedule_init(&capture_schedule, monotonic_ns(),
+	    accounting.packets_accounted);
+	capture_start_ns = monotonic_ns();
+	session_flush_begin(&history_session, realtime_us(), capture_start_ns);
+	owned_lock_release(&state_lock);
+	if (capture_child_start(capture_state.channel.fd) == -1) {
+		fprintf(stderr, "ntpgeo: cannot start capture process\n");
+		fatal = 1;
+		stop_requested = 1;
+	}
 
-		while (!stop_requested) {
+	while (!stop_requested) {
 		int ready, rc;
 		uint64_t mono_now, work_start, batch_start, batch_end;
 		unsigned int batches = 0;
 		time_t now;
 
 		ready = capture_poll_ready(live);
-		if (ready == -1) { fatal = 1; break; }
-		if (stop_requested) break;
+		if (ready == -1) {
+			fatal = 1;
+			break;
+		}
+		if (stop_requested)
+			break;
 		mono_now = monotonic_ns();
 		if (capture_schedule_due(&capture_schedule, mono_now, ready)) {
 			work_start = mono_now;
@@ -773,33 +800,47 @@ run_capture(int live)
 			do {
 				batch_start = monotonic_ns();
 				if (capture_state.last_dispatch_ns != 0 &&
-				    batch_start - capture_state.last_dispatch_ns > capture_state.max_gap_ns)
-					capture_state.max_gap_ns = batch_start - capture_state.last_dispatch_ns;
+				    batch_start -
+					    capture_state.last_dispatch_ns >
+					capture_state.max_gap_ns)
+					capture_state.max_gap_ns = batch_start -
+					    capture_state.last_dispatch_ns;
 				capture_state.last_dispatch_ns = batch_start;
 				if (capture_state.max_gap_ns > 1000000000ULL) {
 					owned_lock_acquire(&state_lock);
-					history_session.session_history.errors |= 64;
+					history_session.session_history
+					    .errors |= 64;
 					owned_lock_release(&state_lock);
 				}
-				rc = capture_channel_dispatch(&capture_state.channel, packet_record, NULL);
+				rc = capture_channel_dispatch(&capture_state
+								  .channel,
+				    packet_record, NULL);
 				capture_session_sync_stats(&capture_state);
 				if (rc == CAPTURE_CHANNEL_END) {
-					/* A capture file was read to the end: shut down normally. */
-					fprintf(stderr, "ntpgeo: capture file complete\n");
+					/*
+					 * A capture file was read to the end:
+					 * shut down normally.
+					 */
+					fprintf(stderr,
+					    "ntpgeo: capture file complete\n");
 					stop_requested = 1;
 					break;
 				}
 				batch_end = monotonic_ns();
-				capture_state.batch_ms = (batch_end - batch_start) / 1000000ULL;
-				if (batch_end - batch_start > capture_state.max_duration_ns)
-					capture_state.max_duration_ns = batch_end - batch_start;
+				capture_state.batch_ms =
+				    (batch_end - batch_start) / 1000000ULL;
+				if (batch_end - batch_start >
+				    capture_state.max_duration_ns)
+					capture_state.max_duration_ns =
+					    batch_end - batch_start;
 				capture_state.dispatches++;
 				batches++;
 				if (rc == CAPTURE_BATCH)
 					capture_state.full_batches++;
 				capture_schedule_result(&capture_schedule, rc);
 				if (rc < 0) {
-					fprintf(stderr, "ntpgeo: %s\n", capture_state.channel.error);
+					fprintf(stderr, "ntpgeo: %s\n",
+					    capture_state.channel.error);
 					owned_lock_acquire(&state_lock);
 					polls.live_polling.gap_epoch++;
 					owned_lock_release(&state_lock);
@@ -807,9 +848,13 @@ run_capture(int live)
 					break;
 				}
 				if (options.verbose)
-					fprintf(stderr, "ntpgeo: capture batch of %d records\n", rc);
-			} while (!stop_requested && capture_schedule_continue(&capture_schedule,
-			    batches, work_start, monotonic_ns()));
+					fprintf(stderr,
+					    "ntpgeo: capture batch of %d "
+					    "records\n",
+					    rc);
+			} while (!stop_requested &&
+			    capture_schedule_continue(&capture_schedule,
+				batches, work_start, monotonic_ns()));
 		}
 		if (fatal || stop_requested)
 			break;
@@ -818,102 +863,96 @@ run_capture(int live)
 		owned_lock_acquire(&state_lock);
 		accounted = accounting.packets_accounted;
 		owned_lock_release(&state_lock);
-		(void)capture_schedule_sample(&capture_schedule, mono_now, accounted);
+		(void)capture_schedule_sample(&capture_schedule, mono_now,
+		    accounted);
 		poll_capture_check(mono_now);
 		accounting_service_sources(&accounting);
-		owned_lock_acquire(&state_lock); session_flush_advance(&history_session, realtime_us(), mono_now); owned_lock_release(&state_lock);
+		owned_lock_acquire(&state_lock);
+		session_flush_advance(&history_session, realtime_us(),
+		    mono_now);
+		owned_lock_release(&state_lock);
 		now = coordinator_clock.time(NULL);
-		if (live && !terminal.output_disabled && capture_schedule_redraw(&capture_schedule, mono_now,
-		    terminal.redraw_requested || terminal.resize_requested,
-		    (uint64_t)options.update_interval * 1000000000ULL)) {
+		if (live && !terminal.output_disabled &&
+		    capture_schedule_redraw(&capture_schedule, mono_now,
+			terminal.redraw_requested || terminal.resize_requested,
+			(uint64_t)options.update_interval * 1000000000ULL)) {
 			live_redraw();
 			terminal.redraw_requested = 0;
 		}
 
+		owned_lock_acquire(&state_lock);
+		uint64_t old_minute = accounting.mem_minute;
+		int rolled = old_minute != 0 && old_minute != now_minute();
+		owned_lock_release(&state_lock);
+		if (rolled) {
+			int flushed = 1;
 			owned_lock_acquire(&state_lock);
-			uint64_t old_minute = accounting.mem_minute;
-			int rolled = old_minute != 0 && old_minute != now_minute();
+			old_minute = accounting.mem_minute;
+			if (!history_session.session_history.active) {
+				flushed =
+				    session_flush_counters(&history_session, 1);
+				if (flushed == 0)
+					accounting.mem_minute = now_minute();
+			}
 			owned_lock_release(&state_lock);
-			if (rolled) {
-				int flushed = 1;
-				owned_lock_acquire(&state_lock);
-				old_minute = accounting.mem_minute;
-				if (!history_session.session_history.active) {
-					flushed = session_flush_counters(&history_session, 1);
-					if (flushed == 0) accounting.mem_minute = now_minute();
-				}
-				owned_lock_release(&state_lock);
-				if (flushed == 1) {
-					/* history owns the rollover */
-				} else if (flushed == -1)
-				{
-					fatal = 1;
-					break;
-				}
-				fprintf(stderr,
-				    "ntpgeo: idle minute advance old_minute=%llu "
-				    "new_minute=%llu\n",
-				    (unsigned long long)old_minute,
-				    (unsigned long long)now_minute());
+			if (flushed == 1) {
+				/* history owns the rollover */
+			} else if (flushed == -1) {
+				fatal = 1;
+				break;
 			}
-
-                if ((uint64_t)now - history_session.last_flush >= FLUSH_INTERVAL) {
-				owned_lock_acquire(&state_lock);
-				if (session_flush_counters(&history_session, 0) == -1) fprintf(stderr,"ntpgeo: periodic counters retained for retry\n");
-				owned_lock_release(&state_lock);
-				history_session.last_flush = (uint64_t)now;
-			}
-
-			if (now - last_stats >= FLUSH_INTERVAL) {
-				if (options.verbose)
-					capture_stats("periodic");
-				last_stats = now;
-			}
+			fprintf(stderr,
+			    "ntpgeo: idle minute advance old_minute=%llu "
+			    "new_minute=%llu\n",
+			    (unsigned long long)old_minute,
+			    (unsigned long long)now_minute());
 		}
 
-		if (live && !terminal.output_disabled)
-			printf("\n");
-		live_terminal_restore(&terminal);
-		struct shutdown_result final_shutdown = finish_capture_state(fatal, DB_DRAIN_TIMEOUT_MS);
-		int report_failed = shutdown_report_database(stderr, &final_shutdown,
-		    options.output_mode == OUTPUT_PLAIN || ui_context.monochrome ? SHUTDOWN_STYLE_PLAIN : capture_report_style) == -1;
-		ui_output_destroy(&terminal.output);
-		diagnostic_flush(&diagnostic_events, stderr);
-		diagnostic_destroy(&diagnostic_events);
-		db_writer_context_destroy(&history_session.db_writer_context);
-		capture_close();
-        geoip_close(&geoip);
-        db_close();
-		return shutdown_exit_status(&final_shutdown) || report_failed;
+		if ((uint64_t)now - history_session.last_flush >=
+		    FLUSH_INTERVAL) {
+			owned_lock_acquire(&state_lock);
+			if (session_flush_counters(&history_session, 0) == -1)
+				fprintf(stderr,
+				    "ntpgeo: periodic counters retained for "
+				    "retry\n");
+			owned_lock_release(&state_lock);
+			history_session.last_flush = (uint64_t)now;
+		}
+
+		if (now - last_stats >= FLUSH_INTERVAL) {
+			if (options.verbose)
+				capture_stats("periodic");
+			last_stats = now;
+		}
+	}
+
+	if (live && !terminal.output_disabled)
+		printf("\n");
+	live_terminal_restore(&terminal);
+	struct shutdown_result final_shutdown =
+	    finish_capture_state(fatal, DB_DRAIN_TIMEOUT_MS);
+	int report_failed =
+	    shutdown_report_database(stderr, &final_shutdown,
+		options.output_mode == OUTPUT_PLAIN || ui_context.monochrome ?
+		    SHUTDOWN_STYLE_PLAIN :
+		    capture_report_style) == -1;
+	ui_output_destroy(&terminal.output);
+	diagnostic_flush(&diagnostic_events, stderr);
+	diagnostic_destroy(&diagnostic_events);
+	db_writer_context_destroy(&history_session.db_writer_context);
+	capture_close();
+	geoip_close(&geoip);
+	db_close();
+	return shutdown_exit_status(&final_shutdown) || report_failed;
 }
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 /* ASN rows are refreshed on every ASN-page render so counters never age out. */
 
-/* The only styling step: sanitize/clip plain rows first, then append closed
+/*
+ * The only styling step: sanitize/clip plain rows first, then append closed
  * trusted SGR. Keep the existing clear-frame prefix and frame-write transport.
  * Header=3 rows, footer=1; one terminal row remains free to avoid scrolling.
  */
-
-
-
 
 void
 collect_ui_health(struct ui_health_view *result)
@@ -921,38 +960,51 @@ collect_ui_health(struct ui_health_view *result)
 	struct pcap_stat ps;
 	struct owned_lock_stats lock_stats;
 	size_t backlog;
-	size_t growth_backlog, growth_units, callback_units, retired_bytes, source_blocks, index_bytes;
-	uint64_t growth_last, growth_max, release_last, release_max, index_failures, release_failures;
-	uint64_t flush_ms, dropped, gaps[8], queue_peak, duration_peak, lost_packets, rejected;
-	uint64_t commits_ok, commits_failed, uptime = (uint64_t)capture_uptime();
+	size_t growth_backlog, growth_units, callback_units, retired_bytes,
+	    source_blocks, index_bytes;
+	uint64_t growth_last, growth_max, release_last, release_max,
+	    index_failures, release_failures;
+	uint64_t flush_ms, dropped, gaps[8], queue_peak, duration_peak,
+	    lost_packets, rejected;
+	uint64_t commits_ok, commits_failed,
+	    uptime = (uint64_t)capture_uptime();
 	uint64_t retained_sources;
 	size_t source_limit;
 	uint64_t source_rejections, source_failures;
 	uint64_t valid;
 	struct packet_counters counts;
-	uint64_t accounted, accounting_failed, ipv6_data, asn_unknown, asn_failures;
+	uint64_t accounted, accounting_failed, ipv6_data, asn_unknown,
+	    asn_failures;
 	owned_lock_stats(&state_lock, &lock_stats);
 	time_t now = coordinator_clock.time(NULL);
-	time_t analysis_age = analysis_state.analysis_last_completed && now >= analysis_state.analysis_last_completed ?
-	    now - analysis_state.analysis_last_completed : 0;
+	time_t analysis_age = analysis_state.analysis_last_completed &&
+		now >= analysis_state.analysis_last_completed ?
+	    now - analysis_state.analysis_last_completed :
+	    0;
 	ts_mutex_lock(&history_session.db_writer_context.queue.lock);
 	backlog = history_session.db_writer_context.queue.count;
 	flush_ms = history_session.db_last_flush_ms;
 	dropped = history_session.db_jobs_dropped;
-	queue_peak=history_session.db_backlog_highwater; duration_peak=history_session.db_flush_highwater_ms;
-	lost_packets=history_session.db_packets_lost; rejected=history_session.db_queue_rejections;
-	commits_ok = history_session.flush_successes; commits_failed = history_session.flush_failures;
+	queue_peak = history_session.db_backlog_highwater;
+	duration_peak = history_session.db_flush_highwater_ms;
+	lost_packets = history_session.db_packets_lost;
+	rejected = history_session.db_queue_rejections;
+	commits_ok = history_session.flush_successes;
+	commits_failed = history_session.flush_failures;
 	ts_mutex_unlock(&history_session.db_writer_context.queue.lock);
 	owned_lock_acquire(&state_lock);
 	growth_backlog = source_store_backlog(&accounting.live_source_store);
 	growth_units = accounting.live_source_store.last_units;
 	callback_units = accounting.source_growth_callback_max_units;
 	retired_bytes = accounting.live_source_store.retired_bytes;
-	source_blocks = accounting.live_source_store.blocks; index_bytes = accounting.live_source_store.index_bytes;
+	source_blocks = accounting.live_source_store.blocks;
+	index_bytes = accounting.live_source_store.index_bytes;
 	index_failures = accounting.live_source_store.allocation_failures;
 	release_failures = accounting.live_source_store.release_failures;
-	growth_last = accounting.source_growth_last_ns; growth_max = accounting.source_growth_max_ns;
-	release_last = accounting.source_release_last_ns; release_max = accounting.source_release_max_ns;
+	growth_last = accounting.source_growth_last_ns;
+	growth_max = accounting.source_growth_max_ns;
+	release_last = accounting.source_release_last_ns;
+	release_max = accounting.source_release_max_ns;
 	retained_sources = accounting.live_source_store.count;
 	source_limit = accounting.source_capacity.record_limit;
 	source_rejections = accounting.source_capacity.limit_rejections;
@@ -966,64 +1018,134 @@ collect_ui_health(struct ui_health_view *result)
 	owned_lock_release(&state_lock);
 	valid = counts.data + counts.control + counts.private_msgs;
 	accounting_discrepancies(&accounting, gaps);
-	int bpf_available = capture_io_is_open(&capture_state.io) && capture_io_stats(&capture_state.io, &ps) == 0;
+	int bpf_available = capture_io_is_open(&capture_state.io) &&
+	    capture_io_stats(&capture_state.io, &ps) == 0;
 	int degraded = accounting_failed != 0 || dropped != 0 ||
-	    commits_failed != 0 || !source_tracking_complete(source_failures, source_rejections) ||
+	    commits_failed != 0 ||
+	    !source_tracking_complete(source_failures, source_rejections) ||
 	    asn_failures != 0;
 	for (size_t i = 0; i < sizeof(gaps) / sizeof(gaps[0]); i++)
-		if (gaps[i] != 0) degraded = 1;
-	if (bpf_available && ps.ps_drop != 0) degraded = 1;
+		if (gaps[i] != 0)
+			degraded = 1;
+	if (bpf_available && ps.ps_drop != 0)
+		degraded = 1;
 	struct database_usage usage;
 	database_usage(options.db_path, &usage);
 	int disk_low = database_disk_low(&usage);
-	struct ui_health_view view = {
-		.health = degraded ? "LOSS/FAILURE" : disk_low ? "DISK LOW" :
-		    bpf_available && analysis_state.analysis_last_completed ? "OK" : "WAITING/UNKNOWN",
-		.db_file_bytes = usage.file_bytes, .db_wal_bytes = usage.wal_bytes, .db_known = usage.file_known,
-		.disk_free_bytes = usage.free_bytes, .disk_total_bytes = usage.total_bytes,
-		.disk_known = usage.disk_known, .disk_low = disk_low, .db_directory_shared = usage.directory_shared,
-		.bpf_locked = capture_io_locked(&capture_state.io),
-		.ipv6 = capture_io_datalink(&capture_state.io) == DLT_PPP_ETHER || capture_io_datalink(&capture_state.io) == DLT_PPP || capture_io_datalink(&capture_state.io) == DLT_LOOP ||
-		    capture_io_datalink(&capture_state.io) == DLT_EN10MB ? "enabled" : "unavailable",
-		.filter = capture_io_filter_installed(&capture_state.io) ? "udp dst 123" : "not installed",
-		.wait_mode = capture_io_fd(&capture_state.io) == -1 ? "timer" : "poll+timer",
-		.bpf_available = bpf_available, .analysis_available = analysis_state.analysis_last_completed != 0,
-		.dlt = capture_io_datalink(&capture_state.io), .wait_ms = capture_io_wait_timeout_ms(&capture_state.io), .uptime = uptime,
-		.retained_sources = retained_sources, .seen = counts.seen, .recognized = counts.recognized,
-		.valid = valid, .data = counts.data, .control = counts.control, .private_packets = counts.private_msgs,
-		.invalid = counts.invalid, .truncated = counts.truncated, .requests = counts.requests,
-		.accounted = accounted, .accounting_failed = accounting_failed,
-		.rejected_parse = counts.rejected, .capture_truncated = counts.capture_truncated,
-		.ignored = counts.ignored, .ipv6_data = ipv6_data, .peeringdb = peeringdb_status,
-		.geoip_type = geoip.opened ? geoip.mmdb.metadata.database_type : NULL,
-		.geoip_built = geoip.opened ? geoip.mmdb.metadata.build_epoch : 0,
-		.asn_ranges = asn_table.count, .asn_file_time = asn_file_time, .asn_off = strcmp(options.asn_mode, "off") == 0,
-		.peeringdb_file_time = peeringdb_file_time,
-		.backlog = backlog, .flush_ms = flush_ms, .dropped = dropped, .queue_peak = queue_peak,
-		.duration_peak = duration_peak, .lost_packets = lost_packets, .rejected = rejected,
-		.commits_ok = commits_ok, .commits_failed = commits_failed,
-		.source_failures = source_failures, .source_limit = source_limit,
-		.source_rejections = source_rejections, .asn_unknown = asn_unknown,
-		.asn_failures = asn_failures, .asn_malformed = asn_table.malformed, .asn_unrouted = asn_table.unrouted,
-		.bpf_recv = bpf_available ? ps.ps_recv : 0, .bpf_drop = bpf_available ? ps.ps_drop : 0,
-		.bpf_delta = bpf_available && ps.ps_drop >= capture_state.stats_last_bpf_drop ? ps.ps_drop - capture_state.stats_last_bpf_drop : 0,
-		.blocks = source_blocks, .index_bytes = index_bytes, .retired_bytes = retired_bytes,
-		.growth_backlog = growth_backlog, .growth_units = growth_units, .callback_units = callback_units,
-		.growth_last_ns = growth_last, .growth_max_ns = growth_max, .release_last_ns = release_last, .release_max_ns = release_max,
-		.index_failures = index_failures, .release_failures = release_failures,
-		.lock_acquisitions = lock_stats.acquisitions, .lock_contended = lock_stats.contended,
-		.lock_wait_max_ns = lock_stats.wait_max_ns, .lock_hold_max_ns = lock_stats.hold_max_ns,
-		.dispatches = capture_state.dispatches, .full_batches = capture_state.full_batches, .gap_max_ns = capture_state.max_gap_ns,
-		.batch_ms = capture_state.batch_ms, .duration_max_ns = capture_state.max_duration_ns,
-		.buffer_req = options.bpf_buffer_size, .buffer_eff = capture_io_effective_buffer(&capture_state.io),
-		.lag_ms = capture_state.lag_ms, .lag_peak_ms = capture_state.max_lag_ms,
-		.analysis_ms = analysis_state.analysis_last_ms, .analysis_peak_ms = analysis_state.analysis_highwater_ms, .analysis_age = analysis_age,
-		.protocol_reasons = {counts.ntp_version, counts.ntp_mode, counts.ntp_stratum, counts.ntp_short, counts.ntp_format, counts.capture_short},
-		.parser_reasons = {counts.dlt + counts.link, counts.ipv4_header, counts.ipv4_length, counts.ipv4_protocol,
-		    counts.ipv4_udp, counts.ipv6_header, counts.ipv6_extension, counts.ipv6_fragment, counts.ipv6_udp}
-	};
+	struct ui_health_view view = {.health = degraded ? "LOSS/FAILURE" :
+		disk_low                                 ? "DISK LOW" :
+		bpf_available && analysis_state.analysis_last_completed ?
+			   "OK" :
+			   "WAITING/UNKNOWN",
+	    .db_file_bytes = usage.file_bytes,
+	    .db_wal_bytes = usage.wal_bytes,
+	    .db_known = usage.file_known,
+	    .disk_free_bytes = usage.free_bytes,
+	    .disk_total_bytes = usage.total_bytes,
+	    .disk_known = usage.disk_known,
+	    .disk_low = disk_low,
+	    .db_directory_shared = usage.directory_shared,
+	    .bpf_locked = capture_io_locked(&capture_state.io),
+	    .ipv6 = capture_io_datalink(&capture_state.io) == DLT_PPP_ETHER ||
+		    capture_io_datalink(&capture_state.io) == DLT_PPP ||
+		    capture_io_datalink(&capture_state.io) == DLT_LOOP ||
+		    capture_io_datalink(&capture_state.io) == DLT_EN10MB ?
+		"enabled" :
+		"unavailable",
+	    .filter = capture_io_filter_installed(&capture_state.io) ?
+		"udp dst 123" :
+		"not installed",
+	    .wait_mode =
+		capture_io_fd(&capture_state.io) == -1 ? "timer" : "poll+timer",
+	    .bpf_available = bpf_available,
+	    .analysis_available = analysis_state.analysis_last_completed != 0,
+	    .dlt = capture_io_datalink(&capture_state.io),
+	    .wait_ms = capture_io_wait_timeout_ms(&capture_state.io),
+	    .uptime = uptime,
+	    .retained_sources = retained_sources,
+	    .seen = counts.seen,
+	    .recognized = counts.recognized,
+	    .valid = valid,
+	    .data = counts.data,
+	    .control = counts.control,
+	    .private_packets = counts.private_msgs,
+	    .invalid = counts.invalid,
+	    .truncated = counts.truncated,
+	    .requests = counts.requests,
+	    .accounted = accounted,
+	    .accounting_failed = accounting_failed,
+	    .rejected_parse = counts.rejected,
+	    .capture_truncated = counts.capture_truncated,
+	    .ignored = counts.ignored,
+	    .ipv6_data = ipv6_data,
+	    .peeringdb = peeringdb_status,
+	    .geoip_type =
+		geoip.opened ? geoip.mmdb.metadata.database_type : NULL,
+	    .geoip_built = geoip.opened ? geoip.mmdb.metadata.build_epoch : 0,
+	    .asn_ranges = asn_table.count,
+	    .asn_file_time = asn_file_time,
+	    .asn_off = strcmp(options.asn_mode, "off") == 0,
+	    .peeringdb_file_time = peeringdb_file_time,
+	    .backlog = backlog,
+	    .flush_ms = flush_ms,
+	    .dropped = dropped,
+	    .queue_peak = queue_peak,
+	    .duration_peak = duration_peak,
+	    .lost_packets = lost_packets,
+	    .rejected = rejected,
+	    .commits_ok = commits_ok,
+	    .commits_failed = commits_failed,
+	    .source_failures = source_failures,
+	    .source_limit = source_limit,
+	    .source_rejections = source_rejections,
+	    .asn_unknown = asn_unknown,
+	    .asn_failures = asn_failures,
+	    .asn_malformed = asn_table.malformed,
+	    .asn_unrouted = asn_table.unrouted,
+	    .bpf_recv = bpf_available ? ps.ps_recv : 0,
+	    .bpf_drop = bpf_available ? ps.ps_drop : 0,
+	    .bpf_delta = bpf_available &&
+		    ps.ps_drop >= capture_state.stats_last_bpf_drop ?
+		ps.ps_drop - capture_state.stats_last_bpf_drop :
+		0,
+	    .blocks = source_blocks,
+	    .index_bytes = index_bytes,
+	    .retired_bytes = retired_bytes,
+	    .growth_backlog = growth_backlog,
+	    .growth_units = growth_units,
+	    .callback_units = callback_units,
+	    .growth_last_ns = growth_last,
+	    .growth_max_ns = growth_max,
+	    .release_last_ns = release_last,
+	    .release_max_ns = release_max,
+	    .index_failures = index_failures,
+	    .release_failures = release_failures,
+	    .lock_acquisitions = lock_stats.acquisitions,
+	    .lock_contended = lock_stats.contended,
+	    .lock_wait_max_ns = lock_stats.wait_max_ns,
+	    .lock_hold_max_ns = lock_stats.hold_max_ns,
+	    .dispatches = capture_state.dispatches,
+	    .full_batches = capture_state.full_batches,
+	    .gap_max_ns = capture_state.max_gap_ns,
+	    .batch_ms = capture_state.batch_ms,
+	    .duration_max_ns = capture_state.max_duration_ns,
+	    .buffer_req = options.bpf_buffer_size,
+	    .buffer_eff = capture_io_effective_buffer(&capture_state.io),
+	    .lag_ms = capture_state.lag_ms,
+	    .lag_peak_ms = capture_state.max_lag_ms,
+	    .analysis_ms = analysis_state.analysis_last_ms,
+	    .analysis_peak_ms = analysis_state.analysis_highwater_ms,
+	    .analysis_age = analysis_age,
+	    .protocol_reasons = {counts.ntp_version, counts.ntp_mode,
+		counts.ntp_stratum, counts.ntp_short, counts.ntp_format,
+		counts.capture_short},
+	    .parser_reasons = {counts.dlt + counts.link, counts.ipv4_header,
+		counts.ipv4_length, counts.ipv4_protocol, counts.ipv4_udp,
+		counts.ipv6_header, counts.ipv6_extension, counts.ipv6_fragment,
+		counts.ipv6_udp}};
 	memcpy(view.gaps, gaps, sizeof(gaps));
-	if ((double)analysis_age > analysis_age_highwater) analysis_age_highwater = (double)analysis_age;
+	if ((double)analysis_age > analysis_age_highwater)
+		analysis_age_highwater = (double)analysis_age;
 	view.analysis_age_peak_s = analysis_age_highwater;
 	accounting_phase4_discrepancies(&accounting, view.phase4_gaps);
 	view.block_bytes = sizeof(struct source_block);
@@ -1040,7 +1162,10 @@ live_redraw(void)
 	const struct analysis_result *snapshot;
 
 	sample->wall_now = coordinator_clock.time(NULL);
-	/* Capture one short-lived live snapshot; never format while state_lock is held. */
+	/*
+	 * Capture one short-lived live snapshot; never format while state_lock
+	 * is held.
+	 */
 	owned_lock_acquire(&state_lock);
 	sample->asof_ns = monotonic_ns();
 	accounting_phase4_copy(&accounting, &sample->phase4);
@@ -1056,37 +1181,45 @@ live_redraw(void)
 	sample->asn_failures = accounting.asn_tracking_alloc_failures;
 	sample->asn_malformed = asn_table.malformed;
 	sample->asn_unrouted = asn_table.unrouted;
-	memcpy(sample->countries, accounting.live_mem, sizeof(sample->countries));
-	memcpy(sample->country_stats, accounting.live_country_stats, sizeof(sample->country_stats));
+	memcpy(sample->countries, accounting.live_mem,
+	    sizeof(sample->countries));
+	memcpy(sample->country_stats, accounting.live_country_stats,
+	    sizeof(sample->country_stats));
 	owned_lock_release(&state_lock);
 	sample->capture_start_ns = capture_start_ns;
 	sample->uptime = capture_uptime();
 	sample->data_sample = capture_schedule.instant_qps;
 	sample->plain = options.output_mode == OUTPUT_PLAIN;
 	sample->auto_layout = options.output_mode == OUTPUT_AUTO;
-	sample->compact_layout = options.output_mode == OUTPUT_COMPACT || options.output_mode == OUTPUT_PLAIN;
+	sample->compact_layout = options.output_mode == OUTPUT_COMPACT ||
+	    options.output_mode == OUTPUT_PLAIN;
 	sample->version = VERSION;
-	/* Every page shows a loss warning in its header, so health is always collected. */
+	/*
+	 * Every page shows a loss warning in its header, so health is always
+	 * collected.
+	 */
 	collect_ui_health(&health);
 	sample->monotonic_now = monotonic_ns();
 
-	/* Hold an immutable snapshot reference; rendering does not hold analysis_state.analysis_lock. */
+	/*
+	 * Hold an immutable snapshot reference; rendering does not hold
+	 * analysis_state.analysis_lock.
+	 */
 	snapshot = analysis_bridge_acquire(&analysis_state);
 	live_view_render(&terminal, sample, snapshot, &health);
 	analysis_bridge_release((struct analysis_result *)snapshot);
 }
 
-
 /* What the report commands need from the command line. */
 struct report_context
 report_context_from_options(void)
 {
-	return (struct report_context){
-		.db_path = options.db_path, .geoip_path = options.geoip_path,
-		.asn_mode = options.asn_mode, .version = VERSION,
-		.filters = {options.population_country, options.population_asn,
-		    options.population_family, options.population_session}
-	};
+	return (struct report_context){.db_path = options.db_path,
+	    .geoip_path = options.geoip_path,
+	    .asn_mode = options.asn_mode,
+	    .version = VERSION,
+	    .filters = {options.population_country, options.population_asn,
+		options.population_family, options.population_session}};
 }
 
 int
@@ -1096,7 +1229,9 @@ main(int argc, char **argv)
 	const char *source_limit_env;
 	int status;
 
-	/* The database holds client addresses: owner-only files from the start. */
+	/*
+	 * The database holds client addresses: owner-only files from the start.
+	 */
 	(void)umask(077);
 	options_init(&options);
 	if (argc < 2) {
@@ -1109,8 +1244,11 @@ main(int argc, char **argv)
 	}
 	source_limit_env = getenv("NTPGEO_SOURCE_LIMIT");
 	if (source_limit_env != NULL) {
-		if (source_capacity_parse(source_limit_env, &accounting.source_capacity.record_limit) == -1)
-			fprintf(stderr, "ntpgeo: ignoring invalid NTPGEO_SOURCE_LIMIT=%s\n", source_limit_env);
+		if (source_capacity_parse(source_limit_env,
+			&accounting.source_capacity.record_limit) == -1)
+			fprintf(stderr,
+			    "ntpgeo: ignoring invalid NTPGEO_SOURCE_LIMIT=%s\n",
+			    source_limit_env);
 	}
 	if (options_parse(&options, argc, argv, VERSION, &status) == -1)
 		return status;

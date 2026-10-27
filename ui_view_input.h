@@ -10,7 +10,9 @@
 #include "ui_frame.h"
 #include "ui_row.h"
 
-enum { UI_SOURCE_CACHE_MAX = 1024 };
+enum {
+	UI_SOURCE_CACHE_MAX = 1024
+};
 
 struct ui_environment {
 	int width, height, terminal_controls, colors;
@@ -41,33 +43,49 @@ struct ui_networks_view {
 struct ui_health_view {
 	const char *health, *ipv6, *filter, *wait_mode;
 	int bpf_available, analysis_available, dlt, wait_ms;
-	uint64_t uptime, retained_sources, seen, recognized, valid, data, control, private_packets;
-	uint64_t invalid, truncated, requests, accounted, accounting_failed, rejected_parse, capture_truncated, ignored, ipv6_data;
-	uint64_t backlog, flush_ms, dropped, queue_peak, duration_peak, lost_packets, rejected, commits_ok, commits_failed;
-	uint64_t source_failures, asn_unknown, asn_failures, asn_malformed, asn_unrouted;
+	uint64_t uptime, retained_sources, seen, recognized, valid, data,
+	    control, private_packets;
+	uint64_t invalid, truncated, requests, accounted, accounting_failed,
+	    rejected_parse, capture_truncated, ignored, ipv6_data;
+	uint64_t backlog, flush_ms, dropped, queue_peak, duration_peak,
+	    lost_packets, rejected, commits_ok, commits_failed;
+	uint64_t source_failures, asn_unknown, asn_failures, asn_malformed,
+	    asn_unrouted;
 	size_t source_limit;
 	uint64_t source_rejections;
 	uint64_t gaps[8], phase4_gaps[5], bpf_recv, bpf_drop, bpf_delta;
-	uint64_t blocks, index_bytes, retired_bytes, growth_backlog, growth_units, callback_units;
+	uint64_t blocks, index_bytes, retired_bytes, growth_backlog,
+	    growth_units, callback_units;
 	uint64_t block_bytes, node_bytes, record_bytes;
-	uint64_t growth_last_ns, growth_max_ns, release_last_ns, release_max_ns, index_failures, release_failures;
-	uint64_t dispatches, full_batches, gap_max_ns, batch_ms, duration_max_ns, buffer_req, buffer_eff;
-	uint64_t lock_acquisitions, lock_contended, lock_wait_max_ns, lock_hold_max_ns;
-	double lag_ms, lag_peak_ms, analysis_ms, analysis_peak_ms, analysis_age_peak_s;
+	uint64_t growth_last_ns, growth_max_ns, release_last_ns, release_max_ns,
+	    index_failures, release_failures;
+	uint64_t dispatches, full_batches, gap_max_ns, batch_ms,
+	    duration_max_ns, buffer_req, buffer_eff;
+	uint64_t lock_acquisitions, lock_contended, lock_wait_max_ns,
+	    lock_hold_max_ns;
+	double lag_ms, lag_peak_ms, analysis_ms, analysis_peak_ms,
+	    analysis_age_peak_s;
 	time_t analysis_age;
 	uint64_t protocol_reasons[6], parser_reasons[9];
-	/* The database file and its WAL, and its file system's space; known
-	 * says whether stat/statvfs succeeded. disk_low sets the header warning. */
+	/*
+	 * The database file and its WAL, and its file system's space; known
+	 * says whether stat/statvfs succeeded. disk_low sets the header
+	 * warning.
+	 */
 	uint64_t db_file_bytes, db_wal_bytes, disk_free_bytes, disk_total_bytes;
 	int db_known, disk_known, disk_low, db_directory_shared;
-	/* The capture descriptor takes inbound packets only, rejects writes and
-	 * is locked against changes. */
+	/*
+	 * The capture descriptor takes inbound packets only, rejects writes and
+	 * is locked against changes.
+	 */
 	int bpf_locked;
 	/* PeeringDB names: "loaded", "off", "not found" or "unreadable". */
 	const char *peeringdb;
-	/* Lookup data: the MaxMind database's type and build time (0 unknown),
+	/*
+	 * Lookup data: the MaxMind database's type and build time (0 unknown),
 	 * the IPtoASN ranges loaded and its file's time, and the PeeringDB
-	 * file's time; all read at startup. */
+	 * file's time; all read at startup.
+	 */
 	const char *geoip_type;
 	uint64_t geoip_built, asn_ranges;
 	time_t asn_file_time, peeringdb_file_time;
@@ -94,7 +112,8 @@ struct ui_render_context {
 static inline void
 ui_view_input_init(struct ui_view_input *view)
 {
-	if (view != NULL) *view = (struct ui_view_input){0};
+	if (view != NULL)
+		*view = (struct ui_view_input){0};
 }
 
 int ui_page_country_render(struct ui_render_context *);

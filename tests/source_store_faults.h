@@ -1,8 +1,10 @@
 #ifndef NTPGEO_SOURCE_STORE_FAULTS_H
 #define NTPGEO_SOURCE_STORE_FAULTS_H
 
-/* Allocator hooks some tests give the source store. Those tests compile
- * accounting.c themselves with -DSOURCE_STORE_*=hook and -include this. */
+/*
+ * Allocator hooks some tests give the source store. Those tests compile
+ * accounting.c themselves with -DSOURCE_STORE_*=hook and -include this.
+ */
 #include <sys/types.h>
 
 #include <stddef.h>

@@ -28,7 +28,8 @@ static void
 apply(void *context, const struct capture_record *r)
 {
 	(void)context;
-	if (applied < 8) kept[applied] = *r;
+	if (applied < 8)
+		kept[applied] = *r;
 	applied++;
 	last = *r;
 }
@@ -42,21 +43,36 @@ put16(unsigned char *p, unsigned int v)
 
 /* Ethernet + IPv4/IPv6 + UDP to port 123 + 48-byte NTP header. */
 static size_t
-frame(unsigned char *b, size_t cap, int family, unsigned int first_byte, unsigned int stratum)
+frame(unsigned char *b, size_t cap, int family, unsigned int first_byte,
+    unsigned int stratum)
 {
 	size_t ip = 14, header = family == AF_INET ? 20 : 40, payload = 48, udp;
 	memset(b, 0, cap);
 	put16(b + 12, family == AF_INET ? 0x0800 : 0x86dd);
 	if (family == AF_INET) {
-		b[ip] = 0x45; put16(b + ip + 2, (unsigned int)(header + 8 + payload)); b[ip + 9] = 17;
-		b[ip + 12] = 192; b[ip + 13] = 0; b[ip + 14] = 2; b[ip + 15] = 7;
+		b[ip] = 0x45;
+		put16(b + ip + 2, (unsigned int)(header + 8 + payload));
+		b[ip + 9] = 17;
+		b[ip + 12] = 192;
+		b[ip + 13] = 0;
+		b[ip + 14] = 2;
+		b[ip + 15] = 7;
 	} else {
-		b[ip] = 0x60; put16(b + ip + 4, (unsigned int)(8 + payload)); b[ip + 6] = 17;
-		b[ip + 8] = 0x20; b[ip + 9] = 0x01; b[ip + 10] = 0x0d; b[ip + 11] = 0xb8; b[ip + 23] = 9;
+		b[ip] = 0x60;
+		put16(b + ip + 4, (unsigned int)(8 + payload));
+		b[ip + 6] = 17;
+		b[ip + 8] = 0x20;
+		b[ip + 9] = 0x01;
+		b[ip + 10] = 0x0d;
+		b[ip + 11] = 0xb8;
+		b[ip + 23] = 9;
 	}
 	udp = ip + header;
-	put16(b + udp, 40000); put16(b + udp + 2, 123); put16(b + udp + 4, (unsigned int)(8 + payload));
-	b[udp + 8] = (unsigned char)first_byte; b[udp + 9] = (unsigned char)stratum;
+	put16(b + udp, 40000);
+	put16(b + udp + 2, 123);
+	put16(b + udp + 4, (unsigned int)(8 + payload));
+	b[udp + 8] = (unsigned char)first_byte;
+	b[udp + 9] = (unsigned char)stratum;
 	return udp + 8 + payload;
 }
 
@@ -68,14 +84,17 @@ valid_record(void)
 	struct packet_parse r;
 	struct capture_record rec;
 	assert(packet_parse(1 /* DLT_EN10MB */, b, n, n, &r) == PACKET_DATA);
-	capture_record_from_parse(&rec, &r, 1700000000, 5, 1700000000000010LL, (uint32_t)n, (uint32_t)n);
+	capture_record_from_parse(&rec, &r, 1700000000, 5, 1700000000000010LL,
+	    (uint32_t)n, (uint32_t)n);
 	return rec;
 }
 
 static size_t
-records_message(unsigned char *out, const struct capture_record *records, uint32_t count)
+records_message(unsigned char *out, const struct capture_record *records,
+    uint32_t count)
 {
-	struct capture_message_header h = {CAPTURE_MSG_RECORDS, CAPTURE_CHANNEL_VERSION, count};
+	struct capture_message_header h = {CAPTURE_MSG_RECORDS,
+	    CAPTURE_CHANNEL_VERSION, count};
 	memcpy(out, &h, sizeof(h));
 	memcpy(out + sizeof(h), records, count * sizeof(*records));
 	return sizeof(h) + count * sizeof(*records);
@@ -85,7 +104,8 @@ static int
 valid(const void *message, size_t length)
 {
 	char error[128];
-	return capture_channel_validate(message, length, error, sizeof(error)) == 0;
+	return capture_channel_validate(message, length, error,
+		   sizeof(error)) == 0;
 }
 
 static void
@@ -95,15 +115,23 @@ test_round_trip(void)
 	struct packet_parse in, out;
 	struct capture_record rec;
 	for (int family = 0; family < 2; family++) {
-		size_t n = frame(b, sizeof(b), family ? AF_INET6 : AF_INET, 0xe3, 2);
+		size_t n =
+		    frame(b, sizeof(b), family ? AF_INET6 : AF_INET, 0xe3, 2);
 		assert(packet_parse(1, b, n, n, &in) == PACKET_DATA);
-		capture_record_from_parse(&rec, &in, 1, 2, 3, (uint32_t)n, (uint32_t)n);
+		capture_record_from_parse(&rec, &in, 1, 2, 3, (uint32_t)n,
+		    (uint32_t)n);
 		capture_record_to_parse(&rec, &out);
-		assert(out.outcome == in.outcome && out.reasons == in.reasons && out.recognized == 1);
-		assert(out.version == in.version && out.mode == in.mode && out.stratum == in.stratum);
+		assert(out.outcome == in.outcome && out.reasons == in.reasons &&
+		    out.recognized == 1);
+		assert(out.version == in.version && out.mode == in.mode &&
+		    out.stratum == in.stratum);
 		assert(out.source.sa.sa_family == in.source.sa.sa_family);
-		if (family) assert(memcmp(&out.source.sin6.sin6_addr, &in.source.sin6.sin6_addr, 16) == 0);
-		else assert(out.source.sin.sin_addr.s_addr == in.source.sin.sin_addr.s_addr);
+		if (family)
+			assert(memcmp(&out.source.sin6.sin6_addr,
+				   &in.source.sin6.sin6_addr, 16) == 0);
+		else
+			assert(out.source.sin.sin_addr.s_addr ==
+			    in.source.sin.sin_addr.s_addr);
 	}
 	/* An ignored frame carries no source. */
 	size_t n = frame(b, sizeof(b), AF_INET, 0xe3, 2);
@@ -116,52 +144,74 @@ test_round_trip(void)
 static void
 test_validation(void)
 {
-	static unsigned char m[sizeof(struct capture_message_header) + (CAPTURE_CHANNEL_MAX_RECORDS + 1) * sizeof(struct capture_record)];
+	static unsigned char m[sizeof(struct capture_message_header) +
+	    (CAPTURE_CHANNEL_MAX_RECORDS + 1) * sizeof(struct capture_record)];
 	struct capture_record good = valid_record(), bad;
 	struct capture_record many[CAPTURE_CHANNEL_MAX_RECORDS + 1];
 	size_t n = records_message(m, &good, 1);
 	assert(valid(m, n));
 	assert(!valid(m, n - 1) && !valid(m, 4) && !valid(NULL, 0));
 	/* Header: version, type, count/length agreement and limits. */
-	((struct capture_message_header *)m)->version = 2; assert(!valid(m, n));
+	((struct capture_message_header *)m)->version = 2;
+	assert(!valid(m, n));
 	((struct capture_message_header *)m)->version = CAPTURE_CHANNEL_VERSION;
-	((struct capture_message_header *)m)->type = 99; assert(!valid(m, n));
-	((struct capture_message_header *)m)->type = CAPTURE_MSG_START; assert(!valid(m, n)); /* parent never accepts START */
+	((struct capture_message_header *)m)->type = 99;
+	assert(!valid(m, n));
+	((struct capture_message_header *)m)->type = CAPTURE_MSG_START;
+	assert(!valid(m, n)); /* parent never accepts START */
 	((struct capture_message_header *)m)->type = CAPTURE_MSG_RECORDS;
-	((struct capture_message_header *)m)->count = 2; assert(!valid(m, n));
-	((struct capture_message_header *)m)->count = 0; assert(!valid(m, sizeof(struct capture_message_header)));
-	for (size_t i = 0; i < CAPTURE_CHANNEL_MAX_RECORDS + 1; i++) many[i] = good;
+	((struct capture_message_header *)m)->count = 2;
+	assert(!valid(m, n));
+	((struct capture_message_header *)m)->count = 0;
+	assert(!valid(m, sizeof(struct capture_message_header)));
+	for (size_t i = 0; i < CAPTURE_CHANNEL_MAX_RECORDS + 1; i++)
+		many[i] = good;
 	assert(valid(m, records_message(m, many, CAPTURE_CHANNEL_MAX_RECORDS)));
-	assert(!valid(m, records_message(m, many, CAPTURE_CHANNEL_MAX_RECORDS + 1)));
+	assert(!valid(m,
+	    records_message(m, many, CAPTURE_CHANNEL_MAX_RECORDS + 1)));
 	/* Every record field the parent relies on. */
-#define REJECT(mutation) do { bad = good; mutation; assert(!valid(m, records_message(m, &bad, 1))); } while (0)
+#define REJECT(mutation)                                        \
+	do {                                                    \
+		bad = good;                                     \
+		mutation;                                       \
+		assert(!valid(m, records_message(m, &bad, 1))); \
+	} while (0)
 	REJECT(bad.outcome = 9);
 	REJECT(bad.outcome = -2);
 	REJECT(bad.reasons = 1U << 20);
 	REJECT(bad.recognized = 2);
 	REJECT(bad.family = 5);
-	REJECT(bad.recognized = 0);                 /* DATA without a source */
+	REJECT(bad.recognized = 0); /* DATA without a source */
 	REJECT(bad.version = 0);
 	REJECT(bad.version = 5);
-	REJECT(bad.mode = 6);                       /* DATA mode must be 1-5 */
-	REJECT(bad.stratum = 17);                   /* would index past packet_counts.strata */
-	REJECT(bad.outcome = PACKET_CONTROL);       /* control needs mode 6 */
-	REJECT(bad.outcome = PACKET_PRIVATE);       /* private needs mode 7 */
+	REJECT(bad.mode = 6); /* DATA mode must be 1-5 */
+	REJECT(bad.stratum = 17); /* would index past packet_counts.strata */
+	REJECT(bad.outcome = PACKET_CONTROL); /* control needs mode 6 */
+	REJECT(bad.outcome = PACKET_PRIVATE); /* private needs mode 7 */
 	REJECT(bad.pad[3] = 1);
 	REJECT(bad.ts_usec = 1000000);
 	REJECT(bad.delivered_usec = -1);
 #undef REJECT
-	bad = good; bad.outcome = PACKET_IGNORED; bad.recognized = 0; bad.family = 0;
+	bad = good;
+	bad.outcome = PACKET_IGNORED;
+	bad.recognized = 0;
+	bad.family = 0;
 	memset(bad.address, 0, sizeof(bad.address));
 	assert(valid(m, records_message(m, &bad, 1)));
 	/* Non-record messages: exact sizes, NUL-terminated errors. */
-	struct capture_message_header h = {CAPTURE_MSG_HELLO, CAPTURE_CHANNEL_VERSION, 0};
+	struct capture_message_header h = {CAPTURE_MSG_HELLO,
+	    CAPTURE_CHANNEL_VERSION, 0};
 	struct capture_hello hello = {1, 100, 4096, 1};
-	memcpy(m, &h, sizeof(h)); memcpy(m + sizeof(h), &hello, sizeof(hello));
-	assert(valid(m, sizeof(h) + sizeof(hello)) && !valid(m, sizeof(h) + sizeof(hello) - 1));
-	h.type = CAPTURE_MSG_ERROR; memcpy(m, &h, sizeof(h)); memcpy(m + sizeof(h), "boom", 5);
+	memcpy(m, &h, sizeof(h));
+	memcpy(m + sizeof(h), &hello, sizeof(hello));
+	assert(valid(m, sizeof(h) + sizeof(hello)) &&
+	    !valid(m, sizeof(h) + sizeof(hello) - 1));
+	h.type = CAPTURE_MSG_ERROR;
+	memcpy(m, &h, sizeof(h));
+	memcpy(m + sizeof(h), "boom", 5);
 	assert(valid(m, sizeof(h) + 5) && !valid(m, sizeof(h) + 4));
-	h.type = CAPTURE_MSG_END; memcpy(m, &h, sizeof(h));
+	h.type = CAPTURE_MSG_END;
+	memcpy(m, &h, sizeof(h));
 	assert(valid(m, sizeof(h)) && !valid(m, sizeof(h) + 1));
 }
 
@@ -177,54 +227,71 @@ send_header(int fd, uint16_t type, const void *payload, size_t length)
 	unsigned char m[256];
 	struct capture_message_header h = {type, CAPTURE_CHANNEL_VERSION, 0};
 	memcpy(m, &h, sizeof(h));
-	if (length) memcpy(m + sizeof(h), payload, length);
+	if (length)
+		memcpy(m + sizeof(h), payload, length);
 	send_raw(fd, m, sizeof(h) + length);
 }
 
 static void
 test_dispatch(void)
 {
-	static unsigned char m[sizeof(struct capture_message_header) + 2 * CAPTURE_CHANNEL_MAX_RECORDS * sizeof(struct capture_record)];
+	static unsigned char m[sizeof(struct capture_message_header) +
+	    2 * CAPTURE_CHANNEL_MAX_RECORDS * sizeof(struct capture_record)];
 	struct capture_channel ch;
-	struct capture_record good = valid_record(), many[3] = {good, good, good};
+	struct capture_record good = valid_record(),
+			      many[3] = {good, good, good};
 	struct capture_hello hello = {1, 100, 4096, 1};
 	struct capture_stats_message stats = {10, 2, 1, 1};
 	int sv[2];
 	/* Records before HELLO are a protocol error. */
 	assert(socketpair(AF_UNIX, SOCK_SEQPACKET, 0, sv) == 0);
 	capture_channel_init(&ch, sv[0]);
-	assert(capture_channel_dispatch(&ch, apply, NULL) == 0); /* nothing ready */
+	/* nothing ready */
+	assert(capture_channel_dispatch(&ch, apply, NULL) == 0);
 	send_raw(sv[1], m, records_message(m, &good, 1));
-	assert(capture_channel_dispatch(&ch, apply, NULL) == -1 && strstr(ch.error, "before HELLO"));
-	capture_channel_close(&ch); close(sv[1]);
+	assert(capture_channel_dispatch(&ch, apply, NULL) == -1 &&
+	    strstr(ch.error, "before HELLO"));
+	capture_channel_close(&ch);
+	close(sv[1]);
 	/* Normal sequence: HELLO, records, stats, END. */
 	assert(socketpair(AF_UNIX, SOCK_SEQPACKET, 0, sv) == 0);
 	capture_channel_init(&ch, sv[0]);
 	send_header(sv[1], CAPTURE_MSG_HELLO, &hello, sizeof(hello));
-	assert(capture_channel_dispatch(&ch, apply, NULL) == 0 && ch.hello_received && ch.hello.effective_buffer == 4096);
+	assert(capture_channel_dispatch(&ch, apply, NULL) == 0 &&
+	    ch.hello_received && ch.hello.effective_buffer == 4096);
 	applied = 0;
 	send_raw(sv[1], m, records_message(m, many, 3));
-	assert(capture_channel_dispatch(&ch, apply, NULL) == 3 && applied == 3 && last.stratum == 2);
+	assert(capture_channel_dispatch(&ch, apply, NULL) == 3 &&
+	    applied == 3 && last.stratum == 2);
 	send_header(sv[1], CAPTURE_MSG_STATS, &stats, sizeof(stats));
-	assert(capture_channel_dispatch(&ch, apply, NULL) == 0 && ch.stats.dropped == 2 && ch.stats_messages == 1);
+	assert(capture_channel_dispatch(&ch, apply, NULL) == 0 &&
+	    ch.stats.dropped == 2 && ch.stats_messages == 1);
 	send_header(sv[1], CAPTURE_MSG_HELLO, &hello, sizeof(hello));
-	assert(capture_channel_dispatch(&ch, apply, NULL) == -1 && strstr(ch.error, "duplicate"));
-	capture_channel_close(&ch); close(sv[1]);
+	assert(capture_channel_dispatch(&ch, apply, NULL) == -1 &&
+	    strstr(ch.error, "duplicate"));
+	capture_channel_close(&ch);
+	close(sv[1]);
 	assert(socketpair(AF_UNIX, SOCK_SEQPACKET, 0, sv) == 0);
 	capture_channel_init(&ch, sv[0]);
 	send_header(sv[1], CAPTURE_MSG_HELLO, &hello, sizeof(hello));
 	assert(capture_channel_dispatch(&ch, apply, NULL) == 0);
 	send_header(sv[1], CAPTURE_MSG_END, NULL, 0);
-	assert(capture_channel_dispatch(&ch, apply, NULL) == CAPTURE_CHANNEL_END);
-	assert(capture_channel_dispatch(&ch, apply, NULL) == CAPTURE_CHANNEL_END); /* sticky */
-	capture_channel_close(&ch); close(sv[1]);
+	assert(
+	    capture_channel_dispatch(&ch, apply, NULL) == CAPTURE_CHANNEL_END);
+	assert(capture_channel_dispatch(&ch, apply, NULL) ==
+	    CAPTURE_CHANNEL_END); /* sticky */
+	capture_channel_close(&ch);
+	close(sv[1]);
 	/* EOF without END means the capture process died. */
 	assert(socketpair(AF_UNIX, SOCK_SEQPACKET, 0, sv) == 0);
 	capture_channel_init(&ch, sv[0]);
 	close(sv[1]);
-	assert(capture_channel_dispatch(&ch, apply, NULL) == -1 && strstr(ch.error, "exited unexpectedly"));
+	assert(capture_channel_dispatch(&ch, apply, NULL) == -1 &&
+	    strstr(ch.error, "exited unexpectedly"));
 	capture_channel_close(&ch);
-	/* An oversized message is rejected, never truncated into a valid one. */
+	/*
+	 * An oversized message is rejected, never truncated into a valid one.
+	 */
 	assert(socketpair(AF_UNIX, SOCK_SEQPACKET, 0, sv) == 0);
 	int big = 1 << 20;
 	(void)setsockopt(sv[1], SOL_SOCKET, SO_SNDBUF, &big, sizeof(big));
@@ -233,16 +300,23 @@ test_dispatch(void)
 	send_header(sv[1], CAPTURE_MSG_HELLO, &hello, sizeof(hello));
 	assert(capture_channel_dispatch(&ch, apply, NULL) == 0);
 	static struct capture_record overflow[CAPTURE_CHANNEL_MAX_RECORDS + 8];
-	for (size_t i = 0; i < sizeof(overflow) / sizeof(overflow[0]); i++) overflow[i] = good;
-	struct capture_message_header oh = {CAPTURE_MSG_RECORDS, CAPTURE_CHANNEL_VERSION, CAPTURE_CHANNEL_MAX_RECORDS};
-	memcpy(m, &oh, sizeof(oh)); memcpy(m + sizeof(oh), overflow, sizeof(overflow));
+	for (size_t i = 0; i < sizeof(overflow) / sizeof(overflow[0]); i++)
+		overflow[i] = good;
+	struct capture_message_header oh = {CAPTURE_MSG_RECORDS,
+	    CAPTURE_CHANNEL_VERSION, CAPTURE_CHANNEL_MAX_RECORDS};
+	memcpy(m, &oh, sizeof(oh));
+	memcpy(m + sizeof(oh), overflow, sizeof(overflow));
 	send_raw(sv[1], m, sizeof(oh) + sizeof(overflow));
-	assert(capture_channel_dispatch(&ch, apply, NULL) == -1 && strstr(ch.error, "too large"));
-	capture_channel_close(&ch); close(sv[1]);
+	assert(capture_channel_dispatch(&ch, apply, NULL) == -1 &&
+	    strstr(ch.error, "too large"));
+	capture_channel_close(&ch);
+	close(sv[1]);
 }
 
-/* The real capture process over a capture file: same records as in-process
- * parsing, END at the end of the file, clean exit when the parent closes. */
+/*
+ * The real capture process over a capture file: same records as in-process
+ * parsing, END at the end of the file, clean exit when the parent closes.
+ */
 static void
 test_child_end_to_end(void)
 {
@@ -251,21 +325,29 @@ test_child_end_to_end(void)
 	size_t lengths[4];
 	struct packet_parse expected[4];
 	int fd = mkstemp(path);
-	assert(fd >= 0); close(fd);
+	assert(fd >= 0);
+	close(fd);
 	pcap_t *dead = pcap_open_dead(1, 512);
 	pcap_dumper_t *dump = pcap_dump_open(dead, path);
 	assert(dead != NULL && dump != NULL);
-	lengths[0] = frame(frames[0], 256, AF_INET, 0xe3, 2);    /* v4 client data */
-	lengths[1] = frame(frames[1], 256, AF_INET6, 0xe4, 1);   /* v6 server data */
-	lengths[2] = frame(frames[2], 256, AF_INET, 0xc3, 2);    /* version 0: invalid */
-	lengths[3] = frame(frames[3], 256, AF_INET, 0xe6, 0);    /* control */
+	/* v4 client data */
+	lengths[0] = frame(frames[0], 256, AF_INET, 0xe3, 2);
+	/* v6 server data */
+	lengths[1] = frame(frames[1], 256, AF_INET6, 0xe4, 1);
+	/* version 0: invalid */
+	lengths[2] = frame(frames[2], 256, AF_INET, 0xc3, 2);
+	lengths[3] = frame(frames[3], 256, AF_INET, 0xe6, 0); /* control */
 	memset(frames[3] + 14 + 20 + 8 + 10, 0, 2);
 	for (int i = 0; i < 4; i++) {
-		struct pcap_pkthdr h = {{(bpf_u_int32)(1700000000 + i), (bpf_u_int32)(1000 * i)}, (bpf_u_int32)lengths[i], (bpf_u_int32)lengths[i]};
+		struct pcap_pkthdr h = {{(bpf_u_int32)(1700000000 + i),
+					    (bpf_u_int32)(1000 * i)},
+		    (bpf_u_int32)lengths[i], (bpf_u_int32)lengths[i]};
 		pcap_dump((u_char *)dump, &h, frames[i]);
-		(void)packet_parse(1, frames[i], lengths[i], lengths[i], &expected[i]);
+		(void)packet_parse(1, frames[i], lengths[i], lengths[i],
+		    &expected[i]);
 	}
-	pcap_dump_close(dump); pcap_close(dead);
+	pcap_dump_close(dump);
+	pcap_close(dead);
 
 	for (int scenario = 0; scenario < 2; scenario++) {
 		struct capture_io io;
@@ -286,7 +368,10 @@ test_child_end_to_end(void)
 		}
 		assert(ch.hello.dlt == 1 && ch.hello.filter_installed == 1);
 		if (scenario == 1) {
-			/* The parent goes away before START: the child exits cleanly. */
+			/*
+			 * The parent goes away before START: the child exits
+			 * cleanly.
+			 */
 			capture_channel_close(&ch);
 			assert(capture_child_reap(pid, 3000) == 0);
 			continue;
@@ -298,44 +383,62 @@ test_child_end_to_end(void)
 			size_t before = applied;
 			rc = capture_channel_dispatch(&ch, apply, NULL);
 			assert(rc >= 0 || rc == CAPTURE_CHANNEL_END);
-			if (rc > 0) assert(applied == before + (size_t)rc && applied <= 4);
+			if (rc > 0)
+				assert(applied == before + (size_t)rc &&
+				    applied <= 4);
 		}
 		assert(applied == 4);
 		for (int i = 0; i < 4; i++) {
 			struct packet_parse got;
 			capture_record_to_parse(&kept[i], &got);
-			assert(got.outcome == expected[i].outcome && got.reasons == expected[i].reasons);
-			assert(got.recognized == expected[i].recognized && got.version == expected[i].version);
-			assert(got.mode == expected[i].mode && got.stratum == expected[i].stratum);
-			assert(kept[i].ts_sec == 1700000000 + i && kept[i].ts_usec == 1000 * i);
-			assert(kept[i].caplen == lengths[i] && kept[i].wirelen == lengths[i]);
+			assert(got.outcome == expected[i].outcome &&
+			    got.reasons == expected[i].reasons);
+			assert(got.recognized == expected[i].recognized &&
+			    got.version == expected[i].version);
+			assert(got.mode == expected[i].mode &&
+			    got.stratum == expected[i].stratum);
+			assert(kept[i].ts_sec == 1700000000 + i &&
+			    kept[i].ts_usec == 1000 * i);
+			assert(kept[i].caplen == lengths[i] &&
+			    kept[i].wirelen == lengths[i]);
 		}
-		assert(expected[0].outcome == PACKET_DATA && expected[2].outcome == PACKET_INVALID && expected[3].outcome == PACKET_CONTROL);
+		assert(expected[0].outcome == PACKET_DATA &&
+		    expected[2].outcome == PACKET_INVALID &&
+		    expected[3].outcome == PACKET_CONTROL);
 		capture_channel_close(&ch);
 		assert(capture_child_reap(pid, 3000) == 0);
 	}
 	assert(unlink(path) == 0);
 }
 
-/* Fixture capture file for end-to-end tests: COUNT IPv4 client requests from
- * ten addresses, one IPv6 server reply, one invalid and one control packet. */
+/*
+ * Fixture capture file for end-to-end tests: COUNT IPv4 client requests from
+ * ten addresses, one IPv6 server reply, one invalid and one control packet.
+ */
 static int
 write_pcap(const char *path, int count)
 {
 	unsigned char b[256];
 	pcap_t *dead = pcap_open_dead(1, 512);
 	pcap_dumper_t *dump = dead != NULL ? pcap_dump_open(dead, path) : NULL;
-	if (dump == NULL) return 1;
+	if (dump == NULL)
+		return 1;
 	for (int i = 0; i < count + 3; i++) {
 		size_t n = i < count ? frame(b, sizeof(b), AF_INET, 0xe3, 2) :
-		    i == count ? frame(b, sizeof(b), AF_INET6, 0xe4, 1) :
-		    i == count + 1 ? frame(b, sizeof(b), AF_INET, 0xc3, 2) : frame(b, sizeof(b), AF_INET, 0xe6, 0);
-		if (i < count) b[14 + 15] = (unsigned char)(10 + i % 10);
-		if (i == count + 2) memset(b + 14 + 20 + 8 + 10, 0, 2);
-		struct pcap_pkthdr h = {{(bpf_u_int32)(time(NULL)), (bpf_u_int32)(i % 1000000)}, (bpf_u_int32)n, (bpf_u_int32)n};
+		    i == count       ? frame(b, sizeof(b), AF_INET6, 0xe4, 1) :
+		    i == count + 1   ? frame(b, sizeof(b), AF_INET, 0xc3, 2) :
+				       frame(b, sizeof(b), AF_INET, 0xe6, 0);
+		if (i < count)
+			b[14 + 15] = (unsigned char)(10 + i % 10);
+		if (i == count + 2)
+			memset(b + 14 + 20 + 8 + 10, 0, 2);
+		struct pcap_pkthdr h = {{(bpf_u_int32)(time(NULL)),
+					    (bpf_u_int32)(i % 1000000)},
+		    (bpf_u_int32)n, (bpf_u_int32)n};
 		pcap_dump((u_char *)dump, &h, b);
 	}
-	pcap_dump_close(dump); pcap_close(dead);
+	pcap_dump_close(dump);
+	pcap_close(dead);
 	return 0;
 }
 
@@ -348,6 +451,8 @@ main(int argc, char **argv)
 	test_validation();
 	test_dispatch();
 	test_child_end_to_end();
-	puts("capture channel tests passed: record round trip, strict validation, protocol order, END/EOF, oversized, real child over a capture file");
+	puts("capture channel tests passed: record round trip, strict "
+	     "validation, protocol order, END/EOF, oversized, real child over "
+	     "a capture file");
 	return 0;
 }

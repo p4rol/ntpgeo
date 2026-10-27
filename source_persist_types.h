@@ -16,7 +16,8 @@ struct source_persist_row {
 	char country[CODELEN];
 	uint32_t asn;
 	uint64_t minute, minute_packets, minute_client_requests;
-	double minute_first_seen, minute_last_seen, minute_client_first, minute_client_last;
+	double minute_first_seen, minute_last_seen, minute_client_first,
+	    minute_client_last;
 	uint64_t interval_count;
 	double interval_sum, interval_min, interval_max;
 	uint64_t interval_hist[POLL_BINS];

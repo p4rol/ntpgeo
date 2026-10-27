@@ -14,8 +14,10 @@ static int
 country_desc(const void *a, const void *b)
 {
 	const struct analysis_country_row *ra = a, *rb = b;
-	if (ra->count < rb->count) return 1;
-	if (ra->count > rb->count) return -1;
+	if (ra->count < rb->count)
+		return 1;
+	if (ra->count > rb->count)
+		return -1;
 	return strcmp(ra->country, rb->country);
 }
 
@@ -23,8 +25,10 @@ static int
 source_desc(const void *a, const void *b)
 {
 	const struct live_source *sa = a, *sb = b;
-	if (sa->packets < sb->packets) return 1;
-	if (sa->packets > sb->packets) return -1;
+	if (sa->packets < sb->packets)
+		return 1;
+	if (sa->packets > sb->packets)
+		return -1;
 	return strcmp(sa->text, sb->text);
 }
 
@@ -32,7 +36,8 @@ static int
 asn_packets(const void *a, const void *b)
 {
 	const struct live_asn *aa = a, *bb = b;
-	if (aa->packets != bb->packets) return aa->packets > bb->packets ? -1 : 1;
+	if (aa->packets != bb->packets)
+		return aa->packets > bb->packets ? -1 : 1;
 	return aa->asn > bb->asn ? 1 : aa->asn < bb->asn ? -1 : 0;
 }
 
@@ -43,60 +48,84 @@ analysis_observability_finish(struct analysis_result *r,
 	uint64_t tick = r->asof_ns / 1000000000ULL;
 	struct analysis_country_row countries[NCOUNTRY];
 	int ncountry = 0;
-	for (int i = 0; i < 2; i++) r->rates[i] = obs_rate_read(&observation->rates[i], tick);
+	for (int i = 0; i < 2; i++)
+		r->rates[i] = obs_rate_read(&observation->rates[i], tick);
 	for (int i = 0; i < OBS_WINDOWS; i++) {
-		r->active_windows[i] = obs_bin_sum(observation->last, OBS_LAST_SLOTS, tick, obs_windows[i]);
-		r->departed_windows[i] = obs_bin_sum(observation->last, OBS_LAST_SLOTS, tick,
-		    (uint64_t)obs_windows[i] * 2) - r->active_windows[i];
-		r->new_windows[i] = obs_bin_sum(observation->first, OBS_SOURCE_SLOTS, tick, obs_windows[i]);
+		r->active_windows[i] = obs_bin_sum(observation->last,
+		    OBS_LAST_SLOTS, tick, obs_windows[i]);
+		r->departed_windows[i] =
+		    obs_bin_sum(observation->last, OBS_LAST_SLOTS, tick,
+			(uint64_t)obs_windows[i] * 2) -
+		    r->active_windows[i];
+		r->new_windows[i] = obs_bin_sum(observation->first,
+		    OBS_SOURCE_SLOTS, tick, obs_windows[i]);
 	}
 	r->active = r->active_windows[1];
 	r->country_top2 = r->country_top5 = 0;
 	for (int i = 0; i < NCOUNTRY; i++)
-		if (r->countries[i].total != 0 && strcmp(r->countries[i].code, "??") != 0) {
-			strlcpy(countries[ncountry].country, r->countries[i].code, CODELEN);
+		if (r->countries[i].total != 0 &&
+		    strcmp(r->countries[i].code, "??") != 0) {
+			strlcpy(countries[ncountry].country,
+			    r->countries[i].code, CODELEN);
 			countries[ncountry++].count = r->countries[i].total;
 		}
 	qsort(countries, (size_t)ncountry, sizeof(countries[0]), country_desc);
 	r->country_count = (uint64_t)ncountry;
 	for (int i = 0; i < ncountry && i < 5; i++) {
 		r->country_top5 += countries[i].count;
-		if (i < 2) r->country_top2 += countries[i].count;
+		if (i < 2)
+			r->country_top2 += countries[i].count;
 	}
-	if (r->source_count > 1) qsort(r->sources, r->source_count, sizeof(*r->sources), source_desc);
+	if (r->source_count > 1)
+		qsort(r->sources, r->source_count, sizeof(*r->sources),
+		    source_desc);
 	memset(r->source_concentration, 0, sizeof(r->source_concentration));
 	r->source_concentration_mask = 0;
 	if (analysis_sources_complete(r) && r->requests != 0 &&
-	    source_prefix_capacity > 0 && source_prefix_capacity <= ANALYSIS_SOURCE_PREFIX_CAPACITY &&
-	    r->source_count <= source_prefix_capacity && r->source_count <= r->source_total) {
+	    source_prefix_capacity > 0 &&
+	    source_prefix_capacity <= ANALYSIS_SOURCE_PREFIX_CAPACITY &&
+	    r->source_count <= source_prefix_capacity &&
+	    r->source_count <= r->source_total) {
 		uint64_t prefix[ANALYSIS_SOURCE_PREFIX_CAPACITY + 1] = {0};
-		for (size_t i = 0; i < r->source_count; i++) prefix[i + 1] = prefix[i] + r->sources[i].packets;
+		for (size_t i = 0; i < r->source_count; i++)
+			prefix[i + 1] = prefix[i] + r->sources[i].packets;
 		static const size_t limits[] = {10, 100, 1000, 10000};
 		for (size_t k = 0; k < 4; k++) {
-			if (limits[k] >= r->source_total) r->source_concentration[k] = r->requests;
-			else if (limits[k] <= r->source_count) r->source_concentration[k] = prefix[limits[k]];
-			else continue;
+			if (limits[k] >= r->source_total)
+				r->source_concentration[k] = r->requests;
+			else if (limits[k] <= r->source_count)
+				r->source_concentration[k] = prefix[limits[k]];
+			else
+				continue;
 			r->source_concentration_mask |= 1U << k;
 		}
-		size_t top_percent = r->source_total / 100 + (r->source_total % 100 != 0);
+		size_t top_percent =
+		    r->source_total / 100 + (r->source_total % 100 != 0);
 		if (top_percent <= r->source_count) {
 			r->source_concentration[4] = prefix[top_percent];
 			r->source_concentration_mask |= 1U << 4;
 		}
-		size_t excluded = r->source_total / 10 + (r->source_total % 10 != 0);
-		if (excluded <= r->source_count && prefix[excluded] <= r->requests) {
-			r->source_concentration[5] = r->requests - prefix[excluded];
+		size_t excluded =
+		    r->source_total / 10 + (r->source_total % 10 != 0);
+		if (excluded <= r->source_count &&
+		    prefix[excluded] <= r->requests) {
+			r->source_concentration[5] =
+			    r->requests - prefix[excluded];
 			r->source_concentration_mask |= 1U << 5;
 		}
-		if (r->source_count == r->source_total && prefix[r->source_count] != r->requests)
+		if (r->source_count == r->source_total &&
+		    prefix[r->source_count] != r->requests)
 			r->source_concentration_mask = 0;
 	}
 	r->source_concentration_ready = r->source_concentration_mask == 63U;
 	memset(r->asn_concentration, 0, sizeof(r->asn_concentration));
-	if (r->asn_count > 1) qsort(r->asns, r->asn_count, sizeof(*r->asns), asn_packets);
+	if (r->asn_count > 1)
+		qsort(r->asns, r->asn_count, sizeof(*r->asns), asn_packets);
 	for (size_t i = 0; i < r->asn_count && i < 10; i++) {
-		if (i < 3) r->asn_concentration[0] += r->asns[i].packets;
-		if (i < 5) r->asn_concentration[1] += r->asns[i].packets;
+		if (i < 3)
+			r->asn_concentration[0] += r->asns[i].packets;
+		if (i < 5)
+			r->asn_concentration[1] += r->asns[i].packets;
 		r->asn_concentration[2] += r->asns[i].packets;
 	}
 }
@@ -105,9 +134,11 @@ static void *
 runtime_calloc(struct analysis_runtime *runtime, enum analysis_allocation kind,
     size_t count, size_t size)
 {
-	if (size != 0 && count > SIZE_MAX / size) return NULL;
+	if (size != 0 && count > SIZE_MAX / size)
+		return NULL;
 	if (runtime->hooks.allow_allocation != NULL &&
-	    !runtime->hooks.allow_allocation(runtime->hooks.context, kind, count, size))
+	    !runtime->hooks.allow_allocation(runtime->hooks.context, kind,
+		count, size))
 		return NULL;
 	return calloc(count, size);
 }
@@ -118,27 +149,35 @@ runtime_time(struct analysis_runtime *runtime, enum analysis_clock clock,
 {
 	int result;
 	if (runtime->hooks.time != NULL)
-		result = runtime->hooks.time(runtime->hooks.context, clock, value);
+		result =
+		    runtime->hooks.time(runtime->hooks.context, clock, value);
 	else
-		result = clock_gettime(clock == ANALYSIS_MONOTONIC ? CLOCK_MONOTONIC : CLOCK_REALTIME, value);
-	if (result != 0 || value->tv_sec < 0 || value->tv_nsec < 0 || value->tv_nsec >= 1000000000L)
+		result = clock_gettime(clock == ANALYSIS_MONOTONIC ?
+			CLOCK_MONOTONIC :
+			CLOCK_REALTIME,
+		    value);
+	if (result != 0 || value->tv_sec < 0 || value->tv_nsec < 0 ||
+	    value->tv_nsec >= 1000000000L)
 		return -1;
 	if (clock == ANALYSIS_MONOTONIC &&
-	    (uint64_t)value->tv_sec > (UINT64_MAX - (uint64_t)value->tv_nsec) / 1000000000ULL)
+	    (uint64_t)value->tv_sec >
+		(UINT64_MAX - (uint64_t)value->tv_nsec) / 1000000000ULL)
 		return -1;
 	return 0;
 }
 
 int
 analysis_runtime_init(struct analysis_runtime *runtime,
-    const struct analysis_runtime_config *config, const struct analysis_runtime_hooks *hooks,
+    const struct analysis_runtime_config *config,
+    const struct analysis_runtime_hooks *hooks,
     struct analysis_publication *publication)
 {
 	if (runtime == NULL || config == NULL || hooks == NULL ||
 	    config->source_prefix_capacity == 0 ||
 	    config->source_prefix_capacity > ANALYSIS_SOURCE_PREFIX_CAPACITY ||
 	    hooks->stopped == NULL || hooks->polling_service == NULL ||
-	    hooks->probe_capacity == NULL || hooks->copy_input == NULL || hooks->status == NULL) {
+	    hooks->probe_capacity == NULL || hooks->copy_input == NULL ||
+	    hooks->status == NULL) {
 		errno = EINVAL;
 		return -1;
 	}
@@ -153,7 +192,8 @@ analysis_runtime_init(struct analysis_runtime *runtime,
 void
 analysis_runtime_destroy(struct analysis_runtime *runtime)
 {
-	if (runtime == NULL || !runtime->initialized) return;
+	if (runtime == NULL || !runtime->initialized)
+		return;
 	free(runtime->observation);
 	free(runtime->polling_scratch);
 	memset(runtime, 0, sizeof(*runtime));
@@ -168,15 +208,25 @@ analysis_runtime_iteration(void *argument)
 	struct timespec start, end, realtime;
 	size_t source_capacity = 0, asn_capacity = 0;
 	int copied, result = -1;
-	if (runtime == NULL || !runtime->initialized) { errno = EINVAL; return -1; }
+	if (runtime == NULL || !runtime->initialized) {
+		errno = EINVAL;
+		return -1;
+	}
 	status.phase = ANALYSIS_FAILED;
-	if (runtime->hooks.stopped(runtime->hooks.context)) goto stopped;
+	if (runtime->hooks.stopped(runtime->hooks.context))
+		goto stopped;
 	if (runtime->observation == NULL)
-		runtime->observation = runtime_calloc(runtime, ANALYSIS_ALLOC_OBSERVATION, 1, sizeof(*runtime->observation));
-	if (runtime->polling_scratch == NULL && runtime->config.polling_scratch_size != 0)
-		runtime->polling_scratch = runtime_calloc(runtime, ANALYSIS_ALLOC_POLLING, 1, runtime->config.polling_scratch_size);
+		runtime->observation =
+		    runtime_calloc(runtime, ANALYSIS_ALLOC_OBSERVATION, 1,
+			sizeof(*runtime->observation));
+	if (runtime->polling_scratch == NULL &&
+	    runtime->config.polling_scratch_size != 0)
+		runtime->polling_scratch =
+		    runtime_calloc(runtime, ANALYSIS_ALLOC_POLLING, 1,
+			runtime->config.polling_scratch_size);
 	if (runtime->observation == NULL ||
-	    (runtime->config.polling_scratch_size != 0 && runtime->polling_scratch == NULL)) {
+	    (runtime->config.polling_scratch_size != 0 &&
+		runtime->polling_scratch == NULL)) {
 		status.errors = ANALYSIS_ERROR_SCRATCH;
 		goto out;
 	}
@@ -184,56 +234,77 @@ analysis_runtime_iteration(void *argument)
 		status.errors = ANALYSIS_ERROR_CLOCK;
 		goto out;
 	}
-	status.started_ns = (uint64_t)start.tv_sec * 1000000000ULL + (uint64_t)start.tv_nsec;
+	status.started_ns =
+	    (uint64_t)start.tv_sec * 1000000000ULL + (uint64_t)start.tv_nsec;
 	status.phase = ANALYSIS_STARTED;
 	status.updating = 1;
 	runtime->hooks.status(runtime->hooks.context, &status);
 	status.phase = ANALYSIS_FAILED;
 	status.updating = 0;
 	r = runtime_calloc(runtime, ANALYSIS_ALLOC_RESULT, 1, sizeof(*r));
-	if (r == NULL) { status.errors = ANALYSIS_ERROR_RESULT; goto out; }
+	if (r == NULL) {
+		status.errors = ANALYSIS_ERROR_RESULT;
+		goto out;
+	}
 	atomic_init(&r->references, 1);
 	r->heap_owned = 1;
-	if (runtime->hooks.polling_service(runtime->hooks.context, runtime->polling_scratch,
-	    runtime->config.polling_scratch_size) != 0) {
+	if (runtime->hooks.polling_service(runtime->hooks.context,
+		runtime->polling_scratch,
+		runtime->config.polling_scratch_size) != 0) {
 		status.errors = ANALYSIS_ERROR_POLLING;
 		goto out;
 	}
-	if (runtime->hooks.stopped(runtime->hooks.context)) goto stopped;
-	if (runtime->hooks.probe_capacity(runtime->hooks.context, &source_capacity, &asn_capacity) != 0) {
+	if (runtime->hooks.stopped(runtime->hooks.context))
+		goto stopped;
+	if (runtime->hooks.probe_capacity(runtime->hooks.context,
+		&source_capacity, &asn_capacity) != 0) {
 		status.errors = ANALYSIS_ERROR_INPUT;
 		goto out;
 	}
 	if (source_capacity != 0) {
-		r->sources = runtime_calloc(runtime, ANALYSIS_ALLOC_SOURCES, source_capacity, sizeof(*r->sources));
-		if (r->sources == NULL) status.errors |= ANALYSIS_ERROR_SOURCES;
+		r->sources = runtime_calloc(runtime, ANALYSIS_ALLOC_SOURCES,
+		    source_capacity, sizeof(*r->sources));
+		if (r->sources == NULL)
+			status.errors |= ANALYSIS_ERROR_SOURCES;
 	}
 	if (asn_capacity != 0) {
-		r->asns = runtime_calloc(runtime, ANALYSIS_ALLOC_ASNS, asn_capacity, sizeof(*r->asns));
-		if (r->asns == NULL) status.errors |= ANALYSIS_ERROR_ASNS;
+		r->asns = runtime_calloc(runtime, ANALYSIS_ALLOC_ASNS,
+		    asn_capacity, sizeof(*r->asns));
+		if (r->asns == NULL)
+			status.errors |= ANALYSIS_ERROR_ASNS;
 	}
-	if (runtime->hooks.stopped(runtime->hooks.context)) goto stopped;
+	if (runtime->hooks.stopped(runtime->hooks.context))
+		goto stopped;
 	memset(runtime->observation, 0, sizeof(*runtime->observation));
-	copied = runtime->hooks.copy_input(runtime->hooks.context, r, runtime->observation,
-	    source_capacity, asn_capacity);
-	if (runtime->hooks.stopped(runtime->hooks.context)) goto stopped;
+	copied = runtime->hooks.copy_input(runtime->hooks.context, r,
+	    runtime->observation, source_capacity, asn_capacity);
+	if (runtime->hooks.stopped(runtime->hooks.context))
+		goto stopped;
 	if (copied == ANALYSIS_COPY_RETRY) {
 		status.phase = ANALYSIS_RETRY;
 		result = 0;
 		goto out;
 	}
 	if (copied != ANALYSIS_COPY_OK || r->source_count > source_capacity ||
-	    r->asn_count > asn_capacity || (r->sources == NULL && r->source_count != 0) ||
+	    r->asn_count > asn_capacity ||
+	    (r->sources == NULL && r->source_count != 0) ||
 	    (r->asns == NULL && r->asn_count != 0)) {
-		status.errors |= copied == ANALYSIS_COPY_CLOCK_ERROR ? ANALYSIS_ERROR_CLOCK : ANALYSIS_ERROR_INPUT;
+		status.errors |= copied == ANALYSIS_COPY_CLOCK_ERROR ?
+		    ANALYSIS_ERROR_CLOCK :
+		    ANALYSIS_ERROR_INPUT;
 		goto out;
 	}
 	for (size_t i = 0; i < r->asn_count; i++)
-		if (r->asns[i].activity != NULL) { status.errors |= ANALYSIS_ERROR_INPUT; goto out; }
-	analysis_observability_finish(r, runtime->observation, runtime->config.source_prefix_capacity);
+		if (r->asns[i].activity != NULL) {
+			status.errors |= ANALYSIS_ERROR_INPUT;
+			goto out;
+		}
+	analysis_observability_finish(r, runtime->observation,
+	    runtime->config.source_prefix_capacity);
 	if (runtime_time(runtime, ANALYSIS_MONOTONIC, &end) != 0 ||
 	    runtime_time(runtime, ANALYSIS_REALTIME, &realtime) != 0 ||
-	    end.tv_sec < start.tv_sec || (end.tv_sec == start.tv_sec && end.tv_nsec < start.tv_nsec)) {
+	    end.tv_sec < start.tv_sec ||
+	    (end.tv_sec == start.tv_sec && end.tv_nsec < start.tv_nsec)) {
 		status.errors |= ANALYSIS_ERROR_CLOCK;
 		goto out;
 	}
@@ -241,8 +312,12 @@ analysis_runtime_iteration(void *argument)
 	r->duration_ms = (double)(end.tv_sec - start.tv_sec) * 1000.0 +
 	    (double)(end.tv_nsec - start.tv_nsec) / 1000000.0;
 	status.duration_ms = r->duration_ms;
-	if (runtime->hooks.stopped(runtime->hooks.context)) goto stopped;
-	/* Never touch r after transfer: another publisher may replace it at once. */
+	if (runtime->hooks.stopped(runtime->hooks.context))
+		goto stopped;
+	/*
+	 * Never touch r after transfer: another publisher may replace it at
+	 * once.
+	 */
 	if (analysis_snapshot_publish(runtime->publication, r) != 0) {
 		status.errors |= ANALYSIS_ERROR_PUBLICATION;
 		goto out;

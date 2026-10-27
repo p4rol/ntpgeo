@@ -5,10 +5,12 @@
 
 #include "../ui_render.h"
 
-/* Sorting the ranked tables: s, S and r visit the shown columns, the
+/*
+ * Sorting the ranked tables: s, S and r visit the shown columns, the
  * sorted header and status line say what happened, narrow terminals never
  * hide the sorted column, ties are stable, search and sort combine, and
- * Sources sorts a large snapshot within a time budget. */
+ * Sources sorts a large snapshot within a time budget.
+ */
 
 static const char *const countries[] = {"US", "DE", "BR", "JP", "NO", "CN"};
 
@@ -30,7 +32,9 @@ fixture(struct row rows[6], struct ui_view_input *view, int width)
 	memset(rows, 0, 6 * sizeof(rows[0]));
 	for (int i = 0; i < 6; i++) {
 		strlcpy(rows[i].country, countries[i], sizeof(rows[i].country));
-		/* Packets fall with i; addresses rise; two rows tie on packets. */
+		/*
+		 * Packets fall with i; addresses rise; two rows tie on packets.
+		 */
 		rows[i].count = i == 3 ? 400 : (uint64_t)(600 - 100 * i);
 		rows[i].sources = (uint64_t)(i + 1);
 		rows[i].requests_mode3 = rows[i].count / 2;
@@ -39,8 +43,12 @@ fixture(struct row rows[6], struct ui_view_input *view, int width)
 		rows[i].pct = (double)rows[i].count / 21.0;
 	}
 	memset(view, 0, sizeof(*view));
-	view->environment = (struct ui_environment){.width = width, .height = 30, .version = "test", .monotonic_now = 1};
-	view->traffic = (struct ui_traffic_view){.rows = rows, .nrows = 6, .total = 2100};
+	view->environment = (struct ui_environment){.width = width,
+	    .height = 30,
+	    .version = "test",
+	    .monotonic_now = 1};
+	view->traffic =
+	    (struct ui_traffic_view){.rows = rows, .nrows = 6, .total = 2100};
 }
 
 /* First data row's country code: the line after the header row. */
@@ -50,9 +58,12 @@ first_row(const char *frame, char *code)
 	const char *header = strstr(frame, "Rank ");
 	assert(header != NULL);
 	const char *line = strchr(header, '\n') + 1;
-	for (int i = 0; i < 6; i++) if (strstr(line, countries[i]) != NULL && strstr(line, countries[i]) < strchr(line, '\n')) {
-		strlcpy(code, countries[i], 3); return code;
-	}
+	for (int i = 0; i < 6; i++)
+		if (strstr(line, countries[i]) != NULL &&
+		    strstr(line, countries[i]) < strchr(line, '\n')) {
+			strlcpy(code, countries[i], 3);
+			return code;
+		}
 	return "";
 }
 
@@ -63,40 +74,64 @@ test_keys_visit_shown_columns(void)
 	ui_context_init(&ui);
 	/* s walks every shown column after Rank and wraps; S walks back. */
 	for (int table = 0; table < UI_TABLES; table++) {
-		int columns = ui_table_columns(table), ranking = table == UI_TABLE_COUNTRY_VERSIONS || table == UI_TABLE_NETWORK_VERSIONS;
-		ui.page = table <= UI_TABLE_COUNTRY_VALIDATION ? UI_PAGE_COUNTRY : table <= UI_TABLE_NETWORK_VALIDATION ? UI_PAGE_NETWORKS : UI_PAGE_SOURCES;
-		ui.country_view = table == UI_TABLE_COUNTRY_VERSIONS ? 1 : table == UI_TABLE_COUNTRY_VALIDATION ? 2 : 0;
-		ui.asn_view = table == UI_TABLE_NETWORK_VERSIONS ? 1 : table == UI_TABLE_NETWORK_VALIDATION ? 2 : 0;
+		int columns = ui_table_columns(table),
+		    ranking = table == UI_TABLE_COUNTRY_VERSIONS ||
+		    table == UI_TABLE_NETWORK_VERSIONS;
+		ui.page = table <= UI_TABLE_COUNTRY_VALIDATION ?
+		    UI_PAGE_COUNTRY :
+		    table <= UI_TABLE_NETWORK_VALIDATION ? UI_PAGE_NETWORKS :
+							   UI_PAGE_SOURCES;
+		ui.country_view = table == UI_TABLE_COUNTRY_VERSIONS ? 1 :
+		    table == UI_TABLE_COUNTRY_VALIDATION             ? 2 :
+								       0;
+		ui.asn_view = table == UI_TABLE_NETWORK_VERSIONS ? 1 :
+		    table == UI_TABLE_NETWORK_VALIDATION         ? 2 :
+								   0;
 		assert(ui_context_table(&ui) == table);
 		ui.sort_column[table] = ranking ? -1 : 1;
 		int visited = 0, start = ui.sort_column[table];
 		do {
 			int before = ui.sort_column[table];
 			assert(ui_context_key(&ui, 's') & UI_ACTION_INVALIDATE);
-			int expected = before < 1 ? 1 : before + 1 < columns ? before + 1 : ranking ? -1 : 1;
+			int expected = before < 1 ? 1 :
+			    before + 1 < columns  ? before + 1 :
+			    ranking               ? -1 :
+						    1;
 			assert(ui.sort_column[table] == expected);
 			visited++;
 		} while (ui.sort_column[table] != start);
 		assert(visited == columns - 1 + ranking);
-		assert(ui_context_key(&ui, 'S') && ui.sort_column[table] == (ranking ? columns - 1 : columns - 1));
-		assert(ui_context_key(&ui, 's') && ui.sort_column[table] == start);
+		assert(ui_context_key(&ui, 'S') &&
+		    ui.sort_column[table] ==
+			(ranking ? columns - 1 : columns - 1));
+		assert(
+		    ui_context_key(&ui, 's') && ui.sort_column[table] == start);
 		/* r reverses and restores; a new column starts natural. */
 		assert(ui_context_key(&ui, 'r') && ui.sort_reverse[table]);
 		assert(ui_context_key(&ui, 's') && !ui.sort_reverse[table]);
-		assert(ui_context_key(&ui, 'r') && ui_context_key(&ui, 'r') && !ui.sort_reverse[table]);
+		assert(ui_context_key(&ui, 'r') && ui_context_key(&ui, 'r') &&
+		    !ui.sort_reverse[table]);
 	}
 	/* Only shown columns are visited. */
-	ui.page = UI_PAGE_COUNTRY; ui.country_view = 0;
-	ui.sort_column[UI_TABLE_COUNTRY] = 3; ui.sort_shown[UI_TABLE_COUNTRY] = (1U << 1) | (1U << 3) | (1U << 10);
-	assert(ui_context_key(&ui, 's') && ui.sort_column[UI_TABLE_COUNTRY] == 10);
-	assert(ui_context_key(&ui, 's') && ui.sort_column[UI_TABLE_COUNTRY] == 1);
+	ui.page = UI_PAGE_COUNTRY;
+	ui.country_view = 0;
+	ui.sort_column[UI_TABLE_COUNTRY] = 3;
+	ui.sort_shown[UI_TABLE_COUNTRY] = (1U << 1) | (1U << 3) | (1U << 10);
+	assert(
+	    ui_context_key(&ui, 's') && ui.sort_column[UI_TABLE_COUNTRY] == 10);
+	assert(
+	    ui_context_key(&ui, 's') && ui.sort_column[UI_TABLE_COUNTRY] == 1);
 	/* No sorting in detail views, on other pages, or with help open. */
 	ui.traffic_detail_view = 1;
-	assert(ui_context_key(&ui, 's') == 0 && ui.sort_column[UI_TABLE_COUNTRY] == 1);
-	ui.traffic_detail_view = 0; ui.help_visible = 1;
+	assert(ui_context_key(&ui, 's') == 0 &&
+	    ui.sort_column[UI_TABLE_COUNTRY] == 1);
+	ui.traffic_detail_view = 0;
+	ui.help_visible = 1;
 	assert(ui_context_table(&ui) == -1);
-	ui.help_visible = 0; ui.page = UI_PAGE_HEALTH;
-	assert(ui_context_key(&ui, 'r') == UI_ACTION_REDRAW && ui.rates_view == 1);
+	ui.help_visible = 0;
+	ui.page = UI_PAGE_HEALTH;
+	assert(
+	    ui_context_key(&ui, 'r') == UI_ACTION_REDRAW && ui.rates_view == 1);
 	ui_context_destroy(&ui);
 }
 
@@ -110,25 +145,33 @@ test_marker_status_and_order(void)
 	ui_context_init(&ui);
 	fixture(rows, &view, 120);
 	draw(&ui, &view, out, sizeof(out));
-	assert(strstr(out, "Sorted by Packets; s next column, S previous, r reverse") != NULL);
-	assert(strstr(out, "Packets*") != NULL && strcmp(first_row(out, code), "US") == 0);
+	assert(strstr(out,
+		   "Sorted by Packets; s next column, S previous, r reverse") !=
+	    NULL);
+	assert(strstr(out, "Packets*") != NULL &&
+	    strcmp(first_row(out, code), "US") == 0);
 	/* Reversed: fewest packets first, marker ^. */
 	assert(ui_context_key(&ui, 'r'));
 	draw(&ui, &view, out, sizeof(out));
-	assert(strstr(out, "Sorted by Packets, reversed;") != NULL && strstr(out, "Packets^") != NULL);
+	assert(strstr(out, "Sorted by Packets, reversed;") != NULL &&
+	    strstr(out, "Packets^") != NULL);
 	assert(strcmp(first_row(out, code), "CN") == 0);
 	/* Country names sort A to Z: Brazil first. */
-	ui.sort_column[UI_TABLE_COUNTRY] = 1; ui.sort_reverse[UI_TABLE_COUNTRY] = 0;
+	ui.sort_column[UI_TABLE_COUNTRY] = 1;
+	ui.sort_reverse[UI_TABLE_COUNTRY] = 0;
 	draw(&ui, &view, out, sizeof(out));
-	assert(strstr(out, "Country*") != NULL && strcmp(first_row(out, code), "BR") == 0);
+	assert(strstr(out, "Country*") != NULL &&
+	    strcmp(first_row(out, code), "BR") == 0);
 	/* Addresses: largest first. */
 	ui.sort_column[UI_TABLE_COUNTRY] = 8;
 	draw(&ui, &view, out, sizeof(out));
 	assert(strcmp(first_row(out, code), "CN") == 0);
 	/* Search and sort combine: only matching rows, in the chosen order. */
-	strlcpy(ui.search[UI_PAGE_COUNTRY], "i", sizeof(ui.search[UI_PAGE_COUNTRY]));
+	strlcpy(ui.search[UI_PAGE_COUNTRY], "i",
+	    sizeof(ui.search[UI_PAGE_COUNTRY]));
 	draw(&ui, &view, out, sizeof(out));
-	assert(strstr(out, "Filter \"i\"") != NULL && strstr(out, "Germany") == NULL);
+	assert(strstr(out, "Filter \"i\"") != NULL &&
+	    strstr(out, "Germany") == NULL);
 	assert(strcmp(first_row(out, code), "CN") == 0);
 	ui.search[UI_PAGE_COUNTRY][0] = '\0';
 	ui_context_destroy(&ui);
@@ -149,10 +192,13 @@ test_narrow_keeps_sorted_column(void)
 	assert(strstr(out, "Reqs/addr*") != NULL);
 	assert((ui.sort_shown[UI_TABLE_COUNTRY] & (1U << 9)) != 0);
 	assert((ui.sort_shown[UI_TABLE_COUNTRY] & (1U << 8)) == 0);
-	for (const char *line = out, *end; (end = strchr(line, '\n')) != NULL; line = end + 1)
+	for (const char *line = out, *end; (end = strchr(line, '\n')) != NULL;
+	    line = end + 1)
 		assert(end - line <= 60);
 	/* s skips the columns the frame did not show. */
-	assert(ui_context_key(&ui, 's') && (ui.sort_shown[UI_TABLE_COUNTRY] & (1U << ui.sort_column[UI_TABLE_COUNTRY])));
+	assert(ui_context_key(&ui, 's') &&
+	    (ui.sort_shown[UI_TABLE_COUNTRY] &
+		(1U << ui.sort_column[UI_TABLE_COUNTRY])));
 	ui_context_destroy(&ui);
 }
 
@@ -164,23 +210,32 @@ test_ties_and_floor(void)
 	/* Equal keys keep packets-then-id order whether or not reversed. */
 	for (int reverse = 0; reverse < 2; reverse++) {
 		for (int i = 0; i < 4; i++) {
-			e[i] = (struct ui_sort_entry){.kind = UI_SORT_COUNT, .count = i < 2 ? 5 : 9, .packets = (uint64_t)(10 + i % 2),
-			    .id = (uint64_t)(i % 2), .reverse = (unsigned char)reverse, .index = (size_t)i};
+			e[i] = (struct ui_sort_entry){.kind = UI_SORT_COUNT,
+			    .count = i < 2 ? 5 : 9,
+			    .packets = (uint64_t)(10 + i % 2),
+			    .id = (uint64_t)(i % 2),
+			    .reverse = (unsigned char)reverse,
+			    .index = (size_t)i};
 		}
 		ui_sort_entries(e, 4);
 		size_t expected[2][4] = {{3, 2, 1, 0}, {1, 0, 3, 2}};
-		for (int i = 0; i < 4; i++) assert(e[i].index == expected[reverse][i]);
+		for (int i = 0; i < 4; i++)
+			assert(e[i].index == expected[reverse][i]);
 	}
 	/* Invalid%: 1 of 2 packets is 50%, but under the 100-packet floor. */
-	struct validation_stats tiny = {{1, 0, 0, 1, 0}}, big = {{990, 0, 0, 10, 0}};
+	struct validation_stats tiny = {{1, 0, 0, 1, 0}},
+				big = {{990, 0, 0, 10, 0}};
 	struct ui_sort_entry a = {0}, b = {0};
-	ui_sort_validation_key(&a, &tiny, 6); ui_sort_validation_key(&b, &big, 6);
-	a.index = 0; b.index = 1;
+	ui_sort_validation_key(&a, &tiny, 6);
+	ui_sort_validation_key(&b, &big, 6);
+	a.index = 0;
+	b.index = 1;
 	assert(ui_sort_compare(&b, &a) < 0);
 	a.reverse = b.reverse = 1;
 	assert(ui_sort_compare(&b, &a) < 0); /* the floor holds when reversed */
 	/* Ratios are exact at the 64-bit limits. */
-	ui_sort_ratio(&a, UINT64_MAX, UINT64_MAX); ui_sort_ratio(&b, UINT64_MAX - 1, UINT64_MAX - 2);
+	ui_sort_ratio(&a, UINT64_MAX, UINT64_MAX);
+	ui_sort_ratio(&b, UINT64_MAX - 1, UINT64_MAX - 2);
 	a.reverse = b.reverse = 0;
 	assert(ui_sort_compare(&b, &a) < 0);
 }
@@ -188,7 +243,9 @@ test_ties_and_floor(void)
 static void
 test_sources_budget(void)
 {
-	enum { COUNT = 500000 };
+	enum {
+		COUNT = 500000
+	};
 	struct ui_context ui;
 	struct live_source *sources = calloc(COUNT, sizeof(*sources));
 	const struct live_source *const *order;
@@ -200,26 +257,39 @@ test_sources_budget(void)
 		memcpy(&sources[i].addr4, &address, sizeof(address));
 		sources[i].packets = COUNT - i;
 		sources[i].asn = (uint32_t)(i % 7919);
-		snprintf(sources[i].asn_org, sizeof(sources[i].asn_org), "Org %zu", i % 977);
-		strlcpy(sources[i].country, countries[i % 6], sizeof(sources[i].country));
+		snprintf(sources[i].asn_org, sizeof(sources[i].asn_org),
+		    "Org %zu", i % 977);
+		strlcpy(sources[i].country, countries[i % 6],
+		    sizeof(sources[i].country));
 		sources[i].last_seen = (time_t)(i % 3600);
 	}
 	ui_context_init(&ui);
 	ui.page = UI_PAGE_SOURCES;
 	/* Packets is the snapshot's own order: no sort, and cached. */
-	assert(ui_context_order_sources(&ui, 1, sources, COUNT, &order) == COUNT && order[0] == &sources[0]);
+	assert(
+	    ui_context_order_sources(&ui, 1, sources, COUNT, &order) == COUNT &&
+	    order[0] == &sources[0]);
 	for (int column = 1; column <= 8; column++) {
-		ui.sort_column[UI_TABLE_SOURCES] = column; ui.cache_generation++;
+		ui.sort_column[UI_TABLE_SOURCES] = column;
+		ui.cache_generation++;
 		clock_gettime(CLOCK_PROCESS_CPUTIME_ID, &start);
-		assert(ui_context_order_sources(&ui, 1, sources, COUNT, &order) == COUNT);
+		assert(ui_context_order_sources(&ui, 1, sources, COUNT,
+			   &order) == COUNT);
 		clock_gettime(CLOCK_PROCESS_CPUTIME_ID, &end);
-		double ms = (double)(end.tv_sec - start.tv_sec) * 1000.0 + (double)(end.tv_nsec - start.tv_nsec) / 1e6;
-		/* At most once per snapshot (a second). CPU time, so parallel tests do
-		 * not make it flaky; the build host measured 110-480 ms. */
+		double ms = (double)(end.tv_sec - start.tv_sec) * 1000.0 +
+		    (double)(end.tv_nsec - start.tv_nsec) / 1e6;
+		/*
+		 * At most once per snapshot (a second). CPU time, so parallel
+		 * tests do not make it flaky; the build host measured 110-480
+		 * ms.
+		 */
 		assert(ms < 1000.0);
-		printf("sources sort column %d: %d addresses in %.0f ms\n", column, COUNT, ms);
+		printf("sources sort column %d: %d addresses in %.0f ms\n",
+		    column, COUNT, ms);
 		const struct live_source *const *again;
-		assert(ui_context_order_sources(&ui, 1, sources, COUNT, &again) == COUNT && again == order);
+		assert(ui_context_order_sources(&ui, 1, sources, COUNT,
+			   &again) == COUNT &&
+		    again == order);
 	}
 	ui_context_destroy(&ui);
 	free(sources);
@@ -233,6 +303,7 @@ main(void)
 	test_narrow_keeps_sorted_column();
 	test_ties_and_floor();
 	test_sources_budget();
-	puts("ui sort tests passed: s/S/r on every table, markers, status, narrow, ties, Invalid% floor, search, Sources budget");
+	puts("ui sort tests passed: s/S/r on every table, markers, status, "
+	     "narrow, ties, Invalid% floor, search, Sources budget");
 	return 0;
 }

@@ -54,18 +54,21 @@ void history_query_close(struct history_query *);
 void history_query_attach(struct history_query *, sqlite3 *);
 const char *history_query_error(const struct history_query *);
 sqlite3 *history_query_database(struct history_query *);
-int history_query_status(struct history_query *, struct history_status_result *);
+int history_query_status(struct history_query *,
+    struct history_status_result *);
 int history_query_stats(struct history_query *, uint64_t start_minute,
     uint64_t end_minute, struct history_stats_result *);
 int history_query_rows(struct history_query *, int, struct row *, size_t,
     size_t *, uint64_t *);
 int history_query_latest_minute(struct history_query *, uint64_t *);
-int history_query_rate(struct history_query *, int, struct history_rate_result *);
+int history_query_rate(struct history_query *, int,
+    struct history_rate_result *);
 int history_query_country(struct history_query *, const char *,
     struct history_country_result *);
-int history_query_countries(struct history_query *, struct history_countries_result *);
-int history_query_historical(struct history_query *, unsigned int,
-    const char *, int, int, struct historical_result *);
+int history_query_countries(struct history_query *,
+    struct history_countries_result *);
+int history_query_historical(struct history_query *, unsigned int, const char *,
+    int, int, struct historical_result *);
 int history_query_source_population(struct history_query *, uint64_t, uint64_t,
     const char *, int, int, const char *, struct source_history_result *);
 int history_query_source_coverage(struct history_query *, uint64_t, uint64_t,

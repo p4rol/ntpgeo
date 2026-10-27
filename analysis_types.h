@@ -28,7 +28,11 @@
 #ifndef VALIDATION_OUTCOMES
 #define VALIDATION_OUTCOMES 5
 #endif
-enum attribution_kind { ATTR_COUNTRY, ATTR_ASN, ATTR_KINDS };
+enum attribution_kind {
+	ATTR_COUNTRY,
+	ATTR_ASN,
+	ATTR_KINDS
+};
 
 #include "db_value_types.h"
 #include "observability_stats.h"
@@ -56,9 +60,12 @@ struct version_population {
 struct phase4_stats {
 	struct ntp_cross_stats cross;
 	struct version_population population;
-	struct validation_stats attributed[ATTR_KINDS], unattributable[ATTR_KINDS];
-	uint64_t header_versions[NTP_VERSION_MAX], header_modes[NTP_MODE_MAX], data_strata[17];
-	uint64_t seen, recognized, accounted, data, control, private, invalid, truncated, mode3, ipv4, ipv6;
+	struct validation_stats attributed[ATTR_KINDS],
+	    unattributable[ATTR_KINDS];
+	uint64_t header_versions[NTP_VERSION_MAX], header_modes[NTP_MODE_MAX],
+	    data_strata[17];
+	uint64_t seen, recognized, accounted, data, control, private, invalid,
+	    truncated, mode3, ipv4, ipv6;
 };
 
 struct live_source {

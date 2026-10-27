@@ -32,7 +32,9 @@ struct db_writer_sql {
 	struct db_sql_context *context;
 	int transaction_active;
 	sqlite3_stmt *stmt_upsert, *stmt_minute, *stmt_source_history;
-	/* capture_session key of run_session; forgotten on rollback and purge. */
+	/*
+	 * capture_session key of run_session; forgotten on rollback and purge.
+	 */
 	sqlite3_int64 run;
 	char run_session[33];
 	int run_valid;
@@ -40,20 +42,28 @@ struct db_writer_sql {
 };
 
 /* Attach initializes fresh/detached storage and borrows both arguments. */
-void db_writer_sql_attach(struct db_writer_sql *, sqlite3 *, struct db_sql_context *);
-void db_writer_sql_set_runtime(struct db_writer_sql *, const struct db_writer_sql_runtime *);
+void db_writer_sql_attach(struct db_writer_sql *, sqlite3 *,
+    struct db_sql_context *);
+void db_writer_sql_set_runtime(struct db_writer_sql *,
+    const struct db_writer_sql_runtime *);
 int db_writer_sql_prepare(struct db_writer_sql *);
 int db_writer_sql_begin(struct db_writer_sql *);
 int db_writer_sql_commit(struct db_writer_sql *);
 int db_writer_sql_rollback(struct db_writer_sql *);
 int db_writer_sql_interrupt(struct db_writer_sql *);
 void db_writer_sql_detach(struct db_writer_sql *);
-int db_writer_sql_upsert(struct db_writer_sql *, uint64_t, const char *, int, uint64_t);
+int db_writer_sql_upsert(struct db_writer_sql *, uint64_t, const char *, int,
+    uint64_t);
 int db_writer_sql_mark_minute(struct db_writer_sql *, uint64_t, uint64_t);
 int db_writer_sql_run(struct db_writer_sql *, const char *, sqlite3_int64 *);
-int db_writer_sql_source_history_row(struct db_writer_sql *, const char *, const struct source_persist_row *);
-int db_writer_sql_write_history(struct db_writer_sql *, const struct flush_job *, sqlite3_int64);
-/* write_job owns the transaction; process additionally installs progress/busy hooks. */
+int db_writer_sql_source_history_row(struct db_writer_sql *, const char *,
+    const struct source_persist_row *);
+int db_writer_sql_write_history(struct db_writer_sql *,
+    const struct flush_job *, sqlite3_int64);
+/*
+ * write_job owns the transaction; process additionally installs progress/busy
+ * hooks.
+ */
 int db_writer_sql_write_job(struct db_writer_sql *, const struct flush_job *);
 int db_writer_sql_process(void *, struct flush_job *);
 int db_writer_sql_cancel_progress(void *);

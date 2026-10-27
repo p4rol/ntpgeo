@@ -14,7 +14,7 @@
 #   longfunc    function definitions longer than 80 lines
 #   realloc     realloc(p, n * size) instead of reallocarray(3)
 #   strtol      strtol/strtoul/strtoll/strtoull instead of strtonum(3)
-#   stderr      fprintf(stderr, "ntpgeo: ...") instead of log/err(3)
+#   stderr      "ntpgeo: ..." messages written by hand instead of log/err(3)
 #   osguard     #ifdef __OpenBSD__
 #   pthread     POSIX thread calls
 set -eu
@@ -98,7 +98,7 @@ for f in $files; do
 		if (code ~ /for[ \t]*\([ \t]*(const[ \t]+)?(int|unsigned|size_t|ssize_t|long|char|double|uint[0-9]*_t|int[0-9]*_t|time_t|pid_t|struct[ \t]+[a-z_]+)[ \t*]/) count["c99for"]++
 		if (code ~ /realloc\([^;]*\*[ \t]*sizeof/) count["realloc"]++
 		if (code ~ /strto(l|ul|ll|ull)\(/) count["strtol"]++
-		if (raw ~ /fprintf\(stderr, "ntpgeo: /) count["stderr"]++
+		if (file !~ /^tests\// && raw ~ /"ntpgeo: /) count["stderr"]++
 		if (code ~ /pthread_[a-z_]+\(/) count["pthread"]++
 		if (file ~ /\.c$/ && raw ~ /^[a-z_][a-z_0-9]*\(/) start = NR
 		if (file ~ /\.c$/ && raw ~ /^}/ && start) { if (NR - start > 80) count["longfunc"]++; start = 0 }

@@ -4,7 +4,8 @@ void
 packet_counters_begin(struct packet_counters *c, int short_capture)
 {
 	c->seen++;
-	if (short_capture) c->capture_short++;
+	if (short_capture)
+		c->capture_short++;
 }
 
 void
@@ -29,14 +30,18 @@ packet_counters_parse(struct packet_counters *c, const struct packet_parse *r)
 	if (!r->recognized)
 		return;
 	c->recognized++;
-	if (r->outcome == PACKET_DATA || r->outcome == PACKET_CONTROL || r->outcome == PACKET_PRIVATE) {
-		/* Range-checked by packet_parse and again by capture_channel. */
+	if (r->outcome == PACKET_DATA || r->outcome == PACKET_CONTROL ||
+	    r->outcome == PACKET_PRIVATE) {
+		/*
+		 * Range-checked by packet_parse and again by capture_channel.
+		 */
 		c->versions[r->version]++;
 		c->modes[r->mode]++;
 	}
 	if (r->outcome == PACKET_DATA) {
 		c->strata[r->stratum]++;
-		if (r->mode == 3) c->requests++;
+		if (r->mode == 3)
+			c->requests++;
 	}
 }
 
@@ -44,14 +49,30 @@ void
 packet_counters_outcome(struct packet_counters *c, enum packet_outcome outcome)
 {
 	switch (outcome) {
-	case PACKET_REJECT: c->rejected++; break;
-	case PACKET_IGNORED: c->ignored++; break;
-	case PACKET_CAPTURE_TRUNCATED: c->capture_truncated++; break;
-	case PACKET_INVALID: c->invalid++; break;
-	case PACKET_TRUNCATED: c->truncated++; break;
-	case PACKET_DATA: c->data++; break;
-	case PACKET_CONTROL: c->control++; break;
-	case PACKET_PRIVATE: c->private_msgs++; break;
+	case PACKET_REJECT:
+		c->rejected++;
+		break;
+	case PACKET_IGNORED:
+		c->ignored++;
+		break;
+	case PACKET_CAPTURE_TRUNCATED:
+		c->capture_truncated++;
+		break;
+	case PACKET_INVALID:
+		c->invalid++;
+		break;
+	case PACKET_TRUNCATED:
+		c->truncated++;
+		break;
+	case PACKET_DATA:
+		c->data++;
+		break;
+	case PACKET_CONTROL:
+		c->control++;
+		break;
+	case PACKET_PRIVATE:
+		c->private_msgs++;
+		break;
 	}
 }
 
@@ -64,12 +85,20 @@ distance(uint64_t a, uint64_t b)
 uint64_t
 packet_counters_gap(const struct packet_counters *c)
 {
-	uint64_t versions = 0, modes = 0, strata = 0, headers = c->data + c->control + c->private_msgs;
-	for (int i = 1; i < 5; i++) versions += c->versions[i];
-	for (int i = 1; i < 8; i++) modes += c->modes[i];
-	for (int i = 0; i < 17; i++) strata += c->strata[i];
-	return distance(c->seen, c->rejected + c->capture_truncated + c->ignored + c->recognized) +
+	uint64_t versions = 0, modes = 0, strata = 0,
+		 headers = c->data + c->control + c->private_msgs;
+	for (int i = 1; i < 5; i++)
+		versions += c->versions[i];
+	for (int i = 1; i < 8; i++)
+		modes += c->modes[i];
+	for (int i = 0; i < 17; i++)
+		strata += c->strata[i];
+	return distance(c->seen,
+		   c->rejected + c->capture_truncated + c->ignored +
+		       c->recognized) +
 	    distance(c->recognized, headers + c->invalid + c->truncated) +
-	    distance(headers, versions) + distance(headers, modes) + distance(c->data, strata) +
-	    (c->requests > c->data ? c->requests - c->data : 0) + distance(c->requests, c->modes[3]);
+	    distance(headers, versions) + distance(headers, modes) +
+	    distance(c->data, strata) +
+	    (c->requests > c->data ? c->requests - c->data : 0) +
+	    distance(c->requests, c->modes[3]);
 }

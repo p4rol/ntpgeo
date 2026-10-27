@@ -18,17 +18,19 @@ enum ui_table {
 
 /* How a column orders in its natural direction. */
 enum ui_sort_kind {
-	UI_SORT_RANKING,	/* no column: the packet ranking */
-	UI_SORT_COUNT,		/* integers, largest first */
-	UI_SORT_RATIO,		/* count / denominator, exact, largest first */
-	UI_SORT_TEXT,		/* names and codes, A to Z, case ignored */
-	UI_SORT_BYTES		/* addresses: family, then bytes, ascending */
+	UI_SORT_RANKING, /* no column: the packet ranking */
+	UI_SORT_COUNT, /* integers, largest first */
+	UI_SORT_RATIO, /* count / denominator, exact, largest first */
+	UI_SORT_TEXT, /* names and codes, A to Z, case ignored */
+	UI_SORT_BYTES /* addresses: family, then bytes, ascending */
 };
 
-/* One row's key. Rows are ordered by group (never reversed), then by the
+/*
+ * One row's key. Rows are ordered by group (never reversed), then by the
  * key (reversed on request), then by packets largest first and id smallest
  * first (never reversed, so equal rows keep their order), then by index.
- * The id is the row's position in the ranking, or a network's ASN. */
+ * The id is the row's position in the ranking, or a network's ASN.
+ */
 struct ui_sort_entry {
 	uint64_t count, denominator, packets, id;
 	const char *text;
@@ -42,17 +44,27 @@ int ui_sort_compare(const struct ui_sort_entry *, const struct ui_sort_entry *);
 
 struct version_stats;
 struct validation_stats;
-/* Keys of the NTP version columns: 0-3 addresses using NTPv1-4, 4 Old ver%,
- * 5-8 packets per address for NTPv1-4. */
-void ui_sort_version_key(struct ui_sort_entry *, const struct version_stats *, uint64_t packets, int column);
-/* Keys of the validation columns: 0 UDP 123, 1-5 Data, Control, Private,
+/*
+ * Keys of the NTP version columns: 0-3 addresses using NTPv1-4, 4 Old ver%,
+ * 5-8 packets per address for NTPv1-4.
+ */
+void ui_sort_version_key(struct ui_sort_entry *, const struct version_stats *,
+    uint64_t packets, int column);
+/*
+ * Keys of the validation columns: 0 UDP 123, 1-5 Data, Control, Private,
  * Invalid, Truncated, 6 Invalid%, 7 Valid%. Invalid% ranks rows with at
- * least UI_SORT_PERCENT_FLOOR packets first; the rest follow by count. */
-enum { UI_VALIDATION_KEYS = 8, UI_SORT_PERCENT_FLOOR = 100 };
-void ui_sort_validation_key(struct ui_sort_entry *, const struct validation_stats *, int column);
+ * least UI_SORT_PERCENT_FLOOR packets first; the rest follow by count.
+ */
+enum {
+	UI_VALIDATION_KEYS = 8,
+	UI_SORT_PERCENT_FLOOR = 100
+};
+void ui_sort_validation_key(struct ui_sort_entry *,
+    const struct validation_stats *, int column);
 /* Identifiers sort in numeric order through their big-endian bytes. */
 void ui_sort_number_bytes(struct ui_sort_entry *, uint64_t);
 /* A ratio key; a zero denominator orders as zero. */
-void ui_sort_ratio(struct ui_sort_entry *, uint64_t numerator, uint64_t denominator);
+void ui_sort_ratio(struct ui_sort_entry *, uint64_t numerator,
+    uint64_t denominator);
 
 #endif

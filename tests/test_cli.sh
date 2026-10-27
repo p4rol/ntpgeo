@@ -14,7 +14,7 @@ db=$(mktemp "${TMPDIR:-/tmp}/ntpgeo-test.XXXXXX")
 asn=$(mktemp "${TMPDIR:-/tmp}/ntpgeo-asn.XXXXXX")
 trap 'rm -f "$db" "$db-wal" "$db-shm" "$asn"' EXIT HUP INT TERM
 
-test "$("$prog" -V 2>/dev/null)" = "ntpgeo 3.20.0"
+test "$("$prog" -V 2>/dev/null)" = "ntpgeo 3.21.0"
 # Usage names every command once, in the man page's order, with no tabs, and
 # lists the capture-only options on the capture lines.
 usage=$("$prog" -h 2>&1 || true)
@@ -174,17 +174,23 @@ if "$prog" population -s 1 -f 5 -d "$db" >/dev/null 2>&1; then
 	echo "invalid population family accepted" >&2
 	exit 1
 fi
-grep -F "Page %d/%d" ui_render.c >/dev/null
-grep -F "Tab or the Right arrow goes to the next" ui_help.c >/dev/null
-grep -F "s, S and r: sort the table on the next column" ui_help.c >/dev/null
-grep -F "Finding something: the / key" ui_help.c >/dev/null
-grep -F '"Rank", "ASN", "CC", "Network", "Addresses"' ui_page_networks.c >/dev/null
-grep -F "\"Backlog\"" ui_page_health.c >/dev/null
-grep -F "\"Validation reasons\"" ui_page_health.c >/dev/null
-grep -F "Version invalid" ui_page_health.c >/dev/null
-grep -F "Mode invalid" ui_page_health.c >/dev/null
-grep -F "Stratum invalid" ui_page_health.c >/dev/null
-grep -F "\"Disk free\"" ui_page_health.c >/dev/null
+# Source text checks ignore layout: line breaks, runs of blanks and the
+# joins between adjacent string literals that 80-column wrapping adds.
+source_has()
+{
+	tr -s ' \t\n' '   ' <"$1" | sed 's/"[[:space:]]*"//g' | grep -F -- "$2" >/dev/null
+}
+source_has ui_render.c "Page %d/%d"
+source_has ui_help.c "Tab or the Right arrow goes to the next"
+source_has ui_help.c "s, S and r: sort the table on the next column"
+source_has ui_help.c "Finding something: the / key"
+source_has ui_page_networks.c '"Rank", "ASN", "CC", "Network", "Addresses"'
+source_has ui_page_health.c "\"Backlog\""
+source_has ui_page_health.c "\"Validation reasons\""
+source_has ui_page_health.c "Version invalid"
+source_has ui_page_health.c "Mode invalid"
+source_has ui_page_health.c "Stratum invalid"
+source_has ui_page_health.c "\"Disk free\""
 grep -F "analysis worker" docs/design.md >/dev/null
 grep -F "pthread_cond" ntpgeo.c session_flush.c >/dev/null
 if grep -F "TOP_LIVE_ASNS" ntpgeo.c >/dev/null; then

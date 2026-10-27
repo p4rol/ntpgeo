@@ -5,8 +5,10 @@
 
 #include <maxminddb.h>
 
-/* The MaxMind country database: open, close, and an ISO-3166 alpha-2 code
- * per address. Anything that is not exactly two letters reads as unknown. */
+/*
+ * The MaxMind country database: open, close, and an ISO-3166 alpha-2 code
+ * per address. Anything that is not exactly two letters reads as unknown.
+ */
 struct geoip {
 	MMDB_s mmdb;
 	int opened;

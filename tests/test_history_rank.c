@@ -3,7 +3,8 @@
 
 #include "../history_query.h"
 
-int main(void)
+int
+main(void)
 {
 	struct history_query query;
 	struct history_rank_result result = {0};
@@ -11,6 +12,7 @@ int main(void)
 	history_query_rank_free(&result);
 	assert(result.rows == NULL && result.count == 0);
 	history_query_close(&query);
-	puts("history rank result tests passed: owned empty result and closed-query lifecycle");
+	puts("history rank result tests passed: owned empty result and "
+	     "closed-query lifecycle");
 	return 0;
 }

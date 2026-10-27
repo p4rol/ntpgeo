@@ -12,8 +12,10 @@ struct peeringdb_table;
 struct analysis_result;
 struct row;
 
-/* The live display's pages, in key and tab order. Code names pages, never
- * numbers, so reordering them is a change here only. */
+/*
+ * The live display's pages, in key and tab order. Code names pages, never
+ * numbers, so reordering them is a change here only.
+ */
 enum ui_page {
 	UI_PAGE_COUNTRY = 1,
 	UI_PAGE_NETWORKS,
@@ -24,52 +26,85 @@ enum ui_page {
 	UI_PAGE_COUNT = UI_PAGE_HEALTH
 };
 
-static inline int ui_page_next(int page) { return page % UI_PAGE_COUNT + 1; }
-static inline int ui_page_previous(int page) { return page > 1 ? page - 1 : UI_PAGE_COUNT; }
+static inline int
+ui_page_next(int page)
+{
+	return page % UI_PAGE_COUNT + 1;
+}
+static inline int
+ui_page_previous(int page)
+{
+	return page > 1 ? page - 1 : UI_PAGE_COUNT;
+}
 /* Pages with a / search over their main table. */
-static inline int ui_page_searchable(int page) { return page == UI_PAGE_COUNTRY || page == UI_PAGE_NETWORKS || page == UI_PAGE_SOURCES; }
+static inline int
+ui_page_searchable(int page)
+{
+	return page == UI_PAGE_COUNTRY || page == UI_PAGE_NETWORKS ||
+	    page == UI_PAGE_SOURCES;
+}
 
-enum { UI_SEARCH_MAX = 48, UI_HEALTH_SECTIONS = 9 };
+enum {
+	UI_SEARCH_MAX = 48,
+	UI_HEALTH_SECTIONS = 9
+};
 
 struct ui_context {
 	int page, help_visible, monochrome, escape_help;
-	/* Per ranked table: the sorted column (an index into its headers; -1 is
+	/*
+	 * Per ranked table: the sorted column (an index into its headers; -1 is
 	 * the packet ranking of a table with no Packets column), whether it is
-	 * reversed, and the columns the last frame showed, which s and S visit. */
+	 * reversed, and the columns the last frame showed, which s and S visit.
+	 */
 	int sort_column[UI_TABLES];
 	unsigned char sort_reverse[UI_TABLES];
 	uint32_t sort_shown[UI_TABLES];
 	int aliases_enabled;
-	/* PeeringDB names, loaded before the UI starts and never changed; NULL
-	 * when off or not loaded. */
+	/*
+	 * PeeringDB names, loaded before the UI starts and never changed; NULL
+	 * when off or not loaded.
+	 */
 	const struct peeringdb_table *peeringdb;
 	int ntp_view, asn_view, country_view;
-	/* Country page: traffic_* scroll the ranking; traffic_detail_view shows one country. */
+	/*
+	 * Country page: traffic_* scroll the ranking; traffic_detail_view shows
+	 * one country.
+	 */
 	int traffic_detail_view;
 	/* Sources page */
 	int source_detail_visible;
-	size_t source_row_offset, source_row_count, source_detail_offset, source_detail_scroll;
+	size_t source_row_offset, source_row_count, source_detail_offset,
+	    source_detail_scroll;
 	/* Health page: traffic rates and source activity */
 	int rates_view;
 	size_t rates_offset;
 	int asn_detail_visible, ntp_detail_visible, health_detail_visible;
-	/* Health follows the terminal width (technical view when wide) until
-	 * d makes a choice, which then holds for the session. */
+	/*
+	 * Health follows the terminal width (technical view when wide) until
+	 * d makes a choice, which then holds for the session.
+	 */
 	int health_view_auto;
-	int population_detail_visible, population_bucket_view, population_poll_view, population_model_view;
+	int population_detail_visible, population_bucket_view,
+	    population_poll_view, population_model_view;
 	size_t selected_row, scroll_row, selected_column, detail_scroll;
-	size_t traffic_detail_offset, traffic_detail_scroll, traffic_row_offset, traffic_row_count;
+	size_t traffic_detail_offset, traffic_detail_scroll, traffic_row_offset,
+	    traffic_row_count;
 	size_t asn_row_offset, asn_detail_scroll;
 	size_t ntp_row_offset, ntp_col_offset;
 	size_t health_row_offset, population_row_offset;
-	/* First body line of each Health technical section, from the last frame. */
+	/*
+	 * First body line of each Health technical section, from the last
+	 * frame.
+	 */
 	size_t health_sections[UI_HEALTH_SECTIONS];
 	struct live_asn *sort_cache, *sort_scratch;
 	size_t sort_cache_count, sort_cache_capacity;
 	struct ui_sort_entry *sort_entries;
 	size_t sort_entries_capacity;
-	/* Sources in the order shown: filtered, then sorted. Rebuilt when the
-	 * snapshot (its time, rows and count) or cache_generation changes. */
+	/*
+	 * Sources in the order shown: filtered, then sorted. Rebuilt when the
+	 * snapshot (its time, rows and count) or cache_generation changes.
+	 */
 	const struct live_source **source_order;
 	size_t source_order_count, source_order_capacity, source_order_input;
 	const struct live_source *source_order_base;
@@ -86,37 +121,54 @@ struct ui_context {
 };
 
 void ui_context_init(struct ui_context *);
-/* The network name to show for asn (ui_asn_display_name with this context's
- * tidy setting and PeeringDB table). */
-const char *ui_context_network_name(const struct ui_context *, uint32_t asn, const char *original);
+/*
+ * The network name to show for asn (ui_asn_display_name with this context's
+ * tidy setting and PeeringDB table).
+ */
+const char *ui_context_network_name(const struct ui_context *, uint32_t asn,
+    const char *original);
 int ui_context_next_page(struct ui_context *);
 int ui_context_previous_page(struct ui_context *);
-/* The ranked table the page shows (a detail view follows the table it was
- * opened from), or -1 when the page has none. */
+/*
+ * The ranked table the page shows (a detail view follows the table it was
+ * opened from), or -1 when the page has none.
+ */
 int ui_context_view_table(const struct ui_context *);
 /* The ranked table on screen, or -1 in detail views and other pages. */
 int ui_context_table(const struct ui_context *);
 int ui_table_columns(int table);
 /* Order two networks as the current Networks table does (<0: a first). */
-int ui_context_network_order(const struct ui_context *, const struct live_asn *, const struct live_asn *);
+int ui_context_network_order(const struct ui_context *, const struct live_asn *,
+    const struct live_asn *);
 void ui_context_destroy(struct ui_context *);
-void ui_context_prepare_networks(struct ui_context *, const struct analysis_result *, uint64_t *);
+void ui_context_prepare_networks(struct ui_context *,
+    const struct analysis_result *, uint64_t *);
 
 int ui_search_match(const char *needle, const char *text);
 const char *ui_context_search(const struct ui_context *, int page);
-int ui_context_filter_rows(const struct ui_context *, const struct row *, int, struct row *);
-/* The sources to show, filtered and in the Sources table's order; the
- * pointers stay valid until the next call. Returns -1 on allocation failure. */
-int ui_context_order_sources(struct ui_context *, uint64_t stamp, const struct live_source *, int,
-    const struct live_source *const **);
+int ui_context_filter_rows(const struct ui_context *, const struct row *, int,
+    struct row *);
+/*
+ * The sources to show, filtered and in the Sources table's order; the
+ * pointers stay valid until the next call. Returns -1 on allocation failure.
+ */
+int ui_context_order_sources(struct ui_context *, uint64_t stamp,
+    const struct live_source *, int, const struct live_source *const **);
 void ui_context_escape_begin(struct ui_context *);
 int ui_context_escape_sequence(struct ui_context *);
-void ui_context_scroll_help(struct ui_context *, int direction, size_t page_rows);
-/* Up/Down (direction -1/1) and Page Up/Down (-2/2) in whatever view is
- * shown: returns UI_ACTION_REDRAW when the view moved. */
+void ui_context_scroll_help(struct ui_context *, int direction,
+    size_t page_rows);
+/*
+ * Up/Down (direction -1/1) and Page Up/Down (-2/2) in whatever view is
+ * shown: returns UI_ACTION_REDRAW when the view moved.
+ */
 int ui_context_scroll(struct ui_context *, int direction, size_t page_rows);
 
-enum ui_action { UI_ACTION_REDRAW = 1, UI_ACTION_STOP = 2, UI_ACTION_INVALIDATE = 4 };
+enum ui_action {
+	UI_ACTION_REDRAW = 1,
+	UI_ACTION_STOP = 2,
+	UI_ACTION_INVALIDATE = 4
+};
 int ui_context_key(struct ui_context *, unsigned char);
 
 #endif

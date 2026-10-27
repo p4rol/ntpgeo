@@ -35,7 +35,10 @@ test_timer_and_idle(void)
 	assert(service(&s, &now, 0, empty, 1, 0) == 1);
 	assert(!s.capture_pending);
 	assert(capture_schedule_timeout(&s, now, 0, 0) == 50);
-	/* No selectable fd and a selectable fd without readiness take this path. */
+	/*
+	 * No selectable fd and a selectable fd without readiness take this
+	 * path.
+	 */
 	for (int tick = 0; tick < 20; tick++) {
 		assert(service(&s, &now, 0, empty, 1, 0) == 0);
 		now += (uint64_t)capture_schedule_timeout(&s, now, 0, 0) * MS;
@@ -134,7 +137,8 @@ test_rate_and_navigation(void)
 	for (int i = 1; i < 10; i++) {
 		now = start + (uint64_t)i * 100 * MS;
 		assert(capture_schedule_redraw(&s, now, 1, 2 * SECOND));
-		assert(!capture_schedule_sample(&s, now, 100 + (uint64_t)i * 10));
+		assert(
+		    !capture_schedule_sample(&s, now, 100 + (uint64_t)i * 10));
 		assert(s.rate_time == start && s.rate_total == 100);
 		assert(s.redraw_deadline == start + 2 * SECOND);
 	}
@@ -142,7 +146,10 @@ test_rate_and_navigation(void)
 	assert(s.instant_qps == 100.0);
 	assert(capture_schedule_redraw(&s, start + SECOND + MS, 1, 2 * SECOND));
 	assert(s.instant_qps == 100.0);
-	/* Delayed samples divide by actual elapsed time, not the nominal period. */
+	/*
+	 * Delayed samples divide by actual elapsed time, not the nominal
+	 * period.
+	 */
 	assert(capture_schedule_sample(&s, start + 3 * SECOND, 500));
 	assert(s.instant_qps == 150.0);
 	assert(capture_schedule_sample(&s, start + 4 * SECOND, 500));

@@ -7,9 +7,11 @@
 #include "live_terminal.h"
 #include "ui_view_input.h"
 
-/* One live redraw: the coordinator copies what the pages need under
+/*
+ * One live redraw: the coordinator copies what the pages need under
  * state_lock into a sample, then the view composes and writes the frame from
- * that copy and the latest analysis snapshot. Nothing here sees live state. */
+ * that copy and the latest analysis snapshot. Nothing here sees live state.
+ */
 struct live_view_sample {
 	struct phase4_stats phase4;
 	uint64_t asof_ns, capture_start_ns;
@@ -21,16 +23,17 @@ struct live_view_sample {
 	/* Environment at the time of the sample */
 	time_t wall_now;
 	uint64_t monotonic_now;
-	double uptime;            /* seconds since capture start */
-	double data_sample;       /* instantaneous data rate */
-	int plain;               /* -o plain: no terminal controls or colours */
-	int compact_layout;       /* -o compact or plain */
-	int auto_layout;          /* -o auto: compact when short or redirected */
+	double uptime; /* seconds since capture start */
+	double data_sample; /* instantaneous data rate */
+	int plain; /* -o plain: no terminal controls or colours */
+	int compact_layout; /* -o compact or plain */
+	int auto_layout; /* -o auto: compact when short or redirected */
 	const char *version;
 };
 
 /* health is the Health page's view, or NULL when that page is not shown. */
 void live_view_render(struct live_terminal *, const struct live_view_sample *,
-    const struct analysis_result *snapshot, const struct ui_health_view *health);
+    const struct analysis_result *snapshot,
+    const struct ui_health_view *health);
 
 #endif

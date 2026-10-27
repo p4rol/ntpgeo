@@ -20,16 +20,20 @@ int database_schema_version(struct database *, int *);
 void database_rollback_if_active(struct database *);
 int database_source_interval_schema(struct database *);
 int database_table_exists(struct database *, const char *, int *);
-/* Opening an older file upgrades it to schema 4: per-run tables in one
+/*
+ * Opening an older file upgrades it to schema 4: per-run tables in one
  * transaction (failure leaves the file unchanged and the open fails), then
- * any schema-2 address rows in resumable steps. */
+ * any schema-2 address rows in resumable steps.
+ */
 int database_open(struct database *);
-/* The file, its WAL and its file system, by stat/statvfs only: no SQL and
- * no lock, so the live display can call it on every redraw. */
+/*
+ * The file, its WAL and its file system, by stat/statvfs only: no SQL and
+ * no lock, so the live display can call it on every redraw.
+ */
 struct database_usage {
 	uint64_t file_bytes, wal_bytes, free_bytes, total_bytes;
 	int file_known, disk_known;
-	int directory_shared;   /* group or others may read the directory */
+	int directory_shared; /* group or others may read the directory */
 };
 void database_usage(const char *path, struct database_usage *);
 /* Under 1 GB or under 10% free: the disk is nearly full. */

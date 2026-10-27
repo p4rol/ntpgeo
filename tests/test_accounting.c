@@ -1,6 +1,8 @@
-/* Live accounting on its own: accounting.o with fake hooks, no coordinator.
+/*
+ * Live accounting on its own: accounting.o with fake hooks, no coordinator.
  * Checks the hook contract (country, ASN, tracking, history, rollover, poll
- * evidence) and that every counter reconciles. */
+ * evidence) and that every counter reconciles.
+ */
 #include <arpa/inet.h>
 
 #include <assert.h>
@@ -16,7 +18,10 @@ static unsigned int history_calls, rollover_calls, poll_calls;
 static enum packet_outcome last_history_outcome;
 static char last_history_country[CODELEN];
 static uint32_t last_history_asn;
-static const struct asn_range network = {.family = AF_INET, .asn = 64500, .country = "US", .org = "Example Net"};
+static const struct asn_range network = {.family = AF_INET,
+    .asn = 64500,
+    .country = "US",
+    .org = "Example Net"};
 
 /* 192.0.2.0/24 is the United States, AS64500; anything else is unknown. */
 static int
@@ -24,38 +29,79 @@ country(void *c, const struct sockaddr *sa, char code[CODELEN])
 {
 	(void)c;
 	const struct sockaddr_in *sin = (const struct sockaddr_in *)sa;
-	int known = sa->sa_family == AF_INET && (ntohl(sin->sin_addr.s_addr) >> 8) == 0xc00002;
+	int known = sa->sa_family == AF_INET &&
+	    (ntohl(sin->sin_addr.s_addr) >> 8) == 0xc00002;
 	strlcpy(code, known ? "US" : "??", CODELEN);
 	return known;
 }
-static int asn_on(void *c) { (void)c; return asn_enabled; }
+static int
+asn_on(void *c)
+{
+	(void)c;
+	return asn_enabled;
+}
 static const struct asn_range *
 asn(void *c, const struct sockaddr *sa)
 {
 	char code[CODELEN];
 	return country(c, sa, code) ? &network : NULL;
 }
-static int track(void *c) { (void)c; return tracking; }
-static time_t wall(void *c) { (void)c; return now; }
-static uint64_t monotonic(void *c) { (void)c; return (uint64_t)now * 1000000000ULL; }
 static int
-history(void *c, const char *cc, uint32_t as, int family, enum packet_outcome o, unsigned int v, unsigned int m)
+track(void *c)
 {
-	(void)c; (void)family; (void)v; (void)m;
+	(void)c;
+	return tracking;
+}
+static time_t
+wall(void *c)
+{
+	(void)c;
+	return now;
+}
+static uint64_t
+monotonic(void *c)
+{
+	(void)c;
+	return (uint64_t)now * 1000000000ULL;
+}
+static int
+history(void *c, const char *cc, uint32_t as, int family, enum packet_outcome o,
+    unsigned int v, unsigned int m)
+{
+	(void)c;
+	(void)family;
+	(void)v;
+	(void)m;
 	history_calls++;
 	last_history_outcome = o;
 	last_history_asn = as;
 	strlcpy(last_history_country, cc, sizeof(last_history_country));
 	return 0;
 }
-static int rollover(void *c) { (void)c; rollover_calls++; return rollover_result; }
-static void poll_client(void *c, struct live_source *src) { (void)c; assert(src->requests_mode3 != 0); poll_calls++; }
+static int
+rollover(void *c)
+{
+	(void)c;
+	rollover_calls++;
+	return rollover_result;
+}
+static void
+poll_client(void *c, struct live_source *src)
+{
+	(void)c;
+	assert(src->requests_mode3 != 0);
+	poll_calls++;
+}
 
-static struct accounting accounting = {.hooks = {
-	.country = country, .asn_enabled = asn_on, .asn = asn, .tracking = track,
-	.wall = wall, .monotonic_ns = monotonic, .history = history, .rollover = rollover,
-	.poll_client = poll_client
-}};
+static struct accounting accounting = {.hooks = {.country = country,
+					   .asn_enabled = asn_on,
+					   .asn = asn,
+					   .tracking = track,
+					   .wall = wall,
+					   .monotonic_ns = monotonic,
+					   .history = history,
+					   .rollover = rollover,
+					   .poll_client = poll_client}};
 
 static struct packet_parse
 packet(const char *address, enum packet_outcome outcome, unsigned int mode)
@@ -91,8 +137,10 @@ assert_reconciled(uint64_t untracked)
 	uint64_t gaps[8], extra[5];
 	accounting_discrepancies(&accounting, gaps);
 	accounting_phase4_discrepancies(&accounting, extra);
-	for (int i = 0; i < 8; i++) assert(gaps[i] == (i == 5 ? untracked : 0));
-	for (int i = 0; i < 5; i++) assert(extra[i] == 0);
+	for (int i = 0; i < 8; i++)
+		assert(gaps[i] == (i == 5 ? untracked : 0));
+	for (int i = 0; i < 5; i++)
+		assert(extra[i] == 0);
 }
 
 int
@@ -102,23 +150,32 @@ main(void)
 	accounting.mem_minute = (uint64_t)now / 60;
 	owned_lock_release(&state_lock);
 
-	/* A known client request: country, network, source, poll evidence, history. */
+	/*
+	 * A known client request: country, network, source, poll evidence,
+	 * history.
+	 */
 	assert(apply("192.0.2.10", PACKET_DATA, 3) == PACKET_DATA);
 	owned_lock_acquire(&state_lock);
-	assert(accounting.packets_accounted == 1 && accounting.packets_ipv4 == 1);
+	assert(
+	    accounting.packets_accounted == 1 && accounting.packets_ipv4 == 1);
 	int us = accounting.live_country_index[accounting_country_key("US")];
 	assert(us != 0 && accounting.live_mem[us - 1].total == 1);
 	struct sockaddr_in sin = {.sin_family = AF_INET};
 	assert(inet_pton(AF_INET, "192.0.2.10", &sin.sin_addr) == 1);
-	struct live_source *src = accounting_source_for(&accounting, (struct sockaddr *)&sin);
+	struct live_source *src =
+	    accounting_source_for(&accounting, (struct sockaddr *)&sin);
 	assert(src != NULL && src->asn == 64500 && src->requests_mode3 == 1);
-	assert(accounting_asn(&accounting, 64500) != NULL && accounting_asn(&accounting, 64500)->sources == 1);
+	assert(accounting_asn(&accounting, 64500) != NULL &&
+	    accounting_asn(&accounting, 64500)->sources == 1);
 	owned_lock_release(&state_lock);
 	assert(poll_calls == 1 && history_calls == 1);
-	assert(last_history_outcome == PACKET_DATA && last_history_asn == 64500 && strcmp(last_history_country, "US") == 0);
+	assert(last_history_outcome == PACKET_DATA &&
+	    last_history_asn == 64500 &&
+	    strcmp(last_history_country, "US") == 0);
 
 	/* Server replies (mode 4) are counted but are not poll evidence. */
-	assert(apply("192.0.2.10", PACKET_DATA, 4) == PACKET_DATA && poll_calls == 1);
+	assert(apply("192.0.2.10", PACKET_DATA, 4) == PACKET_DATA &&
+	    poll_calls == 1);
 	/* Unknown country and network: counted as unknown, no ASN entry. */
 	assert(apply("198.51.100.7", PACKET_DATA, 3) == PACKET_DATA);
 	owned_lock_acquire(&state_lock);
@@ -129,7 +186,10 @@ main(void)
 	assert(last_history_outcome == PACKET_CONTROL && history_calls == 4);
 	assert_reconciled(0);
 
-	/* With ASN data off, sources carry no network and nothing counts unknown. */
+	/*
+	 * With ASN data off, sources carry no network and nothing counts
+	 * unknown.
+	 */
 	asn_enabled = 0;
 	assert(apply("192.0.2.12", PACKET_DATA, 3) == PACKET_DATA);
 	owned_lock_acquire(&state_lock);
@@ -142,40 +202,58 @@ main(void)
 	assert(apply("192.0.2.13", PACKET_DATA, 3) == PACKET_DATA);
 	owned_lock_acquire(&state_lock);
 	sin.sin_addr.s_addr = htonl(0xc000020d);
-	assert(accounting_source_for(&accounting, (struct sockaddr *)&sin) == NULL);
+	assert(accounting_source_for(&accounting, (struct sockaddr *)&sin) ==
+	    NULL);
 	owned_lock_release(&state_lock);
 	tracking = 1;
 
-	/* A new minute: history owns it (1), the flush succeeds (0) or fails (-1). */
+	/*
+	 * A new minute: history owns it (1), the flush succeeds (0) or fails
+	 * (-1).
+	 */
 	uint64_t minute;
-	now += 60; rollover_result = 1;
-	assert(apply("192.0.2.10", PACKET_DATA, 3) == PACKET_DATA && rollover_calls == 1);
+	now += 60;
+	rollover_result = 1;
+	assert(apply("192.0.2.10", PACKET_DATA, 3) == PACKET_DATA &&
+	    rollover_calls == 1);
 	owned_lock_acquire(&state_lock);
 	minute = accounting.mem_minute;
-	assert(minute == (uint64_t)(now - 60) / 60 && accounting.rollover_count == 0);
+	assert(minute == (uint64_t)(now - 60) / 60 &&
+	    accounting.rollover_count == 0);
 	owned_lock_release(&state_lock);
 	rollover_result = 0;
-	assert(apply("192.0.2.10", PACKET_DATA, 3) == PACKET_DATA && rollover_calls == 2);
+	assert(apply("192.0.2.10", PACKET_DATA, 3) == PACKET_DATA &&
+	    rollover_calls == 2);
 	owned_lock_acquire(&state_lock);
-	assert(accounting.mem_minute == (uint64_t)now / 60 && accounting.rollover_count == 1);
+	assert(accounting.mem_minute == (uint64_t)now / 60 &&
+	    accounting.rollover_count == 1);
 	uint64_t failed = accounting.packets_accounting_failed;
 	owned_lock_release(&state_lock);
-	now += 60; rollover_result = -1;
-	assert(apply("192.0.2.10", PACKET_DATA, 3) == PACKET_DATA && rollover_calls == 3);
+	now += 60;
+	rollover_result = -1;
+	assert(apply("192.0.2.10", PACKET_DATA, 3) == PACKET_DATA &&
+	    rollover_calls == 3);
 	owned_lock_acquire(&state_lock);
-	assert(accounting.packets_accounting_failed == failed + 1 && accounting.rollover_events == 2);
+	assert(accounting.packets_accounting_failed == failed + 1 &&
+	    accounting.rollover_events == 2);
 	owned_lock_release(&state_lock);
 	assert_reconciled(1);
 
-	/* Phase 4 copy agrees with the counters; reset and dispose leave it empty. */
+	/*
+	 * Phase 4 copy agrees with the counters; reset and dispose leave it
+	 * empty.
+	 */
 	struct phase4_stats copy;
 	owned_lock_acquire(&state_lock);
 	accounting_phase4_copy(&accounting, &copy);
-	assert(copy.data == accounting.packet_counts.data && copy.accounted == accounting.packets_accounted);
+	assert(copy.data == accounting.packet_counts.data &&
+	    copy.accounted == accounting.packets_accounted);
 	accounting_dispose_sources(&accounting);
 	accounting_reset(&accounting);
-	assert(accounting.live_source_store.count == 0 && accounting.live_asn_count == 0);
+	assert(accounting.live_source_store.count == 0 &&
+	    accounting.live_asn_count == 0);
 	owned_lock_release(&state_lock);
-	puts("accounting module tests passed: hooks, attribution, tracking, rollover, reconciliation");
+	puts("accounting module tests passed: hooks, attribution, tracking, "
+	     "rollover, reconciliation");
 	return 0;
 }

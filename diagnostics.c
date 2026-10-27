@@ -21,14 +21,18 @@ void
 diagnostic_emit(struct diagnostic_sink *sink, const char *format, ...)
 {
 	va_list ap;
-	if (!ts_mutex_trylock(&sink->lock)) { atomic_fetch_add(&sink->dropped, 1); return; }
+	if (!ts_mutex_trylock(&sink->lock)) {
+		atomic_fetch_add(&sink->dropped, 1);
+		return;
+	}
 	if (sink->count == DIAGNOSTIC_QUEUE_CAPACITY) {
 		atomic_fetch_add(&sink->dropped, 1);
 		ts_mutex_unlock(&sink->lock);
 		return;
 	}
 	va_start(ap, format);
-	(void)vsnprintf(sink->messages[(sink->head + sink->count) % DIAGNOSTIC_QUEUE_CAPACITY],
+	(void)vsnprintf(sink->messages[(sink->head + sink->count) %
+			    DIAGNOSTIC_QUEUE_CAPACITY],
 	    DIAGNOSTIC_MESSAGE_SIZE, format, ap);
 	va_end(ap);
 	sink->count++;
@@ -46,7 +50,9 @@ diagnostic_flush(struct diagnostic_sink *sink, FILE *stream)
 			dropped = atomic_exchange(&sink->dropped, 0);
 			ts_mutex_unlock(&sink->lock);
 			if (dropped != 0)
-				fprintf(stream, "ntpgeo: diagnostic events dropped=%llu\n", (unsigned long long)dropped);
+				fprintf(stream,
+				    "ntpgeo: diagnostic events dropped=%llu\n",
+				    (unsigned long long)dropped);
 			return;
 		}
 		strlcpy(message, sink->messages[sink->head], sizeof(message));

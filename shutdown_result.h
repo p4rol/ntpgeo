@@ -10,7 +10,8 @@ struct shutdown_result {
 	int database_worker_stopped;
 	int database_drain_complete;
 	int database_cancelled;
-	uint64_t flush_successes, flush_attempts, flush_failures, write_failures;
+	uint64_t flush_successes, flush_attempts, flush_failures,
+	    write_failures;
 	uint64_t lost_jobs, lost_packets, queue_rejections, payload_rejections;
 	size_t queue_highwater, payload_highwater;
 	uint64_t flush_highwater_ms, output_drops;
@@ -24,15 +25,20 @@ struct shutdown_result {
 static inline int
 shutdown_persistence_complete(const struct shutdown_result *result)
 {
-	return result->final_flush_submitted && result->database_worker_stopped &&
+	return result->final_flush_submitted &&
+	    result->database_worker_stopped &&
 	    result->database_drain_complete && !result->database_cancelled &&
-	    result->write_failures == 0 && result->lost_jobs == 0 && result->lost_packets == 0;
+	    result->write_failures == 0 && result->lost_jobs == 0 &&
+	    result->lost_packets == 0;
 }
 
 static inline int
 shutdown_exit_status(const struct shutdown_result *result)
 {
-	return result->capture_failed || !shutdown_persistence_complete(result) ? 1 : 0;
+	return result->capture_failed ||
+		!shutdown_persistence_complete(result) ?
+	    1 :
+	    0;
 }
 
 #endif

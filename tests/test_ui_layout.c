@@ -11,18 +11,24 @@ decode_frame(char *plain, size_t size, const char *styled, int width)
 		if (*p == '\033') {
 			assert(p[1] == '[');
 			p += 2;
-			if (*p == 'H' || *p == 'J' || (*p == '2' && p[1] == 'J')) {
-				if (*p == '2') p++;
+			if (*p == 'H' || *p == 'J' ||
+			    (*p == '2' && p[1] == 'J')) {
+				if (*p == '2')
+					p++;
 				assert(rows == 0 && cells == 0);
 				continue;
 			}
 			const char *begin = p;
-			while ((*p >= '0' && *p <= '9') || *p == ';') p++;
+			while ((*p >= '0' && *p <= '9') || *p == ';')
+				p++;
 			assert(*p == 'm' && p > begin);
-			assert((p - begin == 1 && (*begin == '0' || *begin == '1')) ||
-			    (p - begin == 2 && begin[0] == '3' && begin[1] >= '1' && begin[1] <= '3') ||
-			    (p - begin == 4 && (memcmp(begin, "1;36", 4) == 0 ||
-			        memcmp(begin, "4;36", 4) == 0)));
+			assert((p - begin == 1 &&
+				   (*begin == '0' || *begin == '1')) ||
+			    (p - begin == 2 && begin[0] == '3' &&
+				begin[1] >= '1' && begin[1] <= '3') ||
+			    (p - begin == 4 &&
+				(memcmp(begin, "1;36", 4) == 0 ||
+				    memcmp(begin, "4;36", 4) == 0)));
 			sgr = p - begin == 1 && *begin == '0' ? 0 : 1;
 			continue;
 		}
@@ -33,7 +39,8 @@ decode_frame(char *plain, size_t size, const char *styled, int width)
 			rows++;
 			cells = 0;
 		} else {
-			assert((unsigned char)*p >= 0x20 && (unsigned char)*p <= 0x7e);
+			assert((unsigned char)*p >= 0x20 &&
+			    (unsigned char)*p <= 0x7e);
 			cells++;
 		}
 	}
@@ -45,44 +52,72 @@ decode_frame(char *plain, size_t size, const char *styled, int width)
 static void
 test_chrome(void)
 {
-	static const int dimensions[][2] = {{80,24}, {100,30}, {120,40}, {160,45}, {200,60}, {237,62}};
-	static const char *const names[] = {"Country", "Networks", "Sources", "Protocol", "Population", "Health"};
+	static const int dimensions[][2] = {{80, 24}, {100, 30}, {120, 40},
+	    {160, 45}, {200, 60}, {237, 62}};
+	static const char *const names[] = {"Country", "Networks", "Sources",
+	    "Protocol", "Population", "Health"};
 	struct analysis_result snapshot = {0}, before;
 	struct live_source source = {0}, source_before;
 	struct live_asn asn = {0}, asn_before;
 	struct capture_schedule schedule_before;
 	char plain[65536], selected[32];
-	snapshot.sources = &source; snapshot.source_count = 1;
-	snapshot.asns = &asn; snapshot.asn_count = 1;
-	snapshot.requests = UINT64_MAX; snapshot.mode3_requests = 123;
+	snapshot.sources = &source;
+	snapshot.source_count = 1;
+	snapshot.asns = &asn;
+	snapshot.asn_count = 1;
+	snapshot.requests = UINT64_MAX;
+	snapshot.mode3_requests = 123;
 	strlcpy(asn.org, "Org\033]0;bad\a\303\251", sizeof(asn.org));
 	strlcpy(source.asn_org, asn.org, sizeof(source.asn_org));
-	before = snapshot; source_before = source; asn_before = asn;
-	
+	before = snapshot;
+	source_before = source;
+	asn_before = asn;
+
 	capture_schedule.instant_qps = 123.75;
 	schedule_before = capture_schedule;
 	assert(setenv("TERM", "xterm-256color", 1) == 0);
 	assert(unsetenv("NO_COLOR") == 0);
-	live_stdout_tty = 1; output_mode = OUTPUT_AUTO; ui_context.monochrome = ui_context.help_visible = 0;
-	for (size_t d = 0; d < sizeof(dimensions) / sizeof(dimensions[0]); d++) {
-		test_view.environment.width = dimensions[d][0]; test_view.environment.height = dimensions[d][1];
+	live_stdout_tty = 1;
+	output_mode = OUTPUT_AUTO;
+	ui_context.monochrome = ui_context.help_visible = 0;
+	for (size_t d = 0; d < sizeof(dimensions) / sizeof(dimensions[0]);
+	    d++) {
+		test_view.environment.width = dimensions[d][0];
+		test_view.environment.height = dimensions[d][1];
 		for (int page = 1; page <= UI_PAGE_COUNT; page++) {
 			struct live_frame frame = {0};
-			ui_context.page = page; test_render.frame = &frame; test_sync();
-			live_page_header(&test_render, names[page - 1], 0, 90061, 1);
-			live_frame_printf(&test_render, "Organization: %s\n", asn.org);
-			live_frame_printf(&test_render, "Embedded\nnewline\r\t\233 and \033[31m style\n");
-			for (int row = 0; row < 100; row++) live_frame_printf(&test_render, "Fixture body row %d\n", row);
-			live_frame_finish(&test_render, &frame); test_render.frame = NULL;
+			ui_context.page = page;
+			test_render.frame = &frame;
+			test_sync();
+			live_page_header(&test_render, names[page - 1], 0,
+			    90061, 1);
+			live_frame_printf(&test_render, "Organization: %s\n",
+			    asn.org);
+			live_frame_printf(&test_render,
+			    "Embedded\nnewline\r\t\233 and \033[31m style\n");
+			for (int row = 0; row < 100; row++)
+				live_frame_printf(&test_render,
+				    "Fixture body row %d\n", row);
+			live_frame_finish(&test_render, &frame);
+			test_render.frame = NULL;
 			assert(!frame.failed && frame.data != NULL);
-			assert(decode_frame(plain, sizeof(plain), frame.data, test_view.environment.width) == test_view.environment.height - 1);
-			assert(strstr(plain, "ntpgeo " VERSION " | local ") == plain);
+			assert(decode_frame(plain, sizeof(plain), frame.data,
+				   test_view.environment.width) ==
+			    test_view.environment.height - 1);
+			assert(strstr(plain, "ntpgeo " VERSION " | local ") ==
+			    plain);
 			assert(strstr(plain, "runtime 25:01:01\n") != NULL);
-			assert(strstr(plain, "Organization: Org?]0;bad???\n") != NULL);
-			assert(strstr(plain, "Embedded?newline??? and ?[31m style\n") != NULL);
-			snprintf(selected, sizeof(selected), "[%d %s]", page, names[page - 1]);
+			assert(strstr(plain, "Organization: Org?]0;bad???\n") !=
+			    NULL);
+			assert(strstr(plain,
+				   "Embedded?newline??? and ?[31m style\n") !=
+			    NULL);
+			snprintf(selected, sizeof(selected), "[%d %s]", page,
+			    names[page - 1]);
 			assert(strstr(plain, selected) != NULL);
-			assert(strstr(plain, "1-6 Pages  Tab Next  ? Help  q Quit") != NULL);
+			assert(
+			    strstr(plain,
+				"1-6 Pages  Tab Next  ? Help  q Quit") != NULL);
 			assert(strstr(frame.data, "\033[1;36m") != NULL);
 			assert(strstr(frame.data, "\033]") == NULL);
 			assert(strstr(frame.data, "\033[31m") == NULL);
@@ -92,69 +127,122 @@ test_chrome(void)
 	assert(memcmp(&snapshot, &before, sizeof(snapshot)) == 0);
 	assert(memcmp(&source, &source_before, sizeof(source)) == 0);
 	assert(memcmp(&asn, &asn_before, sizeof(asn)) == 0);
-	assert(memcmp(&capture_schedule, &schedule_before, sizeof(capture_schedule)) == 0);
-	
+	assert(memcmp(&capture_schedule, &schedule_before,
+		   sizeof(capture_schedule)) == 0);
 }
 
 static void
 test_capabilities_help(void)
 {
 	char plain[65536];
-	test_view.environment.width = 80; test_view.environment.height = 24;
+	test_view.environment.width = 80;
+	test_view.environment.height = 24;
 	for (int mode = 0; mode <= 6; mode++) {
 		live_stdout_tty = mode == 2 ? 0 : 1;
 		output_mode = mode == 1 ? OUTPUT_PLAIN : OUTPUT_AUTO;
 		ui_context.monochrome = mode == 6;
 		assert(setenv("TERM", mode == 3 ? "dumb" : "xterm", 1) == 0);
 		assert(unsetenv("NO_COLOR") == 0);
-		if (mode == 4 || mode == 5) assert(setenv("NO_COLOR", mode == 4 ? "" : "1", 1) == 0);
+		if (mode == 4 || mode == 5)
+			assert(
+			    setenv("NO_COLOR", mode == 4 ? "" : "1", 1) == 0);
 		for (int page = 1; page <= UI_PAGE_COUNT; page++) {
 			struct live_frame frame = {0};
-			ui_context.page = page; ui_context.help_visible = 1; test_render.frame = &frame; test_sync();
-			live_help_page(&test_render); live_frame_finish(&test_render, &frame); test_render.frame = NULL;
+			ui_context.page = page;
+			ui_context.help_visible = 1;
+			test_render.frame = &frame;
+			test_sync();
+			live_help_page(&test_render);
+			live_frame_finish(&test_render, &frame);
+			test_render.frame = NULL;
 			assert(!frame.failed);
-			assert(decode_frame(plain, sizeof(plain), frame.data, 80) == 23);
-			assert(strstr(plain, "Page ") != NULL && strstr(plain, "/6 | Help | Requests ") != NULL);
+			assert(decode_frame(plain, sizeof(plain), frame.data,
+				   80) == 23);
+			assert(strstr(plain, "Page ") != NULL &&
+			    strstr(plain, "/6 | Help | Requests ") != NULL);
 			assert(strstr(plain, "WHAT THIS PAGE SHOWS\n") != NULL);
 			assert(strstr(plain, "-- lines 1-18 of ") != NULL);
-			assert(strstr(plain, "1-6 Pages  Tab Next  ? Help  q Quit") != NULL);
-			assert(strstr(frame.data, "\033[1;36m") != NULL ? mode == 0 : mode != 0);
-			if (mode >= 1 && mode <= 3) assert(strchr(frame.data, '\033') == NULL);
-			if (page == UI_PAGE_COUNTRY) assert(strstr(plain, "which countries are asking") != NULL);
-			if (page == UI_PAGE_NETWORKS) assert(strstr(plain, "grouped by the network they came from") != NULL);
-			if (page == UI_PAGE_SOURCES) assert(strstr(plain, "busiest first") != NULL);
-			if (page == UI_PAGE_PROTOCOL) assert(strstr(plain, "What kind of NTP packets are arriving") != NULL);
-			if (page == UI_PAGE_POPULATION) assert(strstr(plain, "How the set of addresses sending requests") != NULL);
-			if (page == UI_PAGE_HEALTH) assert(strstr(plain, "Whether ntpgeo itself is working properly") != NULL);
+			assert(
+			    strstr(plain,
+				"1-6 Pages  Tab Next  ? Help  q Quit") != NULL);
+			assert(strstr(frame.data, "\033[1;36m") != NULL ?
+				mode == 0 :
+				mode != 0);
+			if (mode >= 1 && mode <= 3)
+				assert(strchr(frame.data, '\033') == NULL);
+			if (page == UI_PAGE_COUNTRY)
+				assert(
+				    strstr(plain,
+					"which countries are asking") != NULL);
+			if (page == UI_PAGE_NETWORKS)
+				assert(strstr(plain,
+					   "grouped by the network they came "
+					   "from") != NULL);
+			if (page == UI_PAGE_SOURCES)
+				assert(strstr(plain, "busiest first") != NULL);
+			if (page == UI_PAGE_PROTOCOL)
+				assert(strstr(plain,
+					   "What kind of NTP packets are "
+					   "arriving") != NULL);
+			if (page == UI_PAGE_POPULATION)
+				assert(strstr(plain,
+					   "How the set of addresses sending "
+					   "requests") != NULL);
+			if (page == UI_PAGE_HEALTH)
+				assert(strstr(plain,
+					   "Whether ntpgeo itself is working "
+					   "properly") != NULL);
 			free(frame.data);
 		}
 	}
 	ui_context.help_visible = ui_context.monochrome = 0;
-	live_stdout_tty = 1; output_mode = OUTPUT_AUTO;
+	live_stdout_tty = 1;
+	output_mode = OUTPUT_AUTO;
 	assert(unsetenv("NO_COLOR") == 0 && setenv("TERM", "xterm", 1) == 0);
-	assert(ui_presentation_row_style(UI_PAGE_HEALTH, "Status    OK") == UI_STYLE_HEALTHY);
-	assert(ui_presentation_row_style(UI_PAGE_HEALTH, "Status    WAITING/UNKNOWN") == UI_STYLE_WARNING);
-	assert(ui_presentation_row_style(UI_PAGE_HEALTH, "Status    LOSS/FAILURE") == UI_STYLE_FAILURE);
-	assert(ui_presentation_row_style(UI_PAGE_NETWORKS, "Status    OK") == UI_STYLE_NONE);
-	assert(ui_presentation_row_style(UI_PAGE_HEALTH, "Organization: health=OK;") == UI_STYLE_NONE);
-	assert(ui_presentation_row_style(UI_PAGE_NETWORKS, "Rank ASN Country Network") == UI_STYLE_HEADING);
-	assert(ui_presentation_row_style(UI_PAGE_NETWORKS, "  Rank ASN Country Network") == UI_STYLE_HEADING);
-	assert(ui_presentation_row_style(UI_PAGE_PROTOCOL, "Version Seen Packets Tracked Addresses Pkts/addr Share") == UI_STYLE_HEADING);
-	assert(ui_presentation_row_style(UI_PAGE_PROTOCOL, "Mode Seen Seen%") == UI_STYLE_HEADING);
-	assert(ui_presentation_row_style(UI_PAGE_HEALTH, "Metric Current Peak") == UI_STYLE_HEADING);
-	assert(ui_presentation_row_style(UI_PAGE_POPULATION, "Window Active New Returning") == UI_STYLE_HEADING);
-	assert(ui_presentation_row_style(UI_PAGE_POPULATION, "Request bucket Addresses Addr share") == UI_STYLE_HEADING);
-	assert(ui_presentation_row_style(UI_PAGE_POPULATION, "Accepted interval range Count") == UI_STYLE_HEADING);
+	assert(ui_presentation_row_style(UI_PAGE_HEALTH, "Status    OK") ==
+	    UI_STYLE_HEALTHY);
+	assert(ui_presentation_row_style(UI_PAGE_HEALTH,
+		   "Status    WAITING/UNKNOWN") == UI_STYLE_WARNING);
+	assert(ui_presentation_row_style(UI_PAGE_HEALTH,
+		   "Status    LOSS/FAILURE") == UI_STYLE_FAILURE);
+	assert(ui_presentation_row_style(UI_PAGE_NETWORKS, "Status    OK") ==
+	    UI_STYLE_NONE);
+	assert(ui_presentation_row_style(UI_PAGE_HEALTH,
+		   "Organization: health=OK;") == UI_STYLE_NONE);
+	assert(ui_presentation_row_style(UI_PAGE_NETWORKS,
+		   "Rank ASN Country Network") == UI_STYLE_HEADING);
+	assert(ui_presentation_row_style(UI_PAGE_NETWORKS,
+		   "  Rank ASN Country Network") == UI_STYLE_HEADING);
+	assert(ui_presentation_row_style(UI_PAGE_PROTOCOL,
+		   "Version Seen Packets Tracked Addresses Pkts/addr Share") ==
+	    UI_STYLE_HEADING);
+	assert(ui_presentation_row_style(UI_PAGE_PROTOCOL, "Mode Seen Seen%") ==
+	    UI_STYLE_HEADING);
+	assert(ui_presentation_row_style(UI_PAGE_HEALTH,
+		   "Metric Current Peak") == UI_STYLE_HEADING);
+	assert(ui_presentation_row_style(UI_PAGE_POPULATION,
+		   "Window Active New Returning") == UI_STYLE_HEADING);
+	assert(ui_presentation_row_style(UI_PAGE_POPULATION,
+		   "Request bucket Addresses Addr share") == UI_STYLE_HEADING);
+	assert(ui_presentation_row_style(UI_PAGE_POPULATION,
+		   "Accepted interval range Count") == UI_STYLE_HEADING);
 	for (int state = 0; state < 3; state++) {
-		static const char *const labels[] = {"OK", "WAITING/UNKNOWN", "LOSS/FAILURE"};
-		static const char *const sgr[] = {"\033[32m", "\033[33m", "\033[31m"};
+		static const char *const labels[] = {"OK", "WAITING/UNKNOWN",
+		    "LOSS/FAILURE"};
+		static const char *const sgr[] = {"\033[32m", "\033[33m",
+		    "\033[31m"};
 		struct live_frame frame = {0};
-		ui_context.page = UI_PAGE_HEALTH; test_render.frame = &frame; test_sync();
+		ui_context.page = UI_PAGE_HEALTH;
+		test_render.frame = &frame;
+		test_sync();
 		live_page_header(&test_render, "Capture health", 0, 0, 0);
-			live_frame_printf(&test_render, "Status    %s\n", labels[state]);
-		live_frame_finish(&test_render, &frame); test_render.frame = NULL;
+		live_frame_printf(&test_render, "Status    %s\n",
+		    labels[state]);
+		live_frame_finish(&test_render, &frame);
+		test_render.frame = NULL;
 		assert(strstr(frame.data, sgr[state]) != NULL);
-		assert(decode_frame(plain, sizeof(plain), frame.data, 80) == 23);
+		assert(
+		    decode_frame(plain, sizeof(plain), frame.data, 80) == 23);
 		free(frame.data);
 	}
 }
@@ -166,27 +254,38 @@ test_original_and_cells(void)
 	char before[sizeof(source)];
 	memcpy(before, source, sizeof(source));
 	const char *expected = "Org\\x1B\\x0A\\xC3\\xA9\\\\";
-	assert(ui_format_original(out, sizeof(out), source) == strlen(expected));
-	assert(strcmp(out, expected) == 0 && memcmp(source, before, sizeof(source)) == 0);
+	assert(
+	    ui_format_original(out, sizeof(out), source) == strlen(expected));
+	assert(strcmp(out, expected) == 0 &&
+	    memcmp(source, before, sizeof(source)) == 0);
 	assert(ui_format_original(NULL, 0, source) == strlen(expected));
 	for (size_t size = 1; size <= strlen(expected) + 2; size++) {
 		memset(guarded, 'X', sizeof(guarded));
-		assert(ui_format_original(guarded + 1, size, source) == strlen(expected));
+		assert(ui_format_original(guarded + 1, size, source) ==
+		    strlen(expected));
 		assert(guarded[0] == 'X' && guarded[size + 1] == 'X');
 		assert(strlen(guarded + 1) < size);
-		if (size > strlen(expected)) assert(strcmp(guarded + 1, expected) == 0);
-		else if (size > 1) assert(guarded[strlen(guarded + 1)] == '.');
+		if (size > strlen(expected))
+			assert(strcmp(guarded + 1, expected) == 0);
+		else if (size > 1)
+			assert(guarded[strlen(guarded + 1)] == '.');
 	}
-	assert(ui_format_original(out, 5, "ABCD") == 4 && strcmp(out, "ABCD") == 0);
-	assert(ui_format_original(out, 8, "A\033BCD") == 8 && strcmp(out, "A...") == 0);
-	assert(ui_format_field(out, sizeof(out), "Exact", 5, 0) == 5 && strcmp(out, "Exact") == 0);
-	assert(ui_format_field(out, sizeof(out), "Important Org", 8, 0) == 8 && strcmp(out, "Impor...") == 0);
+	assert(ui_format_original(out, 5, "ABCD") == 4 &&
+	    strcmp(out, "ABCD") == 0);
+	assert(ui_format_original(out, 8, "A\033BCD") == 8 &&
+	    strcmp(out, "A...") == 0);
+	assert(ui_format_field(out, sizeof(out), "Exact", 5, 0) == 5 &&
+	    strcmp(out, "Exact") == 0);
+	assert(ui_format_field(out, sizeof(out), "Important Org", 8, 0) == 8 &&
+	    strcmp(out, "Impor...") == 0);
 	assert(ui_format_sanitize(out, sizeof(out), source) == strlen(source));
 	assert(strcmp(out, "Org????\\") == 0);
 }
 
-/* Shared page-1 and page-3 fixture: three countries and three sources whose
- * counters run from empty (state 0) through ordinary (1) to saturated (2). */
+/*
+ * Shared page-1 and page-3 fixture: three countries and three sources whose
+ * counters run from empty (state 0) through ordinary (1) to saturated (2).
+ */
 struct traffic_fixture {
 	struct analysis_result snapshot;
 	struct live_source sources[3];
@@ -202,18 +301,25 @@ traffic_fixture_init(struct traffic_fixture *f)
 {
 	static const char *const codes[] = {"US", "DE", "ZZ"};
 	memset(f, 0, sizeof(*f));
-	f->snapshot.sources = f->sources; f->snapshot.asns = f->asns;
-	f->snapshot.start_ns = 1000000000ULL; f->snapshot.asof_ns = 1001000000000ULL;
-	test_view.environment.monotonic_now = f->snapshot.asof_ns + 100000000ULL;
+	f->snapshot.sources = f->sources;
+	f->snapshot.asns = f->asns;
+	f->snapshot.start_ns = 1000000000ULL;
+	f->snapshot.asof_ns = 1001000000000ULL;
+	test_view.environment.monotonic_now =
+	    f->snapshot.asof_ns + 100000000ULL;
 	strlcpy(f->sources[0].text, fixture_ipv6, sizeof(f->sources[0].text));
 	strlcpy(f->sources[1].text, "192.0.2.123", sizeof(f->sources[1].text));
 	strlcpy(f->sources[2].text, "2001:db8::1", sizeof(f->sources[2].text));
 	for (int i = 0; i < 3; i++) {
-		strlcpy(f->sources[i].country, codes[i], sizeof(f->sources[i].country));
-		strlcpy(f->sources[i].asn_org, "Org\033]0;unsafe\a\303\251\\raw", sizeof(f->sources[i].asn_org));
+		strlcpy(f->sources[i].country, codes[i],
+		    sizeof(f->sources[i].country));
+		strlcpy(f->sources[i].asn_org,
+		    "Org\033]0;unsafe\a\303\251\\raw",
+		    sizeof(f->sources[i].asn_org));
 		f->sources[i].asn = i == 0 ? 64500 : i == 1 ? UINT32_MAX : 0;
 		f->asns[i].asn = f->sources[i].asn;
-		strlcpy(f->asns[i].org, f->sources[i].asn_org, sizeof(f->asns[i].org));
+		strlcpy(f->asns[i].org, f->sources[i].asn_org,
+		    sizeof(f->asns[i].org));
 		strlcpy(f->countries[i].country, codes[i], CODELEN);
 		strlcpy(f->snapshot.countries[i].code, codes[i], CODELEN);
 	}
@@ -237,27 +343,53 @@ traffic_fixture_state(struct traffic_fixture *f, int state)
 	s->country_count = state == 0 ? 0 : 3;
 	s->country_top2 = s->country_top5 = s->requests;
 	f->diagnostics[2] = state == 2 ? UINT64_MAX : state == 1 ? 17 : 0;
-	f->diagnostics[3] = s->source_total; f->diagnostics[4] = state == 2 ? 7 : 0;
+	f->diagnostics[3] = s->source_total;
+	f->diagnostics[4] = state == 2 ? 7 : 0;
 	for (int i = 0; i < 3; i++) {
-		f->countries[i].count = state == 2 ? UINT64_MAX : state == 0 ? 0 : 1000;
-		f->countries[i].sources = state == 2 ? UINT64_MAX : state == 0 ? 0 : 2;
-		f->countries[i].requests_mode3 = state == 2 ? UINT64_MAX : state == 0 ? 0 : 10;
-		/* NTPv1-NTPv4 packets 2/7/13/978 from 1/1/2/5 addresses; ZZ never used NTPv1. */
-		static const uint64_t packets[] = {0, 2, 7, 13, 978}, addresses[] = {0, 1, 1, 2, 5};
+		f->countries[i].count = state == 2 ? UINT64_MAX :
+		    state == 0                     ? 0 :
+						     1000;
+		f->countries[i].sources = state == 2 ? UINT64_MAX :
+		    state == 0                       ? 0 :
+						       2;
+		f->countries[i].requests_mode3 = state == 2 ? UINT64_MAX :
+		    state == 0                              ? 0 :
+							      10;
+		/*
+		 * NTPv1-NTPv4 packets 2/7/13/978 from 1/1/2/5 addresses; ZZ
+		 * never used NTPv1.
+		 */
+		static const uint64_t packets[] = {0, 2, 7, 13, 978},
+				      addresses[] = {0, 1, 1, 2, 5};
 		for (int v = 1; v < NTP_VERSION_MAX; v++) {
-			f->countries[i].versions.packets[v] = state == 2 ? UINT64_MAX - (uint64_t)(4 - v) : state == 0 || (i == 2 && v == 1) ? 0 : packets[v];
-			f->countries[i].versions.sources[v] = state == 2 ? UINT64_MAX : state == 0 || (i == 2 && v == 1) ? 0 : addresses[v];
+			f->countries[i].versions.packets[v] = state == 2 ?
+			    UINT64_MAX - (uint64_t)(4 - v) :
+			    state == 0 || (i == 2 && v == 1) ? 0 :
+							       packets[v];
+			f->countries[i].versions.sources[v] = state == 2 ?
+			    UINT64_MAX :
+			    state == 0 || (i == 2 && v == 1) ? 0 :
+							       addresses[v];
 		}
-		f->countries[i].pct = s->requests ? ((double)f->countries[i].count * 100.0) / (double)s->requests : 0.0;
+		f->countries[i].pct = s->requests ?
+		    ((double)f->countries[i].count * 100.0) /
+			(double)s->requests :
+		    0.0;
 		f->sources[i].packets = f->countries[i].count;
 		f->sources[i].requests_mode3 = f->countries[i].requests_mode3;
 		s->countries[i].total = f->countries[i].count;
 		for (int v = 1; v < NTP_VERSION_MAX; v++) {
-			s->country_stats[i].versions.packets[v] = f->countries[i].count;
-			s->country_stats[i].versions.sources[v] = f->countries[i].sources;
+			s->country_stats[i].versions.packets[v] =
+			    f->countries[i].count;
+			s->country_stats[i].versions.sources[v] =
+			    f->countries[i].sources;
 		}
-		s->country_stats[i].validation.outcomes[0] = f->countries[i].count;
-		s->country_stats[i].validation.outcomes[3] = state == 2 ? UINT64_MAX : state == 0 ? 0 : 3;
+		s->country_stats[i].validation.outcomes[0] =
+		    f->countries[i].count;
+		s->country_stats[i].validation.outcomes[3] = state == 2 ?
+		    UINT64_MAX :
+		    state == 0 ? 0 :
+				 3;
 	}
 }
 
@@ -265,17 +397,24 @@ traffic_fixture_state(struct traffic_fixture *f, int state)
 static void
 check_frame(struct live_frame *frame, char *plain, size_t size)
 {
-	assert(ui_rows(&test_render, frame) <= test_view.environment.height - 2);
-	for (const char *line = frame->data, *end; (end = strchr(line, '\n')) != NULL; line = end + 1)
+	assert(
+	    ui_rows(&test_render, frame) <= test_view.environment.height - 2);
+	for (const char *line = frame->data, *end;
+	    (end = strchr(line, '\n')) != NULL; line = end + 1)
 		assert(end - line <= test_view.environment.width);
-	live_frame_finish(&test_render, frame); test_render.frame = NULL;
-	assert(!frame->failed && decode_frame(plain, size, frame->data, test_view.environment.width) == test_view.environment.height - 1);
+	live_frame_finish(&test_render, frame);
+	test_render.frame = NULL;
+	assert(!frame->failed &&
+	    decode_frame(plain, size, frame->data,
+		test_view.environment.width) ==
+		test_view.environment.height - 1);
 }
 
 static void
 test_country_page(void)
 {
-	static const int dimensions[][2] = {{80,24}, {100,30}, {120,40}, {160,45}, {200,60}, {237,62}};
+	static const int dimensions[][2] = {{80, 24}, {100, 30}, {120, 40},
+	    {160, 45}, {200, 60}, {237, 62}};
 	struct traffic_fixture f, before;
 	struct capture_schedule schedule_before;
 	char plain[65536], cells[5][128];
@@ -333,225 +472,549 @@ test_country_page(void)
 	for (int state = 0; state < 3; state++) {
 		traffic_fixture_state(&f, state);
 		memcpy(&before, &f, sizeof(before));
-		for (size_t d = 0; d < sizeof(dimensions) / sizeof(dimensions[0]); d++) {
-			test_view.environment.width = dimensions[d][0]; test_view.environment.height = dimensions[d][1];
+		for (size_t d = 0;
+		    d < sizeof(dimensions) / sizeof(dimensions[0]); d++) {
+			test_view.environment.width = dimensions[d][0];
+			test_view.environment.height = dimensions[d][1];
 			for (int mono = 0; mono < 2; mono++) {
-				output_mode = OUTPUT_AUTO; live_stdout_tty = 1; ui_context.monochrome = mono;
+				output_mode = OUTPUT_AUTO;
+				live_stdout_tty = 1;
+				ui_context.monochrome = mono;
 				for (int detail = 0; detail < 2; detail++) {
 					struct live_frame frame = {0};
-					ui_context.traffic_detail_view = detail; ui_context.traffic_detail_offset = ui_context.traffic_detail_scroll = 0; ui_context.country_view = 0;
-					ui_context.traffic_row_offset = 0; test_render.frame = &frame; test_sync();
-					test_country(&test_render, &f.snapshot, f.countries, state == 0 ? 0 : 3, f.snapshot.requests, f.diagnostics);
-					check_frame(&frame, plain, sizeof(plain));
-					assert(strstr(plain, "Page 1/6 | ") != NULL && strstr(plain, " | Requests ") != NULL);
-					assert(strstr(plain, state == 0 ? " | 0.0/s" : " | 2.5K/s") != NULL);
-					assert(strstr(plain, "capture loss") == NULL);
+					ui_context.traffic_detail_view = detail;
+					ui_context.traffic_detail_offset =
+					    ui_context.traffic_detail_scroll =
+						0;
+					ui_context.country_view = 0;
+					ui_context.traffic_row_offset = 0;
+					test_render.frame = &frame;
+					test_sync();
+					test_country(&test_render, &f.snapshot,
+					    f.countries, state == 0 ? 0 : 3,
+					    f.snapshot.requests, f.diagnostics);
+					check_frame(&frame, plain,
+					    sizeof(plain));
+					assert(strstr(plain, "Page 1/6 | ") !=
+						NULL &&
+					    strstr(plain, " | Requests ") !=
+						NULL);
+					assert(strstr(plain,
+						   state == 0 ?
+						       " | 0.0/s" :
+						       " | 2.5K/s") != NULL);
+					assert(strstr(plain, "capture loss") ==
+					    NULL);
 					if (detail == 0) {
-						assert(strstr(plain, "Country ranking") != NULL);
-						assert(strstr(plain, "Packets ") != NULL && strstr(plain, "Countries ") != NULL);
-						assert(strstr(plain, "Unknown country ") != NULL && strstr(plain, "Countries not shown ") != NULL);
-						assert(strstr(plain, "v Views d Detail") != NULL);
-						/* The version columns outrank Addresses, Reqs/addr and CC for width. */
-						if (state == 1) assert(strstr(plain, " Packets* NTPv1 NTPv2 NTPv3 NTPv4 ") != NULL);
-						if (state == 1) assert(strstr(plain, " 1,000     2     7    13   978 ") != NULL);
-						if (state != 0) assert(strstr(plain, "United States") != NULL || strstr(plain, " US ") != NULL);
-						if (state == 2) assert(strstr(plain, "18,446,744,073,709,551,615") != NULL);
+						assert(strstr(plain,
+							   "Country ranking") !=
+						    NULL);
+						assert(
+						    strstr(plain, "Packets ") !=
+							NULL &&
+						    strstr(plain,
+							"Countries ") != NULL);
+						assert(
+						    strstr(plain,
+							"Unknown country ") !=
+							NULL &&
+						    strstr(plain,
+							"Countries not "
+							"shown ") != NULL);
+						assert(strstr(plain,
+							   "v Views d "
+							   "Detail") != NULL);
+						/*
+						 * The version columns outrank
+						 * Addresses, Reqs/addr and CC
+						 * for width.
+						 */
+						if (state == 1)
+							assert(
+							    strstr(plain,
+								" Packets* "
+								"NTPv1 NTPv2 "
+								"NTPv3 "
+								"NTPv4 ") !=
+							    NULL);
+						if (state == 1)
+							assert(
+							    strstr(plain,
+								" 1,000     2  "
+								"   7    13   "
+								"978 ") !=
+							    NULL);
+						if (state != 0)
+							assert(strstr(plain,
+								   "United "
+								   "States") !=
+								NULL ||
+							    strstr(plain,
+								" US ") !=
+								NULL);
+						if (state == 2)
+							assert(
+							    strstr(plain,
+								"18,446,744,"
+								"073,709,551,"
+								"615") != NULL);
 					} else {
-						assert(strstr(plain, "Country detail") != NULL);
-						if (state != 0) assert(strstr(plain, "United States") != NULL && strstr(plain, "Reqs/addr") != NULL);
-						else assert(strstr(plain, "No accounted country rows.") != NULL);
-						if (state == 1) assert(strstr(plain, "By NTP version:") != NULL && strstr(plain, "NTPv4       978         5    195.60") != NULL);
-						if (state == 2) assert(strstr(plain, "18,446,744,073,709,551,614") != NULL);
+						assert(strstr(plain,
+							   "Country detail") !=
+						    NULL);
+						if (state != 0)
+							assert(strstr(plain,
+								   "United "
+								   "States") !=
+								NULL &&
+							    strstr(plain,
+								"Reqs/addr") !=
+								NULL);
+						else
+							assert(
+							    strstr(plain,
+								"No accounted "
+								"country "
+								"rows.") !=
+							    NULL);
+						if (state == 1)
+							assert(
+							    strstr(plain,
+								"By NTP "
+								"version:") !=
+								NULL &&
+							    strstr(plain,
+								"NTPv4       "
+								"978         5 "
+								"   195.60") !=
+								NULL);
+						if (state == 2)
+							assert(
+							    strstr(plain,
+								"18,446,744,"
+								"073,709,551,"
+								"614") != NULL);
 					}
 					free(frame.data);
 				}
 			}
 			for (int view = 1; view <= 2; view++) {
 				struct live_frame frame = {0};
-				ui_context.traffic_detail_view = 0; ui_context.country_view = view; ui_context.traffic_row_offset = 0;
-				test_render.frame = &frame; test_sync();
-				if (view == 1) render_country_versions(&test_render, f.countries, state == 0 ? 0 : 3, 1);
-				else render_country_alternate(&test_render, &f.snapshot);
+				ui_context.traffic_detail_view = 0;
+				ui_context.country_view = view;
+				ui_context.traffic_row_offset = 0;
+				test_render.frame = &frame;
+				test_sync();
+				if (view == 1)
+					render_country_versions(&test_render,
+					    f.countries, state == 0 ? 0 : 3, 1);
+				else
+					render_country_alternate(&test_render,
+					    &f.snapshot);
 				check_frame(&frame, plain, sizeof(plain));
 				if (view == 2) {
-					/* One ranked row per country, most invalid packets first. */
-					assert(strstr(plain, "Country validation outcomes") != NULL && strstr(plain, "Sorted by Invalid") != NULL);
-					assert(strstr(plain, "Invalid*") != NULL && strstr(plain, "Countries not shown") != NULL);
-					assert(strstr(plain, "UNATTR") == NULL && strstr(plain, "Ctrl") == NULL);
-					free(frame.data); continue;
+					/*
+					 * One ranked row per country, most
+					 * invalid packets first.
+					 */
+					assert(strstr(plain,
+						   "Country validation "
+						   "outcomes") != NULL &&
+					    strstr(plain,
+						"Sorted by Invalid") != NULL);
+					assert(
+					    strstr(plain, "Invalid*") != NULL &&
+					    strstr(plain,
+						"Countries not shown") != NULL);
+					assert(
+					    strstr(plain, "UNATTR") == NULL &&
+					    strstr(plain, "Ctrl") == NULL);
+					free(frame.data);
+					continue;
 				}
-				/* One row per country, in ranking order, with the same ranks. */
-				int wide = test_view.environment.width >= 120; /* the Pkts/addr group needs 108 columns here */
-				assert(strstr(plain, "Country NTP versions") != NULL && strstr(plain, "Countries not shown 0") != NULL);
-				if (state == 1) assert((strstr(plain, "v1 Pkts/addr") != NULL) == wide);
-				if (state == 0) assert(strstr(plain, "No accounted country rows.") != NULL);
+				/*
+				 * One row per country, in ranking order, with
+				 * the same ranks.
+				 */
+				int wide = test_view.environment.width >=
+				    /*
+				     * the Pkts/addr group needs 108 columns
+				     * here
+				     */
+				    120;
+				assert(strstr(plain, "Country NTP versions") !=
+					NULL &&
+				    strstr(plain, "Countries not shown 0") !=
+					NULL);
+				if (state == 1)
+					assert((strstr(plain, "v1 Pkts/addr") !=
+						   NULL) == wide);
+				if (state == 0)
+					assert(strstr(plain,
+						   "No accounted country "
+						   "rows.") != NULL);
 				if (state == 1) {
-					assert(strstr(plain, "Rank Country       CC NTPv1 NTPv2 NTPv3 NTPv4 Old ver%") != NULL);
-					assert(strstr(plain, "1    United States US     1     1     2     5     2.2%") != NULL);
-					assert(strstr(plain, "2    Germany       DE     1     1     2     5     2.2%") != NULL);
-					assert(strstr(plain, "3    ZZ            ZZ     -     1     2     5     2.0%") != NULL);
-					if (wide) assert(strstr(plain, "195.60") != NULL && strstr(plain, "2.00") != NULL);
+					assert(strstr(plain,
+						   "Rank Country       CC "
+						   "NTPv1 NTPv2 NTPv3 NTPv4 "
+						   "Old ver%") != NULL);
+					assert(strstr(plain,
+						   "1    United States US     "
+						   "1     1     2     5     "
+						   "2.2%") != NULL);
+					assert(strstr(plain,
+						   "2    Germany       DE     "
+						   "1     1     2     5     "
+						   "2.2%") != NULL);
+					assert(strstr(plain,
+						   "3    ZZ            ZZ     "
+						   "-     1     2     5     "
+						   "2.0%") != NULL);
+					if (wide)
+						assert(strstr(plain,
+							   "195.60") != NULL &&
+						    strstr(plain, "2.00") !=
+							NULL);
 				}
-				if (state == 2 && test_view.environment.width == 80)
-					assert(strstr(plain, "Some columns omitted for width") != NULL && strstr(plain, "18,446,744,073,709,551,615") != NULL);
+				if (state == 2 &&
+				    test_view.environment.width == 80)
+					assert(strstr(plain,
+						   "Some columns omitted for "
+						   "width") != NULL &&
+					    strstr(plain,
+						"18,446,744,073,709,551,615") !=
+						NULL);
 				free(frame.data);
 			}
 			ui_context.country_view = 0;
 		}
-		assert(memcmp(&f.snapshot, &before.snapshot, sizeof(f.snapshot)) == 0);
-		assert(memcmp(f.sources, before.sources, sizeof(f.sources)) == 0);
-		assert(memcmp(f.countries, before.countries, sizeof(f.countries)) == 0);
-		assert(memcmp(&capture_schedule, &schedule_before, sizeof(schedule_before)) == 0);
+		assert(memcmp(&f.snapshot, &before.snapshot,
+			   sizeof(f.snapshot)) == 0);
+		assert(
+		    memcmp(f.sources, before.sources, sizeof(f.sources)) == 0);
+		assert(memcmp(f.countries, before.countries,
+			   sizeof(f.countries)) == 0);
+		assert(memcmp(&capture_schedule, &schedule_before,
+			   sizeof(schedule_before)) == 0);
 	}
 	/* Scrolling moves the ranking window; ranks stay absolute. */
 	{
 		struct live_frame frame = {0};
-		test_view.environment.width = 80; test_view.environment.height = 24; ui_context.monochrome = 0;
-		ui_context.traffic_row_offset = 2; test_render.frame = &frame; test_sync();
-		test_country(&test_render, &f.snapshot, f.countries, 3, f.snapshot.requests, f.diagnostics);
+		test_view.environment.width = 80;
+		test_view.environment.height = 24;
+		ui_context.monochrome = 0;
+		ui_context.traffic_row_offset = 2;
+		test_render.frame = &frame;
+		test_sync();
+		test_country(&test_render, &f.snapshot, f.countries, 3,
+		    f.snapshot.requests, f.diagnostics);
 		check_frame(&frame, plain, sizeof(plain));
-		assert(ui_context.traffic_row_count == 3 && ui_context.traffic_row_offset == 2);
-		assert(strstr(plain, "United States") == NULL && strstr(plain, "Countries not shown 2") != NULL);
-		free(frame.data); ui_context.traffic_row_offset = 0;
+		assert(ui_context.traffic_row_count == 3 &&
+		    ui_context.traffic_row_offset == 2);
+		assert(strstr(plain, "United States") == NULL &&
+		    strstr(plain, "Countries not shown 2") != NULL);
+		free(frame.data);
+		ui_context.traffic_row_offset = 0;
 	}
 	{
 		struct live_frame frame = {0};
 		uint64_t empty[10] = {0};
-		test_render.frame = &frame; test_sync();
+		test_render.frame = &frame;
+		test_sync();
 		test_country(&test_render, NULL, NULL, 0, 0, empty);
 		check_frame(&frame, plain, sizeof(plain));
-		assert(strstr(plain, "No accounted country rows.") != NULL && strstr(plain, " | N/A") != NULL);
+		assert(strstr(plain, "No accounted country rows.") != NULL &&
+		    strstr(plain, " | N/A") != NULL);
 		free(frame.data);
 	}
-	traffic_country_cells(&test_render, &f.countries[0], 0, 1, cells); assert(strcmp(cells[4], "N/A") == 0);
-	/* d toggles detail, [ ] choose the country, v leaves detail for the views. */
-	ui_context.traffic_detail_view = 0; ui_context.traffic_detail_offset = 0; ui_context.country_view = 0;
-	ui_context.monochrome = 0; ui_context.page = UI_PAGE_COUNTRY;
-	ui_context_key(&ui_context, 'd'); assert(ui_context.traffic_detail_view == 1);
-	ui_context_key(&ui_context, ']'); assert(ui_context.traffic_detail_offset == 1);
-	ui_context_key(&ui_context, '['); assert(ui_context.traffic_detail_offset == 0);
-	ui_context_key(&ui_context, '}'); assert(ui_context.traffic_detail_scroll == 1);
-	ui_context_key(&ui_context, 'd'); assert(ui_context.traffic_detail_view == 0 && ui_context.traffic_detail_scroll == 0);
-	ui_context_key(&ui_context, 'r'); assert(!ui_context.rates_view && ui_context.page == UI_PAGE_COUNTRY);
-	ui_context_key(&ui_context, 'd'); ui_context_key(&ui_context, ']');
-	ui_context_key(&ui_context, 'v'); assert(ui_context.traffic_detail_view == 0 && ui_context.country_view == 1 && !ui_context.traffic_detail_offset);
+	traffic_country_cells(&test_render, &f.countries[0], 0, 1, cells);
+	assert(strcmp(cells[4], "N/A") == 0);
+	/*
+	 * d toggles detail, [ ] choose the country, v leaves detail for the
+	 * views.
+	 */
+	ui_context.traffic_detail_view = 0;
+	ui_context.traffic_detail_offset = 0;
+	ui_context.country_view = 0;
+	ui_context.monochrome = 0;
+	ui_context.page = UI_PAGE_COUNTRY;
+	ui_context_key(&ui_context, 'd');
+	assert(ui_context.traffic_detail_view == 1);
+	ui_context_key(&ui_context, ']');
+	assert(ui_context.traffic_detail_offset == 1);
+	ui_context_key(&ui_context, '[');
+	assert(ui_context.traffic_detail_offset == 0);
+	ui_context_key(&ui_context, '}');
+	assert(ui_context.traffic_detail_scroll == 1);
+	ui_context_key(&ui_context, 'd');
+	assert(ui_context.traffic_detail_view == 0 &&
+	    ui_context.traffic_detail_scroll == 0);
+	ui_context_key(&ui_context, 'r');
+	assert(!ui_context.rates_view && ui_context.page == UI_PAGE_COUNTRY);
+	ui_context_key(&ui_context, 'd');
+	ui_context_key(&ui_context, ']');
+	ui_context_key(&ui_context, 'v');
+	assert(ui_context.traffic_detail_view == 0 &&
+	    ui_context.country_view == 1 && !ui_context.traffic_detail_offset);
 	/* Detail remembers the table it opened from; d returns to it. */
-	ui_context_key(&ui_context, 'd'); assert(ui_context.traffic_detail_view == 1 && ui_context.country_view == 1);
-	ui_context_key(&ui_context, 'd'); assert(ui_context.traffic_detail_view == 0 && ui_context.country_view == 1);
+	ui_context_key(&ui_context, 'd');
+	assert(ui_context.traffic_detail_view == 1 &&
+	    ui_context.country_view == 1);
+	ui_context_key(&ui_context, 'd');
+	assert(ui_context.traffic_detail_view == 0 &&
+	    ui_context.country_view == 1);
 	ui_context.country_view = ui_context.traffic_detail_view = 0;
 	ui_context.traffic_detail_offset = ui_context.traffic_detail_scroll = 0;
-	/* The version table scrolls with the ranking; d opens the focused row. */
-	ui_context.country_view = 1; ui_context.traffic_row_count = 3; ui_context.traffic_row_offset = 0;
-	ui_context_key(&ui_context, ']'); ui_context_key(&ui_context, ']'); assert(ui_context.traffic_row_offset == 2);
-	ui_context_key(&ui_context, ']'); assert(ui_context.traffic_row_offset == 2);
-	ui_context_key(&ui_context, '['); assert(ui_context.traffic_row_offset == 1);
+	/*
+	 * The version table scrolls with the ranking; d opens the focused row.
+	 */
+	ui_context.country_view = 1;
+	ui_context.traffic_row_count = 3;
+	ui_context.traffic_row_offset = 0;
+	ui_context_key(&ui_context, ']');
+	ui_context_key(&ui_context, ']');
+	assert(ui_context.traffic_row_offset == 2);
+	ui_context_key(&ui_context, ']');
+	assert(ui_context.traffic_row_offset == 2);
+	ui_context_key(&ui_context, '[');
+	assert(ui_context.traffic_row_offset == 1);
 	{
 		struct live_frame frame = {0};
-		test_view.environment.width = 80; test_view.environment.height = 24; test_render.frame = &frame; test_sync();
+		test_view.environment.width = 80;
+		test_view.environment.height = 24;
+		test_render.frame = &frame;
+		test_sync();
 		render_country_versions(&test_render, f.countries, 3, 1);
 		check_frame(&frame, plain, sizeof(plain));
-		assert(strstr(plain, "United States") == NULL && strstr(plain, "2    Germany") != NULL);
+		assert(strstr(plain, "United States") == NULL &&
+		    strstr(plain, "2    Germany") != NULL);
 		free(frame.data);
 	}
-	ui_context_key(&ui_context, 'd'); assert(ui_context.traffic_detail_view == 1 && ui_context.traffic_detail_offset == 1);
+	ui_context_key(&ui_context, 'd');
+	assert(ui_context.traffic_detail_view == 1 &&
+	    ui_context.traffic_detail_offset == 1);
 	ui_context.country_view = ui_context.traffic_detail_view = 0;
-	ui_context.traffic_detail_offset = ui_context.traffic_row_offset = ui_context.traffic_row_count = 0;
+	ui_context.traffic_detail_offset = ui_context.traffic_row_offset =
+	    ui_context.traffic_row_count = 0;
 }
 
 static void
 test_sources_page(void)
 {
-	static const int dimensions[][2] = {{80,24}, {100,30}, {120,40}, {160,45}, {200,60}, {237,62}};
+	static const int dimensions[][2] = {{80, 24}, {100, 30}, {120, 40},
+	    {160, 45}, {200, 60}, {237, 62}};
 	struct traffic_fixture f, before;
 	char plain[65536], cells[6][128];
 	traffic_fixture_init(&f);
 	ui_context.page = UI_PAGE_SOURCES;
 	test_view.environment.wall_now = 1000000;
-	for (int i = 0; i < 3; i++) f.sources[i].last_seen = i == 2 ? 0 : test_view.environment.wall_now - 5 - i * 60;
+	for (int i = 0; i < 3; i++)
+		f.sources[i].last_seen =
+		    i == 2 ? 0 : test_view.environment.wall_now - 5 - i * 60;
 	for (int state = 0; state < 3; state++) {
 		traffic_fixture_state(&f, state);
 		memcpy(&before, &f, sizeof(before));
-		for (size_t d = 0; d < sizeof(dimensions) / sizeof(dimensions[0]); d++) {
-			test_view.environment.width = dimensions[d][0]; test_view.environment.height = dimensions[d][1];
+		for (size_t d = 0;
+		    d < sizeof(dimensions) / sizeof(dimensions[0]); d++) {
+			test_view.environment.width = dimensions[d][0];
+			test_view.environment.height = dimensions[d][1];
 			for (int mono = 0; mono < 2; mono++) {
-				output_mode = OUTPUT_AUTO; live_stdout_tty = 1; ui_context.monochrome = mono;
+				output_mode = OUTPUT_AUTO;
+				live_stdout_tty = 1;
+				ui_context.monochrome = mono;
 				for (int detail = 0; detail < 2; detail++) {
 					struct live_frame frame = {0};
-					ui_context.source_detail_visible = detail; ui_context.source_detail_offset = 0;
-					ui_context.source_row_offset = 0; ui_context.source_detail_scroll = 0;
-					test_render.frame = &frame; test_sync();
-					test_sources(&test_render, &f.snapshot, f.sources, (int)f.snapshot.source_count, f.snapshot.requests, f.diagnostics);
-					check_frame(&frame, plain, sizeof(plain));
-					assert(strstr(plain, "Page 3/6 | ") != NULL && strstr(plain, " | Requests ") != NULL);
+					ui_context.source_detail_visible =
+					    detail;
+					ui_context.source_detail_offset = 0;
+					ui_context.source_row_offset = 0;
+					ui_context.source_detail_scroll = 0;
+					test_render.frame = &frame;
+					test_sync();
+					test_sources(&test_render, &f.snapshot,
+					    f.sources,
+					    (int)f.snapshot.source_count,
+					    f.snapshot.requests, f.diagnostics);
+					check_frame(&frame, plain,
+					    sizeof(plain));
+					assert(strstr(plain, "Page 3/6 | ") !=
+						NULL &&
+					    strstr(plain, " | Requests ") !=
+						NULL);
 					if (detail == 0) {
-						assert(strstr(plain, "Busiest source addresses") != NULL);
-						assert(strstr(plain, "Addresses kept ") != NULL && strstr(plain, "Busiest shown ") != NULL);
-						assert(strstr(plain, "Addresses not shown ") != NULL && strstr(plain, "  s/S/r Sort d Detail") != NULL);
-						if (state != 0) assert(strstr(plain, fixture_ipv6) != NULL);
-						if (state != 0 && test_view.environment.width >= 160) assert(strstr(plain, "Last seen") != NULL && strstr(plain, "Requests") != NULL);
+						assert(
+						    strstr(plain,
+							"Busiest source "
+							"addresses") != NULL);
+						assert(strstr(plain,
+							   "Addresses kept ") !=
+							NULL &&
+						    strstr(plain,
+							"Busiest shown ") !=
+							NULL);
+						assert(strstr(plain,
+							   "Addresses not "
+							   "shown ") != NULL &&
+						    strstr(plain,
+							"  s/S/r Sort d "
+							"Detail") != NULL);
+						if (state != 0)
+							assert(
+							    strstr(plain,
+								fixture_ipv6) !=
+							    NULL);
+						if (state != 0 &&
+						    test_view.environment
+							    .width >= 160)
+							assert(
+							    strstr(plain,
+								"Last seen") !=
+								NULL &&
+							    strstr(plain,
+								"Requests") !=
+								NULL);
 						if (state == 2) {
-							assert(strstr(plain, "18,446,744,073,709,551,615") != NULL);
-							assert(strstr(plain, "Listed (partial) 3 | kept 18,446,744,073,709,551,615") != NULL);
-							assert(strstr(plain, "ran out of memory") != NULL);
+							assert(
+							    strstr(plain,
+								"18,446,744,"
+								"073,709,551,"
+								"615") != NULL);
+							assert(
+							    strstr(plain,
+								"Listed "
+								"(partial) 3 | "
+								"kept "
+								"18,446,744,"
+								"073,709,551,"
+								"615") != NULL);
+							assert(strstr(plain,
+								   "ran out of "
+								   "memory") !=
+							    NULL);
 						}
 					} else {
-						assert(strstr(plain, "Source address detail") != NULL && strstr(plain, "d Back [/] Source") != NULL);
+						assert(strstr(plain,
+							   "Source address "
+							   "detail") != NULL &&
+						    strstr(plain,
+							"d Back [/] Source") !=
+							NULL);
 						if (state != 0) {
-							assert(strstr(plain, fixture_ipv6) != NULL);
-							assert(strstr(plain, "\\x1B]0;unsafe\\x07\\xC3\\xA9\\\\raw") != NULL);
-							assert(strstr(plain, "Requests ") != NULL && strstr(plain, "Last seen 5") != NULL);
-						} else assert(strstr(plain, "No addresses to show.") != NULL);
+							assert(
+							    strstr(plain,
+								fixture_ipv6) !=
+							    NULL);
+							assert(
+							    strstr(plain,
+								"\\x1B]0;"
+								"unsafe\\x07\\x"
+								"C3\\xA9\\\\ra"
+								"w") != NULL);
+							assert(
+							    strstr(plain,
+								"Requests ") !=
+								NULL &&
+							    strstr(plain,
+								"Last seen "
+								"5") != NULL);
+						} else
+							assert(
+							    strstr(plain,
+								"No addresses "
+								"to show.") !=
+							    NULL);
 					}
 					free(frame.data);
 				}
 			}
 		}
-		assert(memcmp(&f.snapshot, &before.snapshot, sizeof(f.snapshot)) == 0);
-		assert(memcmp(f.sources, before.sources, sizeof(f.sources)) == 0);
+		assert(memcmp(&f.snapshot, &before.snapshot,
+			   sizeof(f.snapshot)) == 0);
+		assert(
+		    memcmp(f.sources, before.sources, sizeof(f.sources)) == 0);
 	}
-	test_view.environment.width = 80; test_view.environment.height = 24; ui_context.monochrome = 0;
+	test_view.environment.width = 80;
+	test_view.environment.height = 24;
+	ui_context.monochrome = 0;
 	for (size_t index = 1; index < 3; index++) {
 		struct live_frame frame = {0};
-		ui_context.source_detail_visible = 1; ui_context.source_detail_offset = index; test_render.frame = &frame; test_sync();
-		test_sources(&test_render, &f.snapshot, f.sources, 3, f.snapshot.requests, f.diagnostics);
+		ui_context.source_detail_visible = 1;
+		ui_context.source_detail_offset = index;
+		test_render.frame = &frame;
+		test_sync();
+		test_sources(&test_render, &f.snapshot, f.sources, 3,
+		    f.snapshot.requests, f.diagnostics);
 		check_frame(&frame, plain, sizeof(plain));
-		assert(strstr(plain, index == 1 ? "ASN 4294967295" : "ASN unknown") != NULL);
-		if (index == 2) assert(strstr(plain, "Organization unavailable: empty stored text.") != NULL);
-		if (index == 2) assert(strstr(plain, "Last seen N/A") != NULL);
+		assert(
+		    strstr(plain,
+			index == 1 ? "ASN 4294967295" : "ASN unknown") != NULL);
+		if (index == 2)
+			assert(strstr(plain,
+				   "Organization unavailable: empty stored "
+				   "text.") != NULL);
+		if (index == 2)
+			assert(strstr(plain, "Last seen N/A") != NULL);
 		free(frame.data);
 	}
 	ui_context.source_detail_visible = 0;
 	{
 		struct live_frame frame = {0};
 		uint64_t empty[10] = {0};
-		test_render.frame = &frame; test_sync();
+		test_render.frame = &frame;
+		test_sync();
 		test_sources(&test_render, NULL, NULL, 0, 0, empty);
 		check_frame(&frame, plain, sizeof(plain));
-		assert(strstr(plain, "Addresses N/A: waiting for the first analysis") != NULL);
+		assert(strstr(plain,
+			   "Addresses N/A: waiting for the first analysis") !=
+		    NULL);
 		free(frame.data);
 	}
-	/* The address column is clipped only after every other column has gone;
-	 * exact numeric fields still fit in this narrow viewport. */
+	/*
+	 * The address column is clipped only after every other column has gone;
+	 * exact numeric fields still fit in this narrow viewport.
+	 */
 	{
 		struct live_frame frame = {0};
-		test_view.environment.width = 40; test_view.environment.height = 40; test_render.frame = &frame; test_sync();
-		test_sources(&test_render, &f.snapshot, f.sources, 3, f.snapshot.requests, f.diagnostics);
-		/* The header is wider than 40 cells until the finalizer clips it. */
-		live_frame_finish(&test_render, &frame); test_render.frame = NULL;
-		assert(decode_frame(plain, sizeof(plain), frame.data, 40) == 39);
-		assert(strstr(plain, "ffff:ffff:") != NULL && strstr(plain, fixture_ipv6) == NULL);
+		test_view.environment.width = 40;
+		test_view.environment.height = 40;
+		test_render.frame = &frame;
+		test_sync();
+		test_sources(&test_render, &f.snapshot, f.sources, 3,
+		    f.snapshot.requests, f.diagnostics);
+		/*
+		 * The header is wider than 40 cells until the finalizer clips
+		 * it.
+		 */
+		live_frame_finish(&test_render, &frame);
+		test_render.frame = NULL;
+		assert(
+		    decode_frame(plain, sizeof(plain), frame.data, 40) == 39);
+		assert(strstr(plain, "ffff:ffff:") != NULL &&
+		    strstr(plain, fixture_ipv6) == NULL);
 		assert(strstr(plain, "18,446,744,073,709,551,615") != NULL);
 		assert(strstr(plain, "Lower-priority columns omitted") != NULL);
-		free(frame.data); test_view.environment.width = 80; test_view.environment.height = 24;
+		free(frame.data);
+		test_view.environment.width = 80;
+		test_view.environment.height = 24;
 	}
-	traffic_source_cells(&test_render, &f.sources[2], f.snapshot.requests, cells); assert(strcmp(cells[2], "unknown") == 0);
+	traffic_source_cells(&test_render, &f.sources[2], f.snapshot.requests,
+	    cells);
+	assert(strcmp(cells[2], "unknown") == 0);
 	/* d opens the selected row; [ ] move between addresses; d returns. */
-	ui_context.page = UI_PAGE_SOURCES; ui_context.source_row_offset = 2;
-	ui_context_key(&ui_context, 'd'); assert(ui_context.source_detail_visible && ui_context.source_detail_offset == 2);
-	ui_context_key(&ui_context, '['); assert(ui_context.source_detail_offset == 1);
-	ui_context_key(&ui_context, '}'); assert(ui_context.source_detail_scroll == 1);
-	ui_context_key(&ui_context, ']'); assert(ui_context.source_detail_offset == 2 && ui_context.source_detail_scroll == 0);
-	ui_context_key(&ui_context, 'd'); assert(!ui_context.source_detail_visible);
+	ui_context.page = UI_PAGE_SOURCES;
+	ui_context.source_row_offset = 2;
+	ui_context_key(&ui_context, 'd');
+	assert(ui_context.source_detail_visible &&
+	    ui_context.source_detail_offset == 2);
+	ui_context_key(&ui_context, '[');
+	assert(ui_context.source_detail_offset == 1);
+	ui_context_key(&ui_context, '}');
+	assert(ui_context.source_detail_scroll == 1);
+	ui_context_key(&ui_context, ']');
+	assert(ui_context.source_detail_offset == 2 &&
+	    ui_context.source_detail_scroll == 0);
+	ui_context_key(&ui_context, 'd');
+	assert(!ui_context.source_detail_visible);
 	ui_context.source_row_offset = ui_context.source_detail_offset = 0;
 	test_view.environment.wall_now = 0;
 }
@@ -564,42 +1027,66 @@ test_rates_view(void)
 	char plain[65536];
 	traffic_fixture_init(&f);
 	traffic_fixture_state(&f, 1);
-	ui_context.page = UI_PAGE_HEALTH; ui_context.rates_view = 1;
+	ui_context.page = UI_PAGE_HEALTH;
+	ui_context.rates_view = 1;
 	{
 		struct live_frame frame = {0};
-		ui_context.rates_offset = 0; test_render.frame = &frame; test_sync();
+		ui_context.rates_offset = 0;
+		test_render.frame = &frame;
+		test_sync();
 		render_live_rates_page(&test_render, &f.snapshot);
 		check_frame(&frame, plain, sizeof(plain));
-		assert(strstr(plain, "Page 6/6 | ") != NULL && strstr(plain, "r Health") != NULL);
+		assert(strstr(plain, "Page 6/6 | ") != NULL &&
+		    strstr(plain, "r Health") != NULL);
 		assert(strstr(plain, "Rows ") != NULL);
 		free(frame.data);
 	}
-	/* Every activity window stays accessible when full-width counters require
-	 * folded rows; brackets scroll presentation only, not the snapshot. */
+	/*
+	 * Every activity window stays accessible when full-width counters
+	 * require folded rows; brackets scroll presentation only, not the
+	 * snapshot.
+	 */
 	for (int i = 0; i < OBS_WINDOWS; i++) {
 		f.snapshot.active_windows[i] = UINT64_MAX;
 		f.snapshot.new_windows[i] = UINT64_C(9223372036854775807);
 	}
-	f.snapshot.asof_ns = 4001000000000ULL; test_view.environment.monotonic_now = f.snapshot.asof_ns + 100000000ULL;
+	f.snapshot.asof_ns = 4001000000000ULL;
+	test_view.environment.monotonic_now = f.snapshot.asof_ns + 100000000ULL;
 	memcpy(&before, &f.snapshot, sizeof(before));
 	{
 		struct live_frame frame = {0};
-		ui_context.rates_offset = SIZE_MAX; test_render.frame = &frame; test_sync();
-		render_live_rates_page(&test_render, &f.snapshot); live_frame_finish(&test_render, &frame); test_render.frame = NULL;
-		assert(decode_frame(plain, sizeof(plain), frame.data, 80) == 23);
-		assert(strstr(plain, "60m") != NULL && strstr(plain, "18,446,744,073,709,551,615") != NULL);
-		assert(strstr(plain, "9,223,372,036,854,775,807") != NULL && strstr(plain, "Returning") != NULL);
-		assert(strstr(plain, "Returning 9,223,372,036,854,775,808") != NULL);
+		ui_context.rates_offset = SIZE_MAX;
+		test_render.frame = &frame;
+		test_sync();
+		render_live_rates_page(&test_render, &f.snapshot);
+		live_frame_finish(&test_render, &frame);
+		test_render.frame = NULL;
+		assert(
+		    decode_frame(plain, sizeof(plain), frame.data, 80) == 23);
+		assert(strstr(plain, "60m") != NULL &&
+		    strstr(plain, "18,446,744,073,709,551,615") != NULL);
+		assert(strstr(plain, "9,223,372,036,854,775,807") != NULL &&
+		    strstr(plain, "Returning") != NULL);
+		assert(strstr(plain, "Returning 9,223,372,036,854,775,808") !=
+		    NULL);
 		assert(memcmp(&f.snapshot, &before, sizeof(before)) == 0);
 		free(frame.data);
 	}
 	/* r toggles the rates view on Health only; d returns to the summary. */
-	ui_context.rates_view = 0; ui_context.rates_offset = 0;
-	ui_context_key(&ui_context, 'r'); assert(ui_context.rates_view && ui_context.rates_offset == 0);
-	ui_context_key(&ui_context, ']'); assert(ui_context.rates_offset == 1);
-	ui_context_key(&ui_context, 'r'); assert(!ui_context.rates_view);
-	ui_context_key(&ui_context, 'r'); ui_context_key(&ui_context, 'd'); assert(!ui_context.rates_view);
-	ui_context.health_detail_visible = 0; ui_context.health_row_offset = 0; ui_context.rates_offset = 0;
+	ui_context.rates_view = 0;
+	ui_context.rates_offset = 0;
+	ui_context_key(&ui_context, 'r');
+	assert(ui_context.rates_view && ui_context.rates_offset == 0);
+	ui_context_key(&ui_context, ']');
+	assert(ui_context.rates_offset == 1);
+	ui_context_key(&ui_context, 'r');
+	assert(!ui_context.rates_view);
+	ui_context_key(&ui_context, 'r');
+	ui_context_key(&ui_context, 'd');
+	assert(!ui_context.rates_view);
+	ui_context.health_detail_visible = 0;
+	ui_context.health_row_offset = 0;
+	ui_context.rates_offset = 0;
 	ui_context.page = UI_PAGE_COUNTRY;
 }
 
@@ -609,131 +1096,223 @@ test_loss_marker(void)
 {
 	char plain[65536];
 	struct ui_view_input saved = test_view;
-	test_view.environment.width = 80; test_view.environment.height = 24;
-	output_mode = OUTPUT_AUTO; live_stdout_tty = 1; ui_context.monochrome = 0;
+	test_view.environment.width = 80;
+	test_view.environment.height = 24;
+	output_mode = OUTPUT_AUTO;
+	live_stdout_tty = 1;
+	ui_context.monochrome = 0;
 	for (int loss = 0; loss < 2; loss++) {
 		test_view.health.health = loss ? "LOSS/FAILURE" : "OK";
 		for (int page = 1; page <= UI_PAGE_COUNT; page++) {
 			struct live_frame frame = {0};
-			ui_context.page = page; test_render.frame = &frame; test_sync();
+			ui_context.page = page;
+			test_render.frame = &frame;
+			test_sync();
 			live_page_header(&test_render, "Fixture", 0, 0, 0);
-			live_frame_finish(&test_render, &frame); test_render.frame = NULL;
-			assert(decode_frame(plain, sizeof(plain), frame.data, 80) == 23);
-			int marked = strstr(plain, "! capture loss: see 6 Health") != NULL;
+			live_frame_finish(&test_render, &frame);
+			test_render.frame = NULL;
+			assert(decode_frame(plain, sizeof(plain), frame.data,
+				   80) == 23);
+			int marked =
+			    strstr(plain, "! capture loss: see 6 Health") !=
+			    NULL;
 			assert(marked == (loss && page != UI_PAGE_HEALTH));
-			if (marked) assert(strstr(frame.data, "\033[31m") != NULL);
+			if (marked)
+				assert(strstr(frame.data, "\033[31m") != NULL);
 			free(frame.data);
 		}
 	}
-	test_view = saved; ui_context.page = UI_PAGE_COUNTRY;
+	test_view = saved;
+	ui_context.page = UI_PAGE_COUNTRY;
 }
 
 static void
 test_country_display_names(void)
 {
-	static const char *const codes[] = {"NO", "JO", "TN", "LB", "IQ", "QA", "BH", "BT", "OM", "CN"};
-	static const char *const names[] = {"Norway", "Jordan", "Tunisia", "Lebanon", "Iraq", "Qatar", "Bahrain", "Bhutan", "Oman", "China"};
+	static const char *const codes[] = {"NO", "JO", "TN", "LB", "IQ", "QA",
+	    "BH", "BT", "OM", "CN"};
+	static const char *const names[] = {"Norway", "Jordan", "Tunisia",
+	    "Lebanon", "Iraq", "Qatar", "Bahrain", "Bhutan", "Oman", "China"};
 	for (size_t i = 0; i < sizeof(codes) / sizeof(codes[0]); i++)
 		assert(strcmp(ui_country_name(codes[i]), names[i]) == 0);
 	struct analysis_result snapshot = {0}, before;
 	struct row rows[2] = {{0}}, rows_before[2];
 	uint64_t diagnostics[10] = {0};
 	char plain[65536];
-	strlcpy(rows[0].country, "NO", CODELEN); strlcpy(rows[1].country, "CN", CODELEN);
-	for (int i = 0; i < 2; i++) rows[i].count = rows[i].sources = rows[i].requests_mode3 = UINT64_MAX;
-	snapshot.start_ns = 1000000000ULL; snapshot.asof_ns = 1001000000000ULL;
+	strlcpy(rows[0].country, "NO", CODELEN);
+	strlcpy(rows[1].country, "CN", CODELEN);
+	for (int i = 0; i < 2; i++)
+		rows[i].count = rows[i].sources = rows[i].requests_mode3 =
+		    UINT64_MAX;
+	snapshot.start_ns = 1000000000ULL;
+	snapshot.asof_ns = 1001000000000ULL;
 	snapshot.requests = UINT64_MAX;
-	memcpy(&before, &snapshot, sizeof(before)); memcpy(rows_before, rows, sizeof(rows));
-	ui_context.page = UI_PAGE_COUNTRY; ui_context.traffic_detail_view = ui_context.country_view = 0;
+	memcpy(&before, &snapshot, sizeof(before));
+	memcpy(rows_before, rows, sizeof(rows));
+	ui_context.page = UI_PAGE_COUNTRY;
+	ui_context.traffic_detail_view = ui_context.country_view = 0;
 	ui_context.traffic_row_offset = 0;
-	output_mode = OUTPUT_PLAIN; live_stdout_tty = 0;
+	output_mode = OUTPUT_PLAIN;
+	live_stdout_tty = 0;
 	for (int narrow = 0; narrow < 2; narrow++) {
-		struct live_frame frame = {0}; test_view.environment.width = narrow ? 30 : 120; test_view.environment.height = 40;
-		test_render.frame = &frame; test_sync();
-		test_country(&test_render, &snapshot, rows, 2, snapshot.requests, diagnostics);
-		live_frame_finish(&test_render, &frame); test_render.frame = NULL;
-		assert(decode_frame(plain, sizeof(plain), frame.data, test_view.environment.width) == 39);
-		if (!narrow) assert(strstr(plain, "Norway") != NULL && strstr(plain, "China") != NULL);
+		struct live_frame frame = {0};
+		test_view.environment.width = narrow ? 30 : 120;
+		test_view.environment.height = 40;
+		test_render.frame = &frame;
+		test_sync();
+		test_country(&test_render, &snapshot, rows, 2,
+		    snapshot.requests, diagnostics);
+		live_frame_finish(&test_render, &frame);
+		test_render.frame = NULL;
+		assert(decode_frame(plain, sizeof(plain), frame.data,
+			   test_view.environment.width) == 39);
+		if (!narrow)
+			assert(strstr(plain, "Norway") != NULL &&
+			    strstr(plain, "China") != NULL);
 		else {
-			/* Saturated counters leave no room for names; codes still identify rows. */
-			assert(strstr(plain, "NO") != NULL && strstr(plain, "CN") != NULL);
-			assert(strstr(plain, "Lower-priority columns omitted") != NULL);
+			/*
+			 * Saturated counters leave no room for names; codes
+			 * still identify rows.
+			 */
+			assert(strstr(plain, "NO") != NULL &&
+			    strstr(plain, "CN") != NULL);
+			assert(strstr(plain,
+				   "Lower-priority columns omitted") != NULL);
 		}
 		free(frame.data);
 	}
-	/* When summary rows cannot fit, country details must still expose both identities. */
+	/*
+	 * When summary rows cannot fit, country details must still expose both
+	 * identities.
+	 */
 	for (size_t i = 0; i < 2; i++) {
 		struct live_frame frame = {0};
-		ui_context.traffic_detail_view = 1; ui_context.traffic_detail_offset = i; ui_context.traffic_detail_scroll = 0;
-		test_render.frame = &frame; test_sync();
-		test_country(&test_render, &snapshot, rows, 2, snapshot.requests, diagnostics);
-		live_frame_finish(&test_render, &frame); test_render.frame = NULL;
-		assert(decode_frame(plain, sizeof(plain), frame.data, test_view.environment.width) == 39);
+		ui_context.traffic_detail_view = 1;
+		ui_context.traffic_detail_offset = i;
+		ui_context.traffic_detail_scroll = 0;
+		test_render.frame = &frame;
+		test_sync();
+		test_country(&test_render, &snapshot, rows, 2,
+		    snapshot.requests, diagnostics);
+		live_frame_finish(&test_render, &frame);
+		test_render.frame = NULL;
+		assert(decode_frame(plain, sizeof(plain), frame.data,
+			   test_view.environment.width) == 39);
 		assert(strstr(plain, i == 0 ? "Norway" : "China") != NULL);
 		assert(strstr(plain, "18,446,744,073,709,551,615") != NULL);
 		free(frame.data);
 	}
-	ui_context.traffic_detail_view = 0; ui_context.traffic_detail_offset = ui_context.traffic_detail_scroll = 0;
-	assert(memcmp(&snapshot, &before, sizeof(snapshot)) == 0 && memcmp(rows, rows_before, sizeof(rows)) == 0);
+	ui_context.traffic_detail_view = 0;
+	ui_context.traffic_detail_offset = ui_context.traffic_detail_scroll = 0;
+	assert(memcmp(&snapshot, &before, sizeof(snapshot)) == 0 &&
+	    memcmp(rows, rows_before, sizeof(rows)) == 0);
 }
 
 static void
 test_page2(void)
 {
-	static const int sizes[][2] = {{80,24}, {100,30}, {120,40}, {160,45}, {200,60}, {237,62}};
-	static const uint32_t ids[] = {64498, 64505, 64504, 64503, 64497, 64496, 64499, UINT32_MAX};
+	static const int sizes[][2] = {{80, 24}, {100, 30}, {120, 40},
+	    {160, 45}, {200, 60}, {237, 62}};
+	static const uint32_t ids[] = {64498, 64505, 64504, 64503, 64497, 64496,
+	    64499, UINT32_MAX};
 	/* Addresses, Packets, Share, Packets 5m, Pkts/addr */
 	static const int sorts[] = {4, 6, 12, 5, 11};
 	struct analysis_result snapshot = {0}, before;
 	struct live_asn asns[8] = {{0}}, asns_before[8], cache_before[8];
 	struct live_source source = {0}, source_before;
 	struct capture_schedule schedule_before = capture_schedule;
-	char plain[65536], cells[NETWORKS_CELLS][128], escaped[1024], joined[1024];
+	char plain[65536], cells[NETWORKS_CELLS][128], escaped[1024],
+	    joined[1024];
 	uint64_t total = 0;
-	snapshot.asns = asns; snapshot.sources = &source;
-	snapshot.start_ns = 1000000000ULL; snapshot.asof_ns = 1001000000000ULL;
+	snapshot.asns = asns;
+	snapshot.sources = &source;
+	snapshot.start_ns = 1000000000ULL;
+	snapshot.asof_ns = 1001000000000ULL;
 	snapshot.asn_count = snapshot.asn_total = 8;
-	snapshot.asn_unknown = 1234; snapshot.asn_malformed_rows = 3; snapshot.asn_unrouted_rows = 4;
+	snapshot.asn_unknown = 1234;
+	snapshot.asn_malformed_rows = 3;
+	snapshot.asn_unrouted_rows = 4;
 	for (int i = 0; i < 8; i++) {
-		asns[i].asn = ids[i]; strlcpy(asns[i].country, i == 7 ? "DE" : "NO", sizeof(asns[i].country));
-		snprintf(asns[i].org, sizeof(asns[i].org), "Stored organization %u", ids[i]);
+		asns[i].asn = ids[i];
+		strlcpy(asns[i].country, i == 7 ? "DE" : "NO",
+		    sizeof(asns[i].country));
+		snprintf(asns[i].org, sizeof(asns[i].org),
+		    "Stored organization %u", ids[i]);
 	}
-	for (int i = 0; i < 120; i += 2) { asns[0].org[i] = (char)0xc3; asns[0].org[i + 1] = (char)0xa9; }
-	memcpy(asns[0].org + 120, "\033[31m\\", 6); asns[0].org[126] = '\0';
-	strlcpy(asns[2].country, "MIXED", sizeof(asns[2].country)); asns[2].multi_country = 1;
+	for (int i = 0; i < 120; i += 2) {
+		asns[0].org[i] = (char)0xc3;
+		asns[0].org[i + 1] = (char)0xa9;
+	}
+	memcpy(asns[0].org + 120, "\033[31m\\", 6);
+	asns[0].org[126] = '\0';
+	strlcpy(asns[2].country, "MIXED", sizeof(asns[2].country));
+	asns[2].multi_country = 1;
 	strlcpy(asns[3].org, "Org\033]0;unsafe\a\377", sizeof(asns[3].org));
 	asns[4].org[0] = '\0';
-	/* Aliases first, then a PeeringDB name that says more than a handle,
-	 * then the registry text; without tidy names, the registry text. */
-	assert(strcmp(ui_asn_display_name(64498, "Stored", "Zeta EX", 1), "Zeta Online") == 0);
-	assert(strcmp(ui_asn_display_name(64505, "Stored", NULL, 1), "Stored") == 0);
-	assert(strcmp(ui_asn_display_name(64505, "Stored", "Sigma Link", 1), "Sigma Link") == 0);
-	assert(strcmp(ui_asn_display_name(64504, "Stored", NULL, 1), "Omega Networks") == 0);
-	assert(strcmp(ui_asn_display_name(64503, "Stored", NULL, 1), "Fibrelink") == 0);
-	assert(strcmp(ui_asn_display_name(64497, "Stored", "Sigma Fibre Link", 1), "Quantumnet") == 0);
-	assert(strcmp(ui_asn_display_name(64496, "Stored", NULL, 1), "Bluenet") == 0);
-	assert(strcmp(ui_asn_display_name(64499, "Stored", NULL, 1), "Arc/Zenith") == 0);
-	assert(strcmp(ui_asn_display_name(64498, "Stored", "Zeta EX", 0), "Stored") == 0);
-	assert(strcmp(ui_asn_display_name(4134, "CHINANET-BACKBONE No.31", "China Telecom", 0), "CHINANET-BACKBONE No.31") == 0);
-	assert(strcmp(ui_asn_display_name(4134, "CHINANET-BACKBONE No.31", "China Telecom", 1), "China Telecom") == 0);
-	assert(strcmp(ui_asn_display_name(24444, "CMNET-V4SHANDONG-AS-AP Shandong Mobile", "CMNET-V4shandong-AS-AP", 1),
-	    "CMNET-V4SHANDONG-AS-AP Shandong Mobile") == 0);
-	assert(strcmp(ui_asn_display_name(24444, "Shandong Mobile", "CMNET-V4shandong-AS-AP", 1), "CMNET-V4shandong-AS-AP") == 0);
-	assert(strcmp(ui_asn_display_name(1, "ACME-NET", "Acme", 1), "Acme") == 0);
-	assert(strcmp(ui_asn_display_name(1, "Original", "", 1), "Original") == 0);
-	assert(strcmp(ui_asn_display_name(UINT32_MAX, "Original", NULL, 1), "Original") == 0);
+	/*
+	 * Aliases first, then a PeeringDB name that says more than a handle,
+	 * then the registry text; without tidy names, the registry text.
+	 */
+	assert(strcmp(ui_asn_display_name(64498, "Stored", "Zeta EX", 1),
+		   "Zeta Online") == 0);
+	assert(strcmp(ui_asn_display_name(64505, "Stored", NULL, 1),
+		   "Stored") == 0);
+	assert(strcmp(ui_asn_display_name(64505, "Stored", "Sigma Link", 1),
+		   "Sigma Link") == 0);
+	assert(strcmp(ui_asn_display_name(64504, "Stored", NULL, 1),
+		   "Omega Networks") == 0);
+	assert(strcmp(ui_asn_display_name(64503, "Stored", NULL, 1),
+		   "Fibrelink") == 0);
+	assert(
+	    strcmp(ui_asn_display_name(64497, "Stored", "Sigma Fibre Link", 1),
+		"Quantumnet") == 0);
+	assert(strcmp(ui_asn_display_name(64496, "Stored", NULL, 1),
+		   "Bluenet") == 0);
+	assert(strcmp(ui_asn_display_name(64499, "Stored", NULL, 1),
+		   "Arc/Zenith") == 0);
+	assert(strcmp(ui_asn_display_name(64498, "Stored", "Zeta EX", 0),
+		   "Stored") == 0);
+	assert(strcmp(ui_asn_display_name(4134, "CHINANET-BACKBONE No.31",
+			  "China Telecom", 0),
+		   "CHINANET-BACKBONE No.31") == 0);
+	assert(strcmp(ui_asn_display_name(4134, "CHINANET-BACKBONE No.31",
+			  "China Telecom", 1),
+		   "China Telecom") == 0);
+	assert(strcmp(ui_asn_display_name(24444,
+			  "CMNET-V4SHANDONG-AS-AP Shandong Mobile",
+			  "CMNET-V4shandong-AS-AP", 1),
+		   "CMNET-V4SHANDONG-AS-AP Shandong Mobile") == 0);
+	assert(strcmp(ui_asn_display_name(24444, "Shandong Mobile",
+			  "CMNET-V4shandong-AS-AP", 1),
+		   "CMNET-V4shandong-AS-AP") == 0);
+	assert(
+	    strcmp(ui_asn_display_name(1, "ACME-NET", "Acme", 1), "Acme") == 0);
+	assert(
+	    strcmp(ui_asn_display_name(1, "Original", "", 1), "Original") == 0);
+	assert(strcmp(ui_asn_display_name(UINT32_MAX, "Original", NULL, 1),
+		   "Original") == 0);
 	assert(strcmp(ui_asn_display_name(0, "", NULL, 1), "unknown") == 0);
-	assert(ui_contains_nocase("abc", "") && ui_contains_nocase("xABCx", "abc") && !ui_contains_nocase("ab", "abc"));
-	ui_context.page = UI_PAGE_NETWORKS; output_mode = OUTPUT_AUTO; live_stdout_tty = 1;
+	assert(ui_contains_nocase("abc", "") &&
+	    ui_contains_nocase("xABCx", "abc") &&
+	    !ui_contains_nocase("ab", "abc"));
+	ui_context.page = UI_PAGE_NETWORKS;
+	output_mode = OUTPUT_AUTO;
+	live_stdout_tty = 1;
 	assert(setenv("TERM", "xterm", 1) == 0 && unsetenv("NO_COLOR") == 0);
 	for (int extreme = 0; extreme < 2; extreme++) {
 		snapshot.requests = extreme ? UINT64_MAX : 1000000000;
 		snapshot.asn_concentration[0] = 100000;
-		snapshot.asn_concentration[1] = snapshot.asn_concentration[2] = snapshot.requests;
+		snapshot.asn_concentration[1] = snapshot.asn_concentration[2] =
+		    snapshot.requests;
 		for (int i = 0; i < 8; i++) {
-			asns[i].sources = extreme ? UINT64_MAX - (uint64_t)i : (uint64_t)(i + 1) * 1000;
-			asns[i].active5 = extreme ? UINT64_C(10000000000000000000) - (uint64_t)i : (uint64_t)(8 - i) * 100;
-			asns[i].packets = extreme ? UINT64_MAX - (uint64_t)i : i == 7 ? 1 : (uint64_t)(i + 1) * 10000;
+			asns[i].sources = extreme ? UINT64_MAX - (uint64_t)i :
+						    (uint64_t)(i + 1) * 1000;
+			asns[i].active5 = extreme ?
+			    UINT64_C(10000000000000000000) - (uint64_t)i :
+			    (uint64_t)(8 - i) * 100;
+			asns[i].packets = extreme ? UINT64_MAX - (uint64_t)i :
+			    i == 7                ? 1 :
+						    (uint64_t)(i + 1) * 10000;
 			for (int v = 1; v < NTP_VERSION_MAX; v++) {
 				asns[i].versions.packets[v] = asns[i].packets;
 				asns[i].versions.sources[v] = asns[i].sources;
@@ -744,73 +1323,228 @@ test_page2(void)
 		asns[5].sources = asns[5].active5 = asns[5].packets = 0;
 		memset(&asns[5].versions, 0, sizeof(asns[5].versions));
 		asns[5].validation.outcomes[0] = 0;
-		memcpy(&before, &snapshot, sizeof(before)); memcpy(asns_before, asns, sizeof(asns));
+		memcpy(&before, &snapshot, sizeof(before));
+		memcpy(asns_before, asns, sizeof(asns));
 		memcpy(&source_before, &source, sizeof(source));
-		for (size_t sort = 0; sort < sizeof(sorts) / sizeof(sorts[0]); sort++) {
-			ui_context.asn_view = 0; ui_context.sort_column[UI_TABLE_NETWORKS] = sorts[sort];
-			ui_context_prepare_networks(&ui_context, &snapshot, &total);
-			assert(total == snapshot.requests && ui_context.sort_cache_count == 8);
-			for (int i = 1; i < 8; i++) assert(ui_context_network_order(&ui_context, &ui_context.sort_cache[i - 1], &ui_context.sort_cache[i]) <= 0);
-			memcpy(cache_before, ui_context.sort_cache, sizeof(cache_before));
-			for (size_t size = 0; size < sizeof(sizes) / sizeof(sizes[0]); size++) {
-				test_view.environment.width = sizes[size][0]; test_view.environment.height = sizes[size][1];
+		for (size_t sort = 0; sort < sizeof(sorts) / sizeof(sorts[0]);
+		    sort++) {
+			ui_context.asn_view = 0;
+			ui_context.sort_column[UI_TABLE_NETWORKS] = sorts[sort];
+			ui_context_prepare_networks(&ui_context, &snapshot,
+			    &total);
+			assert(total == snapshot.requests &&
+			    ui_context.sort_cache_count == 8);
+			for (int i = 1; i < 8; i++)
+				assert(ui_context_network_order(&ui_context,
+					   &ui_context.sort_cache[i - 1],
+					   &ui_context.sort_cache[i]) <= 0);
+			memcpy(cache_before, ui_context.sort_cache,
+			    sizeof(cache_before));
+			for (size_t size = 0;
+			    size < sizeof(sizes) / sizeof(sizes[0]); size++) {
+				test_view.environment.width = sizes[size][0];
+				test_view.environment.height = sizes[size][1];
 				for (int names = 0; names < 2; names++) {
 					ui_context.aliases_enabled = names;
 					for (int view = 0; view < 3; view++) {
 						struct live_frame frame = {0};
-						ui_context.asn_view = view; ui_context.asn_detail_visible = 0; ui_context.asn_row_offset = ui_context.asn_detail_scroll = 0;
-						ui_context.monochrome = names == 0; test_render.frame = &frame; test_sync();
-						test_networks(&test_render, &snapshot, total, snapshot.asn_unknown, snapshot.asn_tracking_alloc_failures);
-						assert(ui_rows(&test_render, &frame) <= test_view.environment.height - 2);
-						for (const char *line = frame.data, *end; (end = strchr(line, '\n')) != NULL; line = end + 1)
-							assert(end - line <= test_view.environment.width);
+						ui_context.asn_view = view;
+						ui_context.asn_detail_visible =
+						    0;
+						ui_context.asn_row_offset =
+						    ui_context
+							.asn_detail_scroll = 0;
+						ui_context.monochrome =
+						    names == 0;
+						test_render.frame = &frame;
+						test_sync();
+						test_networks(&test_render,
+						    &snapshot, total,
+						    snapshot.asn_unknown,
+						    snapshot
+							.asn_tracking_alloc_failures);
+						assert(ui_rows(&test_render,
+							   &frame) <=
+						    test_view.environment
+							    .height -
+							2);
+						for (const char *
+							 line = frame.data,
+							*end;
+						    (end = strchr(line,
+							 '\n')) != NULL;
+						    line = end + 1)
+							assert(end - line <=
+							    test_view
+								.environment
+								.width);
 						if (view == 0) {
-							assert(frame.sort_length != 0 && frame.sort_start + frame.sort_length <= (size_t)test_view.environment.width);
-							assert(strstr(frame.data, "Network ranking") != NULL);
-							assert(strstr(frame.data, "Sorted by ") != NULL);
+							assert(
+							    frame.sort_length !=
+								0 &&
+							    frame.sort_start +
+								    frame
+									.sort_length <=
+								(size_t)test_view
+								    .environment
+								    .width);
+							assert(
+							    strstr(frame.data,
+								"Network "
+								"ranking") !=
+							    NULL);
+							assert(
+							    strstr(frame.data,
+								"Sorted by ") !=
+							    NULL);
 						}
-						live_frame_finish(&test_render, &frame); test_render.frame = NULL;
-						assert(!frame.failed && decode_frame(plain, sizeof(plain), frame.data, test_view.environment.width) == test_view.environment.height - 1);
-						if (view == 2) assert(strstr(plain, "Not attributed to a network") != NULL && strstr(plain, "Invalid%") != NULL);
+						live_frame_finish(&test_render,
+						    &frame);
+						test_render.frame = NULL;
+						assert(!frame.failed &&
+						    decode_frame(plain,
+							sizeof(plain),
+							frame.data,
+							test_view.environment
+							    .width) ==
+							test_view.environment
+								.height -
+							    1);
+						if (view == 2)
+							assert(
+							    strstr(plain,
+								"Not "
+								"attributed to "
+								"a network") !=
+								NULL &&
+							    strstr(plain,
+								"Invalid%") !=
+								NULL);
 						if (view == 1) {
-							assert(strstr(plain, "Network NTP versions") != NULL && strstr(plain, "Networks not shown ") != NULL);
-							assert(strstr(plain, "NTPv1") != NULL && strstr(plain, "Old ver%") != NULL);
-							assert(strstr(plain, "v Views d Detail") != NULL);
+							assert(
+							    strstr(plain,
+								"Network NTP "
+								"versions") !=
+								NULL &&
+							    strstr(plain,
+								"Networks not "
+								"shown ") !=
+								NULL);
+							assert(strstr(plain,
+								   "NTPv1") !=
+								NULL &&
+							    strstr(plain,
+								"Old ver%") !=
+								NULL);
+							assert(strstr(plain,
+								   "v Views d "
+								   "Detail") !=
+							    NULL);
 						}
-						if (view == 0 && !extreme && sort == 0 && test_view.environment.width >= 120)
-							assert(strstr(plain, " Packets  NTPv1  NTPv2  NTPv3  NTPv4 ") != NULL);
-						if (view == 0 && names && sort == 0)
-							assert(strstr(frame.data, "\033[1;36mAddresses*\033[0m") != NULL);
+						if (view == 0 && !extreme &&
+						    sort == 0 &&
+						    test_view.environment
+							    .width >= 120)
+							assert(
+							    strstr(plain,
+								" Packets  "
+								"NTPv1  NTPv2  "
+								"NTPv3  "
+								"NTPv4 ") !=
+							    NULL);
+						if (view == 0 && names &&
+						    sort == 0)
+							assert(
+							    strstr(frame.data,
+								"\033[1;"
+								"36mAddresses*"
+								"\033[0m") !=
+							    NULL);
 						free(frame.data);
 					}
 					for (size_t row = 0; row < 8; row++) {
 						struct live_frame frame = {0};
-						ui_context.asn_detail_visible = 1; ui_context.asn_row_offset = row; ui_context.asn_detail_scroll = 0; test_render.frame = &frame; test_sync();
-						test_networks(&test_render, &snapshot, total, snapshot.asn_unknown, snapshot.asn_tracking_alloc_failures);
-						assert(ui_rows(&test_render, &frame) <= test_view.environment.height - 2);
-						live_frame_finish(&test_render, &frame); test_render.frame = NULL;
-						assert(decode_frame(plain, sizeof(plain), frame.data, test_view.environment.width) == test_view.environment.height - 1);
-						assert(strstr(plain, "Original organization") != NULL && strstr(plain, "By NTP version:") != NULL);
-						if (ui_context.sort_cache[row].asn == UINT32_MAX) assert(strstr(plain, "ASN 4294967295") != NULL);
-						if (ui_context.sort_cache[row].sources == 0) assert(strstr(plain, "Pkts/addr N/A") != NULL);
-						if (ui_context.sort_cache[row].multi_country) assert(strstr(plain, "Range CC MIXED") != NULL);
+						ui_context.asn_detail_visible =
+						    1;
+						ui_context.asn_row_offset = row;
+						ui_context.asn_detail_scroll =
+						    0;
+						test_render.frame = &frame;
+						test_sync();
+						test_networks(&test_render,
+						    &snapshot, total,
+						    snapshot.asn_unknown,
+						    snapshot
+							.asn_tracking_alloc_failures);
+						assert(ui_rows(&test_render,
+							   &frame) <=
+						    test_view.environment
+							    .height -
+							2);
+						live_frame_finish(&test_render,
+						    &frame);
+						test_render.frame = NULL;
+						assert(decode_frame(plain,
+							   sizeof(plain),
+							   frame.data,
+							   test_view.environment
+							       .width) ==
+						    test_view.environment
+							    .height -
+							1);
+						assert(strstr(plain,
+							   "Original "
+							   "organization") !=
+							NULL &&
+						    strstr(plain,
+							"By NTP version:") !=
+							NULL);
+						if (ui_context.sort_cache[row]
+							.asn == UINT32_MAX)
+							assert(
+							    strstr(plain,
+								"ASN "
+								"4294967295") !=
+							    NULL);
+						if (ui_context.sort_cache[row]
+							.sources == 0)
+							assert(
+							    strstr(plain,
+								"Pkts/addr "
+								"N/A") != NULL);
+						if (ui_context.sort_cache[row]
+							.multi_country)
+							assert(strstr(plain,
+								   "Range CC "
+								   "MIXED") !=
+							    NULL);
 						free(frame.data);
 					}
 				}
 			}
-			assert(memcmp(ui_context.sort_cache, cache_before, sizeof(cache_before)) == 0);
+			assert(memcmp(ui_context.sort_cache, cache_before,
+				   sizeof(cache_before)) == 0);
 		}
-		assert(memcmp(&snapshot, &before, sizeof(before)) == 0 && memcmp(asns, asns_before, sizeof(asns)) == 0);
+		assert(memcmp(&snapshot, &before, sizeof(before)) == 0 &&
+		    memcmp(asns, asns_before, sizeof(asns)) == 0);
 		assert(memcmp(&source, &source_before, sizeof(source)) == 0);
-		assert(memcmp(&capture_schedule, &schedule_before, sizeof(schedule_before)) == 0);
+		assert(memcmp(&capture_schedule, &schedule_before,
+			   sizeof(schedule_before)) == 0);
 	}
-	test_view.environment.width = 80; test_view.environment.height = 24;
+	test_view.environment.width = 80;
+	test_view.environment.height = 24;
 	{
-		struct live_frame frame = {0}; test_render.frame = &frame; test_sync();
-		networks_original(&test_render, asns[0].org); test_render.frame = NULL;
+		struct live_frame frame = {0};
+		test_render.frame = &frame;
+		test_sync();
+		networks_original(&test_render, asns[0].org);
+		test_render.frame = NULL;
 		joined[0] = '\0';
-		for (char *line = frame.data, *end; (end = strchr(line, '\n')) != NULL; line = end + 1) {
-			*end = '\0'; if (strncmp(line, "  ", 2) == 0) strlcat(joined, line + 2, sizeof(joined));
+		for (char *line = frame.data, *end;
+		    (end = strchr(line, '\n')) != NULL; line = end + 1) {
+			*end = '\0';
+			if (strncmp(line, "  ", 2) == 0)
+				strlcat(joined, line + 2, sizeof(joined));
 		}
 		ui_format_original(escaped, sizeof(escaped), asns[0].org);
 		assert(strcmp(joined, escaped) == 0 && strlen(escaped) > 480);
@@ -818,62 +1552,132 @@ test_page2(void)
 	}
 	{
 		struct live_frame frame = {0};
-		ui_context.asn_detail_visible = 1; ui_context.asn_detail_scroll = SIZE_MAX; ui_context.asn_row_offset = 0; test_render.frame = &frame; test_sync();
-		test_networks(&test_render, &snapshot, total, snapshot.asn_unknown, 0); live_frame_finish(&test_render, &frame); test_render.frame = NULL;
-		assert(decode_frame(plain, sizeof(plain), frame.data, 80) == 23);
-		assert(strstr(plain, "Malformed rows 3") != NULL && strstr(plain, "Detail lines ") != NULL);
+		ui_context.asn_detail_visible = 1;
+		ui_context.asn_detail_scroll = SIZE_MAX;
+		ui_context.asn_row_offset = 0;
+		test_render.frame = &frame;
+		test_sync();
+		test_networks(&test_render, &snapshot, total,
+		    snapshot.asn_unknown, 0);
+		live_frame_finish(&test_render, &frame);
+		test_render.frame = NULL;
+		assert(
+		    decode_frame(plain, sizeof(plain), frame.data, 80) == 23);
+		assert(strstr(plain, "Malformed rows 3") != NULL &&
+		    strstr(plain, "Detail lines ") != NULL);
 		free(frame.data);
 	}
-	networks_cells(&test_render, &asns[7], 7, 1000000000, cells); /* Formatting availability is explicit. */
-	asns[7].packets = 1; networks_cells(&test_render, &asns[7], 7, 1000000000, cells); assert(strcmp(cells[8], "<0.01%") == 0);
-	networks_cells(&test_render, &asns[5], 5, 0, cells); assert(strcmp(cells[7], "N/A") == 0 && strcmp(cells[8], "N/A") == 0);
-	for (int v = 1; v <= 4; v++) asns[7].versions.packets[v] = (uint64_t)v * 1000;
+	networks_cells(&test_render, &asns[7], 7, 1000000000,
+	    /* Formatting availability is explicit. */
+	    cells);
+	asns[7].packets = 1;
 	networks_cells(&test_render, &asns[7], 7, 1000000000, cells);
-	for (int v = 1; v <= 4; v++) { char want[32]; snprintf(want, sizeof(want), "%d,000", v); assert(strcmp(cells[8 + v], want) == 0); }
+	assert(strcmp(cells[8], "<0.01%") == 0);
+	networks_cells(&test_render, &asns[5], 5, 0, cells);
+	assert(strcmp(cells[7], "N/A") == 0 && strcmp(cells[8], "N/A") == 0);
+	for (int v = 1; v <= 4; v++)
+		asns[7].versions.packets[v] = (uint64_t)v * 1000;
+	networks_cells(&test_render, &asns[7], 7, 1000000000, cells);
+	for (int v = 1; v <= 4; v++) {
+		char want[32];
+		snprintf(want, sizeof(want), "%d,000", v);
+		assert(strcmp(cells[8 + v], want) == 0);
+	}
 	for (int kind = 0; kind < 4; kind++) {
-		struct live_frame frame = {0}; struct analysis_result empty = {0};
-		ui_context.asn_detail_visible = ui_context.asn_view = 0; ui_context.asn_row_offset = 0;
-		if (kind == 2) { empty.asn_total = 10; }
-		if (kind == 3) { empty.asns = asns; empty.asn_count = empty.asn_total = 8; empty.requests = total; }
-		ui_context_prepare_networks(&ui_context, kind == 0 ? NULL : &empty, &total);
-		if (kind == 3) ui_context.sort_cache_count = 0; /* Isolated display-cache allocation failure fixture. */
-		test_render.frame = &frame; test_sync(); test_networks(&test_render, kind == 0 ? NULL : &empty, total, 0, 0);
-		assert(ui_rows(&test_render, &frame) <= 22); live_frame_finish(&test_render, &frame); test_render.frame = NULL;
-		assert(decode_frame(plain, sizeof(plain), frame.data, 80) == 23);
-		assert(strstr(plain, kind == 0 ? "waiting for the first analysis" :
-		    kind == 2 ? "Listed (partial) 0 | kept 10" : kind == 3 ? "Network list unavailable" : "No networks yet") != NULL);
+		struct live_frame frame = {0};
+		struct analysis_result empty = {0};
+		ui_context.asn_detail_visible = ui_context.asn_view = 0;
+		ui_context.asn_row_offset = 0;
+		if (kind == 2) {
+			empty.asn_total = 10;
+		}
+		if (kind == 3) {
+			empty.asns = asns;
+			empty.asn_count = empty.asn_total = 8;
+			empty.requests = total;
+		}
+		ui_context_prepare_networks(&ui_context,
+		    kind == 0 ? NULL : &empty, &total);
+		if (kind == 3)
+			/* Isolated display-cache allocation failure fixture. */
+			ui_context.sort_cache_count = 0;
+		test_render.frame = &frame;
+		test_sync();
+		test_networks(&test_render, kind == 0 ? NULL : &empty, total, 0,
+		    0);
+		assert(ui_rows(&test_render, &frame) <= 22);
+		live_frame_finish(&test_render, &frame);
+		test_render.frame = NULL;
+		assert(
+		    decode_frame(plain, sizeof(plain), frame.data, 80) == 23);
+		assert(strstr(plain,
+			   kind == 0     ? "waiting for the first analysis" :
+			       kind == 2 ? "Listed (partial) 0 | kept 10" :
+			       kind == 3 ? "Network list unavailable" :
+					   "No networks yet") != NULL);
 		free(frame.data);
 	}
-	ui_context.aliases_enabled = 1; ui_context.asn_detail_visible = ui_context.asn_view = 0; ui_context.asn_row_offset = ui_context.asn_detail_scroll = 0;
-	ui_context_key(&ui_context, 'n'); assert(!ui_context.aliases_enabled); ui_context_key(&ui_context, 'n'); assert(ui_context.aliases_enabled);
-	ui_context_key(&ui_context, 'd'); assert(ui_context.asn_detail_visible); ui_context_key(&ui_context, ']'); assert(ui_context.asn_row_offset == 1);
-	ui_context_key(&ui_context, '}'); assert(ui_context.asn_detail_scroll == 1); ui_context_key(&ui_context, '{'); assert(!ui_context.asn_detail_scroll);
-	ui_context_key(&ui_context, 'v'); assert(ui_context.asn_view == 1 && !ui_context.asn_detail_visible && !ui_context.asn_row_offset);
-	ui_context_key(&ui_context, 'v'); ui_context_key(&ui_context, 'v'); assert(ui_context.asn_view == 0);
-	free(ui_context.sort_cache); ui_context.sort_cache = NULL; ui_context.sort_cache_count = 0; ui_context.sort_cache_capacity = 0;
-	ui_context.asn_detail_visible = ui_context.asn_view = 0; ui_context.aliases_enabled = 1; ui_context.asn_row_offset = ui_context.asn_detail_scroll = 0; ui_context.monochrome = 0;
+	ui_context.aliases_enabled = 1;
+	ui_context.asn_detail_visible = ui_context.asn_view = 0;
+	ui_context.asn_row_offset = ui_context.asn_detail_scroll = 0;
+	ui_context_key(&ui_context, 'n');
+	assert(!ui_context.aliases_enabled);
+	ui_context_key(&ui_context, 'n');
+	assert(ui_context.aliases_enabled);
+	ui_context_key(&ui_context, 'd');
+	assert(ui_context.asn_detail_visible);
+	ui_context_key(&ui_context, ']');
+	assert(ui_context.asn_row_offset == 1);
+	ui_context_key(&ui_context, '}');
+	assert(ui_context.asn_detail_scroll == 1);
+	ui_context_key(&ui_context, '{');
+	assert(!ui_context.asn_detail_scroll);
+	ui_context_key(&ui_context, 'v');
+	assert(ui_context.asn_view == 1 && !ui_context.asn_detail_visible &&
+	    !ui_context.asn_row_offset);
+	ui_context_key(&ui_context, 'v');
+	ui_context_key(&ui_context, 'v');
+	assert(ui_context.asn_view == 0);
+	free(ui_context.sort_cache);
+	ui_context.sort_cache = NULL;
+	ui_context.sort_cache_count = 0;
+	ui_context.sort_cache_capacity = 0;
+	ui_context.asn_detail_visible = ui_context.asn_view = 0;
+	ui_context.aliases_enabled = 1;
+	ui_context.asn_row_offset = ui_context.asn_detail_scroll = 0;
+	ui_context.monochrome = 0;
 }
 
 static void
 test_page3(void)
 {
-	static const int sizes[][2] = {{80,24}, {100,30}, {120,40}, {160,45}, {200,60}, {237,62}};
+	static const int sizes[][2] = {{80, 24}, {100, 30}, {120, 40},
+	    {160, 45}, {200, 60}, {237, 62}};
 	struct analysis_result snapshot = {0}, before;
 	struct live_source sources[2] = {{0}}, sources_before[2];
 	struct live_asn asns[2] = {{0}}, asns_before[2];
 	struct mem_country countries_before[NCOUNTRY];
 	struct capture_schedule schedule_before = capture_schedule;
 	char plain[65536], expected[64];
-	snapshot.sources = sources; snapshot.source_count = 2;
-	snapshot.asns = asns; snapshot.asn_count = 2;
+	snapshot.sources = sources;
+	snapshot.source_count = 2;
+	snapshot.asns = asns;
+	snapshot.asn_count = 2;
 	assert(strcmp(ui_protocol_mode_label(0), "reserved") == 0);
 	assert(strcmp(ui_protocol_mode_label(1), "symmetric-active") == 0);
 	assert(strcmp(ui_protocol_mode_label(2), "symmetric-passive") == 0);
-	assert(strcmp(ui_protocol_mode_label(3), "client") == 0 && strcmp(ui_protocol_mode_label(4), "server") == 0);
-	assert(strcmp(ui_protocol_mode_label(5), "broadcast") == 0 && strcmp(ui_protocol_mode_label(6), "control") == 0 && strcmp(ui_protocol_mode_label(7), "private") == 0);
-	assert(strcmp(ui_protocol_stratum_label(0), "unspecified/KoD") == 0 && strcmp(ui_protocol_stratum_label(1), "primary") == 0);
-	assert(strcmp(ui_protocol_stratum_label(2), "secondary") == 0 && strcmp(ui_protocol_stratum_label(16), "unsynchronized") == 0);
-	ui_context.page = UI_PAGE_PROTOCOL; live_stdout_tty = 1; output_mode = OUTPUT_AUTO;
+	assert(strcmp(ui_protocol_mode_label(3), "client") == 0 &&
+	    strcmp(ui_protocol_mode_label(4), "server") == 0);
+	assert(strcmp(ui_protocol_mode_label(5), "broadcast") == 0 &&
+	    strcmp(ui_protocol_mode_label(6), "control") == 0 &&
+	    strcmp(ui_protocol_mode_label(7), "private") == 0);
+	assert(strcmp(ui_protocol_stratum_label(0), "unspecified/KoD") == 0 &&
+	    strcmp(ui_protocol_stratum_label(1), "primary") == 0);
+	assert(strcmp(ui_protocol_stratum_label(2), "secondary") == 0 &&
+	    strcmp(ui_protocol_stratum_label(16), "unsynchronized") == 0);
+	ui_context.page = UI_PAGE_PROTOCOL;
+	live_stdout_tty = 1;
+	output_mode = OUTPUT_AUTO;
 	assert(setenv("TERM", "xterm", 1) == 0 && unsetenv("NO_COLOR") == 0);
 	for (int state = 0; state < 3; state++) {
 		struct phase4_stats *stats = &snapshot.phase4;
@@ -882,171 +1686,425 @@ test_page3(void)
 			stats->seen = state == 2 ? UINT64_MAX : 10000;
 			stats->recognized = state == 2 ? UINT64_MAX : 9000;
 			stats->data = state == 2 ? UINT64_MAX : 7000;
-			stats->control = 1200; stats->private = 700;
+			stats->control = 1200;
+			stats->private = 700;
 			stats->accounted = state == 2 ? UINT64_MAX : 6999;
-			stats->invalid = 60; stats->truncated = 40; stats->mode3 = 6000;
-			stats->ipv4 = 6000; stats->ipv6 = 999;
+			stats->invalid = 60;
+			stats->truncated = 40;
+			stats->mode3 = 6000;
+			stats->ipv4 = 6000;
+			stats->ipv6 = 999;
 			for (int v = 1; v < NTP_VERSION_MAX; v++) {
-				stats->header_versions[v] = state == 2 ? UINT64_MAX : (uint64_t)v * 100;
-				stats->population.distinct[v] = state == 2 ? UINT64_MAX : (uint64_t)v + 10;
-				stats->population.tracked_packets[v] = state == 2 ? UINT64_MAX : (uint64_t)v * 20;
+				stats->header_versions[v] =
+				    state == 2 ? UINT64_MAX : (uint64_t)v * 100;
+				stats->population.distinct[v] =
+				    state == 2 ? UINT64_MAX : (uint64_t)v + 10;
+				stats->population.tracked_packets[v] =
+				    state == 2 ? UINT64_MAX : (uint64_t)v * 20;
 				stats->population.only[v] = (uint64_t)v;
 			}
 			stats->population.mixed = 7;
-			for (int m = 1; m < NTP_MODE_MAX; m++) stats->header_modes[m] = state == 2 ? UINT64_MAX : (uint64_t)m * 10;
-			for (int s = 0; s < 17; s++) stats->data_strata[s] = state == 2 ? UINT64_MAX : (uint64_t)s + 1;
+			for (int m = 1; m < NTP_MODE_MAX; m++)
+				stats->header_modes[m] =
+				    state == 2 ? UINT64_MAX : (uint64_t)m * 10;
+			for (int s = 0; s < 17; s++)
+				stats->data_strata[s] =
+				    state == 2 ? UINT64_MAX : (uint64_t)s + 1;
 			for (int v = 1; v < NTP_VERSION_MAX; v++)
-				for (int m = 1; m <= 5; m++) stats->cross.version_mode[v][m] = state == 2 ? UINT64_MAX : (uint64_t)(100 * v + m);
+				for (int m = 1; m <= 5; m++)
+					stats->cross.version_mode[v][m] =
+					    state == 2 ?
+					    UINT64_MAX :
+					    (uint64_t)(100 * v + m);
 			for (int s = 0; s < 17; s++) {
-				for (int m = 1; m <= 5; m++) stats->cross.stratum_mode[s][m] = state == 2 ? UINT64_MAX : (uint64_t)(100 * s + m);
-				for (int v = 1; v < NTP_VERSION_MAX; v++) stats->cross.stratum_version[s][v] = state == 2 ? UINT64_MAX : (uint64_t)(100 * s + v);
+				for (int m = 1; m <= 5; m++)
+					stats->cross.stratum_mode[s][m] =
+					    state == 2 ?
+					    UINT64_MAX :
+					    (uint64_t)(100 * s + m);
+				for (int v = 1; v < NTP_VERSION_MAX; v++)
+					stats->cross.stratum_version[s][v] =
+					    state == 2 ?
+					    UINT64_MAX :
+					    (uint64_t)(100 * s + v);
 			}
 		}
-		memcpy(&before, &snapshot, sizeof(before)); memcpy(sources_before, sources, sizeof(sources));
-		memcpy(asns_before, asns, sizeof(asns)); memcpy(countries_before, snapshot.countries, sizeof(countries_before));
-		for (size_t size = 0; size < sizeof(sizes) / sizeof(sizes[0]); size++) {
-			test_view.environment.width = sizes[size][0]; test_view.environment.height = sizes[size][1];
+		memcpy(&before, &snapshot, sizeof(before));
+		memcpy(sources_before, sources, sizeof(sources));
+		memcpy(asns_before, asns, sizeof(asns));
+		memcpy(countries_before, snapshot.countries,
+		    sizeof(countries_before));
+		for (size_t size = 0; size < sizeof(sizes) / sizeof(sizes[0]);
+		    size++) {
+			test_view.environment.width = sizes[size][0];
+			test_view.environment.height = sizes[size][1];
 			for (int mono = 0; mono < 2; mono++) {
 				ui_context.monochrome = mono;
 				for (int view = 0; view < 4; view++) {
-					ui_context.ntp_view = view; ui_context.ntp_detail_visible = 0; ui_context.ntp_row_offset = ui_context.ntp_col_offset = 0;
-					int columns = view == 0 ? 1 : view == 3 ? NTP_VERSION_MAX : NTP_MODE_MAX;
-					for (int col = 0; col < columns; col++) {
-						struct live_frame frame = {0}; ui_context.ntp_col_offset = (size_t)col; test_render.frame = &frame; test_sync();
-						render_live_ntp_page(&test_render, stats, 1001000000000ULL, 1000000000ULL, 1);
-						assert(ui_rows(&test_render, &frame) <= test_view.environment.height - 2);
-						for (const char *line = frame.data, *end; (end = strchr(line, '\n')) != NULL; line = end + 1)
-							assert(end - line <= test_view.environment.width);
-						live_frame_finish(&test_render, &frame); test_render.frame = NULL;
-						assert(!frame.failed && decode_frame(plain, sizeof(plain), frame.data, test_view.environment.width) == test_view.environment.height - 1);
+					ui_context.ntp_view = view;
+					ui_context.ntp_detail_visible = 0;
+					ui_context.ntp_row_offset =
+					    ui_context.ntp_col_offset = 0;
+					int columns = view == 0 ? 1 :
+					    view == 3 ? NTP_VERSION_MAX :
+							NTP_MODE_MAX;
+					for (int col = 0; col < columns;
+					    col++) {
+						struct live_frame frame = {0};
+						ui_context.ntp_col_offset =
+						    (size_t)col;
+						test_render.frame = &frame;
+						test_sync();
+						render_live_ntp_page(
+						    &test_render, stats,
+						    1001000000000ULL,
+						    1000000000ULL, 1);
+						assert(ui_rows(&test_render,
+							   &frame) <=
+						    test_view.environment
+							    .height -
+							2);
+						for (const char *
+							 line = frame.data,
+							*end;
+						    (end = strchr(line,
+							 '\n')) != NULL;
+						    line = end + 1)
+							assert(end - line <=
+							    test_view
+								.environment
+								.width);
+						live_frame_finish(&test_render,
+						    &frame);
+						test_render.frame = NULL;
+						assert(!frame.failed &&
+						    decode_frame(plain,
+							sizeof(plain),
+							frame.data,
+							test_view.environment
+							    .width) ==
+							test_view.environment
+								.height -
+							    1);
 						if (view == 0) {
-							assert(strstr(plain, "Protocol overview") != NULL && strstr(plain, "CAPTURE callbacks ") != NULL);
-							assert(strstr(plain, "STRUCTURAL valid ") != NULL && strstr(plain, "PACKETS counted ") != NULL);
-							assert(strstr(plain, "VERSION") != NULL);
-							if (size >= 3) { assert(strstr(plain, "MODE") != NULL && strstr(plain, "STRATUM") != NULL); }
+							assert(
+							    strstr(plain,
+								"Protocol "
+								"overview") !=
+								NULL &&
+							    strstr(plain,
+								"CAPTURE "
+								"callbacks ") !=
+								NULL);
+							assert(strstr(plain,
+								   "STRUCTURAL "
+								   "valid ") !=
+								NULL &&
+							    strstr(plain,
+								"PACKETS "
+								"counted ") !=
+								NULL);
+							assert(strstr(plain,
+								   "VERSION") !=
+							    NULL);
+							if (size >= 3) {
+								assert(
+								    strstr(
+									plain,
+									"MOD"
+									"E") !=
+									NULL &&
+								    strstr(
+									plain,
+									"STRATU"
+									"M") !=
+									NULL);
+							}
 						} else {
-							assert(strstr(plain, "DATA only") != NULL && strstr(plain, "[/] columns") != NULL);
-							int row = view == 1 ? 4 : 16;
-							ui_format_count(expected, sizeof(expected), protocol_matrix_value(&test_render, stats, row, col));
-							assert(strstr(plain, expected) != NULL);
-							if (view >= 2) assert(strstr(plain, "s16") != NULL);
+							assert(
+							    strstr(plain,
+								"DATA only") !=
+								NULL &&
+							    strstr(plain,
+								"[/] "
+								"columns") !=
+								NULL);
+							int row =
+							    view == 1 ? 4 : 16;
+							ui_format_count(
+							    expected,
+							    sizeof(expected),
+							    protocol_matrix_value(
+								&test_render,
+								stats, row,
+								col));
+							assert(strstr(plain,
+								   expected) !=
+							    NULL);
+							if (view >= 2)
+								assert(
+								    strstr(
+									plain,
+									"s1"
+									"6") !=
+								    NULL);
 						}
 						free(frame.data);
 					}
 				}
 				{
-					struct live_frame frame = {0}; ui_context.ntp_view = 0; ui_context.ntp_detail_visible = 1; ui_context.ntp_row_offset = SIZE_MAX; test_render.frame = &frame; test_sync();
-					render_live_ntp_page(&test_render, stats, 1001000000000ULL, 1000000000ULL, 1);
-					assert(ui_rows(&test_render, &frame) <= test_view.environment.height - 2); live_frame_finish(&test_render, &frame); test_render.frame = NULL;
-					assert(decode_frame(plain, sizeof(plain), frame.data, test_view.environment.width) == test_view.environment.height - 1);
-					assert(strstr(plain, "No network") != NULL && strstr(plain, "arrows scroll") != NULL);
+					struct live_frame frame = {0};
+					ui_context.ntp_view = 0;
+					ui_context.ntp_detail_visible = 1;
+					ui_context.ntp_row_offset = SIZE_MAX;
+					test_render.frame = &frame;
+					test_sync();
+					render_live_ntp_page(&test_render,
+					    stats, 1001000000000ULL,
+					    1000000000ULL, 1);
+					assert(ui_rows(&test_render, &frame) <=
+					    test_view.environment.height - 2);
+					live_frame_finish(&test_render, &frame);
+					test_render.frame = NULL;
+					assert(
+					    decode_frame(plain, sizeof(plain),
+						frame.data,
+						test_view.environment.width) ==
+					    test_view.environment.height - 1);
+					assert(strstr(plain, "No network") !=
+						NULL &&
+					    strstr(plain, "arrows scroll") !=
+						NULL);
 					free(frame.data);
 				}
 			}
 		}
-		/* Validate the meaning of each field without relying on clipped text. */
+		/*
+		 * Validate the meaning of each field without relying on clipped
+		 * text.
+		 */
 		struct protocol_table tables[3] = {{0}};
 		uint64_t data[NTP_VERSION_MAX] = {0}, modes = 0, strata = 0;
-		for (int v = 1; v < NTP_VERSION_MAX; v++) for (int m = 1; m <= 5; m++) data[v] += stats->cross.version_mode[v][m];
-		for (int m = 1; m < NTP_MODE_MAX; m++) modes += stats->header_modes[m];
-		for (int s = 0; s < 17; s++) strata += stats->data_strata[s];
-		protocol_tables(&test_render, stats, data, modes, strata, tables);
-		assert(strcmp(tables[1].cells[0][0], "m3 client") == 0 && strcmp(tables[1].cells[1][0], "m4 server") == 0);
+		for (int v = 1; v < NTP_VERSION_MAX; v++)
+			for (int m = 1; m <= 5; m++)
+				data[v] += stats->cross.version_mode[v][m];
+		for (int m = 1; m < NTP_MODE_MAX; m++)
+			modes += stats->header_modes[m];
+		for (int s = 0; s < 17; s++)
+			strata += stats->data_strata[s];
+		protocol_tables(&test_render, stats, data, modes, strata,
+		    tables);
+		assert(strcmp(tables[1].cells[0][0], "m3 client") == 0 &&
+		    strcmp(tables[1].cells[1][0], "m4 server") == 0);
 		assert(strcmp(tables[1].cells[7][0], "m0 reserved") == 0);
-		assert(strstr(tables[2].cells[0][0], "unspecified/KoD") != NULL && strstr(tables[2].cells[16][0], "unsynchronized") != NULL);
-		if (state == 0) assert(strcmp(tables[0].cells[0][5], "N/A") == 0 && strcmp(tables[2].cells[0][2], "N/A") == 0);
-		for (int v = 0; v < NTP_VERSION_MAX; v++) assert(stats->cross.version_mode[v][0] == 0 && stats->cross.version_mode[v][6] == 0 && stats->cross.version_mode[v][7] == 0);
+		assert(
+		    strstr(tables[2].cells[0][0], "unspecified/KoD") != NULL &&
+		    strstr(tables[2].cells[16][0], "unsynchronized") != NULL);
+		if (state == 0)
+			assert(strcmp(tables[0].cells[0][5], "N/A") == 0 &&
+			    strcmp(tables[2].cells[0][2], "N/A") == 0);
+		for (int v = 0; v < NTP_VERSION_MAX; v++)
+			assert(stats->cross.version_mode[v][0] == 0 &&
+			    stats->cross.version_mode[v][6] == 0 &&
+			    stats->cross.version_mode[v][7] == 0);
 		assert(memcmp(&snapshot, &before, sizeof(snapshot)) == 0);
-		assert(memcmp(sources, sources_before, sizeof(sources)) == 0 && memcmp(asns, asns_before, sizeof(asns)) == 0);
-		assert(memcmp(snapshot.countries, countries_before, sizeof(countries_before)) == 0);
-		assert(memcmp(&capture_schedule, &schedule_before, sizeof(schedule_before)) == 0);
+		assert(memcmp(sources, sources_before, sizeof(sources)) == 0 &&
+		    memcmp(asns, asns_before, sizeof(asns)) == 0);
+		assert(memcmp(snapshot.countries, countries_before,
+			   sizeof(countries_before)) == 0);
+		assert(memcmp(&capture_schedule, &schedule_before,
+			   sizeof(schedule_before)) == 0);
 	}
 	{
-		struct live_frame frame = {0}; test_render.frame = &frame; test_sync(); ui_context.ntp_view = 0; ui_context.ntp_detail_visible = 0;
-		render_live_ntp_page(&test_render, NULL, 0, 0, 1); live_frame_finish(&test_render, &frame); test_render.frame = NULL;
-		assert(strstr(frame.data, "N/A: immutable protocol snapshot unavailable") != NULL); free(frame.data);
+		struct live_frame frame = {0};
+		test_render.frame = &frame;
+		test_sync();
+		ui_context.ntp_view = 0;
+		ui_context.ntp_detail_visible = 0;
+		render_live_ntp_page(&test_render, NULL, 0, 0, 1);
+		live_frame_finish(&test_render, &frame);
+		test_render.frame = NULL;
+		assert(strstr(frame.data,
+			   "N/A: immutable protocol snapshot unavailable") !=
+		    NULL);
+		free(frame.data);
 	}
 	{
 		struct phase4_stats control_only = {0};
 		struct protocol_table tables[3] = {{0}};
 		uint64_t data[NTP_VERSION_MAX] = {0};
-		control_only.control = 20; control_only.private = 30;
+		control_only.control = 20;
+		control_only.private = 30;
 		control_only.header_versions[1] = 50;
-		control_only.header_modes[6] = 20; control_only.header_modes[7] = 30;
-		protocol_tables(&test_render, &control_only, data, 50, 0, tables);
-		assert(strcmp(tables[0].cells[0][1], "50") == 0 && strcmp(tables[0].cells[0][2], "0") == 0);
-		assert(strcmp(tables[0].cells[0][4], "0") == 0 && strcmp(tables[0].cells[0][5], "N/A") == 0);
+		control_only.header_modes[6] = 20;
+		control_only.header_modes[7] = 30;
+		protocol_tables(&test_render, &control_only, data, 50, 0,
+		    tables);
+		assert(strcmp(tables[0].cells[0][1], "50") == 0 &&
+		    strcmp(tables[0].cells[0][2], "0") == 0);
+		assert(strcmp(tables[0].cells[0][4], "0") == 0 &&
+		    strcmp(tables[0].cells[0][5], "N/A") == 0);
 		assert(strcmp(tables[0].cells[0][6], "N/A") == 0);
-		assert(strcmp(tables[1].cells[5][0], "m6 control") == 0 && strcmp(tables[1].cells[5][2], "40.0%") == 0);
-		assert(strcmp(tables[1].cells[6][0], "m7 private") == 0 && strcmp(tables[1].cells[6][2], "60.0%") == 0);
-		control_only.header_modes[3] = control_only.data_strata[0] = data[1] = 1;
+		assert(strcmp(tables[1].cells[5][0], "m6 control") == 0 &&
+		    strcmp(tables[1].cells[5][2], "40.0%") == 0);
+		assert(strcmp(tables[1].cells[6][0], "m7 private") == 0 &&
+		    strcmp(tables[1].cells[6][2], "60.0%") == 0);
+		control_only.header_modes[3] = control_only.data_strata[0] =
+		    data[1] = 1;
 		control_only.data = 1000000000;
-		protocol_tables(&test_render, &control_only, data, 1000000000, 1000000000, tables);
+		protocol_tables(&test_render, &control_only, data, 1000000000,
+		    1000000000, tables);
 		assert(strcmp(tables[0].cells[0][6], "<0.01%") == 0);
-		assert(strcmp(tables[1].cells[0][2], "<0.01%") == 0 && strcmp(tables[2].cells[0][2], "<0.01%") == 0);
+		assert(strcmp(tables[1].cells[0][2], "<0.01%") == 0 &&
+		    strcmp(tables[2].cells[0][2], "<0.01%") == 0);
 	}
-	ui_context.ntp_view = 0; ui_context.ntp_detail_visible = 0; ui_context.ntp_row_offset = ui_context.ntp_col_offset = 0;
-	ui_context_key(&ui_context, ']'); assert(ui_context.ntp_row_offset == 1 && ui_context.ntp_col_offset == 0);
-	ui_context_key(&ui_context, 'v'); assert(ui_context.ntp_view == 1 && !ui_context.ntp_row_offset);
-	ui_context_key(&ui_context, ']'); assert(ui_context.ntp_col_offset == 1 && !ui_context.ntp_row_offset);
-	ui_context_key(&ui_context, 'd'); assert(ui_context.ntp_detail_visible); ui_context_key(&ui_context, ']'); assert(ui_context.ntp_row_offset == 1);
-	ui_context_key(&ui_context, 'd'); assert(!ui_context.ntp_detail_visible && !ui_context.ntp_row_offset);
-	ui_context_key(&ui_context, 'v'); ui_context_key(&ui_context, 'v'); ui_context_key(&ui_context, 'v'); assert(ui_context.ntp_view == 0);
-	ui_context.monochrome = 0; ui_context.ntp_detail_visible = ui_context.ntp_view = 0; ui_context.ntp_row_offset = ui_context.ntp_col_offset = 0;
+	ui_context.ntp_view = 0;
+	ui_context.ntp_detail_visible = 0;
+	ui_context.ntp_row_offset = ui_context.ntp_col_offset = 0;
+	ui_context_key(&ui_context, ']');
+	assert(
+	    ui_context.ntp_row_offset == 1 && ui_context.ntp_col_offset == 0);
+	ui_context_key(&ui_context, 'v');
+	assert(ui_context.ntp_view == 1 && !ui_context.ntp_row_offset);
+	ui_context_key(&ui_context, ']');
+	assert(ui_context.ntp_col_offset == 1 && !ui_context.ntp_row_offset);
+	ui_context_key(&ui_context, 'd');
+	assert(ui_context.ntp_detail_visible);
+	ui_context_key(&ui_context, ']');
+	assert(ui_context.ntp_row_offset == 1);
+	ui_context_key(&ui_context, 'd');
+	assert(!ui_context.ntp_detail_visible && !ui_context.ntp_row_offset);
+	ui_context_key(&ui_context, 'v');
+	ui_context_key(&ui_context, 'v');
+	ui_context_key(&ui_context, 'v');
+	assert(ui_context.ntp_view == 0);
+	ui_context.monochrome = 0;
+	ui_context.ntp_detail_visible = ui_context.ntp_view = 0;
+	ui_context.ntp_row_offset = ui_context.ntp_col_offset = 0;
 }
 
 static void
 test_page4(void)
 {
-	static const int sizes[][2] = {{80,24}, {100,30}, {120,40}, {160,45}, {200,60}, {237,62}};
+	static const int sizes[][2] = {{80, 24}, {100, 30}, {120, 40},
+	    {160, 45}, {200, 60}, {237, 62}};
 	struct ui_health_view view = {0}, before;
 	struct analysis_result snapshot = {0}, snapshot_before;
 	struct live_source source = {0}, source_before;
 	struct live_asn asn = {0}, asn_before;
 	struct capture_schedule schedule_before = capture_schedule;
 	char plain[65536], time[64];
-	snapshot.sources = &source; snapshot.asns = &asn;
-	memcpy(&snapshot_before, &snapshot, sizeof(snapshot)); memcpy(&source_before, &source, sizeof(source)); memcpy(&asn_before, &asn, sizeof(asn));
-	view.ipv6 = "enabled"; view.filter = "udp dst 123"; view.wait_mode = "poll+timer";
-	view.dlt = 1; view.wait_ms = 100; view.uptime = 90061; view.bpf_recv = 123456;
-	view.analysis_available = 1; view.analysis_age = 7; view.analysis_age_peak_s = 9;
-	view.analysis_ms = 13.262; view.analysis_peak_ms = 1009.44;
-	view.batch_ms = 2; view.duration_max_ns = 13262000; view.dispatches = 1;
-	view.lag_ms = 0.001; view.lag_peak_ms = 4.000;
-	view.flush_ms = 0; view.duration_peak = 104714; view.commits_ok = 1;
-	view.block_bytes = 191504; view.node_bytes = 752; view.record_bytes = sizeof(struct live_source); view.blocks = 3; view.retained_sources = 1000; view.index_bytes = 1024; view.retired_bytes = 1536;
-	ui_context.page = UI_PAGE_HEALTH; live_stdout_tty = 1; output_mode = OUTPUT_AUTO;
+	snapshot.sources = &source;
+	snapshot.asns = &asn;
+	memcpy(&snapshot_before, &snapshot, sizeof(snapshot));
+	memcpy(&source_before, &source, sizeof(source));
+	memcpy(&asn_before, &asn, sizeof(asn));
+	view.ipv6 = "enabled";
+	view.filter = "udp dst 123";
+	view.wait_mode = "poll+timer";
+	view.dlt = 1;
+	view.wait_ms = 100;
+	view.uptime = 90061;
+	view.bpf_recv = 123456;
+	view.analysis_available = 1;
+	view.analysis_age = 7;
+	view.analysis_age_peak_s = 9;
+	view.analysis_ms = 13.262;
+	view.analysis_peak_ms = 1009.44;
+	view.batch_ms = 2;
+	view.duration_max_ns = 13262000;
+	view.dispatches = 1;
+	view.lag_ms = 0.001;
+	view.lag_peak_ms = 4.000;
+	view.flush_ms = 0;
+	view.duration_peak = 104714;
+	view.commits_ok = 1;
+	view.block_bytes = 191504;
+	view.node_bytes = 752;
+	view.record_bytes = sizeof(struct live_source);
+	view.blocks = 3;
+	view.retained_sources = 1000;
+	view.index_bytes = 1024;
+	view.retired_bytes = 1536;
+	ui_context.page = UI_PAGE_HEALTH;
+	live_stdout_tty = 1;
+	output_mode = OUTPUT_AUTO;
 	assert(setenv("TERM", "xterm", 1) == 0 && unsetenv("NO_COLOR") == 0);
 	for (int state = 0; state < 4; state++) {
-		view.health = state == 0 ? "WAITING/UNKNOWN" : state >= 2 ? "LOSS/FAILURE" : "OK";
-		view.bpf_available = state != 0; view.bpf_drop = state == 2 ? 400 : 0;
+		view.health = state == 0 ? "WAITING/UNKNOWN" :
+		    state >= 2           ? "LOSS/FAILURE" :
+					   "OK";
+		view.bpf_available = state != 0;
+		view.bpf_drop = state == 2 ? 400 : 0;
 		if (state == 3) {
-			view.retained_sources = view.index_bytes = view.retired_bytes = view.blocks = UINT64_MAX;
-			view.seen = view.recognized = view.accounted = view.valid = view.invalid = UINT64_MAX;
-			view.accounting_failed = view.source_failures = view.commits_failed = UINT64_MAX;
-			view.protocol_reasons[0] = UINT64_MAX; view.parser_reasons[3] = UINT64_MAX;
+			view.retained_sources = view.index_bytes =
+			    view.retired_bytes = view.blocks = UINT64_MAX;
+			view.seen = view.recognized = view.accounted =
+			    view.valid = view.invalid = UINT64_MAX;
+			view.accounting_failed = view.source_failures =
+			    view.commits_failed = UINT64_MAX;
+			view.protocol_reasons[0] = UINT64_MAX;
+			view.parser_reasons[3] = UINT64_MAX;
 		}
 		memcpy(&before, &view, sizeof(view));
-		for (size_t size = 0; size < sizeof(sizes) / sizeof(sizes[0]); size++) {
-			test_view.environment.width = sizes[size][0]; test_view.environment.height = sizes[size][1];
+		for (size_t size = 0; size < sizeof(sizes) / sizeof(sizes[0]);
+		    size++) {
+			test_view.environment.width = sizes[size][0];
+			test_view.environment.height = sizes[size][1];
 			for (int mono = 0; mono < 2; mono++) {
 				ui_context.monochrome = mono;
 				for (int detail = 0; detail < 2; detail++) {
-					struct live_frame frame = {0}, body = {0};
-					test_render.frame = &frame; test_sync(); ui_context.health_detail_visible = detail; ui_context.health_row_offset = 0;
-					live_page_begin(&test_render, detail ? "Capture health technical" : "Capture health");
-					test_render.frame = &body; health_body(&test_render, &view); health_window(&test_render, &frame, &body);
-					assert(ui_rows(&test_render, &frame) <= test_view.environment.height - 2);
-					for (const char *line = frame.data, *end; (end = strchr(line, '\n')) != NULL; line = end + 1)
-						assert(end - line <= test_view.environment.width);
-					live_frame_finish(&test_render, &frame); test_render.frame = NULL;
-			assert(!frame.failed && decode_frame(plain, sizeof(plain), frame.data, test_view.environment.width) == test_view.environment.height - 1);
-			assert(strstr(plain, "Status ") != NULL);
+					struct live_frame frame = {0},
+							  body = {0};
+					test_render.frame = &frame;
+					test_sync();
+					ui_context.health_detail_visible =
+					    detail;
+					ui_context.health_row_offset = 0;
+					live_page_begin(&test_render,
+					    detail ?
+						"Capture health technical" :
+						"Capture health");
+					test_render.frame = &body;
+					health_body(&test_render, &view);
+					health_window(&test_render, &frame,
+					    &body);
+					assert(ui_rows(&test_render, &frame) <=
+					    test_view.environment.height - 2);
+					for (const char *line = frame.data,
+							*end;
+					    (end = strchr(line, '\n')) != NULL;
+					    line = end + 1)
+						assert(end - line <=
+						    test_view.environment
+							.width);
+					live_frame_finish(&test_render, &frame);
+					test_render.frame = NULL;
+					assert(!frame.failed &&
+					    decode_frame(plain, sizeof(plain),
+						frame.data,
+						test_view.environment.width) ==
+						test_view.environment.height -
+						    1);
+					assert(
+					    strstr(plain, "Status ") != NULL);
 					if (!detail && state != 3) {
-						assert(strstr(plain, "BPF drops ") != NULL && strstr(plain, "Database ") != NULL);
-						assert(strstr(plain, "Completion age (wall)") != NULL);
-						assert(strstr(plain, "0ms (coarse)") != NULL && strstr(plain, "13.3ms") != NULL);
-						assert(strstr(plain, "1,000 addresses kept in") != NULL);
+						assert(
+						    strstr(plain,
+							"BPF drops ") != NULL &&
+						    strstr(plain,
+							"Database ") != NULL);
+						assert(strstr(plain,
+							   "Completion age "
+							   "(wall)") != NULL);
+						assert(strstr(plain,
+							   "0ms (coarse)") !=
+							NULL &&
+						    strstr(plain, "13.3ms") !=
+							NULL);
+						assert(strstr(plain,
+							   "1,000 addresses "
+							   "kept in") != NULL);
 					}
 					free(frame.data);
 				}
@@ -1054,89 +2112,177 @@ test_page4(void)
 		}
 		assert(memcmp(&view, &before, sizeof(view)) == 0);
 	}
-	test_view.environment.width = 80; test_view.environment.height = 24; ui_context.health_detail_visible = 1; ui_context.health_row_offset = SIZE_MAX;
+	test_view.environment.width = 80;
+	test_view.environment.height = 24;
+	ui_context.health_detail_visible = 1;
+	ui_context.health_row_offset = SIZE_MAX;
 	{
-		struct live_frame frame = {0}, body = {0}; test_render.frame = &frame; test_sync(); live_page_begin(&test_render, "Capture health technical");
-		test_render.frame = &body; health_body(&test_render, &view); health_window(&test_render, &frame, &body);
-		live_frame_finish(&test_render, &frame); test_render.frame = NULL;
-		assert(decode_frame(plain, sizeof(plain), frame.data, 80) == 23);
-		assert(strstr(plain, "Unrouted rows") != NULL && strstr(plain, "arrows scroll") != NULL); free(frame.data);
+		struct live_frame frame = {0}, body = {0};
+		test_render.frame = &frame;
+		test_sync();
+		live_page_begin(&test_render, "Capture health technical");
+		test_render.frame = &body;
+		health_body(&test_render, &view);
+		health_window(&test_render, &frame, &body);
+		live_frame_finish(&test_render, &frame);
+		test_render.frame = NULL;
+		assert(
+		    decode_frame(plain, sizeof(plain), frame.data, 80) == 23);
+		assert(strstr(plain, "Unrouted rows") != NULL &&
+		    strstr(plain, "arrows scroll") != NULL);
+		free(frame.data);
 	}
-	health_coarse_ms(&test_render, time, sizeof(time), 0, 1); assert(strcmp(time, "0ms (coarse)") == 0);
-	health_coarse_ms(&test_render, time, sizeof(time), 2, 1); assert(strcmp(time, "2ms") == 0);
-	health_coarse_ms(&test_render, time, sizeof(time), 0, 0); assert(strcmp(time, "N/A") == 0);
-	assert(ui_presentation_row_style(UI_PAGE_HEALTH, "Capture   BPF drops 0 of 0 received | DLT 1") == UI_STYLE_HEALTHY);
-	assert(ui_presentation_row_style(UI_PAGE_HEALTH, "Capture   BPF drops 1 of 0 received | DLT 1") == UI_STYLE_FAILURE);
-	assert(ui_presentation_row_style(UI_PAGE_HEALTH, "Capture   BPF drops 10 of 9 received") == UI_STYLE_FAILURE);
-	assert(ui_presentation_row_style(UI_PAGE_HEALTH, "Capture   BPF drops N/A (no statistics)") == UI_STYLE_WARNING);
-	assert(ui_presentation_row_style(UI_PAGE_HEALTH, "Status    DISK LOW") == UI_STYLE_FAILURE);
-	assert(ui_presentation_row_style(UI_PAGE_HEALTH, "Status    OK") == UI_STYLE_HEALTHY);
-	assert(ui_presentation_row_style(UI_PAGE_HEALTH, "Checks    all clear | reconciliation") == UI_STYLE_HEALTHY);
-	assert(ui_presentation_row_style(UI_PAGE_HEALTH, "Checks    1 not zero | seen gap 1") == UI_STYLE_FAILURE);
-	assert(ui_presentation_row_style(UI_PAGE_HEALTH, "DATABASE") == UI_STYLE_HEADING);
-	assert(ui_presentation_row_style(UI_PAGE_HEALTH, "Version invalid 10") == UI_STYLE_NONE);
+	health_coarse_ms(&test_render, time, sizeof(time), 0, 1);
+	assert(strcmp(time, "0ms (coarse)") == 0);
+	health_coarse_ms(&test_render, time, sizeof(time), 2, 1);
+	assert(strcmp(time, "2ms") == 0);
+	health_coarse_ms(&test_render, time, sizeof(time), 0, 0);
+	assert(strcmp(time, "N/A") == 0);
+	assert(ui_presentation_row_style(UI_PAGE_HEALTH,
+		   "Capture   BPF drops 0 of 0 received | DLT 1") ==
+	    UI_STYLE_HEALTHY);
+	assert(ui_presentation_row_style(UI_PAGE_HEALTH,
+		   "Capture   BPF drops 1 of 0 received | DLT 1") ==
+	    UI_STYLE_FAILURE);
+	assert(ui_presentation_row_style(UI_PAGE_HEALTH,
+		   "Capture   BPF drops 10 of 9 received") == UI_STYLE_FAILURE);
+	assert(
+	    ui_presentation_row_style(UI_PAGE_HEALTH,
+		"Capture   BPF drops N/A (no statistics)") == UI_STYLE_WARNING);
+	assert(ui_presentation_row_style(UI_PAGE_HEALTH,
+		   "Status    DISK LOW") == UI_STYLE_FAILURE);
+	assert(ui_presentation_row_style(UI_PAGE_HEALTH, "Status    OK") ==
+	    UI_STYLE_HEALTHY);
+	assert(ui_presentation_row_style(UI_PAGE_HEALTH,
+		   "Checks    all clear | reconciliation") == UI_STYLE_HEALTHY);
+	assert(ui_presentation_row_style(UI_PAGE_HEALTH,
+		   "Checks    1 not zero | seen gap 1") == UI_STYLE_FAILURE);
+	assert(ui_presentation_row_style(UI_PAGE_HEALTH, "DATABASE") ==
+	    UI_STYLE_HEADING);
+	assert(ui_presentation_row_style(UI_PAGE_HEALTH,
+		   "Version invalid 10") == UI_STYLE_NONE);
 	assert(memcmp(&snapshot, &snapshot_before, sizeof(snapshot)) == 0);
-	assert(memcmp(&source, &source_before, sizeof(source)) == 0 && memcmp(&asn, &asn_before, sizeof(asn)) == 0);
-	assert(memcmp(&capture_schedule, &schedule_before, sizeof(schedule_before)) == 0);
-	ui_context.health_detail_visible = 0; ui_context.health_row_offset = 0; ui_context.monochrome = 0;
-	ui_context_key(&ui_context, 'd'); assert(ui_context.health_detail_visible); ui_context_key(&ui_context, ']'); assert(ui_context.health_row_offset == ui_context.health_sections[0] && ui_context.health_row_offset > 0);
-	ui_context_key(&ui_context, '['); assert(!ui_context.health_row_offset); ui_context_key(&ui_context, 'd'); assert(!ui_context.health_detail_visible && !ui_context.health_row_offset);
+	assert(memcmp(&source, &source_before, sizeof(source)) == 0 &&
+	    memcmp(&asn, &asn_before, sizeof(asn)) == 0);
+	assert(memcmp(&capture_schedule, &schedule_before,
+		   sizeof(schedule_before)) == 0);
+	ui_context.health_detail_visible = 0;
+	ui_context.health_row_offset = 0;
+	ui_context.monochrome = 0;
+	ui_context_key(&ui_context, 'd');
+	assert(ui_context.health_detail_visible);
+	ui_context_key(&ui_context, ']');
+	assert(ui_context.health_row_offset == ui_context.health_sections[0] &&
+	    ui_context.health_row_offset > 0);
+	ui_context_key(&ui_context, '[');
+	assert(!ui_context.health_row_offset);
+	ui_context_key(&ui_context, 'd');
+	assert(
+	    !ui_context.health_detail_visible && !ui_context.health_row_offset);
 }
 
 static void
 test_page4_scroll_coverage(void)
 {
-	static const int sizes[][2] = {{80,24}, {100,30}, {120,40}, {160,45}, {200,60}, {237,62}};
+	static const int sizes[][2] = {{80, 24}, {100, 30}, {120, 40},
+	    {160, 45}, {200, 60}, {237, 62}};
 	struct ui_health_view view = {0}, before;
 	struct capture_schedule schedule_before = capture_schedule;
 	struct live_frame reference = {0};
 	char plain[65536], number[64];
-	view.health = "LOSS/FAILURE"; view.ipv6 = "enabled"; view.filter = "udp dst 123";
-	view.wait_mode = "poll+timer"; view.dlt = 1; view.wait_ms = 100;
+	view.health = "LOSS/FAILURE";
+	view.ipv6 = "enabled";
+	view.filter = "udp dst 123";
+	view.wait_mode = "poll+timer";
+	view.dlt = 1;
+	view.wait_ms = 100;
 	view.bpf_available = view.analysis_available = 1;
 	view.bpf_recv = view.bpf_drop = view.bpf_delta = UINT32_MAX;
-	view.seen = view.recognized = view.retained_sources = view.blocks = UINT64_MAX;
-	view.accounting_failed = view.source_failures = view.commits_failed = UINT64_MAX;
+	view.seen = view.recognized = view.retained_sources = view.blocks =
+	    UINT64_MAX;
+	view.accounting_failed = view.source_failures = view.commits_failed =
+	    UINT64_MAX;
 	view.protocol_reasons[0] = view.parser_reasons[0] = UINT64_MAX;
-	view.dispatches = 1; view.batch_ms = view.flush_ms = 0;
-	view.duration_max_ns = 13262; view.analysis_ms = 1009.44; view.analysis_age = 7;
+	view.dispatches = 1;
+	view.batch_ms = view.flush_ms = 0;
+	view.duration_max_ns = 13262;
+	view.analysis_ms = 1009.44;
+	view.analysis_age = 7;
 	memcpy(&before, &view, sizeof(before));
-	ui_context.page = UI_PAGE_HEALTH; live_stdout_tty = 1; output_mode = OUTPUT_AUTO; ui_context.health_detail_visible = 1;
+	ui_context.page = UI_PAGE_HEALTH;
+	live_stdout_tty = 1;
+	output_mode = OUTPUT_AUTO;
+	ui_context.health_detail_visible = 1;
 	for (size_t size = 0; size < sizeof(sizes) / sizeof(sizes[0]); size++) {
-		test_view.environment.width = sizes[size][0]; test_view.environment.height = sizes[size][1];
-		memset(&reference, 0, sizeof(reference)); test_render.frame = &reference; test_sync();
+		test_view.environment.width = sizes[size][0];
+		test_view.environment.height = sizes[size][1];
+		memset(&reference, 0, sizeof(reference));
+		test_render.frame = &reference;
+		test_sync();
 		health_body(&test_render, &view);
 		test_render.frame = NULL;
-		/* Every diagnostic category is still in the body, one section each. */
-		static const char *const headings[] = {"PACKETS", "CHECKS", "PERFORMANCE", "DATABASE", "CAPTURE",
-		    "MEMORY", "VALIDATION REASONS", "PARSER STAGES", "LOOKUPS"};
-		for (size_t h = 0; h < sizeof(headings) / sizeof(headings[0]); h++)
+		/*
+		 * Every diagnostic category is still in the body, one section
+		 * each.
+		 */
+		static const char *const headings[] = {"PACKETS", "CHECKS",
+		    "PERFORMANCE", "DATABASE", "CAPTURE", "MEMORY",
+		    "VALIDATION REASONS", "PARSER STAGES", "LOOKUPS"};
+		for (size_t h = 0; h < sizeof(headings) / sizeof(headings[0]);
+		    h++)
 			assert(strstr(reference.data, headings[h]) != NULL);
-		assert(strstr(reference.data, "Status ") != NULL && strstr(reference.data, "Snapshot network") != NULL);
-		/* Meaning columns drop before numbers do when a column is narrow. */
-		assert(strstr(reference.data, "IPv4 non-UDP") != NULL && strstr(reference.data, "Unrouted rows") != NULL);
+		assert(strstr(reference.data, "Status ") != NULL &&
+		    strstr(reference.data, "Snapshot network") != NULL);
+		/*
+		 * Meaning columns drop before numbers do when a column is
+		 * narrow.
+		 */
+		assert(strstr(reference.data, "IPv4 non-UDP") != NULL &&
+		    strstr(reference.data, "Unrouted rows") != NULL);
 		assert(strstr(reference.data, "Drops since start") != NULL);
 		ui_format_count(number, sizeof(number), UINT32_MAX);
 		assert(strstr(reference.data, number) != NULL);
-		for (char *line = reference.data, *end; (end = strchr(line, '\n')) != NULL; line = end + 1) {
+		for (char *line = reference.data, *end;
+		    (end = strchr(line, '\n')) != NULL; line = end + 1) {
 			assert(end - line <= test_view.environment.width);
-			/* Put each body row at the viewport start. The last page clamps;
-			 * the sought row must still be present, including its exact numbers. */
+			/*
+			 * Put each body row at the viewport start. The last
+			 * page clamps; the sought row must still be present,
+			 * including its exact numbers.
+			 */
 			size_t offset = 0;
-			for (char *p = reference.data; p < line; p++) if (*p == '\n') offset++;
+			for (char *p = reference.data; p < line; p++)
+				if (*p == '\n')
+					offset++;
 			struct live_frame frame = {0}, body = {0};
-			test_render.frame = &frame; test_sync(); live_page_begin(&test_render, "Capture health technical");
-			live_frame_append(&test_render, &body, reference.data, reference.length);
-			ui_context.health_row_offset = offset; health_window(&test_render, &frame, &body); live_frame_finish(&test_render, &frame); test_render.frame = NULL;
-			assert(!frame.failed && decode_frame(plain, sizeof(plain), frame.data, test_view.environment.width) == test_view.environment.height - 1);
-			char saved = *end; *end = '\0'; assert(strstr(plain, line) != NULL); *end = saved;
+			test_render.frame = &frame;
+			test_sync();
+			live_page_begin(&test_render,
+			    "Capture health technical");
+			live_frame_append(&test_render, &body, reference.data,
+			    reference.length);
+			ui_context.health_row_offset = offset;
+			health_window(&test_render, &frame, &body);
+			live_frame_finish(&test_render, &frame);
+			test_render.frame = NULL;
+			assert(!frame.failed &&
+			    decode_frame(plain, sizeof(plain), frame.data,
+				test_view.environment.width) ==
+				test_view.environment.height - 1);
+			char saved = *end;
+			*end = '\0';
+			assert(strstr(plain, line) != NULL);
+			*end = saved;
 			free(frame.data);
 		}
 		free(reference.data);
 	}
 	assert(memcmp(&view, &before, sizeof(view)) == 0);
-	assert(memcmp(&capture_schedule, &schedule_before, sizeof(schedule_before)) == 0);
-	ui_context.health_detail_visible = 0; ui_context.health_row_offset = 0; ui_context.monochrome = 0;
+	assert(memcmp(&capture_schedule, &schedule_before,
+		   sizeof(schedule_before)) == 0);
+	ui_context.health_detail_visible = 0;
+	ui_context.health_row_offset = 0;
+	ui_context.monochrome = 0;
 }
 
 static uint64_t
@@ -1144,7 +2290,8 @@ ui_test_grouped_integer(const char *text)
 {
 	uint64_t result = 0;
 	for (const char *p = text; *p != '\0'; p++) {
-		if (*p == ',') continue;
+		if (*p == ',')
+			continue;
 		assert(*p >= '0' && *p <= '9');
 		unsigned int digit = (unsigned int)(*p - '0');
 		assert(result <= (UINT64_MAX - digit) / 10);
@@ -1156,7 +2303,8 @@ ui_test_grouped_integer(const char *text)
 static void
 test_narrow_review_regressions(void)
 {
-	static const int sizes[][2] = {{40,24}, {80,20}, {80,24}, {100,30}, {120,40}, {160,45}, {200,60}};
+	static const int sizes[][2] = {{40, 24}, {80, 20}, {80, 24}, {100, 30},
+	    {120, 40}, {160, 45}, {200, 60}};
 	struct analysis_result snapshot = {0}, before;
 	struct live_source sources[2] = {{0}}, sources_before[2];
 	struct live_asn asns[2] = {{0}}, asns_before[2];
@@ -1164,269 +2312,613 @@ test_narrow_review_regressions(void)
 	struct phase4_stats protocol = {0}, protocol_before;
 	uint64_t diagnostics[10] = {0};
 	char plain[65536], expected[1024], recovered[1024], body_rows[64][256];
-	snapshot.start_ns = 1000000000ULL; snapshot.asof_ns = 1001000000000ULL;
-	snapshot.sources = sources; snapshot.source_count = snapshot.source_total = 2;
-	snapshot.asns = asns; snapshot.asn_count = snapshot.asn_total = 2;
-	snapshot.requests = 1; diagnostics[3] = 2;
-	strlcpy(sources[0].text, "ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff", sizeof(sources[0].text));
+	snapshot.start_ns = 1000000000ULL;
+	snapshot.asof_ns = 1001000000000ULL;
+	snapshot.sources = sources;
+	snapshot.source_count = snapshot.source_total = 2;
+	snapshot.asns = asns;
+	snapshot.asn_count = snapshot.asn_total = 2;
+	snapshot.requests = 1;
+	diagnostics[3] = 2;
+	strlcpy(sources[0].text, "ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff",
+	    sizeof(sources[0].text));
 	strlcpy(sources[1].text, "2001:db8::1", sizeof(sources[1].text));
 	memset(sources[0].asn_org, 0xff, sizeof(sources[0].asn_org) - 1);
 	sources[0].asn_org[sizeof(sources[0].asn_org) - 2] = 'Z';
-	sources[0].packets = 1; strlcpy(sources[0].country, "US", sizeof(sources[0].country));
-	asns[0].asn = 64500; asns[1].asn = UINT32_MAX;
+	sources[0].packets = 1;
+	strlcpy(sources[0].country, "US", sizeof(sources[0].country));
+	asns[0].asn = 64500;
+	asns[1].asn = UINT32_MAX;
 	for (int v = 1; v < NTP_VERSION_MAX; v++) {
 		asns[0].versions.packets[v] = UINT64_MAX;
 		asns[0].versions.sources[v] = v == 1 ? 1 : UINT64_MAX;
 	}
-	memcpy(&before, &snapshot, sizeof(before)); memcpy(sources_before, sources, sizeof(sources)); memcpy(asns_before, asns, sizeof(asns));
-	assert(ui_format_original(expected, sizeof(expected), sources[0].asn_org) == 505);
-	live_stdout_tty = 1; output_mode = OUTPUT_AUTO;
+	memcpy(&before, &snapshot, sizeof(before));
+	memcpy(sources_before, sources, sizeof(sources));
+	memcpy(asns_before, asns, sizeof(asns));
+	assert(ui_format_original(expected, sizeof(expected),
+		   sources[0].asn_org) == 505);
+	live_stdout_tty = 1;
+	output_mode = OUTPUT_AUTO;
 	assert(setenv("TERM", "xterm", 1) == 0 && unsetenv("NO_COLOR") == 0);
 	for (size_t size = 0; size < sizeof(sizes) / sizeof(sizes[0]); size++) {
-		test_view.environment.width = sizes[size][0]; test_view.environment.height = sizes[size][1];
+		test_view.environment.width = sizes[size][0];
+		test_view.environment.height = sizes[size][1];
 		for (int mono = 0; mono < 2; mono++) {
-			ui_context.monochrome = mono; ui_context.page = UI_PAGE_SOURCES; ui_context.source_detail_visible = 1; ui_context.source_detail_offset = ui_context.source_detail_scroll = 0;
-			memset(body_rows, 0, sizeof(body_rows)); size_t count = 0, last_start = 0;
-			for (size_t requested = 0; requested < 64; requested++) {
-				struct live_frame frame = {0}; test_render.frame = &frame; test_sync(); ui_context.source_detail_scroll = requested;
-				test_sources(&test_render, &snapshot, sources, 2, 1, diagnostics);
-				assert(ui_rows(&test_render, &frame) <= test_view.environment.height - 2);
-				last_start = ui_context.source_detail_scroll; live_frame_finish(&test_render, &frame); test_render.frame = NULL;
-				assert(!frame.failed && decode_frame(plain, sizeof(plain), frame.data, test_view.environment.width) == test_view.environment.height - 1);
+			ui_context.monochrome = mono;
+			ui_context.page = UI_PAGE_SOURCES;
+			ui_context.source_detail_visible = 1;
+			ui_context.source_detail_offset =
+			    ui_context.source_detail_scroll = 0;
+			memset(body_rows, 0, sizeof(body_rows));
+			size_t count = 0, last_start = 0;
+			for (size_t requested = 0; requested < 64;
+			    requested++) {
+				struct live_frame frame = {0};
+				test_render.frame = &frame;
+				test_sync();
+				ui_context.source_detail_scroll = requested;
+				test_sources(&test_render, &snapshot, sources,
+				    2, 1, diagnostics);
+				assert(ui_rows(&test_render, &frame) <=
+				    test_view.environment.height - 2);
+				last_start = ui_context.source_detail_scroll;
+				live_frame_finish(&test_render, &frame);
+				test_render.frame = NULL;
+				assert(!frame.failed &&
+				    decode_frame(plain, sizeof(plain),
+					frame.data,
+					test_view.environment.width) ==
+					test_view.environment.height - 1);
 				assert(ui_context.source_detail_offset == 0);
 				char *line = plain;
-				for (int header = 0; header < 3; header++) line = strchr(line, '\n') + 1;
+				for (int header = 0; header < 3; header++)
+					line = strchr(line, '\n') + 1;
 				size_t slot = last_start;
 				while (strncmp(line, "Rows ", 5) != 0) {
-					char *end = strchr(line, '\n'); assert(end != NULL && slot < 64);
+					char *end = strchr(line, '\n');
+					assert(end != NULL && slot < 64);
 					*end = '\0';
-					if (body_rows[slot][0] != '\0') assert(strcmp(body_rows[slot], line) == 0);
-					else strlcpy(body_rows[slot], line, sizeof(body_rows[slot]));
-					if (++slot > count) count = slot;
+					if (body_rows[slot][0] != '\0')
+						assert(strcmp(body_rows[slot],
+							   line) == 0);
+					else
+						strlcpy(body_rows[slot], line,
+						    sizeof(body_rows[slot]));
+					if (++slot > count)
+						count = slot;
 					line = end + 1;
 				}
-				free(frame.data); if (requested > last_start) break;
+				free(frame.data);
+				if (requested > last_start)
+					break;
 			}
-			recovered[0] = '\0'; int organization = 0;
+			recovered[0] = '\0';
+			int organization = 0;
 			for (size_t row = 0; row < count; row++) {
-				if (strcmp(body_rows[row], "Organization (escaped original):") == 0) organization = 1;
-				else if (organization && strncmp(body_rows[row], "  ", 2) == 0) strlcat(recovered, body_rows[row] + 2, sizeof(recovered));
+				if (strcmp(body_rows[row],
+					"Organization (escaped original):") ==
+				    0)
+					organization = 1;
+				else if (organization &&
+				    strncmp(body_rows[row], "  ", 2) == 0)
+					strlcat(recovered, body_rows[row] + 2,
+					    sizeof(recovered));
 			}
-			assert(strcmp(recovered, expected) == 0 && strstr(recovered, "\\xFF\\xFFZ") != NULL);
-			char original[128]; size_t used = 0;
+			assert(strcmp(recovered, expected) == 0 &&
+			    strstr(recovered, "\\xFF\\xFFZ") != NULL);
+			char original[128];
+			size_t used = 0;
 			for (size_t p = 0; recovered[p] != '\0';) {
-				if (recovered[p] == '\\') { assert(memcmp(recovered + p, "\\xFF", 4) == 0); original[used++] = (char)0xff; p += 4; }
-				else original[used++] = recovered[p++];
+				if (recovered[p] == '\\') {
+					assert(memcmp(recovered + p, "\\xFF",
+						   4) == 0);
+					original[used++] = (char)0xff;
+					p += 4;
+				} else
+					original[used++] = recovered[p++];
 			}
-			original[used] = '\0'; assert(used == 127 && memcmp(original, sources[0].asn_org, sizeof(original)) == 0);
-			recovered[0] = '\0'; int address = 0;
+			original[used] = '\0';
+			assert(used == 127 &&
+			    memcmp(original, sources[0].asn_org,
+				sizeof(original)) == 0);
+			recovered[0] = '\0';
+			int address = 0;
 			for (size_t row = 0; row < count; row++) {
-				if (strcmp(body_rows[row], "Address (escaped original):") == 0) address = 1;
-				else if (address && strncmp(body_rows[row], "  ", 2) == 0) strlcat(recovered, body_rows[row] + 2, sizeof(recovered));
-				else if (address) break;
+				if (strcmp(body_rows[row],
+					"Address (escaped original):") == 0)
+					address = 1;
+				else if (address &&
+				    strncmp(body_rows[row], "  ", 2) == 0)
+					strlcat(recovered, body_rows[row] + 2,
+					    sizeof(recovered));
+				else if (address)
+					break;
 			}
 			assert(strcmp(recovered, sources[0].text) == 0);
-			ui_context_key(&ui_context, '}'); assert(ui_context.source_detail_offset == 0); ui_context_key(&ui_context, ']'); assert(ui_context.source_detail_offset == 1 && ui_context.source_detail_scroll == 0);
+			ui_context_key(&ui_context, '}');
+			assert(ui_context.source_detail_offset == 0);
+			ui_context_key(&ui_context, ']');
+			assert(ui_context.source_detail_offset == 1 &&
+			    ui_context.source_detail_scroll == 0);
 		}
 	}
 	for (int view = 1; view <= 3; view++) {
-		memset(&protocol, 0, sizeof(protocol)); ui_context.ntp_view = view;
-		int rows = view == 1 ? NTP_VERSION_MAX : 17, columns = view == 3 ? NTP_VERSION_MAX : NTP_MODE_MAX;
-		for (int row = 0; row < rows; row++) for (int col = 0; col < columns; col++) {
-			uint64_t value = col % 2 == 0 ? UINT64_MAX - (uint64_t)(row * 10 + col) : (uint64_t)(100000000 + row * 10 + col);
-			if (view == 1) protocol.cross.version_mode[row][col] = value;
-			else if (view == 2) protocol.cross.stratum_mode[row][col] = value;
-			else protocol.cross.stratum_version[row][col] = value;
-		}
-		if (view == 2) protocol.cross.stratum_mode[16][3] = 123456789;
-		memcpy(&protocol_before, &protocol, sizeof(protocol));
-		for (size_t size = 0; size < sizeof(sizes) / sizeof(sizes[0]); size++) {
-			test_view.environment.width = sizes[size][0]; test_view.environment.height = sizes[size][1];
-			unsigned char seen[17][8] = {{0}};
-			ui_context.page = UI_PAGE_PROTOCOL; ui_context.ntp_detail_visible = 0;
-			for (int col = 0; col < columns; col++) for (int start = 0; start < rows; start++) {
-				struct live_frame frame = {0}; ui_context.ntp_row_offset = (size_t)start; ui_context.ntp_col_offset = (size_t)col; test_render.frame = &frame; test_sync();
-				render_live_ntp_page(&test_render, &protocol, snapshot.asof_ns, snapshot.start_ns, 1);
-				assert(ui_rows(&test_render, &frame) <= test_view.environment.height - 2); live_frame_finish(&test_render, &frame); test_render.frame = NULL;
-				assert(decode_frame(plain, sizeof(plain), frame.data, test_view.environment.width) == test_view.environment.height - 1);
-				int labels[8], nlabels = 0; char *line = plain, *end;
-				for (int header = 0; header < 4; header++) line = strchr(line, '\n') + 1;
-				end = strchr(line, '\n'); *end = '\0';
-				char *save, *token = strtok_r(line, " ", &save); assert(token != NULL);
-				while ((token = strtok_r(NULL, " ", &save)) != NULL) { assert(nlabels < 8); labels[nlabels++] = atoi(token + 1); }
-				for (line = end + 1; (end = strchr(line, '\n')) != NULL; line = end + 1) {
-					if (!((line[0] == 's' || line[0] == 'v') && line[1] >= '0' && line[1] <= '9')) continue;
-					*end = '\0'; token = strtok_r(line, " ", &save); int row = atoi(token + 1); assert(row < rows);
-					for (int slot = 0; slot < nlabels; slot++) { token = strtok_r(NULL, " ", &save); assert(token != NULL);
-						assert(ui_test_grouped_integer(token) == protocol_matrix_value(&test_render, &protocol, row, labels[slot])); seen[row][labels[slot]] = 1; }
-				}
-				free(frame.data);
+		memset(&protocol, 0, sizeof(protocol));
+		ui_context.ntp_view = view;
+		int rows = view == 1 ? NTP_VERSION_MAX : 17,
+		    columns = view == 3 ? NTP_VERSION_MAX : NTP_MODE_MAX;
+		for (int row = 0; row < rows; row++)
+			for (int col = 0; col < columns; col++) {
+				uint64_t value = col % 2 == 0 ?
+				    UINT64_MAX - (uint64_t)(row * 10 + col) :
+				    (uint64_t)(100000000 + row * 10 + col);
+				if (view == 1)
+					protocol.cross.version_mode[row][col] =
+					    value;
+				else if (view == 2)
+					protocol.cross.stratum_mode[row][col] =
+					    value;
+				else
+					protocol.cross
+					    .stratum_version[row][col] = value;
 			}
-			for (int row = 0; row < rows; row++) for (int col = 0; col < columns; col++) assert(seen[row][col]);
-			ui_context.ntp_col_offset = 3; ui_context.ntp_row_offset = 0; ui_context_key(&ui_context, '}'); assert(ui_context.ntp_row_offset == 1 && ui_context.ntp_col_offset == 3);
-			ui_context_key(&ui_context, ']'); assert(ui_context.ntp_col_offset == 4 && ui_context.ntp_row_offset == 1);
+		if (view == 2)
+			protocol.cross.stratum_mode[16][3] = 123456789;
+		memcpy(&protocol_before, &protocol, sizeof(protocol));
+		for (size_t size = 0; size < sizeof(sizes) / sizeof(sizes[0]);
+		    size++) {
+			test_view.environment.width = sizes[size][0];
+			test_view.environment.height = sizes[size][1];
+			unsigned char seen[17][8] = {{0}};
+			ui_context.page = UI_PAGE_PROTOCOL;
+			ui_context.ntp_detail_visible = 0;
+			for (int col = 0; col < columns; col++)
+				for (int start = 0; start < rows; start++) {
+					struct live_frame frame = {0};
+					ui_context.ntp_row_offset =
+					    (size_t)start;
+					ui_context.ntp_col_offset = (size_t)col;
+					test_render.frame = &frame;
+					test_sync();
+					render_live_ntp_page(&test_render,
+					    &protocol, snapshot.asof_ns,
+					    snapshot.start_ns, 1);
+					assert(ui_rows(&test_render, &frame) <=
+					    test_view.environment.height - 2);
+					live_frame_finish(&test_render, &frame);
+					test_render.frame = NULL;
+					assert(
+					    decode_frame(plain, sizeof(plain),
+						frame.data,
+						test_view.environment.width) ==
+					    test_view.environment.height - 1);
+					int labels[8], nlabels = 0;
+					char *line = plain, *end;
+					for (int header = 0; header < 4;
+					    header++)
+						line = strchr(line, '\n') + 1;
+					end = strchr(line, '\n');
+					*end = '\0';
+					char *save,
+					    *token = strtok_r(line, " ", &save);
+					assert(token != NULL);
+					while ((token = strtok_r(NULL, " ",
+						    &save)) != NULL) {
+						assert(nlabels < 8);
+						labels[nlabels++] =
+						    atoi(token + 1);
+					}
+					for (line = end + 1;
+					    (end = strchr(line, '\n')) != NULL;
+					    line = end + 1) {
+						if (!((line[0] == 's' ||
+							  line[0] == 'v') &&
+							line[1] >= '0' &&
+							line[1] <= '9'))
+							continue;
+						*end = '\0';
+						token =
+						    strtok_r(line, " ", &save);
+						int row = atoi(token + 1);
+						assert(row < rows);
+						for (int slot = 0;
+						    slot < nlabels; slot++) {
+							token = strtok_r(NULL,
+							    " ", &save);
+							assert(token != NULL);
+							assert(
+							    ui_test_grouped_integer(
+								token) ==
+							    protocol_matrix_value(
+								&test_render,
+								&protocol, row,
+								labels[slot]));
+							seen[row]
+							    [labels[slot]] = 1;
+						}
+					}
+					free(frame.data);
+				}
+			for (int row = 0; row < rows; row++)
+				for (int col = 0; col < columns; col++)
+					assert(seen[row][col]);
+			ui_context.ntp_col_offset = 3;
+			ui_context.ntp_row_offset = 0;
+			ui_context_key(&ui_context, '}');
+			assert(ui_context.ntp_row_offset == 1 &&
+			    ui_context.ntp_col_offset == 3);
+			ui_context_key(&ui_context, ']');
+			assert(ui_context.ntp_col_offset == 4 &&
+			    ui_context.ntp_row_offset == 1);
 		}
-		assert(memcmp(&protocol, &protocol_before, sizeof(protocol)) == 0);
+		assert(
+		    memcmp(&protocol, &protocol_before, sizeof(protocol)) == 0);
 	}
-	/* At 40 columns the per-version detail folds into pairs and keeps
-	 * complete values, including UINT64_MAX, on both pages. */
-	test_view.environment.width = 40; test_view.environment.height = 24;
+	/*
+	 * At 40 columns the per-version detail folds into pairs and keeps
+	 * complete values, including UINT64_MAX, on both pages.
+	 */
+	test_view.environment.width = 40;
+	test_view.environment.height = 24;
 	for (int mode = 0; mode < 2; mode++) {
 		int found = 0, ratio = 0;
-		struct row detail_row = {.country = "US", .count = UINT64_MAX, .versions = asns[0].versions};
-		ui_context.page = mode ? UI_PAGE_NETWORKS : UI_PAGE_COUNTRY; ui_context.asn_view = ui_context.country_view = 0;
-		ui_context.asn_detail_visible = mode; ui_context.traffic_detail_view = !mode; ui_context.traffic_detail_offset = 0;
-		ui_context.sort_cache = asns; ui_context.sort_cache_count = 2; ui_context.asn_row_offset = 0;
+		struct row detail_row = {.country = "US",
+		    .count = UINT64_MAX,
+		    .versions = asns[0].versions};
+		ui_context.page = mode ? UI_PAGE_NETWORKS : UI_PAGE_COUNTRY;
+		ui_context.asn_view = ui_context.country_view = 0;
+		ui_context.asn_detail_visible = mode;
+		ui_context.traffic_detail_view = !mode;
+		ui_context.traffic_detail_offset = 0;
+		ui_context.sort_cache = asns;
+		ui_context.sort_cache_count = 2;
+		ui_context.asn_row_offset = 0;
 		for (size_t start = 0; start < 40; start++) {
-			struct live_frame frame = {0}; test_render.frame = &frame; test_sync();
-			ui_context.asn_detail_scroll = ui_context.traffic_detail_scroll = start;
-			if (mode) test_networks(&test_render, &snapshot, UINT64_MAX, 0, 0);
-			else test_country(&test_render, &snapshot, &detail_row, 1, UINT64_MAX, diagnostics);
-			live_frame_finish(&test_render, &frame); test_render.frame = NULL; assert(decode_frame(plain, sizeof(plain), frame.data, 40) == 23);
-			found |= strstr(plain, "18,446,744,073,709,551,615") != NULL; ratio |= strstr(plain, "Pkts/addr 1.00") != NULL;
-			assert(ui_context.asn_row_offset == 0); free(frame.data);
+			struct live_frame frame = {0};
+			test_render.frame = &frame;
+			test_sync();
+			ui_context.asn_detail_scroll =
+			    ui_context.traffic_detail_scroll = start;
+			if (mode)
+				test_networks(&test_render, &snapshot,
+				    UINT64_MAX, 0, 0);
+			else
+				test_country(&test_render, &snapshot,
+				    &detail_row, 1, UINT64_MAX, diagnostics);
+			live_frame_finish(&test_render, &frame);
+			test_render.frame = NULL;
+			assert(decode_frame(plain, sizeof(plain), frame.data,
+				   40) == 23);
+			found |=
+			    strstr(plain, "18,446,744,073,709,551,615") != NULL;
+			ratio |= strstr(plain, "Pkts/addr 1.00") != NULL;
+			assert(ui_context.asn_row_offset == 0);
+			free(frame.data);
 		}
 		assert(found && ratio);
 	}
 	ui_context.asn_detail_visible = ui_context.traffic_detail_view = 0;
 	ui_context.asn_detail_scroll = ui_context.traffic_detail_scroll = 0;
-	ui_context.sort_cache = NULL; ui_context.sort_cache_count = 0;
-	assert(ui_presentation_row_style(UI_PAGE_HEALTH, "Capture   BPF drops 0 of 1 received") == UI_STYLE_HEALTHY);
-	assert(ui_presentation_row_style(UI_PAGE_HEALTH, "Capture   BPF drops 0 of 1 received | DLT 1") == UI_STYLE_HEALTHY);
-	assert(ui_presentation_row_style(UI_PAGE_HEALTH, "Capture   BPF drops 01 of 1 received") == UI_STYLE_FAILURE);
-	assert(ui_presentation_row_style(UI_PAGE_HEALTH, "Capture   BPF drops 1 of 1 received") == UI_STYLE_FAILURE);
-	assert(ui_presentation_row_style(UI_PAGE_HEALTH, "Capture   BPF drops N/A (no statistics)") == UI_STYLE_WARNING);
-	/* Country version fixture above is the only deliberate test-input change. */
+	ui_context.sort_cache = NULL;
+	ui_context.sort_cache_count = 0;
+	assert(ui_presentation_row_style(UI_PAGE_HEALTH,
+		   "Capture   BPF drops 0 of 1 received") == UI_STYLE_HEALTHY);
+	assert(ui_presentation_row_style(UI_PAGE_HEALTH,
+		   "Capture   BPF drops 0 of 1 received | DLT 1") ==
+	    UI_STYLE_HEALTHY);
+	assert(ui_presentation_row_style(UI_PAGE_HEALTH,
+		   "Capture   BPF drops 01 of 1 received") == UI_STYLE_FAILURE);
+	assert(ui_presentation_row_style(UI_PAGE_HEALTH,
+		   "Capture   BPF drops 1 of 1 received") == UI_STYLE_FAILURE);
+	assert(
+	    ui_presentation_row_style(UI_PAGE_HEALTH,
+		"Capture   BPF drops N/A (no statistics)") == UI_STYLE_WARNING);
+	/*
+	 * Country version fixture above is the only deliberate test-input
+	 * change.
+	 */
 	snapshot.country_stats[0].versions = before.country_stats[0].versions;
-	memcpy(snapshot.countries, before.countries, sizeof(snapshot.countries));
+	memcpy(snapshot.countries, before.countries,
+	    sizeof(snapshot.countries));
 	assert(memcmp(&snapshot, &before, sizeof(snapshot)) == 0);
-	assert(memcmp(sources, sources_before, sizeof(sources)) == 0 && memcmp(asns, asns_before, sizeof(asns)) == 0);
-	assert(memcmp(&capture_schedule, &schedule_before, sizeof(schedule_before)) == 0);
-	ui_context.traffic_detail_view = ui_context.country_view = ui_context.asn_view = ui_context.ntp_view = 0;
-	ui_context.traffic_detail_offset = ui_context.traffic_detail_scroll = ui_context.asn_row_offset = ui_context.asn_detail_scroll = ui_context.ntp_row_offset = ui_context.ntp_col_offset = 0;
+	assert(memcmp(sources, sources_before, sizeof(sources)) == 0 &&
+	    memcmp(asns, asns_before, sizeof(asns)) == 0);
+	assert(memcmp(&capture_schedule, &schedule_before,
+		   sizeof(schedule_before)) == 0);
+	ui_context.traffic_detail_view = ui_context.country_view =
+	    ui_context.asn_view = ui_context.ntp_view = 0;
+	ui_context.traffic_detail_offset = ui_context.traffic_detail_scroll =
+	    ui_context.asn_row_offset = ui_context.asn_detail_scroll =
+		ui_context.ntp_row_offset = ui_context.ntp_col_offset = 0;
 }
 
 static void
 test_page5(void)
 {
-	static const int sizes[][2] = {{80,24}, {100,30}, {120,40}, {160,45}, {200,60}, {237,62}};
+	static const int sizes[][2] = {{80, 24}, {100, 30}, {120, 40},
+	    {160, 45}, {200, 60}, {237, 62}};
 	struct analysis_result snapshot = {0}, before;
 	struct live_source sources[2] = {{0}}, sources_before[2];
 	struct live_asn asns[2] = {{0}}, asns_before[2];
 	struct mem_country countries_before[NCOUNTRY];
 	struct capture_schedule schedule_before = capture_schedule;
 	char plain[65536], bracket[64];
-	snapshot.sources = sources; snapshot.asns = asns;
-	ui_context.page = UI_PAGE_POPULATION; live_stdout_tty = 1; output_mode = OUTPUT_AUTO;
+	snapshot.sources = sources;
+	snapshot.asns = asns;
+	ui_context.page = UI_PAGE_POPULATION;
+	live_stdout_tty = 1;
+	output_mode = OUTPUT_AUTO;
 	assert(setenv("TERM", "xterm", 1) == 0 && unsetenv("NO_COLOR") == 0);
 	for (int scenario = 0; scenario < 13; scenario++) {
-		memset(&snapshot, 0, sizeof(snapshot)); snapshot.sources = sources; snapshot.asns = asns;
-		snapshot.start_ns = 1000000000ULL; snapshot.asof_ns = 1801000000000ULL;
-		test_view.environment.monotonic_now = snapshot.asof_ns + 200000000ULL;
+		memset(&snapshot, 0, sizeof(snapshot));
+		snapshot.sources = sources;
+		snapshot.asns = asns;
+		snapshot.start_ns = 1000000000ULL;
+		snapshot.asof_ns = 1801000000000ULL;
+		test_view.environment.monotonic_now =
+		    snapshot.asof_ns + 200000000ULL;
 		if (scenario >= 2) {
-			snapshot.source_total = 100; snapshot.source_count = snapshot.asn_count = 2;
-			snapshot.mode3_requests = 960; snapshot.requests = 2000;
-			snapshot.source_concentration_mask = 63; snapshot.source_concentration_ready = 1;
-			for (int k = 0; k < 6; k++) snapshot.source_concentration[k] = (uint64_t)(k + 1) * 100;
+			snapshot.source_total = 100;
+			snapshot.source_count = snapshot.asn_count = 2;
+			snapshot.mode3_requests = 960;
+			snapshot.requests = 2000;
+			snapshot.source_concentration_mask = 63;
+			snapshot.source_concentration_ready = 1;
+			for (int k = 0; k < 6; k++)
+				snapshot.source_concentration[k] =
+				    (uint64_t)(k + 1) * 100;
 			for (int i = 0; i < OBS_WINDOWS; i++) {
-				snapshot.active_windows[i] = 80; snapshot.new_windows[i] = 10; snapshot.departed_windows[i] = 5;
+				snapshot.active_windows[i] = 80;
+				snapshot.new_windows[i] = 10;
+				snapshot.departed_windows[i] = 5;
 			}
-			snapshot.request_buckets[2] = 100; snapshot.bucket_requests[2] = 960; snapshot.bucket_packets[2] = 1200;
+			snapshot.request_buckets[2] = 100;
+			snapshot.bucket_requests[2] = 960;
+			snapshot.bucket_packets[2] = 1200;
 			snapshot.lifetime[5] = 100;
-			snapshot.intervals = 300; snapshot.hist[7] = 300; snapshot.interval_sum = 240000.0;
-			snapshot.polling.client_sources = 100; snapshot.polling.observations = 960;
-			snapshot.polling.observed_asof_ns = snapshot.asof_ns; snapshot.polling.inferred_asof_ns = snapshot.asof_ns;
+			snapshot.intervals = 300;
+			snapshot.hist[7] = 300;
+			snapshot.interval_sum = 240000.0;
+			snapshot.polling.client_sources = 100;
+			snapshot.polling.observations = 960;
+			snapshot.polling.observed_asof_ns = snapshot.asof_ns;
+			snapshot.polling.inferred_asof_ns = snapshot.asof_ns;
 			for (int c = 0; c < POLL_COHORTS; c++) {
-				snapshot.polling.votes[c][4] = 40; snapshot.polling.requests[c] = 900; snapshot.polling.intervals[c] = 200;
+				snapshot.polling.votes[c][4] = 40;
+				snapshot.polling.requests[c] = 900;
+				snapshot.polling.intervals[c] = 200;
 				snapshot.polling.common[c][2] = 40;
 			}
 		}
-		if (scenario == 2) { snapshot.asof_ns = 31000000000ULL; test_view.environment.monotonic_now = snapshot.asof_ns; snapshot.polling.observed_asof_ns = snapshot.asof_ns; }
-		if (scenario == 4) { snapshot.polling.pending = 12; snapshot.polling.rescan = 1; snapshot.polling.overflows = 3000; }
-		if (scenario == 5) test_view.environment.monotonic_now = snapshot.asof_ns + 6000000000ULL;
-		if (scenario == 6) { snapshot.source_tracking_alloc_failures = 1; snapshot.source_concentration_mask = 0; }
-		if (scenario == 7) snapshot.polling.gap_epoch = 1;
-		if (scenario == 8) snapshot.polling.low_confidence[ASSOCIATION_COHORT] = 1;
+		if (scenario == 2) {
+			snapshot.asof_ns = 31000000000ULL;
+			test_view.environment.monotonic_now = snapshot.asof_ns;
+			snapshot.polling.observed_asof_ns = snapshot.asof_ns;
+		}
+		if (scenario == 4) {
+			snapshot.polling.pending = 12;
+			snapshot.polling.rescan = 1;
+			snapshot.polling.overflows = 3000;
+		}
+		if (scenario == 5)
+			test_view.environment.monotonic_now =
+			    snapshot.asof_ns + 6000000000ULL;
+		if (scenario == 6) {
+			snapshot.source_tracking_alloc_failures = 1;
+			snapshot.source_concentration_mask = 0;
+		}
+		if (scenario == 7)
+			snapshot.polling.gap_epoch = 1;
+		if (scenario == 8)
+			snapshot.polling.low_confidence[ASSOCIATION_COHORT] = 1;
 		if (scenario == 9) {
-			memset(snapshot.polling.votes, 0, sizeof(snapshot.polling.votes));
-			snapshot.polling.votes[ASSOCIATION_COHORT][POLL_BINS - 1] = 40;
+			memset(snapshot.polling.votes, 0,
+			    sizeof(snapshot.polling.votes));
+			snapshot.polling
+			    .votes[ASSOCIATION_COHORT][POLL_BINS - 1] = 40;
 		}
 		if (scenario == 10) {
-			snapshot.source_total = snapshot.mode3_requests = snapshot.requests = UINT64_MAX;
+			snapshot.source_total = snapshot.mode3_requests =
+			    snapshot.requests = UINT64_MAX;
 			for (int i = 0; i < OBS_WINDOWS; i++) {
-				snapshot.active_windows[i] = UINT64_MAX; snapshot.new_windows[i] = UINT64_C(9223372036854775807);
+				snapshot.active_windows[i] = UINT64_MAX;
+				snapshot.new_windows[i] =
+				    UINT64_C(9223372036854775807);
 				snapshot.departed_windows[i] = 1;
 			}
-			snapshot.polling.requests[ASSOCIATION_COHORT] = UINT64_MAX;
+			snapshot.polling.requests[ASSOCIATION_COHORT] =
+			    UINT64_MAX;
 		}
 		if (scenario >= 11) {
 			snapshot.source_limit_rejections = 1;
-			if (scenario == 12) snapshot.source_tracking_alloc_failures = 1;
+			if (scenario == 12)
+				snapshot.source_tracking_alloc_failures = 1;
 			snapshot.source_concentration_mask = 0;
 		}
-		memcpy(&before, &snapshot, sizeof(before)); memcpy(sources_before, sources, sizeof(sources));
-		memcpy(asns_before, asns, sizeof(asns)); memcpy(countries_before, snapshot.countries, sizeof(countries_before));
-		struct association_result result_before = association_evaluate(&snapshot.polling, snapshot.start_ns, snapshot.asof_ns, test_view.environment.monotonic_now, !analysis_sources_complete(&snapshot));
-		for (size_t size = 0; size < sizeof(sizes) / sizeof(sizes[0]); size++) {
-			test_view.environment.width = sizes[size][0]; test_view.environment.height = sizes[size][1];
+		memcpy(&before, &snapshot, sizeof(before));
+		memcpy(sources_before, sources, sizeof(sources));
+		memcpy(asns_before, asns, sizeof(asns));
+		memcpy(countries_before, snapshot.countries,
+		    sizeof(countries_before));
+		struct association_result result_before =
+		    association_evaluate(&snapshot.polling, snapshot.start_ns,
+			snapshot.asof_ns, test_view.environment.monotonic_now,
+			!analysis_sources_complete(&snapshot));
+		for (size_t size = 0; size < sizeof(sizes) / sizeof(sizes[0]);
+		    size++) {
+			test_view.environment.width = sizes[size][0];
+			test_view.environment.height = sizes[size][1];
 			for (int view = 0; view < 5; view++) {
-				ui_context.population_bucket_view = view == 1; ui_context.population_poll_view = view == 2 ? 1 : view == 3 ? 2 : 0; ui_context.population_model_view = view == 4;
+				ui_context.population_bucket_view = view == 1;
+				ui_context.population_poll_view = view == 2 ?
+				    1 :
+				    view == 3 ? 2 :
+						0;
+				ui_context.population_model_view = view == 4;
 				for (int detail = 0; detail < 2; detail++) {
-					struct live_frame frame = {0}; test_render.frame = &frame; test_sync();
-					ui_context.population_detail_visible = detail; ui_context.population_row_offset = 0; ui_context.monochrome = detail;
-					render_live_population_page(&test_render, scenario == 0 ? NULL : &snapshot);
-					assert(ui_rows(&test_render, &frame) <= test_view.environment.height - 2);
-					for (const char *line = frame.data, *end; (end = strchr(line, '\n')) != NULL; line = end + 1)
-						assert(end - line <= test_view.environment.width);
-					live_frame_finish(&test_render, &frame); test_render.frame = NULL;
-					assert(!frame.failed && decode_frame(plain, sizeof(plain), frame.data, test_view.environment.width) == test_view.environment.height - 1);
-					if (scenario == 0) assert(strstr(plain, "N/A:") != NULL);
+					struct live_frame frame = {0};
+					test_render.frame = &frame;
+					test_sync();
+					ui_context.population_detail_visible =
+					    detail;
+					ui_context.population_row_offset = 0;
+					ui_context.monochrome = detail;
+					render_live_population_page(
+					    &test_render,
+					    scenario == 0 ? NULL : &snapshot);
+					assert(ui_rows(&test_render, &frame) <=
+					    test_view.environment.height - 2);
+					for (const char *line = frame.data,
+							*end;
+					    (end = strchr(line, '\n')) != NULL;
+					    line = end + 1)
+						assert(end - line <=
+						    test_view.environment
+							.width);
+					live_frame_finish(&test_render, &frame);
+					test_render.frame = NULL;
+					assert(!frame.failed &&
+					    decode_frame(plain, sizeof(plain),
+						frame.data,
+						test_view.environment.width) ==
+						test_view.environment.height -
+						    1);
+					if (scenario == 0)
+						assert(strstr(plain, "N/A:") !=
+						    NULL);
 					else if (view == 0) {
-						assert(strstr(plain, "Address population") != NULL);
-						assert(strstr(plain, analysis_sources_complete(&snapshot) ? "SESSION addresses" : "SESSION addresses kept") != NULL);
-						assert(strstr(plain, "Requests ") != NULL);
-						if (scenario == 2 && !detail) assert(strstr(plain, "N/A(young)") != NULL);
+						assert(
+						    strstr(plain,
+							"Address population") !=
+						    NULL);
+						assert(
+						    strstr(plain,
+							analysis_sources_complete(
+							    &snapshot) ?
+							    "SESSION "
+							    "addresses" :
+							    "SESSION addresses "
+							    "kept") != NULL);
+						assert(
+						    strstr(plain,
+							"Requests ") != NULL);
+						if (scenario == 2 && !detail)
+							assert(
+							    strstr(plain,
+								"N/A(young)") !=
+							    NULL);
 					}
 					if (view == 4 && scenario != 0) {
-						assert(strstr(plain, "Confidence: not quantified") != NULL);
-						if (result_before.status != ASSOCIATION_READY) assert(strstr(plain, association_reasons[result_before.status]) != NULL);
-						else { population_association_format_range(&test_render, bracket, sizeof(bracket), &result_before.scenarios[1]); assert(strstr(plain, bracket) != NULL); }
+						assert(
+						    strstr(plain,
+							"Confidence: not "
+							"quantified") != NULL);
+						if (result_before.status !=
+						    ASSOCIATION_READY)
+							assert(
+							    strstr(plain,
+								association_reasons
+								    [result_before
+									    .status]) !=
+							    NULL);
+						else {
+							population_association_format_range(
+							    &test_render,
+							    bracket,
+							    sizeof(bracket),
+							    &result_before
+								.scenarios[1]);
+							assert(strstr(plain,
+								   bracket) !=
+							    NULL);
+						}
 					}
-					if (scenario == 4 && view != 4) assert(strstr(plain, "PARTIAL/stale") != NULL);
+					if (scenario == 4 && view != 4)
+						assert(strstr(plain,
+							   "PARTIAL/stale") !=
+						    NULL);
 					free(frame.data);
 				}
 			}
 		}
-		struct association_result result_after = association_evaluate(&snapshot.polling, snapshot.start_ns, snapshot.asof_ns, test_view.environment.monotonic_now, !analysis_sources_complete(&snapshot));
-		assert(memcmp(&result_before, &result_after, sizeof(result_before)) == 0);
+		struct association_result result_after =
+		    association_evaluate(&snapshot.polling, snapshot.start_ns,
+			snapshot.asof_ns, test_view.environment.monotonic_now,
+			!analysis_sources_complete(&snapshot));
+		assert(memcmp(&result_before, &result_after,
+			   sizeof(result_before)) == 0);
 		assert(memcmp(&snapshot, &before, sizeof(snapshot)) == 0);
-		assert(memcmp(sources, sources_before, sizeof(sources)) == 0 && memcmp(asns, asns_before, sizeof(asns)) == 0);
-		assert(memcmp(snapshot.countries, countries_before, sizeof(countries_before)) == 0);
-		assert(memcmp(&capture_schedule, &schedule_before, sizeof(schedule_before)) == 0);
+		assert(memcmp(sources, sources_before, sizeof(sources)) == 0 &&
+		    memcmp(asns, asns_before, sizeof(asns)) == 0);
+		assert(memcmp(snapshot.countries, countries_before,
+			   sizeof(countries_before)) == 0);
+		assert(memcmp(&capture_schedule, &schedule_before,
+			   sizeof(schedule_before)) == 0);
 	}
-	snapshot.source_limit_rejections = snapshot.source_tracking_alloc_failures = 0;
-	test_view.environment.width = 80; test_view.environment.height = 24; ui_context.population_model_view = ui_context.population_bucket_view = 0;
-	ui_context.population_poll_view = 1; ui_context.population_detail_visible = 1;
+	snapshot.source_limit_rejections =
+	    snapshot.source_tracking_alloc_failures = 0;
+	test_view.environment.width = 80;
+	test_view.environment.height = 24;
+	ui_context.population_model_view = ui_context.population_bucket_view =
+	    0;
+	ui_context.population_poll_view = 1;
+	ui_context.population_detail_visible = 1;
 	{
-		struct live_frame frame = {0}; ui_context.population_row_offset = 0; test_render.frame = &frame; test_sync();
-		render_live_population_page(&test_render, &snapshot); test_render.frame = NULL;
-		assert(strstr(frame.data, "[512,1024)s") != NULL); /* Original bucket, never a mean masquerading as median. */
-		assert(strstr(frame.data, "Observed packet mean") != NULL && strstr(frame.data, "13m20s") != NULL);
+		struct live_frame frame = {0};
+		ui_context.population_row_offset = 0;
+		test_render.frame = &frame;
+		test_sync();
+		render_live_population_page(&test_render, &snapshot);
+		test_render.frame = NULL;
+		assert(
+		    strstr(frame.data, "[512,1024)s") != NULL); /* Original
+								   bucket,
+								   never a
+								   mean
+								   masquerading
+								   as median.
+								 */
+		assert(strstr(frame.data, "Observed packet mean") != NULL &&
+		    strstr(frame.data, "13m20s") != NULL);
 		free(frame.data);
 	}
 	ui_context.population_poll_view = 2;
 	{
-		struct live_frame frame = {0}; ui_context.population_row_offset = 0; test_render.frame = &frame; test_sync();
-		render_live_population_page(&test_render, &snapshot); test_render.frame = NULL;
-		assert(strstr(frame.data, "one median-bucket vote") != NULL && strstr(frame.data, "Mean N/A") != NULL);
+		struct live_frame frame = {0};
+		ui_context.population_row_offset = 0;
+		test_render.frame = &frame;
+		test_sync();
+		render_live_population_page(&test_render, &snapshot);
+		test_render.frame = NULL;
+		assert(strstr(frame.data, "one median-bucket vote") != NULL &&
+		    strstr(frame.data, "Mean N/A") != NULL);
 		free(frame.data);
 	}
-	ui_context.population_poll_view = ui_context.population_bucket_view = ui_context.population_model_view = ui_context.population_detail_visible = 0; ui_context.population_row_offset = 0;
-	ui_context.page = UI_PAGE_POPULATION; ui_context_key(&ui_context, 'd'); assert(ui_context.population_detail_visible); ui_context_key(&ui_context, ']'); assert(ui_context.population_row_offset == 1);
-	ui_context_key(&ui_context, 'p'); assert(!ui_context.population_detail_visible && !ui_context.population_row_offset && ui_context.population_poll_view == 1);
-	ui_context_key(&ui_context, 'p'); ui_context_key(&ui_context, 'p'); assert(ui_context.population_poll_view == 0);
-	ui_context_key(&ui_context, 'b'); assert(ui_context.population_bucket_view); ui_context_key(&ui_context, 'm'); assert(ui_context.population_model_view && !ui_context.population_bucket_view);
-	ui_context_key(&ui_context, 'm'); assert(!ui_context.population_model_view); ui_context.monochrome = 0;
+	ui_context.population_poll_view = ui_context.population_bucket_view =
+	    ui_context.population_model_view =
+		ui_context.population_detail_visible = 0;
+	ui_context.population_row_offset = 0;
+	ui_context.page = UI_PAGE_POPULATION;
+	ui_context_key(&ui_context, 'd');
+	assert(ui_context.population_detail_visible);
+	ui_context_key(&ui_context, ']');
+	assert(ui_context.population_row_offset == 1);
+	ui_context_key(&ui_context, 'p');
+	assert(!ui_context.population_detail_visible &&
+	    !ui_context.population_row_offset &&
+	    ui_context.population_poll_view == 1);
+	ui_context_key(&ui_context, 'p');
+	ui_context_key(&ui_context, 'p');
+	assert(ui_context.population_poll_view == 0);
+	ui_context_key(&ui_context, 'b');
+	assert(ui_context.population_bucket_view);
+	ui_context_key(&ui_context, 'm');
+	assert(ui_context.population_model_view &&
+	    !ui_context.population_bucket_view);
+	ui_context_key(&ui_context, 'm');
+	assert(!ui_context.population_model_view);
+	ui_context.monochrome = 0;
 }
 
 int

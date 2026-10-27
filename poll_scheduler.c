@@ -2,14 +2,18 @@
 
 #include "poll_scheduler.h"
 
-static void poll_enqueue_source(struct poll_scheduler *, struct live_source *) REQUIRES(state_lock);
-static struct live_source *poll_find(struct accounting *, const struct poll_key *) REQUIRES(state_lock);
-static void poll_copy_work(struct poll_work *, struct live_source *, uint64_t) REQUIRES(state_lock);
+static void poll_enqueue_source(struct poll_scheduler *, struct live_source *)
+    REQUIRES(state_lock);
+static struct live_source *poll_find(struct accounting *,
+    const struct poll_key *) REQUIRES(state_lock);
+static void poll_copy_work(struct poll_work *, struct live_source *, uint64_t)
+    REQUIRES(state_lock);
 
 static void
 poll_enqueue_source(struct poll_scheduler *p, struct live_source *src)
 {
-	if (src->poll.queued || src->poll.processing) return;
+	if (src->poll.queued || src->poll.processing)
+		return;
 	if (p->poll_queue_count == POLL_DIRTY_CAPACITY) {
 		p->live_polling.overflows++;
 		p->live_polling.rescan = 1;
@@ -18,15 +22,18 @@ poll_enqueue_source(struct poll_scheduler *p, struct live_source *src)
 	struct poll_key *key = &p->poll_dirty_queue[p->poll_queue_tail];
 	memset(key, 0, sizeof(*key));
 	key->family = src->family;
-	memcpy(key->address, src->family == AF_INET ? (const void *)&src->addr4 :
-	    (const void *)&src->addr6, src->family == AF_INET ? 4 : 16);
+	memcpy(key->address,
+	    src->family == AF_INET ? (const void *)&src->addr4 :
+				     (const void *)&src->addr6,
+	    src->family == AF_INET ? 4 : 16);
 	p->poll_queue_tail = (p->poll_queue_tail + 1) % POLL_DIRTY_CAPACITY;
 	p->poll_queue_count++;
 	src->poll.queued = 1;
 }
 
 void
-poll_scheduler_record(struct poll_scheduler *p, struct live_source *src, uint64_t tick, double timestamp)
+poll_scheduler_record(struct poll_scheduler *p, struct live_source *src,
+    uint64_t tick, double timestamp)
 {
 	struct poll_source *profile = &src->poll;
 	p->live_polling.observations++;
@@ -58,9 +65,10 @@ poll_scheduler_record(struct poll_scheduler *p, struct live_source *src, uint64_
 			profile->flags |= POLL_OVERLONG;
 		} else {
 			int bin = poll_bin(interval);
-			if(src->interval_count==0) {
-				src->minute_first_interval_prev=profile->previous_client;
-				src->minute_first_interval=interval;
+			if (src->interval_count == 0) {
+				src->minute_first_interval_prev =
+				    profile->previous_client;
+				src->minute_first_interval = interval;
 			}
 			if (interval < 1.0) {
 				p->live_polling.same_second++;
@@ -72,8 +80,12 @@ poll_scheduler_record(struct poll_scheduler *p, struct live_source *src, uint64_
 			profile->sums[bin] += interval;
 			src->interval_count++;
 			src->interval_sum += interval;
-			if (src->interval_count == 1 || interval < src->interval_min) src->interval_min = interval;
-			if (src->interval_count == 1 || interval > src->interval_max) src->interval_max = interval;
+			if (src->interval_count == 1 ||
+			    interval < src->interval_min)
+				src->interval_min = interval;
+			if (src->interval_count == 1 ||
+			    interval > src->interval_max)
+				src->interval_max = interval;
 			src->interval_hist[bin]++;
 			p->live_interval_count++;
 			p->live_interval_sum += interval;
@@ -98,12 +110,15 @@ poll_find(struct accounting *a, const struct poll_key *key)
 }
 
 static void
-poll_copy_work(struct poll_work *work, struct live_source *src, uint64_t asof_ns)
+poll_copy_work(struct poll_work *work, struct live_source *src,
+    uint64_t asof_ns)
 {
 	memset(work, 0, sizeof(*work));
 	work->key.family = src->family;
-	memcpy(work->key.address, src->family == AF_INET ? (const void *)&src->addr4 :
-	    (const void *)&src->addr6, src->family == AF_INET ? 4 : 16);
+	memcpy(work->key.address,
+	    src->family == AF_INET ? (const void *)&src->addr4 :
+				     (const void *)&src->addr6,
+	    src->family == AF_INET ? 4 : 16);
 	memcpy(work->input.hist, src->poll.hist, sizeof(work->input.hist));
 	memcpy(work->input.sums, src->poll.sums, sizeof(work->input.sums));
 	work->input.count = src->poll.count;
@@ -116,10 +131,13 @@ poll_copy_work(struct poll_work *work, struct live_source *src, uint64_t asof_ns
 	src->poll.processing = 1;
 }
 
-/* Short, bounded copies under state_lock. Stable address keys survive source
- * rehashing. Overflow recovery scans bounded chunks; it never drops votes. */
+/*
+ * Short, bounded copies under state_lock. Stable address keys survive source
+ * rehashing. Overflow recovery scans bounded chunks; it never drops votes.
+ */
 size_t
-poll_scheduler_take(struct poll_scheduler *p, struct accounting *a, struct poll_work work[POLL_WORK_BATCH])
+poll_scheduler_take(struct poll_scheduler *p, struct accounting *a,
+    struct poll_work work[POLL_WORK_BATCH])
 {
 	size_t count = 0;
 	accounting_service_sources(a);
@@ -127,27 +145,35 @@ poll_scheduler_take(struct poll_scheduler *p, struct accounting *a, struct poll_
 	uint64_t asof_ns = p->monotonic_ns();
 	while (p->poll_queue_count != 0 && count < POLL_WORK_BATCH) {
 		struct poll_key key = p->poll_dirty_queue[p->poll_queue_head];
-		p->poll_queue_head = (p->poll_queue_head + 1) % POLL_DIRTY_CAPACITY;
+		p->poll_queue_head =
+		    (p->poll_queue_head + 1) % POLL_DIRTY_CAPACITY;
 		p->poll_queue_count--;
 		struct live_source *src = poll_find(a, &key);
-		if (src == NULL) continue;
+		if (src == NULL)
+			continue;
 		src->poll.queued = 0;
-		if (src->poll.dirty && !src->poll.processing) poll_copy_work(&work[count++], src, asof_ns);
+		if (src->poll.dirty && !src->poll.processing)
+			poll_copy_work(&work[count++], src, asof_ns);
 	}
 	if (p->live_polling.rescan && a->live_source_store.count != 0) {
 		p->poll_scan_capacity = a->live_source_store.count;
 		if (p->poll_source_cursor.block == NULL)
-			p->poll_source_cursor = source_store_cursor(&a->live_source_store);
-		for (size_t n = 0; n < POLL_SCAN_SLOTS && count < POLL_WORK_BATCH; n++) {
-			struct live_source *src = source_census_next(&p->poll_source_cursor);
+			p->poll_source_cursor =
+			    source_store_cursor(&a->live_source_store);
+		for (size_t n = 0;
+		    n < POLL_SCAN_SLOTS && count < POLL_WORK_BATCH; n++) {
+			struct live_source *src =
+			    source_census_next(&p->poll_source_cursor);
 			if (src == NULL) {
-				p->poll_source_cursor = source_store_cursor(&a->live_source_store);
+				p->poll_source_cursor =
+				    source_store_cursor(&a->live_source_store);
 				p->poll_scan_cursor = 0;
 				p->live_polling.reanalysis_passes++;
 				continue;
 			}
 			p->poll_scan_cursor++;
-			if (src->poll.dirty && !src->poll.queued && !src->poll.processing)
+			if (src->poll.dirty && !src->poll.queued &&
+			    !src->poll.processing)
 				poll_copy_work(&work[count++], src, asof_ns);
 		}
 	}
@@ -157,31 +183,48 @@ poll_scheduler_take(struct poll_scheduler *p, struct accounting *a, struct poll_
 }
 
 void
-poll_scheduler_apply(struct poll_scheduler *p, struct accounting *a, struct poll_work *work, size_t count)
+poll_scheduler_apply(struct poll_scheduler *p, struct accounting *a,
+    struct poll_work *work, size_t count)
 {
 	owned_lock_acquire(&state_lock);
 	for (size_t i = 0; i < count; i++) {
 		struct live_source *src = poll_find(a, &work[i].key);
-		if (src == NULL) continue;
+		if (src == NULL)
+			continue;
 		struct poll_source *profile = &src->poll;
 		struct poll_vote vote = work[i].vote;
 		for (int c = 0; c < POLL_COHORTS; c++) {
 			if (profile->vote_mask & (1U << c)) {
-				p->live_polling.requests[c] -= profile->vote_requests;
-				p->live_polling.intervals[c] -= profile->vote_intervals;
-				p->live_polling.votes[c][(int)profile->vote_bin]--;
-				p->live_polling.common[c][profile->vote_common < 0 ? POLL_COMMON : (int)profile->vote_common]--;
-				if (profile->vote_flags) p->live_polling.low_confidence[c]--;
+				p->live_polling.requests[c] -=
+				    profile->vote_requests;
+				p->live_polling.intervals[c] -=
+				    profile->vote_intervals;
+				p->live_polling
+				    .votes[c][(int)profile->vote_bin]--;
+				p->live_polling
+				    .common[c][profile->vote_common < 0 ?
+					    POLL_COMMON :
+					    (int)profile->vote_common]--;
+				if (profile->vote_flags)
+					p->live_polling.low_confidence[c]--;
 			}
 			if (vote.mask & (1U << c)) {
-				p->live_polling.requests[c] += work[i].input.requests;
-				p->live_polling.intervals[c] += work[i].input.count;
+				p->live_polling.requests[c] +=
+				    work[i].input.requests;
+				p->live_polling.intervals[c] +=
+				    work[i].input.count;
 				p->live_polling.votes[c][(int)vote.bin]++;
-				p->live_polling.common[c][vote.common < 0 ? POLL_COMMON : (int)vote.common]++;
-				if (vote.flags) p->live_polling.low_confidence[c]++;
+				p->live_polling.common[c][vote.common < 0 ?
+					POLL_COMMON :
+					(int)vote.common]++;
+				if (vote.flags)
+					p->live_polling.low_confidence[c]++;
 			}
 		}
-		if (!profile->analyzed) { profile->analyzed = 1; p->live_polling.analyzed_sources++; }
+		if (!profile->analyzed) {
+			profile->analyzed = 1;
+			p->live_polling.analyzed_sources++;
+		}
 		profile->vote_mask = vote.mask;
 		profile->vote_bin = vote.bin;
 		profile->vote_common = vote.common;
@@ -194,25 +237,33 @@ poll_scheduler_apply(struct poll_scheduler *p, struct accounting *a, struct poll
 		if (profile->revision == work[i].input.revision) {
 			profile->dirty = 0;
 			p->live_polling.pending--;
-		} else poll_enqueue_source(p, src);
+		} else
+			poll_enqueue_source(p, src);
 	}
 	if (p->live_polling.pending == 0) {
 		p->live_polling.rescan = 0;
 		p->poll_scan_cursor = 0;
-		memset(&p->poll_source_cursor, 0, sizeof(p->poll_source_cursor));
+		memset(&p->poll_source_cursor, 0,
+		    sizeof(p->poll_source_cursor));
 	}
 	owned_lock_release(&state_lock);
 }
 
 void
-poll_scheduler_analyze(struct poll_scheduler *p, struct accounting *a, struct poll_work work[POLL_WORK_BATCH])
+poll_scheduler_analyze(struct poll_scheduler *p, struct accounting *a,
+    struct poll_work work[POLL_WORK_BATCH])
 {
 	for (int round = 0; round < POLL_WORK_ROUNDS; round++) {
 		size_t count = poll_scheduler_take(p, a, work);
-		/* No source median, cohort selection, or nominal matching under lock. */
-		for (size_t i = 0; i < count; i++) work[i].vote = poll_infer(&work[i].input);
+		/*
+		 * No source median, cohort selection, or nominal matching under
+		 * lock.
+		 */
+		for (size_t i = 0; i < count; i++)
+			work[i].vote = poll_infer(&work[i].input);
 		poll_scheduler_apply(p, a, work, count);
-		if (count == 0) break;
+		if (count == 0)
+			break;
 	}
 }
 

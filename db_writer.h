@@ -21,7 +21,8 @@ struct flush_job {
 	uint64_t minute;
 	struct mem_country countries[NCOUNTRY];
 	uint64_t packets;
-	struct live_source *sources; /* compatibility for direct white-box fixtures */
+	/* compatibility for direct white-box fixtures */
+	struct live_source *sources;
 	struct source_persist_row *persist_rows;
 	size_t source_count;
 	int persist_sources;
@@ -34,7 +35,6 @@ struct flush_job {
 void db_writer_job_destroy(struct flush_job *);
 int db_writer_queue_enqueue(struct db_writer_queue *, const struct flush_job *);
 int db_writer_queue_take(struct db_writer_queue *, struct flush_job *);
-
 
 struct db_writer_result {
 	int worker_stopped, drain_complete, cancelled;
@@ -53,8 +53,13 @@ enum db_submit_result {
 };
 
 enum db_writer_lifecycle {
-	DB_WRITER_NEW, DB_WRITER_RUNNING, DB_WRITER_STOP_REQUESTED,
-	DB_WRITER_CANCEL_REQUESTED, DB_WRITER_EXITED, DB_WRITER_JOINED, DB_WRITER_RESET
+	DB_WRITER_NEW,
+	DB_WRITER_RUNNING,
+	DB_WRITER_STOP_REQUESTED,
+	DB_WRITER_CANCEL_REQUESTED,
+	DB_WRITER_EXITED,
+	DB_WRITER_JOINED,
+	DB_WRITER_RESET
 };
 
 typedef int (*db_writer_process_fn)(void *, struct flush_job *);
@@ -83,14 +88,15 @@ struct db_writer_context {
 };
 
 void db_writer_context_init(struct db_writer_context *);
-void db_writer_context_set_processor(struct db_writer_context *, db_writer_process_fn, void *);
+void db_writer_context_set_processor(struct db_writer_context *,
+    db_writer_process_fn, void *);
 void db_writer_context_destroy(struct db_writer_context *);
-struct db_writer_result db_writer_context_result(const struct db_writer_context *);
+struct db_writer_result db_writer_context_result(
+    const struct db_writer_context *);
 int db_writer_start(struct db_writer_queue *, void *(*)(void *), void *);
 int db_writer_join(struct db_writer_queue *);
 void *db_writer_worker(void *);
 int db_writer_reset(struct db_writer_queue *);
 int db_writer_stop_and_reset(struct db_writer_queue *, unsigned int timeout_ms);
-
 
 #endif

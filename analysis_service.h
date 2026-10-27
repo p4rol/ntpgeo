@@ -23,8 +23,10 @@ struct analysis_service {
 	int result;
 };
 
-int analysis_service_init(struct analysis_service *, analysis_service_step_fn, void *);
-int analysis_service_init_thread(struct analysis_service *, analysis_service_thread_fn, void *);
+int analysis_service_init(struct analysis_service *, analysis_service_step_fn,
+    void *);
+int analysis_service_init_thread(struct analysis_service *,
+    analysis_service_thread_fn, void *);
 int analysis_service_start(struct analysis_service *);
 int analysis_service_request_stop(struct analysis_service *);
 int analysis_service_join(struct analysis_service *);

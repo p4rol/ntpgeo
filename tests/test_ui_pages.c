@@ -3,7 +3,8 @@
 #include "../ui_render.h"
 
 static void
-render(struct ui_context *ui, const struct ui_view_input *view, struct live_frame *frame)
+render(struct ui_context *ui, const struct ui_view_input *view,
+    struct live_frame *frame)
 {
 	struct ui_render_context ctx = {frame, ui, view};
 	struct ui_view_input before = *view;
@@ -22,52 +23,80 @@ test_isolation(void)
 	struct live_asn asns[2] = {{.asn = 1, .sources = 2, .packets = 1},
 	    {.asn = 2, .sources = 1, .packets = 2}};
 	struct live_asn before[2];
-	ui_context_init(&a); ui_context_init(&b);
-	assert(a.sort_column[UI_TABLE_NETWORKS] == 6 && b.sort_column[UI_TABLE_NETWORKS] == 6);
-	va.environment = (struct ui_environment){.width = 80, .height = 24,
-	    .version = "first", .wall_now = 0, .monotonic_now = 1000000000};
-	va.health = (struct ui_health_view){.health = "WAITING/UNKNOWN", .ipv6 = "enabled",
-	    .filter = "udp dst 123", .wait_mode = "timer", .block_bytes = 24592};
-	vb = va; vb.environment.width = 237; vb.environment.height = 62;
+	ui_context_init(&a);
+	ui_context_init(&b);
+	assert(a.sort_column[UI_TABLE_NETWORKS] == 6 &&
+	    b.sort_column[UI_TABLE_NETWORKS] == 6);
+	va.environment = (struct ui_environment){.width = 80,
+	    .height = 24,
+	    .version = "first",
+	    .wall_now = 0,
+	    .monotonic_now = 1000000000};
+	va.health = (struct ui_health_view){.health = "WAITING/UNKNOWN",
+	    .ipv6 = "enabled",
+	    .filter = "udp dst 123",
+	    .wait_mode = "timer",
+	    .block_bytes = 24592};
+	vb = va;
+	vb.environment.width = 237;
+	vb.environment.height = 62;
 	vb.environment.version = "second";
-	snapshot.asns = asns; snapshot.asn_count = snapshot.asn_total = 2;
-	snapshot.start_ns = 1000000000; snapshot.asof_ns = 2000000000;
+	snapshot.asns = asns;
+	snapshot.asn_count = snapshot.asn_total = 2;
+	snapshot.start_ns = 1000000000;
+	snapshot.asof_ns = 2000000000;
 	snapshot.requests = 3;
 	va.analysis = vb.analysis = &snapshot;
 	va.phase4 = vb.phase4 = &snapshot.phase4;
 	va.sources_complete = vb.sources_complete = 1;
-	snapshot_before = snapshot; memcpy(before, asns, sizeof(before));
+	snapshot_before = snapshot;
+	memcpy(before, asns, sizeof(before));
 	a.sort_column[UI_TABLE_NETWORKS] = 4; /* Addresses */
 	uint64_t total;
 	ui_context_prepare_networks(&a, &snapshot, &total);
 	ui_context_prepare_networks(&b, &snapshot, &total);
-	assert(a.sort_cache != b.sort_cache && a.sort_cache[0].asn == 1 && b.sort_cache[0].asn == 2);
+	assert(a.sort_cache != b.sort_cache && a.sort_cache[0].asn == 1 &&
+	    b.sort_cache[0].asn == 2);
 	va.networks = (struct ui_networks_view){a.sort_cache, 2, 3, 0, 0};
 	vb.networks = (struct ui_networks_view){b.sort_cache, 2, 3, 0, 0};
-	for (int page = 1; page <= UI_PAGE_COUNT; page++) for (int detail = 0; detail < 2; detail++) {
-		struct live_frame fa = {0}, fb = {0}, repeated = {0};
-		a.page = b.page = page;
-		a.traffic_detail_view = b.traffic_detail_view = detail;
-		a.asn_detail_visible = b.asn_detail_visible = detail;
-		a.source_detail_visible = b.source_detail_visible = detail;
-		a.ntp_detail_visible = b.ntp_detail_visible = detail;
-		a.health_detail_visible = b.health_detail_visible = detail;
-		a.population_detail_visible = b.population_detail_visible = detail;
-		a.traffic_detail_scroll = a.asn_detail_scroll = a.ntp_row_offset = a.health_row_offset = a.population_row_offset = SIZE_MAX;
-		b.traffic_detail_scroll = b.asn_detail_scroll = b.ntp_row_offset = b.health_row_offset = b.population_row_offset = SIZE_MAX;
-		render(&a, &va, &fa);
-		struct ui_context saved = a;
-		render(&b, &vb, &fb);
-		assert(memcmp(&a, &saved, sizeof(a)) == 0);
-		render(&a, &va, &repeated);
-		assert(fa.length == repeated.length && memcmp(fa.data, repeated.data, fa.length) == 0);
-		assert(strstr(fa.data, "ntpgeo first | local ") == fa.data);
-		assert(strstr(fb.data, "ntpgeo second | local ") == fb.data);
-		free(fa.data); free(fb.data); free(repeated.data);
-	}
+	for (int page = 1; page <= UI_PAGE_COUNT; page++)
+		for (int detail = 0; detail < 2; detail++) {
+			struct live_frame fa = {0}, fb = {0}, repeated = {0};
+			a.page = b.page = page;
+			a.traffic_detail_view = b.traffic_detail_view = detail;
+			a.asn_detail_visible = b.asn_detail_visible = detail;
+			a.source_detail_visible = b.source_detail_visible =
+			    detail;
+			a.ntp_detail_visible = b.ntp_detail_visible = detail;
+			a.health_detail_visible = b.health_detail_visible =
+			    detail;
+			a.population_detail_visible =
+			    b.population_detail_visible = detail;
+			a.traffic_detail_scroll = a.asn_detail_scroll =
+			    a.ntp_row_offset = a.health_row_offset =
+				a.population_row_offset = SIZE_MAX;
+			b.traffic_detail_scroll = b.asn_detail_scroll =
+			    b.ntp_row_offset = b.health_row_offset =
+				b.population_row_offset = SIZE_MAX;
+			render(&a, &va, &fa);
+			struct ui_context saved = a;
+			render(&b, &vb, &fb);
+			assert(memcmp(&a, &saved, sizeof(a)) == 0);
+			render(&a, &va, &repeated);
+			assert(fa.length == repeated.length &&
+			    memcmp(fa.data, repeated.data, fa.length) == 0);
+			assert(strstr(fa.data, "ntpgeo first | local ") ==
+			    fa.data);
+			assert(strstr(fb.data, "ntpgeo second | local ") ==
+			    fb.data);
+			free(fa.data);
+			free(fb.data);
+			free(repeated.data);
+		}
 	assert(memcmp(&snapshot, &snapshot_before, sizeof(snapshot)) == 0);
 	assert(memcmp(asns, before, sizeof(before)) == 0);
-	ui_context_destroy(&a); ui_context_destroy(&b);
+	ui_context_destroy(&a);
+	ui_context_destroy(&b);
 }
 
 static void
@@ -77,38 +106,64 @@ test_precedence_and_failure(void)
 	struct ui_view_input view = {0};
 	struct live_frame frame = {0};
 	ui_context_init(&ui);
-	view.environment = (struct ui_environment){.width = 80, .height = 24, .version = "test"};
-	view.health = (struct ui_health_view){.health = "WAITING/UNKNOWN", .ipv6 = "enabled", .filter = "none", .wait_mode = "timer"};
+	view.environment = (struct ui_environment){.width = 80,
+	    .height = 24,
+	    .version = "test"};
+	view.health = (struct ui_health_view){.health = "WAITING/UNKNOWN",
+	    .ipv6 = "enabled",
+	    .filter = "none",
+	    .wait_mode = "timer"};
 	ui.traffic_detail_view = ui.country_view = 1;
 	render(&ui, &view, &frame);
-	assert(strstr(frame.data, "Country detail") != NULL); free(frame.data); frame = (struct live_frame){0};
+	assert(strstr(frame.data, "Country detail") != NULL);
+	free(frame.data);
+	frame = (struct live_frame){0};
 	ui.traffic_detail_view = 0;
 	render(&ui, &view, &frame);
-	assert(strstr(frame.data, "Country NTP versions") != NULL); free(frame.data); frame = (struct live_frame){0};
-	ui.page = UI_PAGE_HEALTH; ui.rates_view = ui.health_detail_visible = 1;
+	assert(strstr(frame.data, "Country NTP versions") != NULL);
+	free(frame.data);
+	frame = (struct live_frame){0};
+	ui.page = UI_PAGE_HEALTH;
+	ui.rates_view = ui.health_detail_visible = 1;
 	render(&ui, &view, &frame);
-	assert(strstr(frame.data, "Traffic rates and address activity") != NULL); free(frame.data); frame = (struct live_frame){0};
+	assert(
+	    strstr(frame.data, "Traffic rates and address activity") != NULL);
+	free(frame.data);
+	frame = (struct live_frame){0};
 	ui.rates_view = ui.health_detail_visible = 0;
-	ui.page = UI_PAGE_SOURCES; ui.source_detail_visible = 1;
+	ui.page = UI_PAGE_SOURCES;
+	ui.source_detail_visible = 1;
 	render(&ui, &view, &frame);
-	assert(strstr(frame.data, "Source address detail") != NULL); free(frame.data); frame = (struct live_frame){0};
+	assert(strstr(frame.data, "Source address detail") != NULL);
+	free(frame.data);
+	frame = (struct live_frame){0};
 	ui.source_detail_visible = 0;
-	ui.page = UI_PAGE_NETWORKS; ui.asn_detail_visible = ui.asn_view = 1;
+	ui.page = UI_PAGE_NETWORKS;
+	ui.asn_detail_visible = ui.asn_view = 1;
 	render(&ui, &view, &frame);
-	assert(strstr(frame.data, "Network detail") != NULL); free(frame.data); frame = (struct live_frame){0};
-	ui.page = UI_PAGE_POPULATION; ui.population_model_view = ui.population_poll_view = ui.population_bucket_view = 1;
+	assert(strstr(frame.data, "Network detail") != NULL);
+	free(frame.data);
+	frame = (struct live_frame){0};
+	ui.page = UI_PAGE_POPULATION;
+	ui.population_model_view = ui.population_poll_view =
+	    ui.population_bucket_view = 1;
 	render(&ui, &view, &frame);
-	assert(strstr(frame.data, "Experimental associations") != NULL); free(frame.data); frame = (struct live_frame){0};
+	assert(strstr(frame.data, "Experimental associations") != NULL);
+	free(frame.data);
+	frame = (struct live_frame){0};
 	ui.population_model_view = 0;
 	render(&ui, &view, &frame);
-	assert(strstr(frame.data, "Observed request intervals") != NULL); free(frame.data);
+	assert(strstr(frame.data, "Observed request intervals") != NULL);
+	free(frame.data);
 	for (int page = 1; page <= UI_PAGE_COUNT; page++) {
 		ui.page = page;
 		frame = (struct live_frame){.failed = 1};
 		struct ui_render_context ctx = {&frame, &ui, &view};
-		assert(ui_page_dispatch(&ctx) == -1 && ctx.frame == &frame && frame.failed);
+		assert(ui_page_dispatch(&ctx) == -1 && ctx.frame == &frame &&
+		    frame.failed);
 	}
-	frame = (struct live_frame){0}; ui.page = 0;
+	frame = (struct live_frame){0};
+	ui.page = 0;
 	struct ui_render_context ctx = {&frame, &ui, &view};
 	assert(ui_page_dispatch(&ctx) == -1 && ui_page_dispatch(NULL) == -1);
 }
@@ -117,7 +172,8 @@ static void
 type(struct ui_context *ui, const char *text)
 {
 	for (const char *c = text; *c != '\0'; c++)
-		assert(ui_context_key(ui, (unsigned char)*c) & UI_ACTION_REDRAW);
+		assert(
+		    ui_context_key(ui, (unsigned char)*c) & UI_ACTION_REDRAW);
 }
 
 static void
@@ -127,46 +183,78 @@ test_search(void)
 	struct ui_view_input view = {0};
 	struct analysis_result snapshot = {0};
 	static struct live_source sources[3];
-	struct live_asn asns[3] = {{.asn = 4134, .packets = 9, .sources = 3, .country = "CN"},
-	    {.asn = 15169, .packets = 7, .sources = 2, .country = "US"},
-	    {.asn = 9808, .packets = 5, .sources = 1, .country = "CN"}};
-	struct row rows[2] = {{.country = "CN", .count = 30, .sources = 3, .requests_mode3 = 9, .pct = 75.0},
-	    {.country = "US", .count = 10, .sources = 2, .requests_mode3 = 4, .pct = 25.0}}, kept[2];
+	struct live_asn asns[3] =
+	    {{.asn = 4134, .packets = 9, .sources = 3, .country = "CN"},
+		{.asn = 15169, .packets = 7, .sources = 2, .country = "US"},
+		{.asn = 9808, .packets = 5, .sources = 1, .country = "CN"}};
+	struct row rows[2] = {{.country = "CN",
+				  .count = 30,
+				  .sources = 3,
+				  .requests_mode3 = 9,
+				  .pct = 75.0},
+	    {.country = "US",
+		.count = 10,
+		.sources = 2,
+		.requests_mode3 = 4,
+		.pct = 25.0}},
+		   kept[2];
 	const struct live_source *const *filtered;
 	struct live_frame frame = {0};
 	uint64_t total;
 	strlcpy(asns[0].org, "CHINANET-BACKBONE", sizeof(asns[0].org));
 	strlcpy(asns[1].org, "GOOGLE", sizeof(asns[1].org));
 	strlcpy(asns[2].org, "China Mobile", sizeof(asns[2].org));
-	strlcpy(sources[0].text, "192.0.2.1", sizeof(sources[0].text)); strlcpy(sources[0].country, "CN", 3);
-	strlcpy(sources[1].text, "198.51.100.7", sizeof(sources[1].text)); strlcpy(sources[1].country, "US", 3);
-	strlcpy(sources[1].asn_org, "Example Cloud", sizeof(sources[1].asn_org)); sources[1].asn = 64500;
-	strlcpy(sources[2].text, "2001:db8::9", sizeof(sources[2].text)); strlcpy(sources[2].country, "CN", 3);
-	for (int i = 0; i < 3; i++) sources[i].packets = (uint64_t)(10 - i);
+	strlcpy(sources[0].text, "192.0.2.1", sizeof(sources[0].text));
+	strlcpy(sources[0].country, "CN", 3);
+	strlcpy(sources[1].text, "198.51.100.7", sizeof(sources[1].text));
+	strlcpy(sources[1].country, "US", 3);
+	strlcpy(sources[1].asn_org, "Example Cloud",
+	    sizeof(sources[1].asn_org));
+	sources[1].asn = 64500;
+	strlcpy(sources[2].text, "2001:db8::9", sizeof(sources[2].text));
+	strlcpy(sources[2].country, "CN", 3);
+	for (int i = 0; i < 3; i++)
+		sources[i].packets = (uint64_t)(10 - i);
 
-	assert(ui_search_match("china", "CHINANET") && ui_search_match("", "x") && !ui_search_match("x", NULL));
+	assert(ui_search_match("china", "CHINANET") &&
+	    ui_search_match("", "x") && !ui_search_match("x", NULL));
 	assert(!ui_search_match("chinax", "china"));
 	ui_context_init(&ui);
-	assert(ui_context_key(&ui, '/') == UI_ACTION_REDRAW && ui.search_editing == 1);
+	assert(ui_context_key(&ui, '/') == UI_ACTION_REDRAW &&
+	    ui.search_editing == 1);
 	/* q and digits are text while typing, never quit or page changes. */
 	type(&ui, "iraq1");
 	assert(ui.page == 1 && strcmp(ui.search[1], "iraq1") == 0);
 	type(&ui, "\x7f\x7f\x7f\x7f\x7f");
 	assert(ui.search[1][0] == '\0');
 	type(&ui, "China\r");
-	assert(!ui.search_editing && strcmp(ui_context_search(&ui, UI_PAGE_COUNTRY), "China") == 0);
-	assert(ui_context_filter_rows(&ui, rows, 2, kept) == 1 && strcmp(kept[0].country, "CN") == 0);
+	assert(!ui.search_editing &&
+	    strcmp(ui_context_search(&ui, UI_PAGE_COUNTRY), "China") == 0);
+	assert(ui_context_filter_rows(&ui, rows, 2, kept) == 1 &&
+	    strcmp(kept[0].country, "CN") == 0);
 
 	/* Page 1 renders the filtered ranking and the filter status. */
-	view.environment = (struct ui_environment){.width = 120, .height = 40, .version = "test", .monotonic_now = 1};
-	view.analysis = &snapshot; view.phase4 = &snapshot.phase4; view.sources_complete = 1;
-	view.traffic = (struct ui_traffic_view){.rows = rows, .nrows = 2, .sources = sources, .nsources = 3, .total = 40, .wide = 1};
+	view.environment = (struct ui_environment){.width = 120,
+	    .height = 40,
+	    .version = "test",
+	    .monotonic_now = 1};
+	view.analysis = &snapshot;
+	view.phase4 = &snapshot.phase4;
+	view.sources_complete = 1;
+	view.traffic = (struct ui_traffic_view){.rows = rows,
+	    .nrows = 2,
+	    .sources = sources,
+	    .nsources = 3,
+	    .total = 40,
+	    .wide = 1};
 	struct ui_render_context ctx = {&frame, &ui, &view};
 	assert(ui_page_dispatch(&ctx) == 0);
 	live_frame_finish(&ctx, &frame);
-	assert(strstr(frame.data, "Filter \"China\": 1 of 2 countries match") != NULL);
+	assert(strstr(frame.data, "Filter \"China\": 1 of 2 countries match") !=
+	    NULL);
 	assert(strstr(frame.data, "/ Search") != NULL);
-	free(frame.data); frame = (struct live_frame){0};
+	free(frame.data);
+	frame = (struct live_frame){0};
 
 	/* Each searchable page keeps its own text: Sources starts empty. */
 	ui.page = UI_PAGE_SOURCES;
@@ -174,37 +262,51 @@ test_search(void)
 	type(&ui, "/china\r");
 	assert(strcmp(ui_context_search(&ui, UI_PAGE_COUNTRY), "China") == 0);
 	assert(ui_context_order_sources(&ui, 1, sources, 3, &filtered) == 2);
-	assert(strcmp(filtered[0]->text, "192.0.2.1") == 0 && strcmp(filtered[1]->text, "2001:db8::9") == 0);
+	assert(strcmp(filtered[0]->text, "192.0.2.1") == 0 &&
+	    strcmp(filtered[1]->text, "2001:db8::9") == 0);
 	assert(ui_page_dispatch(&ctx) == 0);
 	live_frame_finish(&ctx, &frame);
-	assert(strstr(frame.data, "Filter \"china\": 2 of 3 sources match") != NULL);
-	assert(strstr(frame.data, "198.51.100.7") == NULL && strstr(frame.data, "2001:db8::9") != NULL);
-	free(frame.data); frame = (struct live_frame){0};
+	assert(strstr(frame.data, "Filter \"china\": 2 of 3 sources match") !=
+	    NULL);
+	assert(strstr(frame.data, "198.51.100.7") == NULL &&
+	    strstr(frame.data, "2001:db8::9") != NULL);
+	free(frame.data);
+	frame = (struct live_frame){0};
 	assert(ui_context_key(&ui, 0x1b) & UI_ACTION_INVALIDATE);
 	assert(ui_context_search(&ui, UI_PAGE_SOURCES) == NULL);
 	ui.page = UI_PAGE_COUNTRY;
 
-	/* An Esc that begins an arrow sequence restores the text being typed. */
+	/*
+	 * An Esc that begins an arrow sequence restores the text being typed.
+	 */
 	ui.search_editing = 1;
 	ui_context_escape_begin(&ui);
 	assert(ui_context_key(&ui, 0x1b) & UI_ACTION_REDRAW);
 	assert(!ui.search_editing && ui.search[1][0] == '\0');
-	assert(ui_context_escape_sequence(&ui) && ui.search_editing == 1 && strcmp(ui.search[1], "China") == 0);
+	assert(ui_context_escape_sequence(&ui) && ui.search_editing == 1 &&
+	    strcmp(ui.search[1], "China") == 0);
 	assert(!ui_context_escape_sequence(&ui));
 	type(&ui, "\r");
-	/* Arrow keys while a filter is applied keep the filter and scroll position. */
+	/*
+	 * Arrow keys while a filter is applied keep the filter and scroll
+	 * position.
+	 */
 	ui.traffic_row_offset = 1;
 	ui_context_escape_begin(&ui);
 	assert(ui_context_key(&ui, 0x1b) & UI_ACTION_INVALIDATE);
 	assert(ui_context_search(&ui, 1) == NULL && ui.traffic_row_offset == 0);
 	assert(!ui_context_escape_sequence(&ui) && !ui.search_editing);
-	assert(strcmp(ui_context_search(&ui, 1), "China") == 0 && ui.traffic_row_offset == 1);
-	assert(ui_context_key(&ui, 0x1b) & UI_ACTION_INVALIDATE); /* Esc clears an applied filter */
+	assert(strcmp(ui_context_search(&ui, 1), "China") == 0 &&
+	    ui.traffic_row_offset == 1);
+	/* Esc clears an applied filter */
+	assert(ui_context_key(&ui, 0x1b) & UI_ACTION_INVALIDATE);
 	assert(ui_context_search(&ui, 1) == NULL);
 
 	/* Networks match by name, ASN number, code or country name. */
 	ui.page = UI_PAGE_NETWORKS;
-	snapshot.asns = asns; snapshot.asn_count = snapshot.asn_total = 3; snapshot.requests = 21;
+	snapshot.asns = asns;
+	snapshot.asn_count = snapshot.asn_total = 3;
+	snapshot.requests = 21;
 	type(&ui, "/china\r");
 	ui_context_prepare_networks(&ui, &snapshot, &total);
 	assert(ui.sort_cache_count == 2 && total == 21);
@@ -214,62 +316,89 @@ test_search(void)
 	strlcpy(ui.search[2], "united states", sizeof(ui.search[2]));
 	ui_context_prepare_networks(&ui, &snapshot, &total);
 	assert(ui.sort_cache_count == 1);
-	view.networks = (struct ui_networks_view){ui.sort_cache, (int)ui.sort_cache_count, total, 0, 0};
+	view.networks = (struct ui_networks_view){ui.sort_cache,
+	    (int)ui.sort_cache_count, total, 0, 0};
 	assert(ui_page_dispatch(&ctx) == 0);
 	live_frame_finish(&ctx, &frame);
-	assert(strstr(frame.data, "Filter \"united states\": 1 of 3 networks match") != NULL);
+	assert(strstr(frame.data,
+		   "Filter \"united states\": 1 of 3 networks match") != NULL);
 	assert(strstr(frame.data, "unavailable") == NULL);
-	free(frame.data); frame = (struct live_frame){0};
+	free(frame.data);
+	frame = (struct live_frame){0};
 	/* / is only a search key on Country, Networks and Sources. */
 	ui.page = UI_PAGE_PROTOCOL;
 	assert(ui_context_key(&ui, '/') == 0 && !ui.search_editing);
 	/* / keeps the versions and validation tables; a detail view closes. */
 	ui.page = UI_PAGE_COUNTRY;
 	for (int view_index = 1; view_index <= 2; view_index++) {
-		ui.country_view = view_index; ui.traffic_detail_view = 0;
-		assert(ui_context_key(&ui, '/') == UI_ACTION_REDRAW && ui.search_editing == UI_PAGE_COUNTRY);
+		ui.country_view = view_index;
+		ui.traffic_detail_view = 0;
+		assert(ui_context_key(&ui, '/') == UI_ACTION_REDRAW &&
+		    ui.search_editing == UI_PAGE_COUNTRY);
 		assert(ui.country_view == view_index);
 		type(&ui, "\x1b");
 	}
-	ui.country_view = 0; ui.traffic_detail_view = 1;
-	assert(ui_context_key(&ui, '/') == UI_ACTION_REDRAW && ui.traffic_detail_view == 0);
+	ui.country_view = 0;
+	ui.traffic_detail_view = 1;
+	assert(ui_context_key(&ui, '/') == UI_ACTION_REDRAW &&
+	    ui.traffic_detail_view == 0);
 	type(&ui, "\x1b");
-	ui.page = UI_PAGE_NETWORKS; ui.asn_view = 2; ui.asn_detail_visible = 0;
-	assert(ui_context_key(&ui, '/') == UI_ACTION_REDRAW && ui.asn_view == 2);
+	ui.page = UI_PAGE_NETWORKS;
+	ui.asn_view = 2;
+	ui.asn_detail_visible = 0;
+	assert(
+	    ui_context_key(&ui, '/') == UI_ACTION_REDRAW && ui.asn_view == 2);
 	type(&ui, "\x1b");
 	ui.asn_view = 0;
 	ui_context_destroy(&ui);
 }
 
-/* Up/Down and Page Up/Down reach every view: tables clamp to their rows,
- * text views move a line offset that drawing clamps. */
+/*
+ * Up/Down and Page Up/Down reach every view: tables clamp to their rows,
+ * text views move a line offset that drawing clamps.
+ */
 static void
 test_scroll_every_view(void)
 {
 	struct ui_context ui;
 	ui_context_init(&ui);
 	ui.traffic_row_count = 3;
-	assert(ui_context_scroll(&ui, 2, 10) == UI_ACTION_REDRAW && ui.traffic_row_offset == 2);
-	assert(ui_context_scroll(&ui, 1, 10) == 0 && ui.traffic_row_offset == 2);
-	assert(ui_context_scroll(&ui, -2, 10) == UI_ACTION_REDRAW && ui.traffic_row_offset == 0);
+	assert(ui_context_scroll(&ui, 2, 10) == UI_ACTION_REDRAW &&
+	    ui.traffic_row_offset == 2);
+	assert(
+	    ui_context_scroll(&ui, 1, 10) == 0 && ui.traffic_row_offset == 2);
+	assert(ui_context_scroll(&ui, -2, 10) == UI_ACTION_REDRAW &&
+	    ui.traffic_row_offset == 0);
 	assert(ui_context_scroll(&ui, -1, 10) == 0);
 	ui.traffic_row_count = 0;
 	assert(ui_context_scroll(&ui, 1, 10) == 0);
-	struct { int page; int setup; size_t *offset; } views[] = {
-		{UI_PAGE_COUNTRY, 1, &ui.traffic_detail_scroll},
-		{UI_PAGE_NETWORKS, 3, &ui.asn_detail_scroll}, {UI_PAGE_SOURCES, 4, &ui.source_detail_scroll},
-		{UI_PAGE_PROTOCOL, 0, &ui.ntp_row_offset}, {UI_PAGE_POPULATION, 0, &ui.population_row_offset},
-		{UI_PAGE_HEALTH, 0, &ui.health_row_offset}, {UI_PAGE_HEALTH, 5, &ui.rates_offset},
+	struct {
+		int page;
+		int setup;
+		size_t *offset;
+	} views[] = {
+	    {UI_PAGE_COUNTRY, 1, &ui.traffic_detail_scroll},
+	    {UI_PAGE_NETWORKS, 3, &ui.asn_detail_scroll},
+	    {UI_PAGE_SOURCES, 4, &ui.source_detail_scroll},
+	    {UI_PAGE_PROTOCOL, 0, &ui.ntp_row_offset},
+	    {UI_PAGE_POPULATION, 0, &ui.population_row_offset},
+	    {UI_PAGE_HEALTH, 0, &ui.health_row_offset},
+	    {UI_PAGE_HEALTH, 5, &ui.rates_offset},
 	};
 	for (size_t i = 0; i < sizeof(views) / sizeof(views[0]); i++) {
 		ui.page = views[i].page;
-		ui.traffic_detail_view = views[i].setup == 1; ui.country_view = views[i].setup == 2 ? 2 : 0;
-		ui.asn_detail_visible = views[i].setup == 3; ui.source_detail_visible = views[i].setup == 4;
+		ui.traffic_detail_view = views[i].setup == 1;
+		ui.country_view = views[i].setup == 2 ? 2 : 0;
+		ui.asn_detail_visible = views[i].setup == 3;
+		ui.source_detail_visible = views[i].setup == 4;
 		ui.rates_view = views[i].setup == 5;
 		*views[i].offset = 0;
-		assert(ui_context_scroll(&ui, 1, 10) == UI_ACTION_REDRAW && *views[i].offset == 1);
-		assert(ui_context_scroll(&ui, 2, 10) == UI_ACTION_REDRAW && *views[i].offset == 11);
-		assert(ui_context_scroll(&ui, -2, 10) == UI_ACTION_REDRAW && *views[i].offset == 1);
+		assert(ui_context_scroll(&ui, 1, 10) == UI_ACTION_REDRAW &&
+		    *views[i].offset == 1);
+		assert(ui_context_scroll(&ui, 2, 10) == UI_ACTION_REDRAW &&
+		    *views[i].offset == 11);
+		assert(ui_context_scroll(&ui, -2, 10) == UI_ACTION_REDRAW &&
+		    *views[i].offset == 1);
 		*views[i].offset = 0;
 	}
 	ui_context_destroy(&ui);
@@ -282,22 +411,29 @@ test_help_scroll(void)
 	struct ui_view_input view = {0};
 	struct live_frame frame = {0};
 	ui_context_init(&ui);
-	view.environment = (struct ui_environment){.width = 60, .height = 20, .version = "test"};
-	ui.help_visible = 1; ui.page = UI_PAGE_POPULATION;
+	view.environment = (struct ui_environment){.width = 60,
+	    .height = 20,
+	    .version = "test"};
+	ui.help_visible = 1;
+	ui.page = UI_PAGE_POPULATION;
 	ui_context_scroll_help(&ui, 2, 14);
 	ui_context_scroll_help(&ui, -1, 14);
 	assert(ui.help_scroll == 12);
-	ui.help_scroll = SIZE_MAX / 2; /* clamped to the last screenful when drawn */
+	/* clamped to the last screenful when drawn */
+	ui.help_scroll = SIZE_MAX / 2;
 	struct ui_render_context ctx = {&frame, &ui, &view};
 	assert(ui_page_dispatch(&ctx) == 0);
 	live_frame_finish(&ctx, &frame);
-	assert(ui.help_scroll < 200 && strstr(frame.data, "q or Ctrl-C: quit ntpgeo.") != NULL);
-	for (char *line = frame.data; (line = strchr(line, '\n')) != NULL; line++) {
+	assert(ui.help_scroll < 200 &&
+	    strstr(frame.data, "q or Ctrl-C: quit ntpgeo.") != NULL);
+	for (char *line = frame.data; (line = strchr(line, '\n')) != NULL;
+	    line++) {
 		char *next = strchr(line + 1, '\n');
 		assert(next == NULL || next - line - 1 <= 60);
 	}
 	free(frame.data);
-	assert(ui_context_key(&ui, '?') && !ui.help_visible && ui.help_scroll == 0);
+	assert(ui_context_key(&ui, '?') && !ui.help_visible &&
+	    ui.help_scroll == 0);
 	ui_context_destroy(&ui);
 }
 

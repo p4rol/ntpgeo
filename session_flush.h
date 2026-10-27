@@ -13,10 +13,12 @@
 #include "historical_stats.h"
 #include "poll_scheduler.h"
 
-/* Session history and persistence: the open minute's per-group deltas and
+/*
+ * Session history and persistence: the open minute's per-group deltas and
  * totals, flushing each finished minute to the database writer thread, and
  * the database handle and writer lifecycle. Session state is guarded by
- * state_lock; the writer statistics by the writer queue's own lock. */
+ * state_lock; the writer statistics by the writer queue's own lock.
+ */
 
 /* The writer queue holds at most this many payload bytes. */
 #define DB_PAYLOAD_BYTE_LIMIT (256U * 1024U * 1024U)
@@ -43,7 +45,7 @@ struct session_flush {
 	/* The open minute */
 	struct history_state session_history GUARDED_BY(state_lock);
 	uint64_t flush_attempts GUARDED_BY(state_lock);
-	uint64_t last_flush;              /* capture thread only */
+	uint64_t last_flush; /* capture thread only */
 	/* Database and writer thread */
 	struct database database_state;
 	struct db_writer_context db_writer_context;
@@ -65,15 +67,21 @@ int session_flush_prepare(struct session_flush *);
 int session_flush_process(void *context, struct flush_job *);
 void session_flush_request_stop(struct session_flush *);
 /* Drains the writer within timeout_ms, cancelling SQLite after that. */
-int session_flush_shutdown(struct session_flush *, unsigned int timeout_ms, struct db_writer_result *);
+int session_flush_shutdown(struct session_flush *, unsigned int timeout_ms,
+    struct db_writer_result *);
 
 /* Session history (capture thread, state_lock held) */
-void session_flush_begin(struct session_flush *, uint64_t real_us, uint64_t mono_ns) REQUIRES(state_lock);
-int session_flush_record(struct session_flush *, const char *country, uint32_t asn, int family,
-    enum packet_outcome, unsigned int version, unsigned int mode) REQUIRES(state_lock);
-void session_flush_advance(struct session_flush *, uint64_t real_us, uint64_t mono_ns) REQUIRES(state_lock);
-int session_flush_enqueue(struct session_flush *, int persist_sources) REQUIRES(state_lock);
-int session_flush_counters(struct session_flush *, int persist_sources) REQUIRES(state_lock);
+void session_flush_begin(struct session_flush *, uint64_t real_us,
+    uint64_t mono_ns) REQUIRES(state_lock);
+int session_flush_record(struct session_flush *, const char *country,
+    uint32_t asn, int family, enum packet_outcome, unsigned int version,
+    unsigned int mode) REQUIRES(state_lock);
+void session_flush_advance(struct session_flush *, uint64_t real_us,
+    uint64_t mono_ns) REQUIRES(state_lock);
+int session_flush_enqueue(struct session_flush *, int persist_sources)
+    REQUIRES(state_lock);
+int session_flush_counters(struct session_flush *, int persist_sources)
+    REQUIRES(state_lock);
 void session_flush_discard(struct session_flush *) REQUIRES(state_lock);
 
 #endif

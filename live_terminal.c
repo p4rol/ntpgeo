@@ -27,7 +27,8 @@ terminal_write(void *context, const char *data, size_t length)
 int
 live_terminal_output_pollfd(struct live_terminal *t, struct pollfd *descriptor)
 {
-	if (t->output_disabled || !ui_output_pending(&t->output)) return 0;
+	if (t->output_disabled || !ui_output_pending(&t->output))
+		return 0;
 	descriptor->fd = STDOUT_FILENO;
 	descriptor->events = POLLOUT;
 	descriptor->revents = 0;
@@ -38,7 +39,8 @@ int
 live_terminal_output_dispatch(struct live_terminal *t, short events)
 {
 	int result = 0;
-	if (t->output_disabled) return -1;
+	if (t->output_disabled)
+		return -1;
 	if (events & (POLLERR | POLLHUP | POLLNVAL)) {
 		t->output.write_failures++;
 		result = -1;
@@ -49,13 +51,15 @@ live_terminal_output_dispatch(struct live_terminal *t, short events)
 		t->output_disabled = 1;
 		ui_output_destroy(&t->output);
 		diagnostic_emit(t->diagnostics,
-		    "ntpgeo: live output disconnected or failed; disabling display");
+		    "ntpgeo: live output disconnected or failed; disabling "
+		    "display");
 	}
 	return result;
 }
 
 int
-live_terminal_write_frame(struct live_terminal *t, const struct live_frame *frame)
+live_terminal_write_frame(struct live_terminal *t,
+    const struct live_frame *frame)
 {
 	if (t->output_disabled || frame->failed)
 		return -1;
@@ -125,7 +129,8 @@ live_terminal_setup(struct live_terminal *t)
 		(void)fcntl(STDIN_FILENO, F_SETFL, flags);
 		return -1;
 	}
-	if (fcntl(STDOUT_FILENO, F_SETFL, t->stdout_flags_original | O_NONBLOCK) == -1) {
+	if (fcntl(STDOUT_FILENO, F_SETFL,
+		t->stdout_flags_original | O_NONBLOCK) == -1) {
 		(void)tcsetattr(STDIN_FILENO, TCSAFLUSH, &t->tty_original);
 		(void)fcntl(STDIN_FILENO, F_SETFL, flags);
 		return -1;
@@ -140,15 +145,21 @@ void
 live_terminal_key(struct live_terminal *t, unsigned char c)
 {
 	int action = ui_context_key(t->ui, c);
-	if (action & UI_ACTION_REDRAW) t->redraw_requested = 1;
-	if (action & UI_ACTION_STOP) { if (t->on_stop != NULL) t->on_stop(); }
+	if (action & UI_ACTION_REDRAW)
+		t->redraw_requested = 1;
+	if (action & UI_ACTION_STOP) {
+		if (t->on_stop != NULL)
+			t->on_stop();
+	}
 }
 
 /* Up/Down and Page Up/Down scroll whatever view is shown. */
 static void
 table_scroll(struct live_terminal *t, int direction)
 {
-	if (ui_context_scroll(t->ui, direction, (size_t)(t->height > 6 ? t->height - 6 : 1)) & UI_ACTION_REDRAW)
+	if (ui_context_scroll(t->ui, direction,
+		(size_t)(t->height > 6 ? t->height - 6 : 1)) &
+	    UI_ACTION_REDRAW)
 		t->redraw_requested = 1;
 }
 
@@ -168,10 +179,14 @@ live_terminal_keyboard_poll(struct live_terminal *t, uint64_t now_ns)
 		memset(&t->key_decoder, 0, sizeof(t->key_decoder));
 		t->ui->escape_help = 0;
 	}
-	/* Process every byte read. A bounded poll leaves excess input in the fd,
-	 * rather than starving capture or silently discarding a long key burst. */
+	/*
+	 * Process every byte read. A bounded poll leaves excess input in the
+	 * fd, rather than starving capture or silently discarding a long key
+	 * burst.
+	 */
 	while (remaining != 0) {
-		n = read(STDIN_FILENO, buf, remaining < sizeof(buf) ? remaining : sizeof(buf));
+		n = read(STDIN_FILENO, buf,
+		    remaining < sizeof(buf) ? remaining : sizeof(buf));
 		if (n <= 0)
 			break;
 		remaining -= (size_t)n;
@@ -184,26 +199,44 @@ live_terminal_keyboard_poll(struct live_terminal *t, uint64_t now_ns)
 				t->key_fragment_ns = now;
 			int key = ui_presentation_key(&t->key_decoder, buf[i]);
 			if (key >= UI_KEY_NEXT && key != UI_KEY_ESCAPE &&
-			    (ui_context_escape_sequence(t->ui) || t->ui->search_editing)) {
-				/* An arrow sequence, not a lone Esc: keep typing the search. */
+			    (ui_context_escape_sequence(t->ui) ||
+				t->ui->search_editing)) {
+				/*
+				 * An arrow sequence, not a lone Esc: keep
+				 * typing the search.
+				 */
 				t->ui->escape_help = 0;
 				t->redraw_requested = 1;
-			} else if (key >= UI_KEY_UP && (t->ui->help_visible || t->ui->escape_help)) {
-				/* The arrow sequence began with Esc, which closed help; reopen it. */
+			} else if (key >= UI_KEY_UP &&
+			    (t->ui->help_visible || t->ui->escape_help)) {
+				/*
+				 * The arrow sequence began with Esc, which
+				 * closed help; reopen it.
+				 */
 				t->ui->help_visible = 1;
 				t->ui->escape_help = 0;
-				ui_context_scroll_help(t->ui, key == UI_KEY_UP ? -1 : key == UI_KEY_DOWN ? 1 :
-				    key == UI_KEY_PAGE_UP ? -2 : 2, (size_t)(t->height > 6 ? t->height - 6 : 1));
+				ui_context_scroll_help(t->ui,
+				    key == UI_KEY_UP          ? -1 :
+					key == UI_KEY_DOWN    ? 1 :
+					key == UI_KEY_PAGE_UP ? -2 :
+								2,
+				    (size_t)(t->height > 6 ? t->height - 6 :
+							     1));
 				t->redraw_requested = 1;
-			} else if (key == UI_KEY_UP) table_scroll(t, -1);
-			else if (key == UI_KEY_DOWN) table_scroll(t, 1);
-			else if (key == UI_KEY_PAGE_UP) table_scroll(t, -2);
-			else if (key == UI_KEY_PAGE_DOWN) table_scroll(t, 2);
+			} else if (key == UI_KEY_UP)
+				table_scroll(t, -1);
+			else if (key == UI_KEY_DOWN)
+				table_scroll(t, 1);
+			else if (key == UI_KEY_PAGE_UP)
+				table_scroll(t, -2);
+			else if (key == UI_KEY_PAGE_DOWN)
+				table_scroll(t, 2);
 			else if (key == UI_KEY_NEXT || key == UI_KEY_PREVIOUS) {
 				if (t->ui->escape_help)
 					t->ui->help_visible = 1;
 				t->ui->escape_help = 0;
-				t->ui->page = key == UI_KEY_NEXT ? ui_page_next(t->ui->page) :
+				t->ui->page = key == UI_KEY_NEXT ?
+				    ui_page_next(t->ui->page) :
 				    ui_page_previous(t->ui->page);
 				t->ui->help_scroll = 0;
 				t->redraw_requested = 1;

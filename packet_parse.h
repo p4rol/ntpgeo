@@ -11,8 +11,13 @@
 
 /* Exactly one outcome per captured packet. */
 enum packet_outcome {
-	PACKET_REJECT = -1, PACKET_IGNORED, PACKET_DATA,
-	PACKET_CONTROL, PACKET_PRIVATE, PACKET_INVALID, PACKET_TRUNCATED,
+	PACKET_REJECT = -1,
+	PACKET_IGNORED,
+	PACKET_DATA,
+	PACKET_CONTROL,
+	PACKET_PRIVATE,
+	PACKET_INVALID,
+	PACKET_TRUNCATED,
 	PACKET_CAPTURE_TRUNCATED
 };
 
@@ -38,7 +43,10 @@ enum packet_reason {
 struct packet_parse {
 	enum packet_outcome outcome;
 	unsigned int reasons;
-	/* Set once a UDP datagram to port 123 is recognized; source is then valid. */
+	/*
+	 * Set once a UDP datagram to port 123 is recognized; source is then
+	 * valid.
+	 */
 	int recognized;
 	union {
 		struct sockaddr sa;
@@ -49,12 +57,14 @@ struct packet_parse {
 	unsigned int version, mode, stratum;
 };
 
-/* Pure structural decoding: no globals, locks, lookups, or counters.
+/*
+ * Pure structural decoding: no globals, locks, lookups, or counters.
  * Structural admission only: no checksum, authentication, extension, or
- * opcode semantics are verified. */
-enum packet_outcome packet_parse(int dlt, const unsigned char *bytes, size_t caplen,
-    size_t wirelen, struct packet_parse *result);
-enum packet_outcome packet_parse_ntp(const unsigned char *payload, size_t caplen,
-    size_t wirelen, struct packet_parse *result);
+ * opcode semantics are verified.
+ */
+enum packet_outcome packet_parse(int dlt, const unsigned char *bytes,
+    size_t caplen, size_t wirelen, struct packet_parse *result);
+enum packet_outcome packet_parse_ntp(const unsigned char *payload,
+    size_t caplen, size_t wirelen, struct packet_parse *result);
 
 #endif

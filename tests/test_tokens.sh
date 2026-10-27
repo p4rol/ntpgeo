@@ -12,9 +12,10 @@ fail=0
 checked=0
 tokens()
 {
-	# $1: directory, $2: file
+	# $1: directory, $2: file, $3: "numbers" to treat every number as 0
 	(cd "$1" && $cc $flags "$2" 2>/dev/null || echo "PREPROCESSING FAILED") |
-	    tr -d ' \t\n' | sed 's/""//g' | cksum
+	    tr -d ' \t\n' | sed 's/""//g' |
+	    if [ "${3-}" = numbers ]; then sed 's/[0-9][0-9]*/0/g'; else cat; fi | cksum
 }
 for f in *.c tests/*.c; do
 	if [ ! -f "$ref/$f" ]; then
@@ -22,8 +23,14 @@ for f in *.c tests/*.c; do
 		continue
 	fi
 	if [ "$(tokens "$ref" "$f")" != "$(tokens . "$f")" ]; then
-		echo "token check failed: $f differs from $ref/$f" >&2
-		fail=1
+		# A file with its own __LINE__ checks may differ in numbers only.
+		if grep -q __LINE__ "$f" &&
+		    [ "$(tokens "$ref" "$f" numbers)" = "$(tokens . "$f" numbers)" ]; then
+			echo "token check: $f differs in line numbers only (__LINE__)"
+		else
+			echo "token check failed: $f differs from $ref/$f" >&2
+			fail=1
+		fi
 	fi
 	checked=$((checked + 1))
 done

@@ -12,9 +12,11 @@ struct analysis_worker {
 	int wake_initialized;
 };
 
-int analysis_worker_init(struct analysis_worker *, analysis_service_thread_fn, void *);
+int analysis_worker_init(struct analysis_worker *, analysis_service_thread_fn,
+    void *);
 /* iteration: zero continues, positive completes, negative records failure. */
-int analysis_worker_init_loop(struct analysis_worker *, int (*)(void *), void *, unsigned);
+int analysis_worker_init_loop(struct analysis_worker *, int (*)(void *), void *,
+    unsigned);
 int analysis_worker_start(struct analysis_worker *);
 int analysis_worker_join(struct analysis_worker *);
 int analysis_worker_stop(struct analysis_worker *);

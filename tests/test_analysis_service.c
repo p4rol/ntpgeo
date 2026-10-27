@@ -6,7 +6,9 @@
 #include "../analysis_service.h"
 #include "../analysis_worker.h"
 
-struct fixture { unsigned calls; };
+struct fixture {
+	unsigned calls;
+};
 
 static int
 loop_step(void *context)
@@ -28,7 +30,8 @@ step(void *context, atomic_int *stop_requested)
 {
 	struct fixture *fixture = context;
 	fixture->calls++;
-	if (fixture->calls >= 3) atomic_store(stop_requested, 1);
+	if (fixture->calls >= 3)
+		atomic_store(stop_requested, 1);
 	sched_yield();
 	return 0;
 }
@@ -61,14 +64,17 @@ static void
 test_interruptible_stop(void)
 {
 	struct analysis_worker worker;
-	struct stop_fixture fixture = {PTHREAD_MUTEX_INITIALIZER, PTHREAD_COND_INITIALIZER, 0};
-	assert(analysis_worker_init_loop(&worker, waiting_step, &fixture, 3600) == 0);
+	struct stop_fixture fixture = {PTHREAD_MUTEX_INITIALIZER,
+	    PTHREAD_COND_INITIALIZER, 0};
+	assert(analysis_worker_init_loop(&worker, waiting_step, &fixture,
+		   3600) == 0);
 	alarm(10);
 	for (int round = 0; round < 5; round++) {
 		fixture.entered = 0;
 		assert(analysis_worker_start(&worker) == 0);
 		pthread_mutex_lock(&fixture.lock);
-		while (!fixture.entered) pthread_cond_wait(&fixture.ready, &fixture.lock);
+		while (!fixture.entered)
+			pthread_cond_wait(&fixture.ready, &fixture.lock);
 		pthread_mutex_unlock(&fixture.lock);
 		struct timespec start, end;
 		assert(clock_gettime(CLOCK_MONOTONIC, &start) == 0);
@@ -104,12 +110,14 @@ main(void)
 	analysis_worker_destroy(&worker);
 	struct analysis_worker loop_worker;
 	fixture.calls = 0;
-	assert(analysis_worker_init_loop(&loop_worker, loop_step, &fixture, 0) == 0);
+	assert(analysis_worker_init_loop(&loop_worker, loop_step, &fixture,
+		   0) == 0);
 	assert(analysis_worker_start(&loop_worker) == 0);
 	assert(analysis_worker_join(&loop_worker) == 0);
 	assert(fixture.calls >= 3);
 	analysis_worker_destroy(&loop_worker);
-	assert(analysis_worker_init_loop(&loop_worker, failed_step, NULL, 0) == 0);
+	assert(
+	    analysis_worker_init_loop(&loop_worker, failed_step, NULL, 0) == 0);
 	assert(analysis_worker_start(&loop_worker) == 0);
 	assert(analysis_worker_join(&loop_worker) == 0);
 	assert(analysis_service_result(&loop_worker.service) == 1);
