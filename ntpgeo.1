@@ -319,6 +319,9 @@ Whether
 .Nm
 is seeing every packet, keeping up, and saving its results: capture drops,
 the database file and WAL size, free disk space, writes, address memory,
+the lookup data (MaxMind, IPtoASN and PeeringDB, with their dates; stale
+when older than 45 days for the country database or 3 days for the
+others),
 internal checks and timings.
 .Ic d
 shows every counter in nine sections, side by side on a wide terminal.

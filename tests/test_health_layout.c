@@ -1,4 +1,5 @@
 #include "ui_test_fixture.h"
+#include "../peeringdb.h"
 
 static void
 test_health_values(void)
@@ -205,6 +206,71 @@ check_columns(void)
 	test_view.environment.width = 80; test_view.environment.height = 24;
 }
 
+/* Lookup data: MaxMind, IPtoASN and PeeringDB with their dates and ages,
+ * stale ones marked, and the same in the technical Lookups section. */
+static void
+check_lookups(void)
+{
+	char *data;
+	struct peeringdb_table table;
+	char error[128];
+	FILE *f = tmpfile();
+	assert(f != NULL);
+	fputs(PEERINGDB_HEADER "\n# fetched 2026-10-27T04:17:00Z networks 1\n64498\tZeta EX\t\tNSP\tGlobal\t1\n", f);
+	rewind(f);
+	assert(peeringdb_parse(&table, f, error, sizeof(error)) == 0);
+	fclose(f);
+	output_mode = OUTPUT_PLAIN;
+	test_health_values();
+	/* 2026-10-27 12:00 UTC; MaxMind built 2026-09-17, IPtoASN today, PeeringDB 5 days ago. */
+	test_view.environment.wall_now = 1793102400;
+	test_view.health.geoip_type = "GeoLite2-Country"; test_view.health.geoip_built = 1793102400 - 40 * 86400;
+	test_view.health.asn_ranges = 723505; test_view.health.asn_file_time = 1793102400 - 3600;
+	test_view.health.peeringdb_file_time = 1793102400 - 5 * 86400 - 60;
+	ui_context.peeringdb = &table;
+	ui_context.health_view_auto = 0; ui_context.health_row_offset = 0;
+	test_view.environment.width = 237; test_view.environment.height = 40;
+	data = render_page(UI_PAGE_HEALTH, 0);
+	assert(strstr(data, "Lookups   MaxMind GeoLite2-Country built 2026-09-17 (40 days ago) | "
+	    "IPtoASN 723,505 ranges, file 2026-10-27 (today) | PeeringDB 1 networks, file 2026-10-22 (5 days ago, stale)") != NULL);
+	free(data);
+	/* 80 columns: wrapped at the separators, nothing cut off. */
+	test_view.environment.width = 80; test_view.environment.height = 24;
+	data = render_page(UI_PAGE_HEALTH, 0);
+	assert(strstr(data, "Lookups   MaxMind GeoLite2-Country built 2026-09-17 (40 days ago)\n") != NULL);
+	assert(strstr(data, "          IPtoASN 723,505 ranges, file 2026-10-27 (today)\n") != NULL);
+	assert(strstr(data, "          PeeringDB 1 networks, file 2026-10-22 (5 days ago, stale)\n") != NULL);
+	assert(strstr(data, "Health rows 1-") != NULL && strstr(data, "arrows scroll") == NULL); /* still one screen */
+	free(data);
+	assert(ui_presentation_row_style(UI_PAGE_HEALTH, "          PeeringDB 1 networks, file 2026-10-22 (5 days ago, stale)") == UI_STYLE_WARNING);
+	assert(ui_presentation_row_style(UI_PAGE_HEALTH, "          IPtoASN 723,505 ranges, file 2026-10-27 (today)") == UI_STYLE_NONE);
+	/* Older than 45 days, the country database is stale too; unknown things say so. */
+	test_view.health.geoip_built = 1793102400 - 46 * 86400;
+	test_view.health.asn_off = 1; ui_context.peeringdb = NULL; test_view.health.peeringdb = "not found";
+	test_view.environment.width = 237;
+	data = render_page(UI_PAGE_HEALTH, 0);
+	assert(strstr(data, "MaxMind GeoLite2-Country built 2026-09-11 (46 days ago, stale) | IPtoASN off | PeeringDB not found") != NULL);
+	free(data);
+	test_view.health.geoip_type = NULL;
+	data = render_page(UI_PAGE_HEALTH, 0);
+	assert(strstr(data, "Lookups   MaxMind not loaded | IPtoASN off | PeeringDB not found") != NULL);
+	free(data);
+	/* Technical Lookups section. */
+	test_view.health.geoip_type = "GeoLite2-Country"; test_view.health.asn_off = 0; ui_context.peeringdb = &table;
+	test_view.environment.height = 90; /* every section in three columns, Meaning included */
+	data = render_page(UI_PAGE_HEALTH, 1);
+	assert(strstr(data, "MaxMind database") != NULL && strstr(data, "GeoLite2-Country") != NULL);
+	assert(strstr(data, "MaxMind built") != NULL && strstr(data, "2026-09-11 (46 days ago, stale)") != NULL);
+	assert(strstr(data, "IPtoASN ranges") != NULL && strstr(data, "723,505") != NULL);
+	assert(strstr(data, "PeeringDB names") != NULL && strstr(data, "fetched 2026-10-27") != NULL);
+	assert(strstr(data, "PeeringDB file") != NULL);
+	free(data);
+	ui_context.peeringdb = NULL; peeringdb_clear(&table);
+	test_view.health = (struct ui_health_view){0}; test_view.environment.wall_now = 0;
+	ui_context.health_detail_visible = 0; ui_context.health_row_offset = 0;
+	test_view.environment.width = 80; test_view.environment.height = 24;
+}
+
 /* Wide terminals open the technical view, narrow ones the summary; d
  * makes a choice that then survives resizes. */
 static void
@@ -255,6 +321,7 @@ main(void)
 	check_layout(40, 80); check_layout(45, 120); check_layout(60, 120); check_layout(62, 237);
 	check_rates_view();
 	check_disk_and_sections();
+	check_lookups();
 	check_columns();
 	puts("ntpgeo standalone health layout tests passed");
 	return 0;

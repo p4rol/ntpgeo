@@ -168,6 +168,7 @@ static const char *const health_help[] = {
 	"- Database: the size of the database file and of its write-ahead log (WAL, recent writes not yet copied into the file), and the free space on the disk that holds them. DISK LOW means less than 1 GB or less than 10% is free: make room, or ntpgeo will soon be unable to save.",
 	"- Writes: minutes saved and not saved, the backlog of minutes waiting to be written, and minutes given up because the queue was full.",
 	"- Memory: how many addresses ntpgeo is keeping a record of, and the memory that takes. This is the address storage only, not all the memory ntpgeo uses.",
+	"- Lookups: the data ntpgeo looks addresses up in, as loaded at start: the MaxMind country database and when it was built, the IPtoASN network ranges and their file date, and the PeeringDB names and their file date. Stale means older than expected: 45 days for the country database (MaxMind updates weekly, DB-IP monthly), 3 days for the two that refresh daily. Run geoipupdate for the country database; restart ntpgeo to load newer files.",
 	"- Checks: ntpgeo checks that its own totals agree with each other. All clear means every check is zero. Anything listed is an internal mismatch worth reporting. The checks cannot see packets the system dropped before ntpgeo saw them.",
 	"",
 	"# Performance",

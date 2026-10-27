@@ -70,6 +70,55 @@ health_disk_text(const struct ui_health_view *view, char *text, size_t size)
 	if (view->db_directory_shared) strlcat(text, " | directory readable by others", size);
 }
 
+/* Lookup files older than this are marked stale: the country database is
+ * updated weekly (MaxMind) or monthly (DB-IP), the other two daily. */
+enum { GEOIP_STALE_DAYS = 45, DAILY_STALE_DAYS = 3 };
+
+/* "2026-10-27 (3 days ago)", ", stale" appended when older than limit days;
+ * "date unknown" without a time. */
+static void
+health_age(struct ui_render_context *ctx, time_t when, int limit, char *out, size_t size)
+{
+	struct tm tm;
+	char date[16];
+	time_t now = ctx->view->environment.wall_now;
+	if (when <= 0 || gmtime_r(&when, &tm) == NULL || strftime(date, sizeof(date), "%Y-%m-%d", &tm) == 0) {
+		snprintf(out, size, "date unknown");
+		return;
+	}
+	long days = now > when ? (long)((now - when) / 86400) : 0;
+	if (now <= 0) snprintf(out, size, "%s", date);
+	else if (days == 0) snprintf(out, size, "%s (today)", date);
+	else snprintf(out, size, "%s (%ld day%s ago%s)", date, days, days == 1 ? "" : "s", days > limit ? ", stale" : "");
+}
+
+/* MaxMind, IPtoASN and PeeringDB: what is loaded and how old it is. */
+static void
+health_lookups(struct ui_render_context *ctx, const struct ui_health_view *view, char *text, size_t size)
+{
+	char age[64], count[32];
+	if (view->geoip_type != NULL) {
+		health_age(ctx, (time_t)view->geoip_built, GEOIP_STALE_DAYS, age, sizeof(age));
+		snprintf(text, size, "MaxMind %s built %s", view->geoip_type, age);
+	} else snprintf(text, size, "MaxMind not loaded");
+	if (view->asn_off) strlcat(text, " | IPtoASN off", size);
+	else {
+		ui_format_count(count, sizeof(count), view->asn_ranges);
+		health_age(ctx, view->asn_file_time, DAILY_STALE_DAYS, age, sizeof(age));
+		strlcat(text, " | IPtoASN ", size); strlcat(text, count, size);
+		strlcat(text, " ranges, file ", size); strlcat(text, age, size);
+	}
+	if (ctx->ui->peeringdb != NULL) {
+		ui_format_count(count, sizeof(count), ctx->ui->peeringdb->count);
+		health_age(ctx, view->peeringdb_file_time, DAILY_STALE_DAYS, age, sizeof(age));
+		strlcat(text, " | PeeringDB ", size); strlcat(text, count, size);
+		strlcat(text, " networks, file ", size); strlcat(text, age, size);
+	} else {
+		strlcat(text, " | PeeringDB ", size);
+		strlcat(text, view->peeringdb != NULL ? view->peeringdb : "off", size);
+	}
+}
+
 /* Reconciliation gaps, accounting and address tracking: one line when all
  * are zero, otherwise the ones that are not. */
 static void
@@ -162,6 +211,8 @@ health_main(struct ui_render_context *ctx, const struct ui_health_view *view)
 		strlcat(text, " | limit ", sizeof(text)); strlcat(text, third, sizeof(text));
 	}
 	health_line(ctx, "Memory", text);
+	health_lookups(ctx, view, text, sizeof(text));
+	health_line(ctx, "Lookups", text);
 	if (!source_tracking_complete(view->source_failures, view->source_rejections))
 		health_line(ctx, "", "address tracking incomplete; packet totals are still complete");
 	health_checks(ctx, view);
@@ -377,11 +428,22 @@ health_technical_section(struct ui_render_context *ctx, const struct ui_health_v
 		ui_format_count(value, sizeof(value), view->asn_malformed); health_value_row(cells[n++], "Malformed rows", value, "network database rows skipped");
 		ui_format_count(value, sizeof(value), view->asn_unrouted); health_value_row(cells[n++], "Unrouted rows", value, "valid ASN 0 ranges");
 		ui_format_count(value, sizeof(value), ctx->view->health.ipv6_data); health_value_row(cells[n++], "Observed IPv6", value, NULL);
+		health_value_row(cells[n++], "MaxMind database", view->geoip_type != NULL ? view->geoip_type : "not loaded", "country lookups");
+		health_age(ctx, (time_t)view->geoip_built, GEOIP_STALE_DAYS, other, sizeof(other));
+		health_value_row(cells[n++], "MaxMind built", view->geoip_type != NULL ? other : "N/A", "update with geoipupdate");
+		if (view->asn_off) health_value_row(cells[n++], "IPtoASN ranges", "off", "no network lookups");
+		else {
+			ui_format_count(value, sizeof(value), view->asn_ranges);
+			health_age(ctx, view->asn_file_time, DAILY_STALE_DAYS, other, sizeof(other));
+			health_value_row(cells[n++], "IPtoASN ranges", value, other);
+		}
 		if (ctx->ui->peeringdb != NULL) {
 			ui_format_count(other, sizeof(other), ctx->ui->peeringdb->count);
 			snprintf(value, sizeof(value), "%s networks", other);
 			snprintf(other, sizeof(other), "fetched %s", ctx->ui->peeringdb->fetched[0] ? ctx->ui->peeringdb->fetched : "date unknown");
 			health_value_row(cells[n++], "PeeringDB names", value, other);
+			health_age(ctx, view->peeringdb_file_time, DAILY_STALE_DAYS, other, sizeof(other));
+			health_value_row(cells[n++], "PeeringDB file", other, "refreshed daily at 04:17");
 		} else health_value_row(cells[n++], "PeeringDB names", view->peeringdb != NULL ? view->peeringdb : "off",
 		    "names from IPtoASN only");
 		health_table(ctx, lookup_headers, cells, n, 3);

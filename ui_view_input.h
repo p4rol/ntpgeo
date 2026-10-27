@@ -65,6 +65,13 @@ struct ui_health_view {
 	int bpf_locked;
 	/* PeeringDB names: "loaded", "off", "not found" or "unreadable". */
 	const char *peeringdb;
+	/* Lookup data: the MaxMind database's type and build time (0 unknown),
+	 * the IPtoASN ranges loaded and its file's time, and the PeeringDB
+	 * file's time; all read at startup. */
+	const char *geoip_type;
+	uint64_t geoip_built, asn_ranges;
+	time_t asn_file_time, peeringdb_file_time;
+	int asn_off;
 };
 
 struct ui_view_input {

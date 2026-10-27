@@ -9,7 +9,7 @@
 
 #include "coordinator.h"
 
-#define VERSION "3.17.0"
+#define VERSION "3.18.0"
 
 struct coordinator_clock coordinator_clock = {clock_gettime, time};
 const char coordinator_version[] = VERSION;
@@ -50,6 +50,15 @@ struct asn_table asn_table;
 /* PeeringDB names for the live display; read-only after startup. */
 struct peeringdb_table peeringdb_table;
 static const char *peeringdb_status = "off";
+/* Modification times of the lookup files as loaded, for Health. */
+static time_t asn_file_time, peeringdb_file_time;
+
+static time_t
+file_time(const char *path)
+{
+	struct stat st;
+	return stat(path, &st) == 0 ? st.st_mtime : 0;
+}
 static int live_mode;
 
 struct ui_context ui_context = {.page = UI_PAGE_COUNTRY, .aliases_enabled = 1}; /* ui_context_init sets the rest */
@@ -288,6 +297,7 @@ peeringdb_provision(void)
 		return explicit_path ? -1 : 0;
 	}
 	peeringdb_status = "loaded";
+	peeringdb_file_time = file_time(options.peeringdb_path);
 	fprintf(stderr, "ntpgeo: PeeringDB names: %zu networks%s%s\n", peeringdb_table.count,
 	    peeringdb_table.fetched[0] ? ", fetched " : "", peeringdb_table.fetched);
 	return 0;
@@ -676,6 +686,7 @@ run_capture(int live)
 		if (asn_load() == -1) {
 			capture_close(); geoip_close(&geoip); db_close(); return 1;
 		}
+		if (strcmp(options.asn_mode, "off") != 0) asn_file_time = file_time(options.asn_mode);
 		if (peeringdb_provision() == -1) {
 			capture_close(); geoip_close(&geoip); db_close(); return 1;
 		}
@@ -984,6 +995,10 @@ collect_ui_health(struct ui_health_view *result)
 		.accounted = accounted, .accounting_failed = accounting_failed,
 		.rejected_parse = counts.rejected, .capture_truncated = counts.capture_truncated,
 		.ignored = counts.ignored, .ipv6_data = ipv6_data, .peeringdb = peeringdb_status,
+		.geoip_type = geoip.opened ? geoip.mmdb.metadata.database_type : NULL,
+		.geoip_built = geoip.opened ? geoip.mmdb.metadata.build_epoch : 0,
+		.asn_ranges = asn_table.count, .asn_file_time = asn_file_time, .asn_off = strcmp(options.asn_mode, "off") == 0,
+		.peeringdb_file_time = peeringdb_file_time,
 		.backlog = backlog, .flush_ms = flush_ms, .dropped = dropped, .queue_peak = queue_peak,
 		.duration_peak = duration_peak, .lost_packets = lost_packets, .rejected = rejected,
 		.commits_ok = commits_ok, .commits_failed = commits_failed,

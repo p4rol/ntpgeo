@@ -3,6 +3,15 @@
 What changed for people who run ntpgeo. Each release adds an entry here;
 `make test` checks that the current version has one.
 
+## 3.18.0
+
+- Health shows the lookup data on a Lookups line: the MaxMind country
+  database's type and build date, the IPtoASN ranges and file date, and the
+  PeeringDB networks and file date, each with its age. One older than
+  expected (45 days for the country database, 3 days for the daily files)
+  is marked stale and shown as a warning. The technical view's Lookups
+  section has the same in rows.
+
 ## 3.17.0
 
 - On a wide terminal, the Networks table shows both names: the name shown

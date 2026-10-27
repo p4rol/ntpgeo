@@ -71,6 +71,8 @@ ui_presentation_row_style(int page, const char *row)
 		if (strncmp(drops, "N/A", 3) == 0) return UI_STYLE_WARNING;
 		return drops[0] == '0' && drops[1] == ' ' ? UI_STYLE_HEALTHY : UI_STYLE_FAILURE;
 	}
+	if (page == UI_PAGE_HEALTH && strstr(row, ", stale)") != NULL)
+		return UI_STYLE_WARNING;
 	if (page == UI_PAGE_HEALTH && strncmp(row, "Checks ", 7) == 0)
 		return strstr(row, "all clear") != NULL ? UI_STYLE_HEALTHY : UI_STYLE_FAILURE;
 	/* Section headings are capitals; tables start with their first header. */
