@@ -702,16 +702,27 @@ test_page2(void)
 	strlcpy(asns[2].country, "MIXED", sizeof(asns[2].country)); asns[2].multi_country = 1;
 	strlcpy(asns[3].org, "Org\033]0;unsafe\a\377", sizeof(asns[3].org));
 	asns[4].org[0] = '\0';
-	assert(strcmp(ui_asn_display_name(64498, "Stored", 1), "Zeta Online") == 0);
-	assert(strcmp(ui_asn_display_name(64505, "Stored", 1), "Sigma Link") == 0);
-	assert(strcmp(ui_asn_display_name(64504, "Stored", 1), "Omega Networks") == 0);
-	assert(strcmp(ui_asn_display_name(64503, "Stored", 1), "Fibrelink") == 0);
-	assert(strcmp(ui_asn_display_name(64497, "Stored", 1), "Quantumnet") == 0);
-	assert(strcmp(ui_asn_display_name(64496, "Stored", 1), "Bluenet") == 0);
-	assert(strcmp(ui_asn_display_name(64499, "Stored", 1), "Arc/Zenith") == 0);
-	assert(strcmp(ui_asn_display_name(64498, "Stored", 0), "Stored") == 0);
-	assert(strcmp(ui_asn_display_name(UINT32_MAX, "Original", 1), "Original") == 0);
-	assert(strcmp(ui_asn_display_name(0, "", 1), "unknown") == 0);
+	/* Aliases first, then a PeeringDB name that says more than a handle,
+	 * then the registry text; without tidy names, the registry text. */
+	assert(strcmp(ui_asn_display_name(64498, "Stored", "Zeta EX", 1), "Zeta Online") == 0);
+	assert(strcmp(ui_asn_display_name(64505, "Stored", NULL, 1), "Stored") == 0);
+	assert(strcmp(ui_asn_display_name(64505, "Stored", "Sigma Link", 1), "Sigma Link") == 0);
+	assert(strcmp(ui_asn_display_name(64504, "Stored", NULL, 1), "Omega Networks") == 0);
+	assert(strcmp(ui_asn_display_name(64503, "Stored", NULL, 1), "Fibrelink") == 0);
+	assert(strcmp(ui_asn_display_name(64497, "Stored", "Sigma Fibre Link", 1), "Quantumnet") == 0);
+	assert(strcmp(ui_asn_display_name(64496, "Stored", NULL, 1), "Bluenet") == 0);
+	assert(strcmp(ui_asn_display_name(64499, "Stored", NULL, 1), "Arc/Zenith") == 0);
+	assert(strcmp(ui_asn_display_name(64498, "Stored", "Zeta EX", 0), "Stored") == 0);
+	assert(strcmp(ui_asn_display_name(4134, "CHINANET-BACKBONE No.31", "China Telecom", 0), "CHINANET-BACKBONE No.31") == 0);
+	assert(strcmp(ui_asn_display_name(4134, "CHINANET-BACKBONE No.31", "China Telecom", 1), "China Telecom") == 0);
+	assert(strcmp(ui_asn_display_name(24444, "CMNET-V4SHANDONG-AS-AP Shandong Mobile", "CMNET-V4shandong-AS-AP", 1),
+	    "CMNET-V4SHANDONG-AS-AP Shandong Mobile") == 0);
+	assert(strcmp(ui_asn_display_name(24444, "Shandong Mobile", "CMNET-V4shandong-AS-AP", 1), "CMNET-V4shandong-AS-AP") == 0);
+	assert(strcmp(ui_asn_display_name(1, "ACME-NET", "Acme", 1), "Acme") == 0);
+	assert(strcmp(ui_asn_display_name(1, "Original", "", 1), "Original") == 0);
+	assert(strcmp(ui_asn_display_name(UINT32_MAX, "Original", NULL, 1), "Original") == 0);
+	assert(strcmp(ui_asn_display_name(0, "", NULL, 1), "unknown") == 0);
+	assert(ui_contains_nocase("abc", "") && ui_contains_nocase("xABCx", "abc") && !ui_contains_nocase("ab", "abc"));
 	ui_context.page = UI_PAGE_NETWORKS; output_mode = OUTPUT_AUTO; live_stdout_tty = 1;
 	assert(setenv("TERM", "xterm", 1) == 0 && unsetenv("NO_COLOR") == 0);
 	for (int extreme = 0; extreme < 2; extreme++) {

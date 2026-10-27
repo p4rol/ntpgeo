@@ -46,19 +46,47 @@ ui_country_name(const char *code)
 	return code;
 }
 
-/* User-provided cosmetic aliases, not ASN database facts or attribution. Only
- * this table owns the overrides; off/unmapped always falls back to stored text.
- */
+static inline char ui_ascii_lower(char c) { return c >= 'A' && c <= 'Z' ? (char)(c - 'A' + 'a') : c; }
+
+/* haystack contains needle, ignoring ASCII case. */
+static inline int
+ui_contains_nocase(const char *haystack, const char *needle)
+{
+	size_t n = strlen(needle);
+	for (;; haystack++) {
+		size_t i = 0;
+		while (i < n && haystack[i] != '\0' && ui_ascii_lower(haystack[i]) == ui_ascii_lower(needle[i])) i++;
+		if (i == n) return 1;
+		if (*haystack == '\0') return 0;
+	}
+}
+
+/* A PeeringDB name that is only a registry handle (one word with - or _,
+ * like "CMNET-V4shandong-AS-AP") and already part of the registry text
+ * says less than that text does. */
+static inline int
+ui_peeringdb_name_useful(const char *name, const char *original)
+{
+	if (name == NULL || name[0] == '\0') return 0;
+	if (strchr(name, ' ') != NULL || (strchr(name, '-') == NULL && strchr(name, '_') == NULL)) return 1;
+	return original == NULL || !ui_contains_nocase(original, name);
+}
+
+/* The network name shown. Tidy names (n) use, in order: the user's cosmetic
+ * aliases below, the PeeringDB name when it says more than a handle, then
+ * the registry (IPtoASN) text. Without tidy names: the registry text. */
 static inline const char *
-ui_asn_display_name(uint32_t asn, const char *original, int aliases)
+ui_asn_display_name(uint32_t asn, const char *original, const char *peeringdb, int tidy)
 {
 	static const struct { uint32_t asn; const char *name; } names[] = {
-		{64498, "Zeta Online"}, {64505, "Sigma Link"}, {64504, "Omega Networks"},
+		{64498, "Zeta Online"}, {64504, "Omega Networks"},
 		{64503, "Fibrelink"}, {64497, "Quantumnet"}, {64496, "Bluenet"}, {64499, "Arc/Zenith"}
 	};
-	if (aliases)
+	if (tidy) {
 		for (size_t i = 0; i < sizeof(names) / sizeof(names[0]); i++)
 			if (asn == names[i].asn) return names[i].name;
+		if (ui_peeringdb_name_useful(peeringdb, original)) return peeringdb;
+	}
 	return original != NULL && original[0] != '\0' ? original : "unknown";
 }
 

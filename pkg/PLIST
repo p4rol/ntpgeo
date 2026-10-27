@@ -6,8 +6,14 @@
 @newuser _ntpgeo:990:_ntpgeo:daemon:ntpgeo capture:/var/empty:/sbin/nologin
 @newuser _ntpgeodb:991:_ntpgeodb:daemon:ntpgeo database:/var/empty:/sbin/nologin
 @bin sbin/ntpgeo
+libexec/ntpgeo/
+libexec/ntpgeo/ntpgeo-peeringdb
 @man man/man1/ntpgeo.1
 @rcscript ${RCDIR}/ntpgeo
+@mode 0755
+@owner _ntpgeo
+@group _ntpgeo
+@sample /var/db/ntpgeo-peeringdb/
 @mode 0700
 @owner _ntpgeodb
 @group _ntpgeodb

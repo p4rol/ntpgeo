@@ -42,6 +42,8 @@ void ui_validation_cells(struct ui_render_context *ctx, const struct validation_
 void ui_outcome_rows(struct ui_render_context *ctx, const char *label, const struct validation_stats *stats);
 void ui_validation_summary(struct ui_render_context *ctx, const char *const labels[], const struct validation_stats *const stats[], int rows);
 void ui_version_rows(struct ui_render_context *ctx, const char *label, const struct version_stats *stats, int ratio_available);
+/* Network detail: what PeeringDB says about asn, or that it is off or not listed. */
+void ui_peeringdb_rows(struct ui_render_context *ctx, uint32_t asn);
 int ui_country_rows(const struct mem_country countries[NCOUNTRY], const struct obs_country stats[NCOUNTRY],
     uint64_t total, struct row rows[NCOUNTRY]);
 

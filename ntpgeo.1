@@ -14,6 +14,7 @@
 .Op Fl a Ar tsv | Cm off
 .Op Fl U
 .Op Fl u Ar url
+.Op Fl p Ar tsv | Cm off
 .Nm
 .Cm live
 .Op Fl v
@@ -25,6 +26,7 @@
 .Op Fl a Ar tsv | Cm off
 .Op Fl U
 .Op Fl u Ar url
+.Op Fl p Ar tsv | Cm off
 .Nm
 .Cm top
 .Op Fl s Ar hours
@@ -293,6 +295,14 @@ address and share.
 .It Sy 2 Networks
 The same traffic grouped by network
 .Pq ASN .
+Networks are named from, in order, a few built-in aliases, PeeringDB
+(when its file is installed, see
+.Fl p )
+and the IPtoASN database;
+.Ic n
+shows the IPtoASN text only.
+Network detail shows what PeeringDB says about the network: its name, type,
+scope and page.
 .It Sy 3 Sources
 The busiest individual addresses, with their network, country, packets,
 requests and when they were last seen.
@@ -374,7 +384,8 @@ On Country, Networks and Sources, reverse the order; the marker becomes
 .Sq ^ .
 On Health, show or hide request rates and address activity.
 .It Ic n
-On Networks, switch tidied network names on or off.
+On Networks and Sources, switch tidied network names (aliases and
+PeeringDB) on or off.
 .It Ic b , p , m
 On Population, show request and lifetime buckets, cycle the polling views,
 or show the experimental scenarios.
@@ -470,6 +481,20 @@ fits the terminal and uses plain text when output is not a terminal.
 Only look at one capture session, given as 32 lowercase hexadecimal digits.
 For
 .Cm population .
+.It Fl p Ar tsv | Cm off
+The PeeringDB network names file to read at startup, or
+.Cm off .
+The default file is written daily by
+.Pa /usr/local/libexec/ntpgeo/ntpgeo-peeringdb ;
+when it is missing, networks keep their IPtoASN names, and when it is
+broken, capture warns and continues without it.
+A file given with
+.Fl p
+must load, or capture does not start.
+For
+.Cm capture
+and
+.Cm live .
 .It Fl r Ar seconds
 How often the live display redraws; the default is 2 seconds.
 .It Fl s Ar hours
@@ -577,6 +602,19 @@ The default network database, refreshed daily.
 Before 3.14.0 it was in
 .Pa /var/db/GeoIP ;
 copy it over or let the next start download it.
+.It Pa /var/db/ntpgeo-peeringdb/networks.tsv
+The default PeeringDB names file: one line per network with its name,
+other name, type, scope and PeeringDB id.
+Written daily at 04:17 by
+.Pa /usr/local/libexec/ntpgeo/ntpgeo-peeringdb
+running as
+.Dq _ntpgeo ,
+set up once with
+.Ql doas sh pkg/setup-peeringdb.sh .
+It downloads the whole PeeringDB network list in one request; nothing about
+your traffic is sent.
+PeeringDB's acceptable use policy allows this kind of operational use but
+not passing the data on.
 .It Pa /etc/rc.d/ntpgeo
 The service script, installed from
 .Pa ntpgeo.rc .
@@ -681,6 +719,11 @@ Run
 .Sy geoipupdate ,
 or pass the right path with
 .Fl g .
+.It PeeringDB names
+At startup capture prints how many networks were loaded.
+A broken default file gives a warning naming the line, and network names
+come from IPtoASN until it is fixed; the helper writes a new one every
+night.
 .It ASN update failed
 The daily IPtoASN download failed; the existing file is used.
 Without any file, capture does not start: use

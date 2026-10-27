@@ -35,14 +35,25 @@ trap 'exit 143' TERM
 
 requests=1000
 "$helper" --write-pcap "$work/input.pcap" "$requests"
+printf '# ntpgeo-peeringdb 1\n# fetched 2026-10-27T04:17:00Z networks 2\n64500\tExample One\t\tNSP\tGlobal\t1\n64501\tExample Two\t\tContent\tEurope\t2\n' >"$work/peeringdb.tsv"
 # A permissive umask here: ntpgeo itself must create owner-only files.
-if ! (umask 022; exec "$prog" capture -F "$work/input.pcap" -d "$work/capture.db" -g "$geoip" -a off) \
+if ! (umask 022; exec "$prog" capture -F "$work/input.pcap" -d "$work/capture.db" -g "$geoip" -a off -p "$work/peeringdb.tsv") \
     >"$work/capture.stdout" 2>"$work/capture.stderr"; then
 	echo "capture from file failed" >&2
 	tail -20 "$work/capture.stderr" >&2
 	exit 1
 fi
 grep -F 'capture process pid=' "$work/capture.stderr" >/dev/null
+grep -F 'PeeringDB names: 2 networks, fetched 2026-10-27' "$work/capture.stderr" >/dev/null || {
+	echo "PeeringDB names not loaded" >&2; exit 1; }
+# A names file given with -p must load; a broken one stops capture before it starts.
+printf '# ntpgeo-peeringdb 1\nbroken\n' >"$work/broken.tsv"
+if "$prog" capture -F "$work/input.pcap" -d "$work/broken.db" -g "$geoip" -a off -p "$work/broken.tsv" \
+    >/dev/null 2>"$work/broken.stderr"; then
+	echo "broken PeeringDB names file accepted" >&2; exit 1
+fi
+grep -F "PeeringDB names $work/broken.tsv: line 2: expected 6 tab-separated fields" "$work/broken.stderr" >/dev/null || {
+	echo "unexpected message for a broken PeeringDB file:" >&2; cat "$work/broken.stderr" >&2; exit 1; }
 for file in "$work/capture.db" "$work/capture.db-wal" "$work/capture.db-shm"; do
 	[ -e "$file" ] || continue
 	mode=$(stat -f %Lp "$file")
@@ -97,7 +108,7 @@ expect countries 'Recorded minutes:           1'
 
 # A second capture session into the same database: same addresses, two runs.
 "$helper" --write-pcap "$work/second.pcap" "$requests"
-"$prog" capture -F "$work/second.pcap" -d "$work/capture.db" -g "$geoip" -a off \
+"$prog" capture -F "$work/second.pcap" -d "$work/capture.db" -g "$geoip" -a off -p off \
     >"$work/second.stdout" 2>"$work/second.stderr" || {
 	echo "second capture failed" >&2; tail -20 "$work/second.stderr" >&2; exit 1; }
 run_report population2 population -s 1

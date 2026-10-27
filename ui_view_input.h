@@ -63,6 +63,8 @@ struct ui_health_view {
 	/* The capture descriptor takes inbound packets only, rejects writes and
 	 * is locked against changes. */
 	int bpf_locked;
+	/* PeeringDB names: "loaded", "off", "not found" or "unreadable". */
+	const char *peeringdb;
 };
 
 struct ui_view_input {

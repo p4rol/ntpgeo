@@ -111,12 +111,13 @@ static const char *const networks_help[] = {
 	"",
 	"# Good to know",
 	"- A network is an organisation, not a person or a device. One cloud provider's network can carry traffic from thousands of unrelated customers.",
-	"- Names are shown as plain text. Unusual or unsafe characters are replaced by ?, and n shows the exact stored name instead.",
+	"- Names come from a few built-in aliases, then PeeringDB (names chosen by the network operators, when its file is installed), then the IPtoASN registry. They are shown as plain text: unusual or unsafe characters are replaced by ?, and n shows the IPtoASN name instead.",
+	"- Detail (d) shows what PeeringDB says about the network: its name, also-known-as, type, scope and page, or that it is not listed.",
 	"",
 	"# Keys on this page",
 	"- s, S and r: sort the table on the next column to the right (s) or to the left (S), or reverse the order (r). The sorted column is marked * in its natural order (largest numbers, A to Z, newest first) and ^ when reversed. Each table remembers its own sort.",
 	"- v: switch to the NTP versions table (addresses using each version and Old ver% for each network), then the validation table (each network's UDP 123 packets by outcome, with Invalid%), then back.",
-	"- n: switch tidied display names on or off.",
+	"- n: switch tidied names (aliases and PeeringDB) on or off.",
 	"- d: show every detail for the selected network, including its full original name. [ and ] choose the previous or next network.",
 	NULL
 };

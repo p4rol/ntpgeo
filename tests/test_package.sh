@@ -21,19 +21,25 @@ for line in "@name ntpgeo-$version" \
     "@newgroup _ntpgeo:990" "@newgroup _ntpgeodb:991" \
     "@newuser _ntpgeo:990:_ntpgeo:daemon:ntpgeo capture:/var/empty:/sbin/nologin" \
     "@newuser _ntpgeodb:991:_ntpgeodb:daemon:ntpgeo database:/var/empty:/sbin/nologin" \
-    "@cwd /usr/local" "@bin sbin/ntpgeo" "@man man/man1/ntpgeo.1" "@rcscript /etc/rc.d/ntpgeo"; do
+    "@cwd /usr/local" "@bin sbin/ntpgeo" "@man man/man1/ntpgeo.1" "@rcscript /etc/rc.d/ntpgeo" \
+    "libexec/ntpgeo/" "libexec/ntpgeo/ntpgeo-peeringdb" "@sample /var/db/ntpgeo-peeringdb/"; do
 	grep -qxF "$line" "$contents" || problem "missing: $line"
 done
 for stem in sqlite3 curl libmaxminddb; do
 	grep -q "^@depend [a-z]*/$stem:$stem-\*:$stem-" "$contents" || problem "no dependency on $stem"
 done
+grep -q '^@depend lang/python/3:python->=3.9,<4:python-3' "$contents" || problem "no dependency on python 3"
+# The PeeringDB directory is _ntpgeo's, 0755, right before the database directory.
+grep -A4 -xF '@mode 0755' "$contents" | tr '\n' ' ' | grep -qF '@mode 0755 @owner _ntpgeo @group _ntpgeo @sample /var/db/ntpgeo-peeringdb/ @mode 0700' ||
+    problem "PeeringDB directory annotations"
+cmp -s "$work/libexec/ntpgeo/ntpgeo-peeringdb" pkg/ntpgeo-peeringdb || problem "packaged helper differs from pkg/ntpgeo-peeringdb"
 # The directory comes last, after its mode and owner.
 tail -4 "$contents" | tr '\n' ' ' | grep -qxF '@mode 0700 @owner _ntpgeodb @group _ntpgeodb @sample /var/db/ntpgeo/ ' ||
     problem "database directory is not 0700 _ntpgeodb at the end: $(tail -4 "$contents" | tr '\n' ' ')"
 # Every file is one of the three; absolute paths only for the rc script and directory.
 files=$(grep -E '^@(file|bin|man|rcscript|lib|shell|so|static-lib|info) ' "$contents" | awk '{print $2}' | sort | tr '\n' ' ')
 [ "$files" = "/etc/rc.d/ntpgeo man/man1/ntpgeo.1 sbin/ntpgeo " ] || problem "unexpected files: $files"
-[ "$(grep -c '^@sample ' "$contents")" = 1 ] || problem "expected exactly one @sample"
+[ "$(grep -c '^@sample ' "$contents")" = 2 ] || problem "expected exactly two @sample directories"
 # The packaged program is this build.
 [ -f "$work/sbin/ntpgeo" ] || problem "sbin/ntpgeo not in the archive"
 [ -f "$work/sbin/ntpgeo" ] && [ "$("$work/sbin/ntpgeo" -V)" = "ntpgeo $version" ] || problem "packaged program is not $version"
@@ -43,4 +49,4 @@ if [ -n "$pub" ]; then
 	signify -qVz -p "$pub" -x "$package" -m /dev/null || problem "signature does not verify with $pub"
 fi
 [ "$fail" = 0 ] || exit 1
-echo "package checks passed: $(basename "$package"): users 990/991, program $version, manual, rc script, /var/db/ntpgeo 0700 _ntpgeodb${pub:+, signature}"
+echo "package checks passed: $(basename "$package"): users 990/991, program $version, manual, rc script, PeeringDB helper, /var/db/ntpgeo 0700 _ntpgeodb, /var/db/ntpgeo-peeringdb 0755 _ntpgeo${pub:+, signature}"

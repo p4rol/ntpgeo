@@ -13,6 +13,7 @@
 #define DEFAULT_GEOIP "/var/db/GeoIP/GeoLite2-Country.mmdb"
 #define DEFAULT_ASN_MODE "/var/db/ntpgeo/ip2asn-combined.tsv"
 #define DEFAULT_ASN_URL "https://iptoasn.com/data/ip2asn-combined.tsv.gz"
+#define DEFAULT_PEERINGDB "/var/db/ntpgeo-peeringdb/networks.tsv"
 #define DEFAULT_IFACE "pppoe0"
 #define DEFAULT_UPDATE_INTERVAL 2
 #define DEFAULT_BPF_BUFFER (16U * 1024U * 1024U)
@@ -31,6 +32,7 @@ struct options {
 	char geoip_path[PATH_MAX];
 	char asn_mode[PATH_MAX];          /* TSV path or "off" */
 	char asn_url[PATH_MAX];
+	char peeringdb_path[PATH_MAX];    /* PeeringDB names file or "off" */
 	char iface_name[IFNAMSIZ];
 	char capture_file[PATH_MAX];      /* -F; empty for a live interface */
 	uint32_t bpf_buffer_size;
@@ -52,7 +54,7 @@ struct options {
 
 #define OPTIONS_INITIALIZER { \
 	.db_path = DEFAULT_DB, .geoip_path = DEFAULT_GEOIP, .asn_mode = DEFAULT_ASN_MODE, \
-	.asn_url = DEFAULT_ASN_URL, .iface_name = DEFAULT_IFACE, \
+	.asn_url = DEFAULT_ASN_URL, .peeringdb_path = DEFAULT_PEERINGDB, .iface_name = DEFAULT_IFACE, \
 	.bpf_buffer_size = DEFAULT_BPF_BUFFER, .output_mode = OUTPUT_AUTO, \
 	.update_interval = DEFAULT_UPDATE_INTERVAL, .hours = 24, .limit = 15, \
 	.population_asn = -1 }

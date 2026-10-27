@@ -13,10 +13,15 @@ deploys a release.
 | `@bin sbin/ntpgeo` | `/usr/local/sbin/ntpgeo`, stripped |
 | `@man man/man1/ntpgeo.1` | the manual |
 | `@rcscript ${RCDIR}/ntpgeo` | `/etc/rc.d/ntpgeo`, from `ntpgeo.rc` |
+| `libexec/ntpgeo/ntpgeo-peeringdb` | the PeeringDB names helper (python3), `docs/peeringdb.md` |
+| `@sample /var/db/ntpgeo-peeringdb/` | the PeeringDB names directory, `0755 _ntpgeo` |
 | `@sample /var/db/ntpgeo/` | the database directory, `0700 _ntpgeodb` |
 
-Dependencies are sqlite3, curl and libmaxminddb, with the versions
-installed on the build host as minimums. libpcap and zlib are in base.
+Dependencies are sqlite3, curl, libmaxminddb and python 3 (for the
+PeeringDB helper), with the versions installed on the build host as
+minimums. libpcap and zlib are in base. After the first install,
+`doas sh pkg/setup-peeringdb.sh` fetches the PeeringDB names and installs
+`_ntpgeo`'s crontab; package upgrades keep both.
 
 The user ids come after the ports tree's registered ids, which ended at 905
 in October 2026 (`infrastructure/db/user.list`). If a future port takes 990

@@ -14,7 +14,7 @@ db=$(mktemp "${TMPDIR:-/tmp}/ntpgeo-test.XXXXXX")
 asn=$(mktemp "${TMPDIR:-/tmp}/ntpgeo-asn.XXXXXX")
 trap 'rm -f "$db" "$db-wal" "$db-shm" "$asn"' EXIT HUP INT TERM
 
-test "$("$prog" -V 2>/dev/null)" = "ntpgeo 3.15.0"
+test "$("$prog" -V 2>/dev/null)" = "ntpgeo 3.16.0"
 # Usage names every command once, in the man page's order, with no tabs, and
 # lists the capture-only options on the capture lines.
 usage=$("$prog" -h 2>&1 || true)
@@ -77,6 +77,11 @@ if "$prog" capture -u http://example.invalid/ip2asn.tsv.gz -d /nonexistent/ntpge
 	exit 1
 fi
 rm -f "$asn.err"
+# PeeringDB names: capture and live only; a named file must load.
+if "$prog" top -p off >/dev/null 2>&1; then
+	echo "PeeringDB option accepted for report mode" >&2
+	exit 1
+fi
 if "$prog" top -u https://example.invalid/ip2asn.tsv.gz >/dev/null 2>&1; then
 	echo "ASN URL option accepted for report mode" >&2
 	exit 1

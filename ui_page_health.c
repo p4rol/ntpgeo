@@ -1,4 +1,5 @@
 #include "ui_render.h"
+#include "peeringdb.h"
 
 /* Page 6, Health: a one-screen summary (status, capture, database, memory,
  * checks, performance) and a technical view of sections, one value a line.
@@ -376,6 +377,13 @@ health_technical_section(struct ui_render_context *ctx, const struct ui_health_v
 		ui_format_count(value, sizeof(value), view->asn_malformed); health_value_row(cells[n++], "Malformed rows", value, "network database rows skipped");
 		ui_format_count(value, sizeof(value), view->asn_unrouted); health_value_row(cells[n++], "Unrouted rows", value, "valid ASN 0 ranges");
 		ui_format_count(value, sizeof(value), ctx->view->health.ipv6_data); health_value_row(cells[n++], "Observed IPv6", value, NULL);
+		if (ctx->ui->peeringdb != NULL) {
+			ui_format_count(other, sizeof(other), ctx->ui->peeringdb->count);
+			snprintf(value, sizeof(value), "%s networks", other);
+			snprintf(other, sizeof(other), "fetched %s", ctx->ui->peeringdb->fetched[0] ? ctx->ui->peeringdb->fetched : "date unknown");
+			health_value_row(cells[n++], "PeeringDB names", value, other);
+		} else health_value_row(cells[n++], "PeeringDB names", view->peeringdb != NULL ? view->peeringdb : "off",
+		    "names from IPtoASN only");
 		health_table(ctx, lookup_headers, cells, n, 3);
 	}
 }

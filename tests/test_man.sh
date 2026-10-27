@@ -47,7 +47,7 @@ for key in $listed; do
 done
 
 # Defaults in options.h appear in the page.
-for name in DEFAULT_DB DEFAULT_GEOIP DEFAULT_ASN_MODE DEFAULT_ASN_URL DEFAULT_IFACE; do
+for name in DEFAULT_DB DEFAULT_GEOIP DEFAULT_ASN_MODE DEFAULT_ASN_URL DEFAULT_PEERINGDB DEFAULT_IFACE; do
 	value=$(sed -n "s/^#define $name \"\(.*\)\"/\1/p" options.h)
 	grep -qF -- "$value" "$man" || problem "default $name ($value) is not in the page"
 done

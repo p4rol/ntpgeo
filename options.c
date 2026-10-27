@@ -19,9 +19,10 @@ options_usage(FILE *f)
 	fprintf(f,
 	    "Usage:\n"
 	    "  ntpgeo capture [-v] [-i interface [-b size] | -F file] [-d database] [-g geoip]\n"
-	    "                 [-a tsv|off] [-U] [-u url]\n"
+	    "                 [-a tsv|off] [-U] [-u url] [-p tsv|off]\n"
 	    "  ntpgeo live [-v] [-i interface [-b size] | -F file] [-o mode] [-r seconds]\n"
 	    "              [-d database] [-g geoip] [-a tsv|off] [-U] [-u url]\n"
+	    "              [-p tsv|off]\n"
 	    "  ntpgeo top [-s hours] [-n count] [-d database]\n"
 	    "  ntpgeo countries [-s hours] [-d database]\n"
 	    "  ntpgeo country CODE [-s hours] [-d database]\n"
@@ -44,6 +45,7 @@ options_usage(FILE *f)
 	    "  -a PATH    IPtoASN TSV file, or off (default: %s)\n"
 	    "  -U         download the IPtoASN file now (default path only)\n"
 	    "  -u URL     IPtoASN download URL (default: %s)\n"
+	    "  -p PATH    PeeringDB names file, or off (default: %s)\n"
 	    "  -s HOURS   report period: 1, 6, 12, 24, 48 or 72\n"
 	    "  -n COUNT   rows to show: countries for top, addresses for population (default: 15)\n"
 	    "  -c CODE    country filter for stats and population\n"
@@ -52,7 +54,7 @@ options_usage(FILE *f)
 	    "  -R ID      population: one capture session (32 lowercase hex digits)\n"
 	    "  -v         verbose\n"
 	    "  -V         print the version and exit\n",
-	    DEFAULT_IFACE, DEFAULT_DB, DEFAULT_GEOIP, DEFAULT_ASN_MODE, DEFAULT_ASN_URL);
+	    DEFAULT_IFACE, DEFAULT_DB, DEFAULT_GEOIP, DEFAULT_ASN_MODE, DEFAULT_ASN_URL, DEFAULT_PEERINGDB);
 }
 
 static int
@@ -138,7 +140,7 @@ parse_output_mode(const char *s, enum output_mode *mode)
 
 /* Which options were given, for the per-command rules below. */
 struct seen {
-	int iface, refresh, geoip, bpf, output, asn, asn_update;
+	int iface, refresh, geoip, bpf, output, asn, asn_update, peeringdb;
 };
 
 #define USAGE_FAIL() do { options_usage(stderr); *status = 1; return -1; } while (0)
@@ -150,7 +152,7 @@ parse_flags(struct options *o, struct seen *seen, int argc, char **argv,
 {
 	int ch;
 
-	while ((ch = getopt(argc, argv, "i:r:d:g:a:u:b:o:F:Us:n:c:A:f:R:vV")) != -1) {
+	while ((ch = getopt(argc, argv, "i:r:d:g:a:u:p:b:o:F:Us:n:c:A:f:R:vV")) != -1) {
 		switch (ch) {
 		case 'i':
 			seen->iface = 1;
@@ -204,6 +206,14 @@ parse_flags(struct options *o, struct seen *seen, int argc, char **argv,
 			}
 			if (strcmp(optarg, "off") == 0)
 				strlcpy(o->asn_mode, optarg, sizeof(o->asn_mode));
+			break;
+		case 'p':
+			seen->peeringdb = 1;
+			if (validate_path(optarg, "PeeringDB names file") == -1 ||
+			    strlcpy(o->peeringdb_path, optarg, sizeof(o->peeringdb_path)) >= sizeof(o->peeringdb_path)) {
+				fprintf(stderr, "ntpgeo: PeeringDB names must be a file path or off\n");
+				FAIL();
+			}
 			break;
 		case 'F':
 			if (validate_path(optarg, "capture file") == -1 ||
@@ -322,8 +332,8 @@ options_parse(struct options *o, int argc, char **argv, const char *version, int
 		fprintf(stderr, "ntpgeo: -F applies only to capture and live\n");
 		FAIL();
 	}
-	if (seen.asn || seen.asn_update) {
-		fprintf(stderr, "ntpgeo: -a, -U and -u apply only to capture and live\n");
+	if (seen.asn || seen.asn_update || seen.peeringdb) {
+		fprintf(stderr, "ntpgeo: -a, -p, -U and -u apply only to capture and live\n");
 		FAIL();
 	}
 	int population = strcmp(cmd, "population") == 0;

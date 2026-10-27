@@ -11,7 +11,7 @@ networks_cells(struct ui_render_context *ctx, const struct live_asn *asn, size_t
 	ui_format_count(cells[0], 128, rank + 1);
 	ui_format_integer(cells[1], 128, asn->asn, 0);
 	ui_format_sanitize(cells[2], 128, asn->multi_country ? "MIXED" : asn->country[0] ? asn->country : "??");
-	ui_format_sanitize(cells[3], 128, ui_asn_display_name(asn->asn, asn->org, ctx->ui->aliases_enabled));
+	ui_format_sanitize(cells[3], 128, ui_context_network_name(ctx->ui, asn->asn, asn->org));
 	ui_format_count(cells[4], 128, asn->sources);
 	ui_format_count(cells[5], 128, asn->active5);
 	ui_format_count(cells[6], 128, asn->packets);
@@ -102,7 +102,8 @@ networks_detail(struct ui_render_context *ctx, const struct analysis_result *sna
 	ui_pair(ctx, "Networks listed", count, NULL, NULL);
 	ui_pair(ctx, "Range CC", cells[2], "Name", ui_country_name(cells[2]));
 	live_text(ctx, "CC is where the network is registered (MIXED: several), not where its users are.");
-	if (ctx->ui->aliases_enabled) ui_pair(ctx, "Cosmetic display name", cells[3], NULL, NULL);
+	if (ctx->ui->aliases_enabled) ui_pair(ctx, "Shown as", cells[3], NULL, NULL);
+	ui_peeringdb_rows(ctx, asn->asn);
 	ui_pair(ctx, "Addresses", cells[4], "Packets 5m", cells[5]);
 	ui_pair(ctx, "Packets", cells[6], "Share", cells[8]);
 	ui_pair(ctx, "Pkts/addr", cells[7], NULL, NULL);
@@ -134,7 +135,7 @@ networks_version_identity(struct ui_render_context *ctx, const void *data, size_
 	ui_format_count(cells[0], 128, (uint64_t)index + 1);
 	ui_format_integer(cells[1], 128, asn->asn, 0);
 	ui_format_sanitize(cells[2], 128, asn->multi_country ? "MIXED" : asn->country[0] ? asn->country : "??");
-	ui_format_sanitize(cells[3], 128, ui_asn_display_name(asn->asn, asn->org, ctx->ui->aliases_enabled));
+	ui_format_sanitize(cells[3], 128, ui_context_network_name(ctx->ui, asn->asn, asn->org));
 	*stats = &asn->versions;
 	*total = asn->packets;
 }
@@ -170,7 +171,7 @@ networks_validation_identity(struct ui_render_context *ctx, const void *data, si
 	ui_format_count(cells[0], 128, (uint64_t)index + 1);
 	ui_format_integer(cells[1], 128, asn->asn, 0);
 	ui_format_sanitize(cells[2], 128, asn->multi_country ? "MIXED" : asn->country[0] ? asn->country : "??");
-	ui_format_sanitize(cells[3], 128, ui_asn_display_name(asn->asn, asn->org, ctx->ui->aliases_enabled));
+	ui_format_sanitize(cells[3], 128, ui_context_network_name(ctx->ui, asn->asn, asn->org));
 	*stats = &asn->validation;
 }
 

@@ -2,7 +2,7 @@ PROG=		ntpgeo
 # make install matches ntpgeo.rc and the man page's GETTING STARTED.
 BINDIR?=	/usr/local/sbin
 MANDIR?=	/usr/local/man/man
-SRCS=		ntpgeo.c capture_io.c shutdown_report.c ui_output.c diagnostics.c db_writer.c db_sql_context.c db_writer_sql.c history_query.c snapshot_store.c analysis_service.c analysis_worker.c ui_page_dispatch.c ui_page_country.c ui_page_sources.c ui_page_networks.c ui_page_protocol.c ui_page_health.c ui_page_population.c ui_context.c ui_sort.c ui_frame.c ui_help.c ui_render.c
+SRCS=		ntpgeo.c capture_io.c shutdown_report.c ui_output.c diagnostics.c db_writer.c db_sql_context.c db_writer_sql.c history_query.c snapshot_store.c analysis_service.c analysis_worker.c ui_page_dispatch.c ui_page_country.c ui_page_sources.c ui_page_networks.c ui_page_protocol.c ui_page_health.c ui_page_population.c ui_context.c ui_sort.c ui_frame.c ui_help.c ui_render.c peeringdb.c
 
 CFLAGS+=	-Wall -Wextra -O2
 CFLAGS+=	-Wshadow -Wconversion -Wpointer-arith -Wstrict-prototypes
@@ -21,17 +21,17 @@ LDADD+=		-L/usr/local/lib -lpcap -lmaxminddb -lsqlite3 -lcurl -lz -pthread
 MAN=		ntpgeo.1
 
 APPLICATION_HEADERS= capture_schedule.h capture_io.h db_writer.h db_value_types.h db_sql_context.h db_writer_sql.h history_query.h observability_stats.h polling_stats.h association_model.h historical_stats.h source_store.h source_persist.h source_capacity.h analysis_types.h analysis_snapshot.h snapshot_store.h analysis_service.h analysis_worker.h ui_view_input.h shutdown_result.h shutdown_report.h ui_output.h diagnostics.h ui_context.h ui_sort.h ui_frame.h ui_help.h ui_format.h ui_presentation.h ui_catalog.h ui_render.h ui_row.h
-APPLICATION_OBJECTS= capture_io.o shutdown_report.o ui_output.o diagnostics.o db_writer.o db_sql_context.o db_writer_sql.o history_query.o snapshot_store.o analysis_service.o analysis_worker.o ui_page_dispatch.o ui_page_country.o ui_page_sources.o ui_page_networks.o ui_page_protocol.o ui_page_health.o ui_page_population.o ui_context.o ui_sort.o ui_frame.o ui_help.o ui_render.o
+APPLICATION_OBJECTS= capture_io.o shutdown_report.o ui_output.o diagnostics.o db_writer.o db_sql_context.o db_writer_sql.o history_query.o snapshot_store.o analysis_service.o analysis_worker.o ui_page_dispatch.o ui_page_country.o ui_page_sources.o ui_page_networks.o ui_page_protocol.o ui_page_health.o ui_page_population.o ui_context.o ui_sort.o ui_frame.o ui_help.o ui_render.o peeringdb.o
 APPLICATION_TESTS= tests/test_privileges tests/test_ui_io tests/test_ui_acquisition tests/test_parser tests/test_stats tests/test_polling tests/test_versions tests/test_history tests/test_source_history tests/test_source_growth tests/bench_replay tests/test_shutdown tests/test_characterization
-UI_OBJECTS= ui_page_dispatch.o ui_page_country.o ui_page_sources.o ui_page_networks.o ui_page_protocol.o ui_page_health.o ui_page_population.o ui_context.o ui_sort.o ui_frame.o ui_help.o ui_render.o
-UI_HEADERS= ui_view_input.h ui_context.h ui_frame.h ui_help.h ui_render.h ui_row.h ui_format.h ui_presentation.h ui_catalog.h analysis_snapshot.h analysis_types.h db_value_types.h observability_stats.h polling_stats.h association_model.h
+UI_OBJECTS= ui_page_dispatch.o ui_page_country.o ui_page_sources.o ui_page_networks.o ui_page_protocol.o ui_page_health.o ui_page_population.o ui_context.o ui_sort.o ui_frame.o ui_help.o ui_render.o peeringdb.o
+UI_HEADERS= peeringdb.h ui_view_input.h ui_context.h ui_frame.h ui_help.h ui_render.h ui_row.h ui_format.h ui_presentation.h ui_catalog.h analysis_snapshot.h analysis_types.h db_value_types.h observability_stats.h polling_stats.h association_model.h
 STANDALONE_HEADERS= capture_schedule.h observability_stats.h polling_stats.h association_model.h historical_stats.h source_capacity.h analysis_types.h analysis_snapshot.h snapshot_store.h analysis_service.h analysis_worker.h db_writer_sql.h ui_view_input.h shutdown_result.h shutdown_report.h history_query.h ui_format.h ui_presentation.h ui_catalog.h
 
 SRCS+= database.c analysis.c packet_parse.c capture_channel.c capture_child.c asn_table.c asn_fetch.c packet_counters.c owned_lock.c options.c sandbox.c reports.c live_terminal.c live_view.c accounting.c state_lock.c geoip.c poll_scheduler.c session_flush.c asn_source.c capture_session.c analysis_bridge.c
-APPLICATION_HEADERS+= database.h source_persist_types.h analysis.h packet_parse.h capture_channel.h capture_child.h asn_table.h asn_fetch.h owned_lock.h thread_safety.h packet_counters.h options.h sandbox.h reports.h live_terminal.h live_view.h accounting.h state_lock.h geoip.h poll_scheduler.h session_flush.h asn_source.h capture_session.h analysis_bridge.h coordinator.h
+APPLICATION_HEADERS+= peeringdb.h database.h source_persist_types.h analysis.h packet_parse.h capture_channel.h capture_child.h asn_table.h asn_fetch.h owned_lock.h thread_safety.h packet_counters.h options.h sandbox.h reports.h live_terminal.h live_view.h accounting.h state_lock.h geoip.h poll_scheduler.h session_flush.h asn_source.h capture_session.h analysis_bridge.h coordinator.h
 APPLICATION_HEADERS+= tests/ui_application_fixture.h tests/source_store_faults.h
 APPLICATION_OBJECTS+= database.o analysis.o packet_parse.o capture_channel.o capture_child.o asn_table.o asn_fetch.o packet_counters.o owned_lock.o options.o sandbox.o reports.o live_terminal.o live_view.o accounting.o state_lock.o geoip.o poll_scheduler.o session_flush.o asn_source.o capture_session.o analysis_bridge.o
-STANDALONE_HEADERS+= database.h source_persist_types.h analysis.h packet_parse.h capture_channel.h capture_child.h asn_table.h asn_fetch.h owned_lock.h thread_safety.h packet_counters.h options.h sandbox.h reports.h live_terminal.h live_view.h accounting.h state_lock.h geoip.h poll_scheduler.h session_flush.h asn_source.h capture_session.h analysis_bridge.h
+STANDALONE_HEADERS+= peeringdb.h database.h source_persist_types.h analysis.h packet_parse.h capture_channel.h capture_child.h asn_table.h asn_fetch.h owned_lock.h thread_safety.h packet_counters.h options.h sandbox.h reports.h live_terminal.h live_view.h accounting.h state_lock.h geoip.h poll_scheduler.h session_flush.h asn_source.h capture_session.h analysis_bridge.h
 
 ntpgeo.o ${APPLICATION_TESTS}: ${APPLICATION_HEADERS}
 # The coordinator's own tests link ntpgeo.c built with main renamed.
@@ -152,6 +152,16 @@ test-schedule: tests/test_capture_schedule
 
 tests/test_health_layout: tests/test_health_layout.c
 	${CC} ${CFLAGS} ${CPPFLAGS} -o ${.TARGET} tests/test_health_layout.c ${UI_OBJECTS}
+
+tests/test_ui_peeringdb: tests/test_ui_peeringdb.c ${UI_OBJECTS} ${UI_HEADERS} tests/ui_test_fixture.h
+	${CC} ${CFLAGS} ${CPPFLAGS} -o ${.TARGET} tests/test_ui_peeringdb.c ${UI_OBJECTS}
+
+test-ui-peeringdb: tests/test_ui_peeringdb
+	@./tests/test_ui_peeringdb
+
+CLEANFILES+= tests/test_ui_peeringdb
+test: test-ui-peeringdb
+.PHONY: test-ui-peeringdb
 
 test-health: tests/test_health_layout
 	@./tests/test_health_layout
@@ -350,6 +360,20 @@ tests/fuzz_parsers: tests/fuzz_parsers.c ${FUZZ_ACCOUNTING_SOURCES} accounting.h
 tests/fuzz_asn: tests/fuzz_asn.c asn_table.c asn_table.h
 	${CC} ${CFLAGS} ${CPPFLAGS} ${FUZZ_CFLAGS} -o ${.TARGET} tests/fuzz_asn.c asn_table.c
 
+tests/fuzz_peeringdb: tests/fuzz_peeringdb.c peeringdb.c peeringdb.h
+	${CC} ${CFLAGS} ${CPPFLAGS} ${FUZZ_CFLAGS} -o ${.TARGET} tests/fuzz_peeringdb.c peeringdb.c
+
+tests/test_peeringdb: tests/test_peeringdb.c peeringdb.o peeringdb.h
+	${CC} ${CFLAGS} ${CPPFLAGS} -o ${.TARGET} tests/test_peeringdb.c peeringdb.o
+
+test-peeringdb: tests/test_peeringdb
+	@./tests/test_peeringdb
+	@sh tests/test_peeringdb_helper.sh pkg/ntpgeo-peeringdb
+
+CLEANFILES+= tests/fuzz_peeringdb tests/test_peeringdb
+test: test-peeringdb
+.PHONY: test-peeringdb
+
 tests/fuzz_history_rows: tests/fuzz_history_rows.c history_query.c history_query.h historical_stats.h
 	${CC} ${CFLAGS} ${CPPFLAGS} ${FUZZ_CFLAGS} -o ${.TARGET} tests/fuzz_history_rows.c history_query.c -L/usr/local/lib -lsqlite3 -pthread
 
@@ -358,8 +382,9 @@ test-packet-parse: packet_parse.o
 		echo 'packet_parse.o imports a runtime dependency' >&2; exit 1; fi
 	@echo 'packet parser links standalone (memcpy/memset only)'
 
-test-fuzz: tests/fuzz_packet tests/fuzz_parsers tests/fuzz_asn tests/fuzz_history_rows test-packet-parse
+test-fuzz: tests/fuzz_packet tests/fuzz_parsers tests/fuzz_asn tests/fuzz_peeringdb tests/fuzz_history_rows test-packet-parse
 	@MALLOC_OPTIONS=CFGJS timeout -s KILL 600 ./tests/fuzz_asn 4000
+	@MALLOC_OPTIONS=CFGJS timeout -s KILL 600 ./tests/fuzz_peeringdb 4000
 	@MALLOC_OPTIONS=CFGJS timeout -s KILL 600 ./tests/fuzz_packet ${FUZZ_ITERATIONS}
 	@MALLOC_OPTIONS=CFGJS timeout -s KILL 600 ./tests/fuzz_parsers ${FUZZ_ITERATIONS}
 	@MALLOC_OPTIONS=CFGJS timeout -s KILL 600 ./tests/fuzz_history_rows ${FUZZ_ROW_ITERATIONS}
@@ -544,7 +569,7 @@ CLEANFILES+= tests/test_ui_alloc tests/ui_byte_compare
 test: test-ui-contracts
 .PHONY: test-ui-contracts
 
-UI_PAGE_SHARED_OBJECTS= ui_render.o ui_context.o ui_sort.o ui_frame.o ui_help.o
+UI_PAGE_SHARED_OBJECTS= ui_render.o ui_context.o ui_sort.o ui_frame.o ui_help.o peeringdb.o
 UI_PAGE_LINK_TESTS= tests/test_ui_link_country tests/test_ui_link_networks tests/test_ui_link_sources tests/test_ui_link_protocol tests/test_ui_link_population tests/test_ui_link_health
 ${UI_PAGE_LINK_TESTS}: tests/test_ui_page_link.c ${UI_PAGE_SHARED_OBJECTS} ${UI_HEADERS}
 .for page in country networks sources protocol population health

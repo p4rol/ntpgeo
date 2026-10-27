@@ -1,0 +1,148 @@
+#include "ui_test_fixture.h"
+#include "../peeringdb.h"
+
+/* PeeringDB names on screen: the Networks table and its search and sort,
+ * network detail (listed, not listed, off), the Sources column and detail,
+ * and Health's row. */
+
+static struct peeringdb_table table;
+
+static void
+load_table(void)
+{
+	static const char text[] = PEERINGDB_HEADER "\n"
+	    "# fetched 2026-10-27T04:17:00Z networks 3\n"
+	    "4134\tChina Telecom\tChinaNet\tNSP\tGlobal\t308\n"
+	    "24444\tCMNET-V4shandong-AS-AP\t\t\tNot Disclosed\t43204\n"
+	    "64498\tZeta EX\tZeta Cable\tCable/DSL/ISP\tMiddle East\t9001\n";
+	char error[256];
+	FILE *f = tmpfile();
+	assert(f != NULL);
+	fputs(text, f);
+	rewind(f);
+	assert(peeringdb_parse(&table, f, error, sizeof(error)) == 0 && table.count == 3);
+	fclose(f);
+}
+
+static char *
+render(struct analysis_result *snapshot, int page)
+{
+	struct live_frame frame = {0};
+	uint64_t total;
+	ui_context.page = page;
+	test_render.frame = &frame; test_sync();
+	if (page == UI_PAGE_NETWORKS) {
+		ui_context_prepare_networks(&ui_context, snapshot, &total);
+		test_networks(&test_render, snapshot, total, 0, 0);
+	} else assert(ui_page_dispatch(&test_render) == 0);
+	live_frame_finish(&test_render, &frame);
+	test_render.frame = NULL;
+	assert(!frame.failed);
+	return frame.data;
+}
+
+static void
+check_networks(void)
+{
+	static struct live_asn asns[4];
+	struct analysis_result snapshot = {0};
+	static const uint32_t ids[] = {64498, 4134, 24444, 64512};
+	static const char *const orgs[] = {"ZETA-EX", "CHINANET-BACKBONE No.31,Jin-rong Street",
+	    "CMNET-V4SHANDONG-AS-AP Shandong Mobile", "PRIVATE-EXAMPLE"};
+	for (int i = 0; i < 4; i++) {
+		asns[i].asn = ids[i]; strlcpy(asns[i].org, orgs[i], sizeof(asns[i].org));
+		strlcpy(asns[i].country, "NO", sizeof(asns[i].country));
+		asns[i].packets = (uint64_t)(1000 - i * 100); asns[i].sources = 10;
+	}
+	snapshot.asns = asns; snapshot.asn_count = snapshot.asn_total = 4; snapshot.requests = 4000;
+	snapshot.start_ns = 1000000000ULL; snapshot.asof_ns = 1001000000000ULL;
+	test_view.environment.width = 160; test_view.environment.height = 30; output_mode = OUTPUT_PLAIN;
+	ui_context.peeringdb = &table;
+	char *data = render(&snapshot, UI_PAGE_NETWORKS);
+	/* Alias, PeeringDB name, registry text over a bare handle, unlisted. */
+	assert(strstr(data, "Zeta Online") != NULL && strstr(data, "China Telecom") != NULL);
+	assert(strstr(data, "CMNET-V4SHANDONG-AS-AP Shandong Mobile") != NULL && strstr(data, "PRIVATE-EXAMPLE") != NULL);
+	free(data);
+	/* n: registry text everywhere. */
+	ui_context.aliases_enabled = 0;
+	data = render(&snapshot, UI_PAGE_NETWORKS);
+	assert(strstr(data, "ZETA-EX") != NULL && strstr(data, "CHINANET-BACKBONE") != NULL && strstr(data, "China Telecom") == NULL);
+	free(data);
+	ui_context.aliases_enabled = 1;
+	/* Search finds the PeeringDB name and aka. */
+	strlcpy(ui_context.search[UI_PAGE_NETWORKS], "chinanet", sizeof(ui_context.search[UI_PAGE_NETWORKS]));
+	data = render(&snapshot, UI_PAGE_NETWORKS);
+	assert(strstr(data, "China Telecom") != NULL && strstr(data, "Zeta Online") == NULL);
+	free(data);
+	strlcpy(ui_context.search[UI_PAGE_NETWORKS], "Zeta Cable", sizeof(ui_context.search[UI_PAGE_NETWORKS]));
+	data = render(&snapshot, UI_PAGE_NETWORKS);
+	assert(strstr(data, "Zeta Online") != NULL && strstr(data, "China Telecom") == NULL);
+	free(data);
+	ui_context.search[UI_PAGE_NETWORKS][0] = '\0';
+	/* Sorting on Network uses the shown names, ignoring case: China Telecom,
+	 * CMNET..., PRIVATE..., Zeta Online. */
+	ui_context.sort_column[UI_TABLE_NETWORKS] = 3; ui_context.sort_reverse[UI_TABLE_NETWORKS] = 0;
+	data = render(&snapshot, UI_PAGE_NETWORKS);
+	const char *cmnet = strstr(data, "CMNET-V4SHANDONG"), *china = strstr(data, "China Telecom"),
+	    *private = strstr(data, "PRIVATE-EXAMPLE"), *zeta = strstr(data, "Zeta Online");
+	assert(cmnet != NULL && china != NULL && private != NULL && zeta != NULL);
+	assert(china < cmnet && cmnet < private && private < zeta);
+	free(data);
+	ui_context.sort_column[UI_TABLE_NETWORKS] = -1;
+	/* Detail: listed with aka, type, scope and page; not listed; off. */
+	ui_context.asn_detail_visible = 1; ui_context.asn_detail_scroll = 0;
+	ui_context.asn_row_offset = 1;
+	data = render(&snapshot, UI_PAGE_NETWORKS);
+	assert(strstr(data, "PeeringDB China Telecom | Type NSP") != NULL);
+	assert(strstr(data, "Also known as ChinaNet") != NULL && strstr(data, "Scope Global | Page peeringdb.com/net/308") != NULL);
+	free(data);
+	ui_context.asn_row_offset = 3;
+	data = render(&snapshot, UI_PAGE_NETWORKS);
+	assert(strstr(data, "PeeringDB not listed") != NULL);
+	free(data);
+	ui_context.peeringdb = NULL;
+	data = render(&snapshot, UI_PAGE_NETWORKS);
+	assert(strstr(data, "PeeringDB off") != NULL);
+	free(data);
+	ui_context.asn_detail_visible = 0; ui_context.asn_row_offset = 0;
+	ui_context.peeringdb = &table;
+}
+
+static void
+check_sources_and_health(void)
+{
+	struct live_source source = {0};
+	char cells[6][128];
+	source.used = 1; source.asn = 4134; strlcpy(source.asn_org, "CHINANET-BACKBONE", sizeof(source.asn_org));
+	strlcpy(source.text, "192.0.2.1", sizeof(source.text));
+	traffic_source_cells(&test_render, &source, 100, cells);
+	assert(strcmp(cells[1], "China Telecom") == 0);
+	source.asn = 0; source.asn_org[0] = '\0';
+	traffic_source_cells(&test_render, &source, 100, cells);
+	assert(strcmp(cells[1], "unknown") == 0);
+	/* Health's technical Lookups section says what is loaded. */
+	test_view.health = (struct ui_health_view){.health = "OK", .ipv6 = "enabled", .filter = "udp dst 123",
+	    .wait_mode = "poll+timer", .peeringdb = "loaded"};
+	ui_context.health_view_auto = 0; ui_context.health_detail_visible = 1; ui_context.health_row_offset = 0;
+	test_view.environment.width = 237; test_view.environment.height = 62;
+	char *data = render(NULL, UI_PAGE_HEALTH);
+	assert(strstr(data, "PeeringDB names") != NULL && strstr(data, "3 networks") != NULL && strstr(data, "fetched 2026-10-27") != NULL);
+	free(data);
+	ui_context.peeringdb = NULL; test_view.health.peeringdb = "not found";
+	data = render(NULL, UI_PAGE_HEALTH);
+	assert(strstr(data, "PeeringDB names") != NULL && strstr(data, "not found") != NULL);
+	free(data);
+	ui_context.health_detail_visible = 0;
+}
+
+int
+main(void)
+{
+	test_fixture_init();
+	load_table();
+	check_networks();
+	check_sources_and_health();
+	peeringdb_clear(&table);
+	puts("PeeringDB UI tests passed: names, n, search by name and aka, name sort, detail listed/not listed/off, Sources, Health");
+	return 0;
+}

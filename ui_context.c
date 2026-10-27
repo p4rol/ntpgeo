@@ -1,6 +1,7 @@
 #include "ui_context.h"
 #include "analysis_snapshot.h"
 #include "ui_catalog.h"
+#include "peeringdb.h"
 #include "ui_row.h"
 
 #include <sys/socket.h>
@@ -33,6 +34,14 @@ ui_context_init(struct ui_context *c)
 		/* Every column after Rank until a frame says which are shown. */
 		c->sort_shown[t] = ((1U << table_columns[t]) - 1) & ~1U;
 	}
+}
+
+const char *
+ui_context_network_name(const struct ui_context *c, uint32_t asn, const char *original)
+{
+	const struct peeringdb_entry *entry = c->aliases_enabled ? peeringdb_find(c->peeringdb, asn) : NULL;
+	return ui_asn_display_name(asn, original, entry != NULL ? peeringdb_name(c->peeringdb, entry) : NULL,
+	    c->aliases_enabled);
 }
 
 int ui_context_next_page(struct ui_context *c) { return c->page = ui_page_next(c->page); }
@@ -70,7 +79,7 @@ network_key(const struct ui_context *c, int table, const struct live_asn *a, siz
 	if (column < 1) { e->kind = UI_SORT_RANKING; return; }
 	if (column == 1) { ui_sort_number_bytes(e, a->asn); return; }
 	if (column == 2) { e->kind = UI_SORT_TEXT; e->text = a->multi_country ? "MIXED" : a->country[0] ? a->country : "??"; return; }
-	if (column == 3) { e->kind = UI_SORT_TEXT; e->text = ui_asn_display_name(a->asn, a->org, c->aliases_enabled); return; }
+	if (column == 3) { e->kind = UI_SORT_TEXT; e->text = ui_context_network_name(c, a->asn, a->org); return; }
 	if (table == UI_TABLE_NETWORK_VERSIONS) { ui_sort_version_key(e, &a->versions, a->packets, column - 4); return; }
 	if (table == UI_TABLE_NETWORK_VALIDATION) { ui_sort_validation_key(e, &a->validation, column - 4); return; }
 	e->kind = UI_SORT_COUNT;
@@ -104,7 +113,7 @@ reserve_entries(struct ui_context *c, size_t count)
 	return 0;
 }
 
-static int asn_match(const char *, const struct live_asn *);
+static int asn_match(const struct ui_context *, const char *, const struct live_asn *);
 
 /* The row offset a page's search and scrolling move. */
 static size_t *
@@ -140,7 +149,7 @@ ui_context_prepare_networks(struct ui_context *c, const struct analysis_result *
 	if (ui_context_search(c, UI_PAGE_NETWORKS) != NULL) {
 		size_t kept = 0;
 		for (size_t i = 0; i < count; i++)
-			if (asn_match(c->search[UI_PAGE_NETWORKS], &c->sort_cache[i])) c->sort_cache[kept++] = c->sort_cache[i];
+			if (asn_match(c, c->search[UI_PAGE_NETWORKS], &c->sort_cache[i])) c->sort_cache[kept++] = c->sort_cache[i];
 		count = kept;
 	}
 	c->sort_cache_count = count;
@@ -187,22 +196,33 @@ country_match(const char *needle, const char *code)
 	return ui_search_match(needle, code) || ui_search_match(needle, ui_country_name(code));
 }
 
+/* The PeeringDB name and aka of asn match too. */
 static int
-source_match(const char *needle, const struct live_source *s)
+peeringdb_match(const struct ui_context *c, const char *needle, uint32_t asn)
+{
+	const struct peeringdb_entry *entry = asn != 0 ? peeringdb_find(c->peeringdb, asn) : NULL;
+	return entry != NULL && (ui_search_match(needle, peeringdb_name(c->peeringdb, entry)) ||
+	    ui_search_match(needle, peeringdb_aka(c->peeringdb, entry)));
+}
+
+static int
+source_match(const struct ui_context *c, const char *needle, const struct live_source *s)
 {
 	char asn[16];
 	(void)snprintf(asn, sizeof(asn), "%u", (unsigned int)s->asn);
 	return ui_search_match(needle, s->text) || ui_search_match(needle, s->asn_org) ||
+	    peeringdb_match(c, needle, s->asn) ||
 	    (s->asn != 0 && ui_search_match(needle, asn)) ||
 	    country_match(needle, s->country[0] ? s->country : "??");
 }
 
 static int
-asn_match(const char *needle, const struct live_asn *a)
+asn_match(const struct ui_context *c, const char *needle, const struct live_asn *a)
 {
 	char asn[16];
 	(void)snprintf(asn, sizeof(asn), "%u", (unsigned int)a->asn);
 	return ui_search_match(needle, asn) || ui_search_match(needle, a->org) ||
+	    ui_search_match(needle, ui_context_network_name(c, a->asn, a->org)) || peeringdb_match(c, needle, a->asn) ||
 	    country_match(needle, a->country);
 }
 
@@ -231,7 +251,7 @@ source_key(const struct ui_context *c, const struct live_source *s, size_t index
 		e->bytes[0] = s->family == AF_INET ? 4 : 6;
 		if (s->family == AF_INET) memcpy(e->bytes + 1, &s->addr4, sizeof(s->addr4));
 		else memcpy(e->bytes + 1, &s->addr6, sizeof(s->addr6));
-	} else if (column == 2) { e->kind = UI_SORT_TEXT; e->text = s->asn_org[0] ? s->asn_org : "unknown"; }
+	} else if (column == 2) { e->kind = UI_SORT_TEXT; e->text = s->asn != 0 ? ui_context_network_name(c, s->asn, s->asn_org) : s->asn_org[0] ? s->asn_org : "unknown"; }
 	else if (column == 3) ui_sort_number_bytes(e, s->asn);
 	else if (column == 4) { e->kind = UI_SORT_TEXT; e->text = s->country[0] ? s->country : "??"; }
 	else if (column == 7) e->count = s->requests_mode3;
@@ -262,7 +282,7 @@ ui_context_order_sources(struct ui_context *c, uint64_t stamp, const struct live
 		c->source_order_capacity = n;
 	}
 	for (size_t i = 0; i < n; i++)
-		if (needle == NULL || source_match(needle, &sources[i])) c->source_order[kept++] = &sources[i];
+		if (needle == NULL || source_match(c, needle, &sources[i])) c->source_order[kept++] = &sources[i];
 	int column = c->sort_column[UI_TABLE_SOURCES];
 	if (kept > 1 && ((column != 5 && column != 6) || c->sort_reverse[UI_TABLE_SOURCES])) {
 		if (reserve_entries(c, kept) == -1) return -1;

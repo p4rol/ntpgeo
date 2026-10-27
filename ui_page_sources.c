@@ -8,7 +8,8 @@ traffic_source_cells(struct ui_render_context *ctx, const struct live_source *so
 {
 	(void)ctx;
 	ui_format_sanitize(cells[0], 128, source->text);
-	ui_format_sanitize(cells[1], 128, source->asn_org[0] ? source->asn_org : "unknown");
+	ui_format_sanitize(cells[1], 128, source->asn != 0 ? ui_context_network_name(ctx->ui, source->asn, source->asn_org) :
+	    source->asn_org[0] ? source->asn_org : "unknown");
 	/* ASN is an identifier, not a packet/source count. */
 	if (source->asn != 0) ui_format_integer(cells[2], 128, source->asn, 0);
 	else strlcpy(cells[2], "unknown", 128);
@@ -63,6 +64,7 @@ source_detail(struct ui_render_context *ctx, const struct live_source *const *so
 	traffic_source_cells(ctx, source, total, cells);
 	source_original(ctx, "Address", source->text);
 	ui_pair(ctx, "ASN", cells[2], "Country", cells[5]);
+	if (source->asn != 0) ui_peeringdb_rows(ctx, source->asn);
 	ui_pair(ctx, "Packets", cells[3], "Share", cells[4]);
 	ui_format_count(number, sizeof(number), source->requests_mode3);
 	source_last_seen(ctx, source, seen, sizeof(seen));

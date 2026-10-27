@@ -1,4 +1,5 @@
 #include "ui_render.h"
+#include "peeringdb.h"
 
 int
 live_frame_printf(struct ui_render_context *ctx, const char *fmt, ...)
@@ -348,6 +349,22 @@ ui_validation_summary(struct ui_render_context *ctx, const char *const labels[],
 		for (int c = 1; c < 8; c++) strlcpy(cells[r][c], values[c - 1], sizeof(cells[r][c]));
 	}
 	ui_table(ctx, headers, cells, rows, 8, 0xfe);
+}
+
+void
+ui_peeringdb_rows(struct ui_render_context *ctx, uint32_t asn)
+{
+	const struct peeringdb_table *table = ctx->ui->peeringdb;
+	const struct peeringdb_entry *entry = peeringdb_find(table, asn);
+	char page[64];
+	if (table == NULL) { ui_pair(ctx, "PeeringDB", "off", NULL, NULL); return; }
+	if (entry == NULL) { ui_pair(ctx, "PeeringDB", "not listed", NULL, NULL); return; }
+	const char *name = peeringdb_name(table, entry), *aka = peeringdb_aka(table, entry);
+	const char *type = peeringdb_type_name(entry->type), *scope = peeringdb_scope_name(entry->scope);
+	ui_pair(ctx, "PeeringDB", name[0] ? name : "(no ASCII name)", "Type", type[0] ? type : "not given");
+	if (aka[0] != '\0') ui_pair(ctx, "Also known as", aka, NULL, NULL);
+	snprintf(page, sizeof(page), "peeringdb.com/net/%u", (unsigned int)entry->id);
+	ui_pair(ctx, "Scope", scope[0] ? scope : "not given", "Page", page);
 }
 
 /* Per-version detail for one country or network: packets, addresses and

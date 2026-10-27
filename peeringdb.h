@@ -1,0 +1,55 @@
+#ifndef NTPGEO_PEERINGDB_H
+#define NTPGEO_PEERINGDB_H
+
+#include <stddef.h>
+#include <stdint.h>
+#include <stdio.h>
+
+/* PeeringDB network names, types and scopes, from the file the
+ * ntpgeo-peeringdb helper writes (docs/peeringdb.md). Loaded once at
+ * startup, before any thread starts, and never changed afterwards, so
+ * readers need no lock. Parsing is strict: any bad line rejects the file. */
+
+#define PEERINGDB_HEADER "# ntpgeo-peeringdb 1"
+#define PEERINGDB_TEXT_MAX 100        /* name and aka, printable ASCII */
+
+enum peeringdb_type {
+	PEERINGDB_TYPE_NONE, PEERINGDB_TYPE_NSP, PEERINGDB_TYPE_CONTENT, PEERINGDB_TYPE_ISP,
+	PEERINGDB_TYPE_ENTERPRISE, PEERINGDB_TYPE_EDUCATION, PEERINGDB_TYPE_NONPROFIT,
+	PEERINGDB_TYPE_ROUTE_SERVER, PEERINGDB_TYPE_SERVICES, PEERINGDB_TYPE_COLLECTOR,
+	PEERINGDB_TYPE_GOVERNMENT, PEERINGDB_TYPE_OTHER, PEERINGDB_TYPES
+};
+
+enum peeringdb_scope {
+	PEERINGDB_SCOPE_NONE, PEERINGDB_SCOPE_UNDISCLOSED, PEERINGDB_SCOPE_REGIONAL,
+	PEERINGDB_SCOPE_NORTH_AMERICA, PEERINGDB_SCOPE_ASIA_PACIFIC, PEERINGDB_SCOPE_EUROPE,
+	PEERINGDB_SCOPE_SOUTH_AMERICA, PEERINGDB_SCOPE_AFRICA, PEERINGDB_SCOPE_AUSTRALIA,
+	PEERINGDB_SCOPE_MIDDLE_EAST, PEERINGDB_SCOPE_GLOBAL, PEERINGDB_SCOPE_OTHER, PEERINGDB_SCOPES
+};
+
+/* name and aka are offsets into the table's text pool. */
+struct peeringdb_entry {
+	uint32_t asn, id;
+	uint32_t name, aka;
+	uint8_t type, scope;
+};
+
+struct peeringdb_table {
+	struct peeringdb_entry *entries;
+	size_t count, capacity;
+	char *pool;
+	size_t pool_used, pool_capacity;
+	char fetched[11];                 /* YYYY-MM-DD from the file, or "" */
+};
+
+/* 0, or -1 with a message naming the line; the table is empty after an error. */
+int peeringdb_parse(struct peeringdb_table *, FILE *, char *error, size_t size);
+int peeringdb_load(struct peeringdb_table *, const char *path, char *error, size_t size);
+void peeringdb_clear(struct peeringdb_table *);
+const struct peeringdb_entry *peeringdb_find(const struct peeringdb_table *, uint32_t asn);
+const char *peeringdb_name(const struct peeringdb_table *, const struct peeringdb_entry *);
+const char *peeringdb_aka(const struct peeringdb_table *, const struct peeringdb_entry *);
+const char *peeringdb_type_name(int type);
+const char *peeringdb_scope_name(int scope);
+
+#endif

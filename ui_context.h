@@ -8,6 +8,7 @@
 
 struct live_asn;
 struct live_source;
+struct peeringdb_table;
 struct analysis_result;
 struct row;
 
@@ -39,6 +40,9 @@ struct ui_context {
 	unsigned char sort_reverse[UI_TABLES];
 	uint32_t sort_shown[UI_TABLES];
 	int aliases_enabled;
+	/* PeeringDB names, loaded before the UI starts and never changed; NULL
+	 * when off or not loaded. */
+	const struct peeringdb_table *peeringdb;
 	int ntp_view, asn_view, country_view;
 	/* Country page: traffic_* scroll the ranking; traffic_detail_view shows one country. */
 	int traffic_detail_view;
@@ -82,6 +86,9 @@ struct ui_context {
 };
 
 void ui_context_init(struct ui_context *);
+/* The network name to show for asn (ui_asn_display_name with this context's
+ * tidy setting and PeeringDB table). */
+const char *ui_context_network_name(const struct ui_context *, uint32_t asn, const char *original);
 int ui_context_next_page(struct ui_context *);
 int ui_context_previous_page(struct ui_context *);
 /* The ranked table the page shows (a detail view follows the table it was

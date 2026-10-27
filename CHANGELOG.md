@@ -3,6 +3,21 @@
 What changed for people who run ntpgeo. Each release adds an entry here;
 `make test` checks that the current version has one.
 
+## 3.16.0
+
+- Networks and Sources show PeeringDB names, chosen by the networks
+  themselves, where IPtoASN has registry handles: "China Telecom" instead of
+  "CHINANET-BACKBONE No.31,Jin-rong Street". The few built-in aliases still
+  come first, and `n` shows the IPtoASN names. Search also finds PeeringDB
+  names and other names ("chinanet", "Zeta Cable").
+- Network and address detail show PeeringDB's name, type, scope and page.
+  Health's technical view shows how many networks were loaded.
+- The names come from a file that a small helper writes each night as
+  `_ntpgeo`, with one download of the whole PeeringDB network list. Nothing
+  about your traffic is sent. Run `doas sh pkg/setup-peeringdb.sh` once to
+  fetch it and schedule it; ntpgeo reads it at startup (`-p`, or `-p off`).
+- The package now depends on python3, for that helper.
+
 ## 3.15.0
 
 - On a terminal at least 126 columns wide (three columns of sections),

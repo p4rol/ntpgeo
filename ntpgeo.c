@@ -9,7 +9,7 @@
 
 #include "coordinator.h"
 
-#define VERSION "3.15.0"
+#define VERSION "3.16.0"
 
 struct coordinator_clock coordinator_clock = {clock_gettime, time};
 const char coordinator_version[] = VERSION;
@@ -47,6 +47,9 @@ _Static_assert(OPTIONS_COUNTRY_LEN == CODELEN, "country code length");
 _Static_assert(OPTIONS_LIMIT_MAX == NCOUNTRY, "report limit");
 struct geoip geoip;
 struct asn_table asn_table;
+/* PeeringDB names for the live display; read-only after startup. */
+struct peeringdb_table peeringdb_table;
+static const char *peeringdb_status = "off";
 static int live_mode;
 
 struct ui_context ui_context = {.page = UI_PAGE_COUNTRY, .aliases_enabled = 1}; /* ui_context_init sets the rest */
@@ -263,6 +266,31 @@ asn_load(void)
 	if (strcmp(options.asn_mode, "off") == 0)
 		return 0;
 	return asn_source_load(&asn_table, options.asn_mode, 1);
+}
+
+/* PeeringDB names are a convenience and never stop capture by themselves:
+ * the default file may be missing (silently) or broken (a warning). A file
+ * given with -p must load. Read once, before the sandbox and the UI. */
+static int
+peeringdb_provision(void)
+{
+	char error[256];
+	int explicit_path = strcmp(options.peeringdb_path, DEFAULT_PEERINGDB) != 0;
+	if (strcmp(options.peeringdb_path, "off") == 0) { peeringdb_status = "off"; return 0; }
+	if (!explicit_path && access(options.peeringdb_path, F_OK) == -1 && errno == ENOENT) {
+		peeringdb_status = "not found";
+		return 0;
+	}
+	if (peeringdb_load(&peeringdb_table, options.peeringdb_path, error, sizeof(error)) == -1) {
+		fprintf(stderr, "ntpgeo: %sPeeringDB names %s: %s\n", explicit_path ? "" : "warning: ",
+		    options.peeringdb_path, error);
+		peeringdb_status = "unreadable";
+		return explicit_path ? -1 : 0;
+	}
+	peeringdb_status = "loaded";
+	fprintf(stderr, "ntpgeo: PeeringDB names: %zu networks%s%s\n", peeringdb_table.count,
+	    peeringdb_table.fetched[0] ? ", fetched " : "", peeringdb_table.fetched);
+	return 0;
 }
 
 static const struct asn_range *
@@ -648,6 +676,9 @@ run_capture(int live)
 		if (asn_load() == -1) {
 			capture_close(); geoip_close(&geoip); db_close(); return 1;
 		}
+		if (peeringdb_provision() == -1) {
+			capture_close(); geoip_close(&geoip); db_close(); return 1;
+		}
 		history_session.last_flush = (uint64_t)coordinator_clock.time(NULL);
 		owned_lock_acquire(&state_lock);
 		accounting.mem_minute = now_minute();
@@ -662,6 +693,7 @@ run_capture(int live)
 		ui_output_init(&terminal.output);
 		terminal.output_disabled = 0;
 		ui_context_init(&ui_context);
+		ui_context.peeringdb = peeringdb_table.count != 0 ? &peeringdb_table : NULL;
 		diagnostic_init(&diagnostic_events);
 		if (session_flush_prepare(&history_session) == -1) {
 			ui_output_destroy(&terminal.output);
@@ -951,7 +983,7 @@ collect_ui_health(struct ui_health_view *result)
 		.invalid = counts.invalid, .truncated = counts.truncated, .requests = counts.requests,
 		.accounted = accounted, .accounting_failed = accounting_failed,
 		.rejected_parse = counts.rejected, .capture_truncated = counts.capture_truncated,
-		.ignored = counts.ignored, .ipv6_data = ipv6_data,
+		.ignored = counts.ignored, .ipv6_data = ipv6_data, .peeringdb = peeringdb_status,
 		.backlog = backlog, .flush_ms = flush_ms, .dropped = dropped, .queue_peak = queue_peak,
 		.duration_peak = duration_peak, .lost_packets = lost_packets, .rejected = rejected,
 		.commits_ok = commits_ok, .commits_failed = commits_failed,
