@@ -4,6 +4,21 @@ Status: the capture/parse split (1.1.0), the ASN download child (1.2.0)
 and the database writer process (3.26.0) are implemented. Analysis still
 runs on a thread in the main process; see "Process boundaries".
 
+## Implemented in 3.27.0
+
+- The capture channel uses imsg(3) on a `SOCK_STREAM` socketpair, like the
+  database writer. The imsg type is the message type and the payload its
+  body; the old header (type, version, count) is gone, and a record
+  message's count is its length divided by the 64-byte record size.
+- Both ends set the imsg payload limit to one full batch (256 records,
+  16 KB). imsg rejects a longer message whole while reading, so it is never
+  truncated into a valid one.
+- The main process reads nonblocking and keeps one message read ahead:
+  imsg reads several messages at once, and `capture_channel_pending()`
+  tells the poll loop not to wait while one is already here.
+- `capture_record.c` holds the record encoding and every check, with no I/O.
+  The channel fuzzer takes a 32-bit type followed by the body.
+
 ## Implemented in 3.26.0
 
 - `db_proc.c`: during capture the main process forks a database writer
@@ -70,8 +85,9 @@ runs on a thread in the main process; see "Process boundaries".
 ## Implemented in 1.1.0
 
 - `capture_channel.c`: fixed 64-byte records and HELLO, RECORDS, STATS,
-  END, ERROR, START and STATS_REQUEST messages over `SOCK_SEQPACKET`.
-  Every message and field is validated; a malformed message is fatal.
+  END, ERROR, START and STATS_REQUEST messages over `SOCK_SEQPACKET`
+  (imsg(3) since 3.27.0). Every message and field is validated; a malformed
+  message is fatal.
 - `capture_child.c`: the capture process. It keeps only the capture
   descriptor, the socket and stderr, chroots to `/var/empty` and becomes
   `_ntpgeo` (or `nobody`) when started as root, pledges `stdio bpf`, and

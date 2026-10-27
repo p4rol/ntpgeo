@@ -22,10 +22,10 @@ struct capture_child_identity {
 int capture_child_identity(struct capture_child_identity *);
 /*
  * Forks the capture process for an open capture. The parent keeps *fd, the
- * channel socket; the child sends HELLO and waits for START.
+ * channel socket; the child sends HELLO and waits for START
+ * (capture_channel_start).
  */
 int capture_child_spawn(struct capture_io *, int offline, pid_t *pid, int *fd);
-int capture_child_start(int fd);
 /*
  * Waits up to timeout_ms; returns the exit status, 128+signal, -2 on timeout.
  */

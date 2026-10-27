@@ -1,5 +1,5 @@
 #include "../../packet_parse.h"
-#include "../../capture_channel.h"
+#include "../../capture_record.h"
 
 #include <sys/types.h>
 #include <sys/stat.h>
@@ -70,11 +70,12 @@ main(int argc, char **argv)
 		write_file(dir, "packet", frames[i].name, b, frame(b, frames[i].dlt, (int)frames[i].v6, frames[i].first, frames[i].length));
 	write_file(dir, "asn", "ip2asn.tsv", asn, sizeof(asn) - 1);
 
-	/* Channel messages: HELLO, two records, STATS, END and ERROR. */
-	struct capture_message_header h = {CAPTURE_MSG_HELLO, CAPTURE_CHANNEL_VERSION, 0};
+	/* Channel messages, as a 32-bit imsg type and the body: HELLO, two
+	 * records, STATS, END and ERROR. */
+	uint32_t type = CAPTURE_MSG_HELLO;
 	struct capture_hello hello = {1, 100, 1 << 20, 1};
-	memcpy(b, &h, sizeof(h)); memcpy(b + sizeof(h), &hello, sizeof(hello));
-	write_file(dir, "channel", "hello", b, sizeof(h) + sizeof(hello));
+	memcpy(b, &type, sizeof(type)); memcpy(b + sizeof(type), &hello, sizeof(hello));
+	write_file(dir, "channel", "hello", b, sizeof(type) + sizeof(hello));
 	struct capture_record records[2];
 	for (int i = 0; i < 2; i++) {
 		struct packet_parse r;
@@ -83,18 +84,18 @@ main(int argc, char **argv)
 		(void)packet_parse(1, f + 1, n - 1, n - 1, &r);
 		capture_record_from_parse(&records[i], &r, 1700000000, 1, 1700000000000001LL, (uint32_t)(n - 1), (uint32_t)(n - 1));
 	}
-	h = (struct capture_message_header){CAPTURE_MSG_RECORDS, CAPTURE_CHANNEL_VERSION, 2};
-	memcpy(b, &h, sizeof(h)); memcpy(b + sizeof(h), records, sizeof(records));
-	write_file(dir, "channel", "records", b, sizeof(h) + sizeof(records));
+	type = CAPTURE_MSG_RECORDS;
+	memcpy(b, &type, sizeof(type)); memcpy(b + sizeof(type), records, sizeof(records));
+	write_file(dir, "channel", "records", b, sizeof(type) + sizeof(records));
 	struct capture_stats_message stats = {100, 2, 0, 1};
-	h = (struct capture_message_header){CAPTURE_MSG_STATS, CAPTURE_CHANNEL_VERSION, 0};
-	memcpy(b, &h, sizeof(h)); memcpy(b + sizeof(h), &stats, sizeof(stats));
-	write_file(dir, "channel", "stats", b, sizeof(h) + sizeof(stats));
-	h = (struct capture_message_header){CAPTURE_MSG_END, CAPTURE_CHANNEL_VERSION, 0};
-	write_file(dir, "channel", "end", &h, sizeof(h));
-	h = (struct capture_message_header){CAPTURE_MSG_ERROR, CAPTURE_CHANNEL_VERSION, 0};
-	memcpy(b, &h, sizeof(h)); memcpy(b + sizeof(h), "pcap failed", 12);
-	write_file(dir, "channel", "error", b, sizeof(h) + 12);
+	type = CAPTURE_MSG_STATS;
+	memcpy(b, &type, sizeof(type)); memcpy(b + sizeof(type), &stats, sizeof(stats));
+	write_file(dir, "channel", "stats", b, sizeof(type) + sizeof(stats));
+	type = CAPTURE_MSG_END;
+	write_file(dir, "channel", "end", &type, sizeof(type));
+	type = CAPTURE_MSG_ERROR;
+	memcpy(b, &type, sizeof(type)); memcpy(b + sizeof(type), "pcap failed", 12);
+	write_file(dir, "channel", "error", b, sizeof(type) + 12);
 	printf("fuzz seeds written to %s\n", dir);
 	return 0;
 }

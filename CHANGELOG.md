@@ -3,6 +3,18 @@
 What changed for people who run ntpgeo. Each release adds an entry here;
 `make test` checks that the current version has one.
 
+## 3.27.0
+
+- **The capture process talks imsg(3) too.** Its messages to the main
+  process (HELLO, packet records, counters, END, ERROR) and the main
+  process's START and STATS_REQUEST now travel over imsg on a stream socket
+  instead of a hand-framed `SOCK_SEQPACKET` protocol. The imsg type is the
+  message type; each record is still checked field by field, and a
+  malformed or oversized message still stops capture.
+- The record format and its checks moved to `capture_record.c`, which has no
+  I/O; the fuzzers and the seed generator build only that.
+- No change in what is captured, stored or shown.
+
 ## 3.26.0
 
 - **The database has its own process.** During capture a separate database

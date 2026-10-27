@@ -28,7 +28,7 @@ jobs:
 
       - name: Generate seed corpus
         run: |
-          clang -O1 -o make_seeds tests/fuzz/make_seeds.c packet_parse.c capture_channel.c
+          clang -O1 -o make_seeds tests/fuzz/make_seeds.c packet_parse.c capture_record.c
           ./make_seeds corpus
 
       - name: Build fuzzer
@@ -36,7 +36,7 @@ jobs:
           target_macro=FUZZ_TARGET_$(echo "${{ matrix.target }}" | tr a-z A-Z)
           clang -g -O1 -fsanitize=fuzzer,address,undefined -fno-sanitize-recover=all \
             -D"$target_macro" -o fuzz_${{ matrix.target }} \
-            tests/fuzz/fuzz_targets.c packet_parse.c capture_channel.c asn_table.c
+            tests/fuzz/fuzz_targets.c packet_parse.c capture_record.c asn_table.c
 
       - name: Fuzz for five minutes
         run: |

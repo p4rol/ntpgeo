@@ -1,6 +1,6 @@
 #include "../../packet_parse.h"
 #include "../../asn_table.h"
-#include "../../capture_channel.h"
+#include "../../capture_record.h"
 
 #include <stddef.h>
 #include <stdint.h>
@@ -49,20 +49,25 @@ LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
 }
 #elif defined(FUZZ_TARGET_CHANNEL)
 /* The input is a message as the parent would receive it from the capture
- * process: validation must never accept a record that breaks an invariant
- * the parent relies on when indexing its tables. */
+ * process, a 32-bit imsg type followed by the body: validation must never
+ * accept a record that breaks an invariant the parent relies on when
+ * indexing its tables. */
 int
 LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
 {
 	char error[128];
-	struct capture_message_header h;
-	if (capture_channel_validate(data, size, error, sizeof(error)) != 0) return 0;
-	memcpy(&h, data, sizeof(h));
-	if (h.type != CAPTURE_MSG_RECORDS) return 0;
-	for (uint32_t i = 0; i < h.count; i++) {
+	uint32_t type;
+	const uint8_t *body = data + sizeof(type);
+	size_t length;
+	if (size < sizeof(type)) return 0;
+	memcpy(&type, data, sizeof(type));
+	length = size - sizeof(type);
+	if (capture_message_validate(type, body, length, error, sizeof(error)) != 0) return 0;
+	if (type != CAPTURE_MSG_RECORDS) return 0;
+	for (size_t i = 0; i < length / sizeof(struct capture_record); i++) {
 		struct capture_record rec;
 		struct packet_parse r;
-		memcpy(&rec, data + sizeof(h) + i * sizeof(rec), sizeof(rec));
+		memcpy(&rec, body + i * sizeof(rec), sizeof(rec));
 		capture_record_to_parse(&rec, &r);
 		if ((r.outcome == PACKET_DATA || r.outcome == PACKET_CONTROL || r.outcome == PACKET_PRIVATE) &&
 		    (r.version < 1 || r.version > 4 || r.mode > 7 || r.stratum > 16)) abort();

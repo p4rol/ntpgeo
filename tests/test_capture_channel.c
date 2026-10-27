@@ -1,10 +1,12 @@
 #include <sys/types.h>
+#include <sys/queue.h>
 #include <sys/socket.h>
 
 #include <arpa/inet.h>
 
 #include <assert.h>
 #include <errno.h>
+#include <imsg.h>
 #include <poll.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -91,20 +93,17 @@ valid_record(void)
 
 static size_t
 records_message(unsigned char *out, const struct capture_record *records,
-    uint32_t count)
+    size_t count)
 {
-	struct capture_message_header h = {CAPTURE_MSG_RECORDS,
-	    CAPTURE_CHANNEL_VERSION, count};
-	memcpy(out, &h, sizeof(h));
-	memcpy(out + sizeof(h), records, count * sizeof(*records));
-	return sizeof(h) + count * sizeof(*records);
+	memcpy(out, records, count * sizeof(*records));
+	return count * sizeof(*records);
 }
 
 static int
-valid(const void *message, size_t length)
+valid(uint32_t type, const void *body, size_t length)
 {
 	char error[128];
-	return capture_channel_validate(message, length, error,
+	return capture_message_validate(type, body, length, error,
 		   sizeof(error)) == 0;
 }
 
@@ -146,37 +145,33 @@ static void
 test_validation(void)
 {
 	size_t i;
-	static unsigned char m[sizeof(struct capture_message_header) +
-	    (CAPTURE_CHANNEL_MAX_RECORDS + 1) * sizeof(struct capture_record)];
+	static unsigned char m[(CAPTURE_CHANNEL_MAX_RECORDS + 1) *
+	    sizeof(struct capture_record)];
 	struct capture_record good = valid_record(), bad;
-	struct capture_record many[CAPTURE_CHANNEL_MAX_RECORDS + 1];
+	static struct capture_record many[CAPTURE_CHANNEL_MAX_RECORDS + 1];
+	struct capture_hello hello = {1, 100, 4096, 1};
 	size_t n = records_message(m, &good, 1);
-	assert(valid(m, n));
-	assert(!valid(m, n - 1) && !valid(m, 4) && !valid(NULL, 0));
-	/* Header: version, type, count/length agreement and limits. */
-	((struct capture_message_header *)m)->version = 2;
-	assert(!valid(m, n));
-	((struct capture_message_header *)m)->version = CAPTURE_CHANNEL_VERSION;
-	((struct capture_message_header *)m)->type = 99;
-	assert(!valid(m, n));
-	((struct capture_message_header *)m)->type = CAPTURE_MSG_START;
-	assert(!valid(m, n)); /* parent never accepts START */
-	((struct capture_message_header *)m)->type = CAPTURE_MSG_RECORDS;
-	((struct capture_message_header *)m)->count = 2;
-	assert(!valid(m, n));
-	((struct capture_message_header *)m)->count = 0;
-	assert(!valid(m, sizeof(struct capture_message_header)));
+	assert(valid(CAPTURE_MSG_RECORDS, m, n));
+	assert(!valid(CAPTURE_MSG_RECORDS, m, n - 1) &&
+	    !valid(CAPTURE_MSG_RECORDS, m, 0) &&
+	    !valid(CAPTURE_MSG_RECORDS, NULL, n));
+	/* Unknown types, and the types only the capture process accepts. */
+	assert(!valid(99, m, n) && !valid(0, NULL, 0));
+	assert(!valid(CAPTURE_MSG_START, NULL, 0) &&
+	    !valid(CAPTURE_MSG_STATS_REQUEST, NULL, 0));
 	for (i = 0; i < CAPTURE_CHANNEL_MAX_RECORDS + 1; i++)
 		many[i] = good;
-	assert(valid(m, records_message(m, many, CAPTURE_CHANNEL_MAX_RECORDS)));
-	assert(!valid(m,
+	assert(valid(CAPTURE_MSG_RECORDS, m,
+	    records_message(m, many, CAPTURE_CHANNEL_MAX_RECORDS)));
+	assert(!valid(CAPTURE_MSG_RECORDS, m,
 	    records_message(m, many, CAPTURE_CHANNEL_MAX_RECORDS + 1)));
 	/* Every record field the parent relies on. */
-#define REJECT(mutation)                                        \
-	do {                                                    \
-		bad = good;                                     \
-		mutation;                                       \
-		assert(!valid(m, records_message(m, &bad, 1))); \
+#define REJECT(mutation)                              \
+	do {                                          \
+		bad = good;                           \
+		mutation;                             \
+		assert(!valid(CAPTURE_MSG_RECORDS, m, \
+		    records_message(m, &bad, 1)));    \
 	} while (0)
 	REJECT(bad.outcome = 9);
 	REJECT(bad.outcome = -2);
@@ -199,48 +194,56 @@ test_validation(void)
 	bad.recognized = 0;
 	bad.family = 0;
 	memset(bad.address, 0, sizeof(bad.address));
-	assert(valid(m, records_message(m, &bad, 1)));
-	/* Non-record messages: exact sizes, NUL-terminated errors. */
-	struct capture_message_header h = {CAPTURE_MSG_HELLO,
-	    CAPTURE_CHANNEL_VERSION, 0};
-	struct capture_hello hello = {1, 100, 4096, 1};
-	memcpy(m, &h, sizeof(h));
-	memcpy(m + sizeof(h), &hello, sizeof(hello));
-	assert(valid(m, sizeof(h) + sizeof(hello)) &&
-	    !valid(m, sizeof(h) + sizeof(hello) - 1));
-	h.type = CAPTURE_MSG_ERROR;
-	memcpy(m, &h, sizeof(h));
-	memcpy(m + sizeof(h), "boom", 5);
-	assert(valid(m, sizeof(h) + 5) && !valid(m, sizeof(h) + 4));
-	h.type = CAPTURE_MSG_END;
-	memcpy(m, &h, sizeof(h));
-	assert(valid(m, sizeof(h)) && !valid(m, sizeof(h) + 1));
+	assert(valid(CAPTURE_MSG_RECORDS, m, records_message(m, &bad, 1)));
+	/* Other messages: exact sizes, NUL-terminated errors. */
+	assert(valid(CAPTURE_MSG_HELLO, &hello, sizeof(hello)) &&
+	    !valid(CAPTURE_MSG_HELLO, &hello, sizeof(hello) - 1));
+	assert(valid(CAPTURE_MSG_ERROR, "boom", 5) &&
+	    !valid(CAPTURE_MSG_ERROR, "boom", 4) &&
+	    !valid(CAPTURE_MSG_ERROR, NULL, 0));
+	assert(
+	    valid(CAPTURE_MSG_END, NULL, 0) && !valid(CAPTURE_MSG_END, "x", 1));
+}
+
+/* The capture process's end of a test channel; it may exceed the limit. */
+static struct imsgbuf tx;
+
+static void
+open_pair(int sv[2], struct capture_channel *ch)
+{
+	int big = 1 << 20;
+
+	assert(socketpair(AF_UNIX, SOCK_STREAM, 0, sv) == 0);
+	/* Room for everything a test sends before it reads. */
+	(void)setsockopt(sv[1], SOL_SOCKET, SO_SNDBUF, &big, sizeof(big));
+	(void)setsockopt(sv[0], SOL_SOCKET, SO_RCVBUF, &big, sizeof(big));
+	capture_channel_init(ch, sv[0]);
+	assert(imsgbuf_init(&tx, sv[1]) == 0);
+	assert(imsgbuf_set_maxsize(&tx, 1 << 20) == 0);
 }
 
 static void
-send_raw(int fd, const void *data, size_t length)
+close_pair(int sv[2], struct capture_channel *ch)
 {
-	assert(send(fd, data, length, 0) == (ssize_t)length);
+	capture_channel_close(ch);
+	imsgbuf_clear(&tx);
+	if (sv[1] != -1)
+		close(sv[1]);
 }
 
 static void
-send_header(int fd, uint16_t type, const void *payload, size_t length)
+send_msg(uint32_t type, const void *body, size_t length)
 {
-	unsigned char m[256];
-	struct capture_message_header h = {type, CAPTURE_CHANNEL_VERSION, 0};
-	memcpy(m, &h, sizeof(h));
-	if (length)
-		memcpy(m + sizeof(h), payload, length);
-	send_raw(fd, m, sizeof(h) + length);
+	assert(imsg_compose(&tx, type, 0, 0, -1, body, length) != -1);
+	assert(imsgbuf_flush(&tx) == 0);
 }
 
 static void
 test_dispatch(void)
 {
-	int big;
 	size_t i;
-	static unsigned char m[sizeof(struct capture_message_header) +
-	    2 * CAPTURE_CHANNEL_MAX_RECORDS * sizeof(struct capture_record)];
+	static unsigned char
+	    m[2 * CAPTURE_CHANNEL_MAX_RECORDS * sizeof(struct capture_record)];
 	struct capture_channel ch;
 	struct capture_record good = valid_record(),
 			      many[3] = {good, good, good};
@@ -248,73 +251,69 @@ test_dispatch(void)
 	struct capture_stats_message stats = {10, 2, 1, 1};
 	int sv[2];
 	/* Records before HELLO are a protocol error. */
-	assert(socketpair(AF_UNIX, SOCK_SEQPACKET, 0, sv) == 0);
-	capture_channel_init(&ch, sv[0]);
+	open_pair(sv, &ch);
 	/* nothing ready */
 	assert(capture_channel_dispatch(&ch, apply, NULL) == 0);
-	send_raw(sv[1], m, records_message(m, &good, 1));
+	send_msg(CAPTURE_MSG_RECORDS, m, records_message(m, &good, 1));
 	assert(capture_channel_dispatch(&ch, apply, NULL) == -1 &&
 	    strstr(ch.error, "before HELLO"));
-	capture_channel_close(&ch);
-	close(sv[1]);
+	close_pair(sv, &ch);
 	/* Normal sequence: HELLO, records, stats, END. */
-	assert(socketpair(AF_UNIX, SOCK_SEQPACKET, 0, sv) == 0);
-	capture_channel_init(&ch, sv[0]);
-	send_header(sv[1], CAPTURE_MSG_HELLO, &hello, sizeof(hello));
+	open_pair(sv, &ch);
+	send_msg(CAPTURE_MSG_HELLO, &hello, sizeof(hello));
 	assert(capture_channel_dispatch(&ch, apply, NULL) == 0 &&
 	    ch.hello_received && ch.hello.effective_buffer == 4096);
 	applied = 0;
-	send_raw(sv[1], m, records_message(m, many, 3));
+	send_msg(CAPTURE_MSG_RECORDS, m, records_message(m, many, 3));
 	assert(capture_channel_dispatch(&ch, apply, NULL) == 3 &&
 	    applied == 3 && last.stratum == 2);
-	send_header(sv[1], CAPTURE_MSG_STATS, &stats, sizeof(stats));
+	send_msg(CAPTURE_MSG_STATS, &stats, sizeof(stats));
 	assert(capture_channel_dispatch(&ch, apply, NULL) == 0 &&
 	    ch.stats.dropped == 2 && ch.stats_messages == 1);
-	send_header(sv[1], CAPTURE_MSG_HELLO, &hello, sizeof(hello));
+	send_msg(CAPTURE_MSG_HELLO, &hello, sizeof(hello));
 	assert(capture_channel_dispatch(&ch, apply, NULL) == -1 &&
 	    strstr(ch.error, "duplicate"));
-	capture_channel_close(&ch);
-	close(sv[1]);
-	assert(socketpair(AF_UNIX, SOCK_SEQPACKET, 0, sv) == 0);
-	capture_channel_init(&ch, sv[0]);
-	send_header(sv[1], CAPTURE_MSG_HELLO, &hello, sizeof(hello));
-	assert(capture_channel_dispatch(&ch, apply, NULL) == 0);
-	send_header(sv[1], CAPTURE_MSG_END, NULL, 0);
+	close_pair(sv, &ch);
+	/*
+	 * Several messages read at once: one per dispatch, and pending says
+	 * the rest are already here, so the caller must not wait in poll.
+	 */
+	open_pair(sv, &ch);
+	send_msg(CAPTURE_MSG_HELLO, &hello, sizeof(hello));
+	send_msg(CAPTURE_MSG_RECORDS, m, records_message(m, many, 2));
+	send_msg(CAPTURE_MSG_END, NULL, 0);
+	applied = 0;
+	assert(capture_channel_dispatch(&ch, apply, NULL) == 0 &&
+	    capture_channel_pending(&ch));
+	assert(capture_channel_dispatch(&ch, apply, NULL) == 2 &&
+	    applied == 2 && capture_channel_pending(&ch));
 	assert(
 	    capture_channel_dispatch(&ch, apply, NULL) == CAPTURE_CHANNEL_END);
+	assert(!capture_channel_pending(&ch));
 	assert(capture_channel_dispatch(&ch, apply, NULL) ==
 	    CAPTURE_CHANNEL_END); /* sticky */
-	capture_channel_close(&ch);
-	close(sv[1]);
+	close_pair(sv, &ch);
 	/* EOF without END means the capture process died. */
-	assert(socketpair(AF_UNIX, SOCK_SEQPACKET, 0, sv) == 0);
-	capture_channel_init(&ch, sv[0]);
+	open_pair(sv, &ch);
 	close(sv[1]);
+	sv[1] = -1;
 	assert(capture_channel_dispatch(&ch, apply, NULL) == -1 &&
 	    strstr(ch.error, "exited unexpectedly"));
-	capture_channel_close(&ch);
+	close_pair(sv, &ch);
 	/*
 	 * An oversized message is rejected, never truncated into a valid one.
 	 */
-	assert(socketpair(AF_UNIX, SOCK_SEQPACKET, 0, sv) == 0);
-	big = 1 << 20;
-	(void)setsockopt(sv[1], SOL_SOCKET, SO_SNDBUF, &big, sizeof(big));
-	(void)setsockopt(sv[0], SOL_SOCKET, SO_RCVBUF, &big, sizeof(big));
-	capture_channel_init(&ch, sv[0]);
-	send_header(sv[1], CAPTURE_MSG_HELLO, &hello, sizeof(hello));
+	open_pair(sv, &ch);
+	send_msg(CAPTURE_MSG_HELLO, &hello, sizeof(hello));
 	assert(capture_channel_dispatch(&ch, apply, NULL) == 0);
 	static struct capture_record overflow[CAPTURE_CHANNEL_MAX_RECORDS + 8];
 	for (i = 0; i < sizeof(overflow) / sizeof(overflow[0]); i++)
 		overflow[i] = good;
-	struct capture_message_header oh = {CAPTURE_MSG_RECORDS,
-	    CAPTURE_CHANNEL_VERSION, CAPTURE_CHANNEL_MAX_RECORDS};
-	memcpy(m, &oh, sizeof(oh));
-	memcpy(m + sizeof(oh), overflow, sizeof(overflow));
-	send_raw(sv[1], m, sizeof(oh) + sizeof(overflow));
-	assert(capture_channel_dispatch(&ch, apply, NULL) == -1 &&
-	    strstr(ch.error, "too large"));
-	capture_channel_close(&ch);
-	close(sv[1]);
+	send_msg(CAPTURE_MSG_RECORDS, overflow, sizeof(overflow));
+	while (capture_channel_dispatch(&ch, apply, NULL) == 0)
+		;
+	assert(strstr(ch.error, "too large"));
+	close_pair(sv, &ch);
 }
 
 /*
@@ -370,7 +369,8 @@ test_child_end_to_end(void)
 		capture_channel_init(&ch, channel);
 		p = (struct pollfd){channel, POLLIN, 0};
 		while (!ch.hello_received) {
-			assert(poll(&p, 1, 5000) == 1);
+			assert(capture_channel_pending(&ch) ||
+			    poll(&p, 1, 5000) == 1);
 			assert(capture_channel_dispatch(&ch, apply, NULL) == 0);
 		}
 		assert(ch.hello.dlt == 1 && ch.hello.filter_installed == 1);
@@ -383,11 +383,12 @@ test_child_end_to_end(void)
 			assert(capture_child_reap(pid, 3000) == 0);
 			continue;
 		}
-		assert(capture_child_start(channel) == 0);
+		assert(capture_channel_start(&ch) == 0);
 		applied = 0;
 		while (rc != CAPTURE_CHANNEL_END) {
 			size_t before;
-			assert(poll(&p, 1, 5000) == 1);
+			assert(capture_channel_pending(&ch) ||
+			    poll(&p, 1, 5000) == 1);
 			before = applied;
 			rc = capture_channel_dispatch(&ch, apply, NULL);
 			assert(rc >= 0 || rc == CAPTURE_CHANNEL_END);
@@ -461,7 +462,7 @@ main(int argc, char **argv)
 	test_dispatch();
 	test_child_end_to_end();
 	puts("capture channel tests passed: record round trip, strict "
-	     "validation, protocol order, END/EOF, oversized, real child over "
-	     "a capture file");
+	     "validation, protocol order, read-ahead, END/EOF, oversized, real "
+	     "child over a capture file");
 	return 0;
 }

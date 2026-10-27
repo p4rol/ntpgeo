@@ -177,7 +177,9 @@ capture_session_separate(struct capture_session *cs, int offline,
 	capture_io_release_handle(&cs->io);
 	pfd = (struct pollfd){fd, POLLIN, 0};
 	while (!cs->channel.hello_received) {
-		int r = poll(&pfd, 1, 5000);
+		int r = capture_channel_pending(&cs->channel) ?
+		    1 :
+		    poll(&pfd, 1, 5000);
 		if (r == -1 && errno == EINTR)
 			continue;
 		if (r <= 0) {
@@ -226,7 +228,8 @@ capture_session_final_stats(struct capture_session *cs)
 	    capture_channel_request_stats(&cs->channel) == -1)
 		return;
 	for (i = 0; i < 30 && cs->channel.stats_messages == seen; i++) {
-		if (poll(&pfd, 1, 10) <= 0)
+		if (!capture_channel_pending(&cs->channel) &&
+		    poll(&pfd, 1, 10) <= 0)
 			continue;
 		if (capture_channel_dispatch(&cs->channel, ignore_record,
 			NULL) < 0)

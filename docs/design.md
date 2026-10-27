@@ -638,7 +638,7 @@ module.
 |---|---|
 | `options.c` | Command line: defaults, parsing, which options apply to which command |
 | `sandbox.c` | The main process's final pledge(2) and unveil(2) |
-| `capture_io.c`, `capture_child.c`, `capture_channel.c` | The capture device, the unprivileged capture process, and the validated record channel between them |
+| `capture_io.c`, `capture_child.c`, `capture_channel.c`, `capture_record.c` | The capture device, the unprivileged capture process, the imsg(3) channel between them, and the record format with its checks |
 | `capture_session.c` | The main process's side of capture: separation, channel statistics, delivery lag, kernel drops, the capture report, dropping root |
 | `packet_parse.c`, `packet_counters.c` | Decoding (capture process only) and outcome counters |
 | `accounting.c` | Per-packet accounting: country and network attribution, live sources, top-source heap, minute counters |

@@ -10,7 +10,7 @@
 #include "coordinator.h"
 #include "log.h"
 
-#define VERSION "3.26.0"
+#define VERSION "3.27.0"
 
 struct coordinator_clock coordinator_clock = {clock_gettime, time};
 const char coordinator_version[] = VERSION;
@@ -537,6 +537,9 @@ capture_poll_ready(int live)
 	    live && !terminal.output_disabled,
 	    !terminal.output_disabled &&
 		(terminal.redraw_requested || terminal.resize_requested));
+	/* A message already read from the capture process is ready now. */
+	if (capture_channel_pending(&capture_state.channel))
+		timeout = 0;
 	result = poll(pollfds, poll_count, timeout);
 	if (result == -1) {
 		nfds_t i;
@@ -569,6 +572,8 @@ capture_poll_ready(int live)
 		(void)live_terminal_output_dispatch(&terminal,
 		    pollfds[stdout_index].revents);
 	if (pcap_index != -1) {
+		if (capture_channel_pending(&capture_state.channel))
+			return 1;
 		if (pollfds[pcap_index].revents &
 		    (POLLERR | POLLHUP | POLLNVAL)) {
 			log_warnx("capture poll descriptor error: "
@@ -799,7 +804,7 @@ run_capture(int live)
 	capture_start_ns = monotonic_ns();
 	session_flush_begin(&history_session, realtime_us(), capture_start_ns);
 	owned_lock_release(&state_lock);
-	if (capture_child_start(capture_state.channel.fd) == -1) {
+	if (capture_channel_start(&capture_state.channel) == -1) {
 		log_warnx("cannot start capture process");
 		fatal = 1;
 		stop_requested = 1;

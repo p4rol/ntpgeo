@@ -27,11 +27,11 @@ UI_OBJECTS= ui_page_dispatch.o ui_page_country.o ui_page_sources.o ui_page_netwo
 UI_HEADERS= peeringdb.h ui_view_input.h ui_context.h ui_frame.h ui_help.h ui_render.h ui_row.h ui_format.h ui_presentation.h ui_catalog.h analysis_snapshot.h analysis_types.h db_value_types.h observability_stats.h polling_stats.h association_model.h
 STANDALONE_HEADERS= capture_schedule.h observability_stats.h polling_stats.h association_model.h historical_stats.h source_capacity.h analysis_types.h analysis_snapshot.h snapshot_store.h analysis_service.h analysis_worker.h db_writer_sql.h ui_view_input.h shutdown_result.h shutdown_report.h history_query.h ui_format.h ui_presentation.h ui_catalog.h
 
-SRCS+= database.c analysis.c packet_parse.c capture_channel.c capture_child.c asn_table.c asn_fetch.c packet_counters.c owned_lock.c options.c sandbox.c reports.c live_terminal.c live_view.c accounting.c state_lock.c geoip.c poll_scheduler.c session_flush.c asn_source.c capture_session.c analysis_bridge.c db_proc.c
-APPLICATION_HEADERS+= db_proc.h log.h peeringdb.h database.h source_persist_types.h analysis.h packet_parse.h capture_channel.h capture_child.h asn_table.h asn_fetch.h owned_lock.h thread_safety.h packet_counters.h options.h sandbox.h reports.h live_terminal.h live_view.h accounting.h state_lock.h geoip.h poll_scheduler.h session_flush.h asn_source.h capture_session.h analysis_bridge.h coordinator.h
+SRCS+= database.c analysis.c packet_parse.c capture_record.c capture_channel.c capture_child.c asn_table.c asn_fetch.c packet_counters.c owned_lock.c options.c sandbox.c reports.c live_terminal.c live_view.c accounting.c state_lock.c geoip.c poll_scheduler.c session_flush.c asn_source.c capture_session.c analysis_bridge.c db_proc.c
+APPLICATION_HEADERS+= db_proc.h log.h peeringdb.h database.h source_persist_types.h analysis.h packet_parse.h capture_record.h capture_channel.h capture_child.h asn_table.h asn_fetch.h owned_lock.h thread_safety.h packet_counters.h options.h sandbox.h reports.h live_terminal.h live_view.h accounting.h state_lock.h geoip.h poll_scheduler.h session_flush.h asn_source.h capture_session.h analysis_bridge.h coordinator.h
 APPLICATION_HEADERS+= tests/ui_application_fixture.h tests/source_store_faults.h
-APPLICATION_OBJECTS+= database.o analysis.o packet_parse.o capture_channel.o capture_child.o asn_table.o asn_fetch.o packet_counters.o owned_lock.o options.o sandbox.o reports.o live_terminal.o live_view.o accounting.o state_lock.o geoip.o poll_scheduler.o session_flush.o asn_source.o capture_session.o analysis_bridge.o db_proc.o
-STANDALONE_HEADERS+= db_proc.h log.h peeringdb.h database.h source_persist_types.h analysis.h packet_parse.h capture_channel.h capture_child.h asn_table.h asn_fetch.h owned_lock.h thread_safety.h packet_counters.h options.h sandbox.h reports.h live_terminal.h live_view.h accounting.h state_lock.h geoip.h poll_scheduler.h session_flush.h asn_source.h capture_session.h analysis_bridge.h
+APPLICATION_OBJECTS+= database.o analysis.o packet_parse.o capture_record.o capture_channel.o capture_child.o asn_table.o asn_fetch.o packet_counters.o owned_lock.o options.o sandbox.o reports.o live_terminal.o live_view.o accounting.o state_lock.o geoip.o poll_scheduler.o session_flush.o asn_source.o capture_session.o analysis_bridge.o db_proc.o
+STANDALONE_HEADERS+= db_proc.h log.h peeringdb.h database.h source_persist_types.h analysis.h packet_parse.h capture_record.h capture_channel.h capture_child.h asn_table.h asn_fetch.h owned_lock.h thread_safety.h packet_counters.h options.h sandbox.h reports.h live_terminal.h live_view.h accounting.h state_lock.h geoip.h poll_scheduler.h session_flush.h asn_source.h capture_session.h analysis_bridge.h
 
 ntpgeo.o ${APPLICATION_TESTS}: ${APPLICATION_HEADERS}
 # The coordinator's own tests link ntpgeo.c built with main renamed.
@@ -410,13 +410,14 @@ test-release: tests/test_release.sh tests/test_release_fixture.c release.sh
 test: test-release
 .PHONY: test-release
 
-capture_channel.o: capture_channel.c capture_channel.h packet_parse.h
-capture_child.o: capture_child.c capture_child.h capture_channel.h capture_io.h packet_parse.h
+capture_record.o: capture_record.c capture_record.h packet_parse.h
+capture_channel.o: capture_channel.c capture_channel.h capture_record.h packet_parse.h
+capture_child.o: capture_child.c capture_child.h capture_channel.h capture_record.h capture_io.h packet_parse.h
 
 # Privilege-separated capture: channel validation and a real capture process
 # reading a generated capture file. Needs no root and no capture device.
-tests/test_capture_channel: tests/test_capture_channel.c capture_channel.o capture_child.o capture_io.o packet_parse.o log.o
-	${CC} ${CFLAGS} ${CPPFLAGS} -o ${.TARGET} tests/test_capture_channel.c capture_channel.o capture_child.o capture_io.o packet_parse.o log.o -lpcap
+tests/test_capture_channel: tests/test_capture_channel.c capture_record.o capture_channel.o capture_child.o capture_io.o packet_parse.o log.o
+	${CC} ${CFLAGS} ${CPPFLAGS} -o ${.TARGET} tests/test_capture_channel.c capture_record.o capture_channel.o capture_child.o capture_io.o packet_parse.o log.o -lpcap -lutil
 
 test-capture-channel: tests/test_capture_channel
 	@./tests/test_capture_channel
@@ -435,8 +436,8 @@ asn_table.o: asn_table.c asn_table.h
 asn_fetch.o: asn_fetch.c asn_fetch.h capture_child.h
 
 # The ASN download child against a local one-shot HTTP server.
-tests/test_asn_fetch: tests/test_asn_fetch.c asn_fetch.o capture_child.o capture_channel.o capture_io.o packet_parse.o log.o
-	${CC} ${CFLAGS} ${CPPFLAGS} -o ${.TARGET} tests/test_asn_fetch.c asn_fetch.o capture_child.o capture_channel.o capture_io.o packet_parse.o log.o -L/usr/local/lib -lpcap -lcurl -lz
+tests/test_asn_fetch: tests/test_asn_fetch.c asn_fetch.o capture_child.o capture_record.o capture_channel.o capture_io.o packet_parse.o log.o
+	${CC} ${CFLAGS} ${CPPFLAGS} -o ${.TARGET} tests/test_asn_fetch.c asn_fetch.o capture_child.o capture_record.o capture_channel.o capture_io.o packet_parse.o log.o -L/usr/local/lib -lpcap -lcurl -lz -lutil
 
 test-asn-fetch: tests/test_asn_fetch
 	@./tests/test_asn_fetch
@@ -448,11 +449,11 @@ test: test-asn-fetch
 # libFuzzer entry points (tests/fuzz). Linux CI builds them with libFuzzer
 # and AddressSanitizer; here a deterministic driver runs the same entry
 # points over generated seeds under UBSan trap mode.
-FUZZ_TARGET_SOURCES= tests/fuzz/fuzz_targets.c tests/fuzz/driver.c packet_parse.c capture_channel.c asn_table.c
-tests/fuzz_seeds: tests/fuzz/make_seeds.c packet_parse.c capture_channel.c packet_parse.h capture_channel.h
-	${CC} ${CFLAGS} ${CPPFLAGS} -o ${.TARGET} tests/fuzz/make_seeds.c packet_parse.c capture_channel.c
+FUZZ_TARGET_SOURCES= tests/fuzz/fuzz_targets.c tests/fuzz/driver.c packet_parse.c capture_record.c asn_table.c
+tests/fuzz_seeds: tests/fuzz/make_seeds.c packet_parse.c capture_record.c packet_parse.h capture_record.h
+	${CC} ${CFLAGS} ${CPPFLAGS} -o ${.TARGET} tests/fuzz/make_seeds.c packet_parse.c capture_record.c
 .for target in packet asn channel
-tests/fuzz_driver_${target}: ${FUZZ_TARGET_SOURCES} packet_parse.h capture_channel.h asn_table.h
+tests/fuzz_driver_${target}: ${FUZZ_TARGET_SOURCES} packet_parse.h capture_record.h asn_table.h
 	${CC} ${CFLAGS} ${CPPFLAGS} ${FUZZ_CFLAGS} -DFUZZ_TARGET_${target:U} -o ${.TARGET} ${FUZZ_TARGET_SOURCES}
 .endfor
 

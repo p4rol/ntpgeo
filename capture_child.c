@@ -1,10 +1,12 @@
 #include <sys/types.h>
+#include <sys/queue.h>
 #include <sys/socket.h>
 #include <sys/wait.h>
 
 #include <errno.h>
 #include <fcntl.h>
 #include <grp.h>
+#include <imsg.h>
 #include <poll.h>
 #include <pwd.h>
 #include <signal.h>
@@ -19,59 +21,40 @@
 #include "capture_child.h"
 #include "log.h"
 
-struct child_message {
-	struct capture_message_header header;
-	struct capture_record records[CAPTURE_CHANNEL_MAX_RECORDS];
-};
-_Static_assert(offsetof(struct child_message, records) ==
-	sizeof(struct capture_message_header),
-    "records must follow the header with no padding");
-
 struct child_batch {
-	int sock, dlt, failed;
-	struct child_message m;
+	struct imsgbuf *ibuf;
+	int dlt, failed;
+	size_t count;
+	struct capture_record records[CAPTURE_CHANNEL_MAX_RECORDS];
 };
 
 static int
-send_message(int sock, uint16_t type, const void *payload, size_t length,
-    uint32_t count)
+send_message(struct imsgbuf *ibuf, uint32_t type, const void *payload,
+    size_t length)
 {
-	unsigned char buffer[sizeof(struct capture_message_header) +
-	    sizeof(struct capture_hello) + 128];
-	struct capture_message_header h = {type, CAPTURE_CHANNEL_VERSION,
-	    count};
-	if (length > sizeof(buffer) - sizeof(h))
+	if (imsg_compose(ibuf, type, 0, 0, -1, payload, length) == -1)
 		return -1;
-	memcpy(buffer, &h, sizeof(h));
-	if (length != 0)
-		memcpy(buffer + sizeof(h), payload, length);
-	return send(sock, buffer, sizeof(h) + length, MSG_NOSIGNAL) ==
-		(ssize_t)(sizeof(h) + length) ?
-	    0 :
-	    -1;
+	return imsgbuf_flush(ibuf) == -1 ? -1 : 0;
 }
 
 static void
-send_error(int sock, const char *text)
+send_error(struct imsgbuf *ibuf, const char *text)
 {
 	char message[120];
 	(void)snprintf(message, sizeof(message), "%s", text);
-	(void)send_message(sock, CAPTURE_MSG_ERROR, message,
-	    strlen(message) + 1, 0);
+	(void)send_message(ibuf, CAPTURE_MSG_ERROR, message,
+	    strlen(message) + 1);
 }
 
 static int
 flush_batch(struct child_batch *b)
 {
-	size_t length;
-	if (b->m.header.count == 0 || b->failed)
+	if (b->count == 0 || b->failed)
 		return b->failed ? -1 : 0;
-	length =
-	    sizeof(b->m.header) + b->m.header.count * sizeof(b->m.records[0]);
-	/* header and records are contiguous in the struct, so send in place. */
-	if (send(b->sock, &b->m, length, MSG_NOSIGNAL) != (ssize_t)length)
+	if (send_message(b->ibuf, CAPTURE_MSG_RECORDS, b->records,
+		b->count * sizeof(b->records[0])) == -1)
 		b->failed = 1;
-	b->m.header.count = 0;
+	b->count = 0;
 	return b->failed ? -1 : 0;
 }
 
@@ -85,15 +68,15 @@ child_packet(u_char *user, const struct pcap_pkthdr *h, const u_char *bytes)
 	if (clock_gettime(CLOCK_REALTIME, &now) == 0)
 		delivered = (int64_t)now.tv_sec * 1000000 + now.tv_nsec / 1000;
 	(void)packet_parse(b->dlt, bytes, h->caplen, h->len, &r);
-	capture_record_from_parse(&b->m.records[b->m.header.count++], &r,
+	capture_record_from_parse(&b->records[b->count++], &r,
 	    (int64_t)h->ts.tv_sec, (int64_t)h->ts.tv_usec, delivered, h->caplen,
 	    h->len);
-	if (b->m.header.count == CAPTURE_CHANNEL_MAX_RECORDS)
+	if (b->count == CAPTURE_CHANNEL_MAX_RECORDS)
 		(void)flush_batch(b);
 }
 
 static int
-send_stats(struct capture_io *io, int sock)
+send_stats(struct capture_io *io, struct imsgbuf *ibuf)
 {
 	struct pcap_stat ps;
 	struct capture_stats_message s = {0};
@@ -103,30 +86,35 @@ send_stats(struct capture_io *io, int sock)
 		s.interface_dropped = ps.ps_ifdrop;
 		s.valid = 1;
 	}
-	return send_message(sock, CAPTURE_MSG_STATS, &s, sizeof(s), 0);
+	return send_message(ibuf, CAPTURE_MSG_STATS, &s, sizeof(s));
 }
 
 /*
- * Parent -> child messages: only START and STATS_REQUEST exist. Returns the
- * type, 0 on EOF, or -1 for anything malformed.
+ * Handles the parent's messages already read: only START (once) and
+ * STATS_REQUEST exist, both without a body. 0, or -1 for anything
+ * malformed or a reply that cannot be sent.
  */
 static int
-read_control(int sock)
+child_control(struct imsgbuf *ibuf, struct capture_io *io, int *started)
 {
-	struct capture_message_header h;
-	unsigned char extra[sizeof(h) + 1];
-	ssize_t n = recv(sock, extra, sizeof(extra), 0);
-	if (n == 0)
-		return 0;
-	if (n != (ssize_t)sizeof(h))
-		return -1;
-	memcpy(&h, extra, sizeof(h));
-	if (h.version != CAPTURE_CHANNEL_VERSION || h.count != 0)
-		return -1;
-	return h.type == CAPTURE_MSG_START ||
-		h.type == CAPTURE_MSG_STATS_REQUEST ?
-	    h.type :
-	    -1;
+	struct imsg imsg;
+	uint32_t type;
+	size_t length;
+	ssize_t n;
+
+	while ((n = imsgbuf_get(ibuf, &imsg)) == 1) {
+		type = imsg_get_type(&imsg);
+		length = imsg_get_len(&imsg);
+		imsg_free(&imsg);
+		if (length != 0)
+			return -1;
+		if (type == CAPTURE_MSG_START && !*started)
+			*started = 1;
+		else if (type != CAPTURE_MSG_STATS_REQUEST ||
+		    send_stats(io, ibuf) == -1)
+			return -1;
+	}
+	return n == 0 ? 0 : -1;
 }
 
 static void
@@ -174,58 +162,59 @@ child_main(struct capture_io *io, int sock, int offline,
     const struct capture_child_identity *id)
 {
 	static struct child_batch batch;
+	static struct imsgbuf ibuf;
 	struct capture_hello hello;
 	struct pollfd fds[2];
-	int capture_fd = offline ? -1 : capture_io_fd(io), control;
+	int capture_fd = offline ? -1 : capture_io_fd(io), started = 0;
 	struct timespec last_stats = {0, 0}, now;
+	ssize_t n;
 	(void)signal(SIGINT, SIG_IGN);
 	(void)signal(SIGTERM, SIG_IGN);
 	(void)signal(SIGHUP, SIG_IGN);
 	(void)signal(SIGPIPE, SIG_IGN);
 	close_other_descriptors(sock,
 	    offline ? fileno(pcap_file(io->handle)) : pcap_fileno(io->handle));
+	if (imsgbuf_init(&ibuf, sock) == -1 ||
+	    capture_channel_limit(&ibuf) == -1)
+		return 1;
 	if (restrict_child(id, offline) == -1) {
 		char text[100];
 		(void)snprintf(text, sizeof(text),
 		    "cannot restrict capture process: %s", strerror(errno));
-		send_error(sock, text);
+		send_error(&ibuf, text);
 		return 1;
 	}
 	hello = (struct capture_hello){capture_io_datalink(io),
 	    capture_io_wait_timeout_ms(io), capture_io_effective_buffer(io),
 	    (uint32_t)capture_io_filter_installed(io)};
-	if (send_message(sock, CAPTURE_MSG_HELLO, &hello, sizeof(hello), 0) ==
-	    -1)
+	if (send_message(&ibuf, CAPTURE_MSG_HELLO, &hello, sizeof(hello)) == -1)
 		return 1;
 	/* Nothing is read from the capture until the parent finishes setup. */
 	for (;;) {
-		control = read_control(sock);
-		if (control == CAPTURE_MSG_START)
+		if (child_control(&ibuf, io, &started) == -1)
+			return 1;
+		if (started)
 			break;
-		if (control == CAPTURE_MSG_STATS_REQUEST) {
-			if (send_stats(io, sock) == -1)
-				return 1;
-			continue;
-		}
-		return control == 0 ? 0 : 1;
+		if ((n = imsgbuf_read(&ibuf)) == 0)
+			return 0; /* parent closed before START */
+		if (n == -1)
+			return 1;
 	}
-	batch.sock = sock;
+	batch.ibuf = &ibuf;
 	batch.dlt = capture_io_datalink(io);
-	batch.m.header = (struct capture_message_header){CAPTURE_MSG_RECORDS,
-	    CAPTURE_CHANNEL_VERSION, 0};
 	for (;;) {
 		int nfds = 0, timeout = offline ? 0 : 1000, rc;
+		if (child_control(&ibuf, io, &started) == -1)
+			return 1;
 		fds[nfds++] = (struct pollfd){sock, POLLIN, 0};
 		if (capture_fd != -1)
 			fds[nfds++] = (struct pollfd){capture_fd, POLLIN, 0};
 		if (poll(fds, (nfds_t)nfds, timeout) == -1 && errno != EINTR)
 			return 1;
 		if (fds[0].revents & (POLLIN | POLLHUP | POLLERR)) {
-			control = read_control(sock);
-			if (control == 0)
+			if ((n = imsgbuf_read(&ibuf)) == 0)
 				return 0; /* parent closed: normal shutdown */
-			if (control != CAPTURE_MSG_STATS_REQUEST ||
-			    send_stats(io, sock) == -1)
+			if (n == -1 || child_control(&ibuf, io, &started) == -1)
 				return 1;
 		}
 		if (offline || capture_fd == -1 || (fds[1].revents & POLLIN)) {
@@ -235,23 +224,29 @@ child_main(struct capture_io *io, int sock, int offline,
 			if (flush_batch(&batch) == -1)
 				return 0; /* parent gone */
 			if (rc < 0) {
-				send_error(sock, pcap_geterr(io->handle));
+				send_error(&ibuf, pcap_geterr(io->handle));
 				return 1;
 			}
 			if (offline && rc == 0) {
-				if (send_message(sock, CAPTURE_MSG_END, NULL, 0,
+				if (send_message(&ibuf, CAPTURE_MSG_END, NULL,
 					0) == -1)
 					return 0;
-				while ((control = read_control(sock)) ==
-				    CAPTURE_MSG_STATS_REQUEST)
-					if (send_stats(io, sock) == -1)
+				/* Answer STATS_REQUEST until the parent closes.
+				 */
+				for (;;) {
+					if (child_control(&ibuf, io,
+						&started) == -1)
+						return 1;
+					if ((n = imsgbuf_read(&ibuf)) == 0)
 						return 0;
-				return control == 0 ? 0 : 1;
+					if (n == -1)
+						return 1;
+				}
 			}
 		}
 		if (!offline && clock_gettime(CLOCK_MONOTONIC, &now) == 0 &&
 		    now.tv_sec != last_stats.tv_sec) {
-			if (send_stats(io, sock) == -1)
+			if (send_stats(io, &ibuf) == -1)
 				return 0;
 			last_stats = now;
 		}
@@ -289,7 +284,7 @@ capture_child_spawn(struct capture_io *io, int offline, pid_t *pid, int *fd)
 		return -1;
 	} else if (geteuid() != 0)
 		memset(&id, 0, sizeof(id));
-	if (socketpair(AF_UNIX, SOCK_SEQPACKET, 0, sv) == -1) {
+	if (socketpair(AF_UNIX, SOCK_STREAM, 0, sv) == -1) {
 		log_warnx("socketpair: %s", strerror(errno));
 		return -1;
 	}
@@ -318,15 +313,6 @@ capture_child_spawn(struct capture_io *io, int offline, pid_t *pid, int *fd)
 	*pid = child;
 	*fd = sv[0];
 	return 0;
-}
-
-int
-capture_child_start(int fd)
-{
-	struct capture_message_header h = {CAPTURE_MSG_START,
-	    CAPTURE_CHANNEL_VERSION, 0};
-	return send(fd, &h, sizeof(h), MSG_NOSIGNAL) == (ssize_t)sizeof(h) ? 0 :
-									     -1;
 }
 
 int
