@@ -183,7 +183,7 @@ static const char *const health_help[] = {
 	"",
 	"# Keys on this page",
 	"- r: show or hide the traffic rates.",
-	"- d: show or hide the technical view; [ and ] move between its sections.",
+	"- d: show or hide the technical view; [ and ] move between its sections. On a terminal at least 126 columns wide Health opens in the technical view; once you press d, your choice stays.",
 	NULL
 };
 

@@ -174,7 +174,7 @@ live_frame_finish(struct ui_render_context *ctx, struct live_frame *frame)
 	    ctx->ui->page == UI_PAGE_PROTOCOL ? "  v Views d Detail" :
 	    ctx->ui->page == UI_PAGE_POPULATION ? "  b Buckets p Poll m Model d Detail" :
 	    ctx->ui->page == UI_PAGE_HEALTH && ctx->ui->rates_view ? "  r Health" :
-	    ctx->ui->page == UI_PAGE_HEALTH && ctx->ui->health_detail_visible ? "  [/] Section r Rates d Back" :
+	    ctx->ui->page == UI_PAGE_HEALTH && ctx->ui->health_detail_visible ? "  [/] Section r Rates d Summary" :
 	    ctx->ui->page == UI_PAGE_HEALTH ? "  r Rates d Technical" : "";
 	if (strlen(footer) + strlen(keys) <= (size_t)width)
 		strlcat(footer, keys, sizeof(footer));

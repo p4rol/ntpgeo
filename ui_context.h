@@ -49,6 +49,9 @@ struct ui_context {
 	int rates_view;
 	size_t rates_offset;
 	int asn_detail_visible, ntp_detail_visible, health_detail_visible;
+	/* Health follows the terminal width (technical view when wide) until
+	 * d makes a choice, which then holds for the session. */
+	int health_view_auto;
 	int population_detail_visible, population_bucket_view, population_poll_view, population_model_view;
 	size_t selected_row, scroll_row, selected_column, detail_scroll;
 	size_t traffic_detail_offset, traffic_detail_scroll, traffic_row_offset, traffic_row_count;

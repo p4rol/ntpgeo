@@ -3,6 +3,14 @@
 What changed for people who run ntpgeo. Each release adds an entry here;
 `make test` checks that the current version has one.
 
+## 3.15.0
+
+- On a terminal at least 126 columns wide (three columns of sections),
+  Health opens in the technical view; narrower terminals open the summary.
+  `d` switches between them as before, and once pressed the choice stays
+  for the session, also when the terminal is resized. The bottom line says
+  `d Summary` in the technical view.
+
 ## 3.14.0
 
 - ntpgeo is installed as an OpenBSD package (`make package`, then

@@ -27,6 +27,7 @@ ui_context_init(struct ui_context *c)
 	memset(c, 0, sizeof(*c));
 	c->page = UI_PAGE_COUNTRY;
 	c->aliases_enabled = 1;
+	c->health_view_auto = 1;
 	for (int t = 0; t < UI_TABLES; t++) {
 		c->sort_column[t] = table_default[t];
 		/* Every column after Rank until a frame says which are shown. */
@@ -561,6 +562,7 @@ ui_context_key(struct ui_context *cxt, unsigned char c)
 	else if (cxt->page == UI_PAGE_HEALTH && c == 'd') {
 		cxt->rates_view = 0;
 		cxt->health_detail_visible = !cxt->health_detail_visible;
+		cxt->health_view_auto = 0;
 		cxt->health_row_offset = 0;
 		result |= UI_ACTION_REDRAW;
 	}

@@ -515,7 +515,7 @@ health_window(struct ui_render_context *ctx, struct live_frame *parent, struct l
 	ui_format_count(first, sizeof(first), shown ? offset + 1 : 0); ui_format_count(last, sizeof(last), offset + (size_t)shown);
 	ui_format_count(all, sizeof(all), (uint64_t)count);
 	live_frame_printf(ctx, "Health rows %s-%s of %s%s%s\n", first, last, all, count > limit ? "; arrows scroll" : "",
-	    detail ? "; d back" : "; d technical");
+	    detail ? "; d summary" : "; d technical");
 	free(body->data);
 }
 
@@ -591,6 +591,19 @@ render_live_rates_page(struct ui_render_context *ctx, const struct analysis_resu
 	ui_window_at(ctx, parent, &body, &ctx->ui->rates_offset, "; arrows scroll; r health");
 }
 
+/* Wide enough for three columns of technical sections: the technical
+ * view is then the default, until d chooses. A resize across the line
+ * switches views and starts at the top. */
+static void
+health_default_view(struct ui_render_context *ctx)
+{
+	int width = ctx->view->environment.width > 0 ? ctx->view->environment.width : 80;
+	int wide = width >= 3 * HEALTH_COLUMN_MIN + 2 * HEALTH_GAP;
+	if (!ctx->ui->health_view_auto || ctx->ui->health_detail_visible == wide) return;
+	ctx->ui->health_detail_visible = wide;
+	ctx->ui->health_row_offset = 0;
+}
+
 int
 ui_page_health_render(struct ui_render_context *ctx)
 {
@@ -598,6 +611,7 @@ ui_page_health_render(struct ui_render_context *ctx)
 		render_live_rates_page(ctx, ctx->view->analysis);
 		return ctx->frame->failed ? -1 : 0;
 	}
+	health_default_view(ctx);
 	struct live_frame *parent = ctx->frame, body = {0};
 	const struct ui_health_view *view = &ctx->view->health;
 	live_page_begin(ctx, ctx->ui->health_detail_visible ? "Capture health technical" : "Capture health");

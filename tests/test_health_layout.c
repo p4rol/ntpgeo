@@ -205,10 +205,52 @@ check_columns(void)
 	test_view.environment.width = 80; test_view.environment.height = 24;
 }
 
+/* Wide terminals open the technical view, narrow ones the summary; d
+ * makes a choice that then survives resizes. */
+static void
+check_wide_default(void)
+{
+	char *data;
+	output_mode = OUTPUT_PLAIN;
+	test_health_values();
+	ui_context.health_view_auto = 1; ui_context.health_detail_visible = 0; ui_context.health_row_offset = 0;
+	ui_context.page = UI_PAGE_HEALTH; ui_context.rates_view = 0;
+	test_view.environment.width = 125; test_view.environment.height = 40;
+	data = render_page(UI_PAGE_HEALTH, ui_context.health_detail_visible);
+	free(data);
+	data = render_page(UI_PAGE_HEALTH, ui_context.health_detail_visible);
+	assert(!ui_context.health_detail_visible && strstr(data, "Checks    all clear") != NULL);
+	free(data);
+	test_view.environment.width = 126;
+	data = render_page(UI_PAGE_HEALTH, ui_context.health_detail_visible);
+	assert(ui_context.health_detail_visible && strstr(data, "PACKETS ") != NULL && strstr(data, "Capture health technical") != NULL);
+	assert(strstr(data, "[/] Section r Rates d Summary") != NULL);
+	free(data);
+	/* d chooses the summary; it stays at any width. */
+	assert(ui_context_key(&ui_context, 'd') == UI_ACTION_REDRAW && !ui_context.health_view_auto);
+	data = render_page(UI_PAGE_HEALTH, ui_context.health_detail_visible);
+	assert(!ui_context.health_detail_visible && strstr(data, "Checks    all clear") != NULL);
+	free(data);
+	test_view.environment.width = 237; test_view.environment.height = 62;
+	data = render_page(UI_PAGE_HEALTH, ui_context.health_detail_visible);
+	assert(!ui_context.health_detail_visible);
+	free(data);
+	/* and the technical view chosen on a narrow terminal stays too. */
+	assert(ui_context_key(&ui_context, 'd') == UI_ACTION_REDRAW && ui_context.health_detail_visible);
+	test_view.environment.width = 80; test_view.environment.height = 24;
+	data = render_page(UI_PAGE_HEALTH, ui_context.health_detail_visible);
+	assert(ui_context.health_detail_visible && strstr(data, "PACKETS") != NULL);
+	free(data);
+	ui_context.health_view_auto = 0; ui_context.health_detail_visible = 0; ui_context.health_row_offset = 0;
+}
+
 int
 main(void)
 {
 	test_fixture_init();
+	check_wide_default();
+	/* The checks below choose the view themselves. */
+	ui_context.health_view_auto = 0;
 	check_layout(24, 80); check_layout(40, 120); check_layout(44, 120);
 	check_layout(40, 80); check_layout(45, 120); check_layout(60, 120); check_layout(62, 237);
 	check_rates_view();
