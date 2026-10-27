@@ -1,18 +1,15 @@
 #include <sys/types.h>
 
-#include <arpa/inet.h>
-
-#include "packet_parse.h"
-#if defined(__OpenBSD__)
 #include <net/bpf.h>
-#else
-#include <pcap/dlt.h> /* DLT_* constants on other systems (libpcap) */
-#endif
+#include <netinet/in.h>
 #include <netinet/ip.h>
 #include <netinet/ip6.h>
 #include <netinet/udp.h>
+#include <arpa/inet.h>
 
 #include <string.h>
+
+#include "packet_parse.h"
 
 #define PACKET_ETHERTYPE_IPV4 0x0800
 #define PACKET_ETHERTYPE_IPV6 0x86dd

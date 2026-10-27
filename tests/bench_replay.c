@@ -1,14 +1,11 @@
 #include <sys/mman.h>
 #include <sys/resource.h>
+#include <sys/sysctl.h>
 
 #include <assert.h>
 #include <stdatomic.h>
 #include <time.h>
-#ifdef __OpenBSD__
-#include <sys/sysctl.h>
-
 #include <uvm/uvmexp.h>
-#endif
 
 int replay_clock(clockid_t, struct timespec *);
 time_t replay_time(time_t *);
@@ -1091,7 +1088,6 @@ memory_safe(const struct bench_options *opt, size_t reference_count)
 		    2048;
 	}
 	uint64_t physical = 0, available = 0;
-#ifdef __OpenBSD__
 	int mib[] = {CTL_HW, HW_PHYSMEM64};
 	size_t size = sizeof(physical);
 	if (sysctl(mib, 2, &physical, &size, NULL, 0) != 0)
@@ -1103,16 +1099,6 @@ memory_safe(const struct bench_options *opt, size_t reference_count)
 	    vm.free > vm.reserve_kernel && vm.pagesize > 0)
 		available = (uint64_t)(vm.free - vm.reserve_kernel) *
 		    (uint64_t)vm.pagesize;
-#elif defined(_SC_PHYS_PAGES)
-	long pages = sysconf(_SC_PHYS_PAGES), page_size = sysconf(_SC_PAGESIZE);
-	if (pages > 0 && page_size > 0)
-		physical = (uint64_t)pages * (uint64_t)page_size;
-#ifdef _SC_AVPHYS_PAGES
-	long free_pages = sysconf(_SC_AVPHYS_PAGES);
-	if (free_pages > 0 && page_size > 0)
-		available = (uint64_t)free_pages * (uint64_t)page_size;
-#endif
-#endif
 	struct rlimit limit;
 	assert(getrlimit(RLIMIT_DATA, &limit) == 0);
 	printf("memory_estimate_mib=%.1f physical_mib=%.1f "

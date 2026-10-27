@@ -9,7 +9,7 @@
 
 #include "coordinator.h"
 
-#define VERSION "3.23.0"
+#define VERSION "3.24.0"
 
 struct coordinator_clock coordinator_clock = {clock_gettime, time};
 const char coordinator_version[] = VERSION;

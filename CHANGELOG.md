@@ -3,6 +3,12 @@
 What changed for people who run ntpgeo. Each release adds an entry here;
 `make test` checks that the current version has one.
 
+## 3.24.0
+
+- ntpgeo is OpenBSD only, as it in practice always was: the `__OpenBSD__`
+  conditionals and the do-nothing sandbox for other systems are gone, and
+  the manual says so. No change in behaviour on OpenBSD.
+
 ## 3.23.0
 
 - Internal: the two longest functions are split along their natural lines.

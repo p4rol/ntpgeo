@@ -111,7 +111,6 @@ restrict_fetch(void)
 		    setresuid(id.uid, id.uid, id.uid) == -1)
 			return -1;
 	}
-#ifdef __OpenBSD__
 	/*
 	 * TLS trust anchors and name resolution only; no other file is visible.
 	 */
@@ -121,7 +120,6 @@ restrict_fetch(void)
 		return -1;
 	if (pledge("stdio rpath inet dns", NULL) == -1)
 		return -1;
-#endif
 	return 0;
 }
 

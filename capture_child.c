@@ -163,11 +163,8 @@ restrict_child(const struct capture_child_identity *id, int offline)
 		    setresuid(id->uid, id->uid, id->uid) == -1)
 			return -1;
 	}
-#ifdef __OpenBSD__
 	if (pledge(offline ? "stdio" : "stdio bpf", NULL) == -1)
 		return -1;
-#else
-#endif
 	return 0;
 }
 

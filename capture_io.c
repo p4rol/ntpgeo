@@ -1,5 +1,7 @@
+#include <sys/types.h>
 #include <sys/ioctl.h>
 
+#include <net/bpf.h>
 #include <net/if.h>
 
 #include <errno.h>
@@ -9,9 +11,6 @@
 #include <unistd.h>
 
 #include "capture_io.h"
-#ifdef __OpenBSD__
-#include <net/bpf.h>
-#endif
 
 #define CAPTURE_READ_TIMEOUT_MS 100
 
@@ -54,7 +53,6 @@ capture_io_open_file(struct capture_io *io, const char *path)
 	return 0;
 }
 
-#ifdef __OpenBSD__
 /*
  * After the filter: inbound packets only, every write rejected, and no
  * further changes. A compromised capture process can then neither send
@@ -84,7 +82,6 @@ capture_io_lock(struct capture_io *io)
 	fprintf(stderr, "ntpgeo: bpf: inbound only, writes blocked, locked\n");
 	return 0;
 }
-#endif
 
 int
 capture_io_open(struct capture_io *io, const struct capture_io_config *config)
@@ -145,7 +142,6 @@ capture_io_open(struct capture_io *io, const struct capture_io_config *config)
 		capture_io_close(io);
 		return -1;
 	}
-#ifdef __OpenBSD__
 	{
 		struct timeval timeout = {0, 100000};
 		int fd = pcap_fileno(io->handle);
@@ -162,7 +158,6 @@ capture_io_open(struct capture_io *io, const struct capture_io_config *config)
 			fprintf(stderr, "ntpgeo: warning: BIOCGBLEN: %s\n",
 			    strerror(errno));
 	}
-#endif
 	io->selectable_fd = pcap_get_selectable_fd(io->handle);
 	if (io->selectable_fd == -1)
 		fprintf(stderr,
@@ -199,12 +194,10 @@ capture_io_open(struct capture_io *io, const struct capture_io_config *config)
 	}
 	pcap_freecode(&filter);
 	io->filter_installed = 1;
-#ifdef __OpenBSD__
 	if (capture_io_lock(io) == -1) {
 		capture_io_close(io);
 		return -1;
 	}
-#endif
 	active_capture = io;
 	return 0;
 }

@@ -1,4 +1,7 @@
+#include <sys/types.h>
 #include <sys/ioctl.h>
+
+#include <net/bpf.h>
 
 #include <assert.h>
 #include <errno.h>
@@ -7,9 +10,6 @@
 #include <unistd.h>
 
 #include "../capture_io.h"
-#ifdef __OpenBSD__
-#include <net/bpf.h>
-#endif
 
 /*
  * Needs root: opens lo0 the way capture does and checks the descriptor is
@@ -19,7 +19,6 @@
 int
 main(void)
 {
-#ifdef __OpenBSD__
 	struct capture_io io;
 	struct capture_io_config config = {.interface_name = "lo0",
 	    .buffer_size = 1U << 20};
@@ -46,8 +45,5 @@ main(void)
 	capture_io_close(&io);
 	puts("BPF lock test passed: inbound only, writes rejected (EPERM), "
 	     "filter, write filter and direction locked, statistics readable");
-#else
-	puts("BPF lock test skipped: OpenBSD only");
-#endif
 	return 0;
 }

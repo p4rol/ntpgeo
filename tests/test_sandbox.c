@@ -84,9 +84,7 @@ check_report_mode(void)
 		const struct sandbox_paths paths = {path, "/nonexistent",
 		    "off"};
 		assert(sandbox_apply(&paths, 0, 0) == 0);
-#ifdef __OpenBSD__
 		assert(open("/etc/passwd", O_RDONLY) == -1);
-#endif
 		_exit(0);
 	}
 	int status;

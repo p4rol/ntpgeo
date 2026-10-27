@@ -566,9 +566,7 @@ test_source_capacity_limit(void)
 int
 main(void)
 {
-#ifdef __OpenBSD__
 	assert(pledge("stdio", NULL) == 0);
-#endif
 	struct source_store store = {0};
 	struct live_source *saved[900];
 	fail_map = 1;

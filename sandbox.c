@@ -1,14 +1,11 @@
+#include <err.h>
 #include <limits.h>
 #include <stdio.h>
 #include <string.h>
 #include <unistd.h>
 
 #include "sandbox.h"
-#ifdef __OpenBSD__
-#include <err.h>
-#endif
 
-#ifdef __OpenBSD__
 int
 sandbox_apply(const struct sandbox_paths *paths, int capture,
     int terminal_needed)
@@ -47,14 +44,3 @@ sandbox_apply(const struct sandbox_paths *paths, int capture,
 	    capture ? "capture" : "report");
 	return 0;
 }
-#else
-int
-sandbox_apply(const struct sandbox_paths *paths, int capture,
-    int terminal_needed)
-{
-	(void)paths;
-	(void)capture;
-	(void)terminal_needed;
-	return 0;
-}
-#endif

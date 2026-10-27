@@ -4,7 +4,7 @@
 /*
  * The main process's final pledge(2)/unveil(2) state. Capture mode may read
  * the GeoIP and ASN files and write the database directory; report mode may
- * only read the database directory. A no-op where pledge is unavailable.
+ * only read the database directory.
  */
 struct sandbox_paths {
 	const char *database; /* the database file; its directory is unveiled */

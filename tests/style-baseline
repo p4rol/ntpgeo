@@ -35,10 +35,6 @@ c99for	ui_render.c	4
 ifbody	db_writer_sql.c	1
 ifbody	tests/test_ui_format.c	4
 ifbody	tests/test_ui_output_pty.c	1
-include	capture_io.c	1
-include	packet_parse.c	1
-include	sandbox.c	1
-include	tests/test_bpf_lock.c	1
 include	tests/test_stats.c	1
 long	accounting.c	1
 long	tests/bench_ui.c	10
@@ -97,16 +93,6 @@ longfunc	ui_page_population.c	2
 longfunc	ui_page_protocol.c	2
 longfunc	ui_page_sources.c	1
 longfunc	ui_render.c	2
-osguard	asn_fetch.c	1
-osguard	capture_child.c	1
-osguard	capture_io.c	4
-osguard	coordinator.h	2
-osguard	packet_parse.c	1
-osguard	sandbox.c	2
-osguard	tests/bench_replay.c	2
-osguard	tests/test_bpf_lock.c	2
-osguard	tests/test_sandbox.c	1
-osguard	tests/test_source_growth.c	1
 pthread	analysis_service.c	2
 pthread	analysis_worker.c	3
 pthread	db_writer.c	8

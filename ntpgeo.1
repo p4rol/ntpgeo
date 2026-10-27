@@ -786,6 +786,16 @@ covers upgrades.
 .Sh AUTHORS
 .An ntpgeo authors
 .Sh CAVEATS
+.Nm
+runs on
+.Ox
+only: it relies on
+.Xr pledge 2 ,
+.Xr unveil 2
+and the
+.Xr bpf 4
+direction filter and lock.
+.Pp
 An address is not a device: many devices can share one address behind NAT,
 one device can use many addresses, and addresses can be forged.
 Treat address counts as a rough guide to the number of clients.
