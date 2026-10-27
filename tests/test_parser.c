@@ -101,6 +101,7 @@ make_fixture(int dlt, int family, unsigned int version, unsigned int mode,
 		ip.ip_src.s_addr = htonl(0xc0000201);
 		memcpy(f.bytes + f.ip, &ip, sizeof(ip));
 	} else {
+		size_t i;
 		struct ip6_hdr ip = {0};
 		static const uint8_t types[] = {IPPROTO_UDP, IPPROTO_HOPOPTS,
 		    IPPROTO_ROUTING, IPPROTO_DSTOPTS, IPPROTO_AH,
@@ -114,7 +115,7 @@ make_fixture(int dlt, int family, unsigned int version, unsigned int mode,
 		ip.ip6_src.s6_addr[1] = 0x01;
 		ip.ip6_src.s6_addr[15] = 1;
 		memcpy(f.bytes + f.ip, &ip, sizeof(ip));
-		for (size_t i = 0; i < extensions; i += 8) {
+		for (i = 0; i < extensions; i += 8) {
 			f.bytes[f.ip + header + i] = variant == 6 && i < 24 ?
 			    types[2 + i / 8] :
 			    IPPROTO_UDP;
@@ -145,13 +146,14 @@ make_fixture(int dlt, int family, unsigned int version, unsigned int mode,
 static void
 assert_reconciled(void)
 {
+	int i;
 	uint64_t gaps[8];
 	accounting_discrepancies(&accounting, gaps);
-	for (int i = 0; i < 8; i++)
+	for (i = 0; i < 8; i++)
 		assert(gaps[i] == 0);
 	uint64_t extra[5];
 	accounting_phase4_discrepancies(&accounting, extra);
-	for (int i = 0; i < 5; i++)
+	for (i = 0; i < 5; i++)
 		assert(extra[i] == 0);
 	assert(
 	    accounting.packet_counts.requests <= accounting.packet_counts.data);
@@ -179,6 +181,7 @@ outcomes(uint64_t counts[8])
 static void
 emit(struct fixture *f, enum packet_outcome expected, int accounting_failure)
 {
+	int i;
 	uint64_t before[8], after[8],
 	    seen = accounting.packet_counts.seen,
 	    recognized = accounting.packet_counts.recognized;
@@ -193,7 +196,7 @@ emit(struct fixture *f, enum packet_outcome expected, int accounting_failure)
 	packet_cb(NULL, &f->h, f->bytes);
 	outcomes(after);
 	fixture_count++;
-	for (int i = 0; i < 8; i++)
+	for (i = 0; i < 8; i++)
 		assert(after[i] == before[i] + (i == index));
 	assert(accounting.packet_counts.seen == seen + 1);
 	assert(accounting.packet_counts.recognized ==
@@ -217,13 +220,19 @@ emit(struct fixture *f, enum packet_outcome expected, int accounting_failure)
 static void
 test_headers(void)
 {
+	size_t d;
+	int family;
+	unsigned int version;
+	unsigned int mode;
+	unsigned int stratum;
+	int bad;
 	struct fixture f;
 	uint64_t versions, modes, strata, short_headers;
 	const int dlts[] = {DLT_PPP_ETHER, DLT_PPP, DLT_LOOP, DLT_EN10MB};
-	for (size_t d = 0; d < sizeof(dlts) / sizeof(dlts[0]); d++)
-		for (int family = 0; family < 2; family++)
-			for (unsigned int version = 1; version <= 4; version++)
-				for (unsigned int mode = 1; mode <= 7; mode++) {
+	for (d = 0; d < sizeof(dlts) / sizeof(dlts[0]); d++)
+		for (family = 0; family < 2; family++)
+			for (version = 1; version <= 4; version++)
+				for (mode = 1; mode <= 7; mode++) {
 					size_t len = mode == 6 ? 12 :
 					    mode == 7          ? 8 :
 								 48;
@@ -237,13 +246,13 @@ test_headers(void)
 							    PACKET_DATA,
 					    0);
 				}
-	for (unsigned int stratum = 0; stratum <= 16; stratum++)
-		for (unsigned int mode = 1; mode <= 5; mode++) {
+	for (stratum = 0; stratum <= 16; stratum++)
+		for (mode = 1; mode <= 5; mode++) {
 			f = make_fixture(DLT_EN10MB, AF_INET, 4, mode, stratum,
 			    48, 0);
 			emit(&f, PACKET_DATA, 0);
 		}
-	for (unsigned int version = 0; version <= 7; version++) {
+	for (version = 0; version <= 7; version++) {
 		if (version >= 1 && version <= 4)
 			continue;
 		f = make_fixture(DLT_EN10MB, AF_INET, version, 3, 1, 48, 0);
@@ -271,9 +280,10 @@ test_headers(void)
 	assert(accounting.packet_counts.ntp_version == versions + 1 &&
 	    accounting.packet_counts.ntp_stratum == strata + 1);
 	assert(accounting.packet_counts.ntp_short == short_headers + 1);
-	for (unsigned int mode = 1; mode <= 7; mode++) {
+	for (mode = 1; mode <= 7; mode++) {
+		size_t len;
 		size_t minimum = mode == 6 ? 12 : mode == 7 ? 8 : 48;
-		for (size_t len = 0; len < minimum; len++) {
+		for (len = 0; len < minimum; len++) {
 			f = make_fixture(DLT_EN10MB, AF_INET6, 4, mode, 0, len,
 			    0);
 			emit(&f, PACKET_INVALID, 0);
@@ -294,7 +304,7 @@ test_headers(void)
 	put16(f.bytes + f.ntp + 4, 2);
 	put16(f.bytes + f.ntp + 6, 4);
 	emit(&f, PACKET_PRIVATE, 0);
-	for (int bad = 0; bad < 3; bad++) {
+	for (bad = 0; bad < 3; bad++) {
 		f = make_fixture(DLT_EN10MB, AF_INET6, 4, 7, 255, 8, 0);
 		put16(f.bytes + f.ntp + 4, 1);
 		put16(f.bytes + f.ntp + 6,
@@ -308,10 +318,16 @@ test_headers(void)
 static void
 test_bounds(void)
 {
+	size_t d;
+	int family;
+	unsigned int mode;
+	int bad;
+	int extension;
 	const int dlts[] = {DLT_PPP_ETHER, DLT_PPP, DLT_LOOP, DLT_EN10MB};
 	struct fixture f;
-	for (size_t d = 0; d < sizeof(dlts) / sizeof(dlts[0]); d++)
-		for (int family = 0; family < 2; family++) {
+	for (d = 0; d < sizeof(dlts) / sizeof(dlts[0]); d++)
+		for (family = 0; family < 2; family++) {
+			size_t cap;
 			int af = family ? AF_INET6 : AF_INET;
 			/*
 			 * Every capture boundary, including link/IP/UDP/NTP
@@ -321,7 +337,7 @@ test_bounds(void)
 			size_t length = f.h.len, ntp = f.ntp;
 			pcap_close(capture_state.io.handle);
 			capture_state.io.handle = NULL;
-			for (size_t cap = 0; cap <= length; cap++) {
+			for (cap = 0; cap <= length; cap++) {
 				f = make_fixture(dlts[d], af, 4, 3, 1, 48, 0);
 				f.h.caplen = (bpf_u_int32)cap;
 				emit(&f,
@@ -369,14 +385,14 @@ test_bounds(void)
 	f.h.caplen = (bpf_u_int32)f.ntp;
 	/* all supported wire headers require at least 8 */
 	emit(&f, PACKET_INVALID, 0);
-	for (unsigned int mode = 6; mode <= 7; mode++) {
+	for (mode = 6; mode <= 7; mode++) {
 		f = make_fixture(DLT_EN10MB, AF_INET, 4, mode, 255, 64, 0);
 		f.h.caplen = (bpf_u_int32)(f.ntp + (mode == 6 ? 12 : 8));
 		emit(&f, PACKET_TRUNCATED, 0);
 	}
 	f = make_fixture(DLT_EN10MB, AF_INET, 4, 3, 1, 48, 1);
 	emit(&f, PACKET_DATA, 0); /* IPv4 options and stacked VLANs */
-	for (int bad = 0; bad < 3; bad++) {
+	for (bad = 0; bad < 3; bad++) {
 		f = make_fixture(DLT_EN10MB, AF_INET, 4, 3, 1, 48, 0);
 		if (bad == 0)
 			f.bytes[f.ip] = 0x65;
@@ -386,7 +402,7 @@ test_bounds(void)
 			put16(f.bytes + f.ip + 2, 19);
 		emit(&f, PACKET_REJECT, 0);
 	}
-	for (int bad = 0; bad < 3; bad++) {
+	for (bad = 0; bad < 3; bad++) {
 		f = make_fixture(DLT_EN10MB, AF_INET6, 4, 3, 1, 48, 0);
 		if (bad == 0)
 			f.bytes[f.ip] = 0x40;
@@ -394,7 +410,7 @@ test_bounds(void)
 			put16(f.bytes + f.ip + 4, bad == 1 ? 0 : 57);
 		emit(&f, PACKET_REJECT, 0);
 	}
-	for (int extension = 1; extension <= 6; extension++) {
+	for (extension = 1; extension <= 6; extension++) {
 		f = make_fixture(DLT_EN10MB, AF_INET6, 4, 3, 1, 48, extension);
 		emit(&f, extension == 5 ? PACKET_IGNORED : PACKET_DATA, 0);
 	}
@@ -424,6 +440,8 @@ test_bounds(void)
 static void
 test_accounting(void)
 {
+	uint64_t after;
+	int i;
 	struct fixture f;
 	struct mem_country saved[NCOUNTRY];
 	uint16_t saved_live_index[UINT16_MAX + 1];
@@ -440,7 +458,7 @@ test_accounting(void)
 	memcpy(saved, accounting.mem, sizeof(saved));
 	memset(accounting.mem_country_index, 0,
 	    sizeof(accounting.mem_country_index));
-	for (int i = 0; i < NCOUNTRY; i++)
+	for (i = 0; i < NCOUNTRY; i++)
 		accounting.mem[i].total = 1;
 	f = make_fixture(DLT_EN10MB, AF_INET, 4, 3, 1, 48, 0);
 	total = accounting.packet_counts.requests;
@@ -448,7 +466,7 @@ test_accounting(void)
 	/* request admission is not accounting */
 	assert(accounting.packet_counts.requests == total + 1);
 	memcpy(accounting.mem, saved, sizeof(saved));
-	for (int i = 0; i < NCOUNTRY; i++)
+	for (i = 0; i < NCOUNTRY; i++)
 		if (accounting.mem[i].total)
 			accounting.mem_country_index[accounting_country_key(
 			    accounting.mem[i].code)] = (uint16_t)(i + 1);
@@ -462,16 +480,16 @@ test_accounting(void)
 	memset(accounting.live_country_index, 0,
 	    sizeof(accounting.live_country_index));
 	assert(accounting.packets_accounted >= NCOUNTRY);
-	for (int i = 0; i < NCOUNTRY; i++)
+	for (i = 0; i < NCOUNTRY; i++)
 		accounting.live_mem[i].total = 1;
 	accounting.live_mem[0].total += accounting.packets_accounted - NCOUNTRY;
 	total = 0;
-	for (int i = 0; i < NCOUNTRY; i++)
+	for (i = 0; i < NCOUNTRY; i++)
 		total += accounting.mem[i].total;
 	f = make_fixture(DLT_EN10MB, AF_INET, 4, 3, 1, 48, 0);
 	emit(&f, PACKET_DATA, 1);
-	uint64_t after = 0;
-	for (int i = 0; i < NCOUNTRY; i++)
+	after = 0;
+	for (i = 0; i < NCOUNTRY; i++)
 		after += accounting.mem[i].total;
 	assert(after == total);
 	memcpy(accounting.live_mem, saved, sizeof(saved));
@@ -495,12 +513,13 @@ test_accounting(void)
 int
 main(void)
 {
+	int i;
 	static const char *const expected[] = {"reserved", "symmetric-active",
 	    "symmetric-passive", "client", "server", "broadcast", "control",
 	    "private"};
 	strlcpy(options.asn_mode, "off", sizeof(options.asn_mode));
 	accounting.mem_minute = now_minute();
-	for (int i = 0; i < 8; i++)
+	for (i = 0; i < 8; i++)
 		assert(strcmp(ui_protocol_mode_label(i), expected[i]) == 0);
 	assert(strcmp(ui_protocol_stratum_label(0), "unspecified/KoD") == 0);
 	assert(strcmp(ui_protocol_stratum_label(1), "primary") == 0);

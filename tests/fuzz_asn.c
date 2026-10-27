@@ -31,6 +31,7 @@ next(void)
 static void
 random_field(char *out, size_t size)
 {
+	unsigned int p;
 	static const char *const pieces[] = {"1.2.3.4", "255.255.255.255",
 	    "0.0.0.0", "::", "::1", "2001:db8::", "2001:db8::ffff",
 	    "fe80::1%em0", "1.2.3", "64512", "0", "4294967295", "4294967296",
@@ -38,11 +39,12 @@ random_field(char *out, size_t size)
 	size_t used = 0;
 	unsigned int parts = 1 + (unsigned int)(next() % 3);
 	out[0] = '\0';
-	for (unsigned int p = 0; p < parts && used < size - 1; p++) {
+	for (p = 0; p < parts && used < size - 1; p++) {
 		if (next() % 6 == 0) {
+			size_t i;
 			size_t n =
 			    1 + (size_t)(next() % (next() % 8 == 0 ? 300 : 12));
-			for (size_t i = 0; i < n && used < size - 1; i++)
+			for (i = 0; i < n && used < size - 1; i++)
 				out[used++] = (char)(32 + next() % 95);
 			out[used] = '\0';
 		} else
@@ -58,6 +60,8 @@ random_field(char *out, size_t size)
 int
 main(int argc, char **argv)
 {
+	uint64_t seed;
+	unsigned long i;
 	unsigned long iterations = argc > 1 ?
 	    (unsigned long)strtonum(argv[1], 0, 10000000, NULL) :
 	    4000;
@@ -66,14 +70,20 @@ main(int argc, char **argv)
 	struct asn_table table = {0};
 	if (argc > 2)
 		state = strtoull(argv[2], NULL, 0) | 1;
-	uint64_t seed = state;
+	seed = state;
 	if (iterations == 0 || iterations > 10000000)
 		return 2;
-	for (unsigned long i = 0; i < iterations; i++) {
+	for (i = 0; i < iterations; i++) {
+		unsigned int lines;
+		unsigned int l;
+		size_t r;
+		int q;
 		FILE *f = tmpfile();
 		assert(f != NULL);
-		unsigned int lines = (unsigned int)(next() % 24);
-		for (unsigned int l = 0; l < lines; l++) {
+		lines = (unsigned int)(next() % 24);
+		for (l = 0; l < lines; l++) {
+			unsigned int k;
+			int n;
 			unsigned int fields = 3 + (unsigned int)(next() % 5);
 			if (next() % 3 == 0) {
 				/*
@@ -98,14 +108,14 @@ main(int argc, char **argv)
 					    (unsigned int)(1 + next() % 70000));
 				continue;
 			}
-			for (unsigned int k = 0; k < fields; k++) {
+			for (k = 0; k < fields; k++) {
 				random_field(field, sizeof(field));
 				fputs(field, f);
 				if (k + 1 < fields)
 					fputc(next() % 16 ? '\t' : ' ', f);
 			}
 			if (next() % 32 == 0)
-				for (int n = 0; n < 5000; n++)
+				for (n = 0; n < 5000; n++)
 					fputc('a', f); /* overlong row */
 			if (next() % 16)
 				fputc(next() % 8 ? '\n' : '\r', f);
@@ -121,7 +131,7 @@ main(int argc, char **argv)
 			empty++;
 		} else
 			loaded++;
-		for (size_t r = 0; r < table.count; r++) {
+		for (r = 0; r < table.count; r++) {
 			const struct asn_range *range = &table.ranges[r];
 			size_t width = range->family == AF_INET ? 4 : 16;
 			assert(range->family == AF_INET ||
@@ -135,7 +145,8 @@ main(int argc, char **argv)
 				assert(asn_range_cmp(&table.ranges[r - 1],
 					   range) <= 0);
 		}
-		for (int q = 0; q < 16; q++) {
+		for (q = 0; q < 16; q++) {
+			const struct asn_range *hit;
 			struct sockaddr_storage ss;
 			memset(&ss, 0, sizeof(ss));
 			if (next() % 2) {
@@ -144,15 +155,15 @@ main(int argc, char **argv)
 				in->sin_family = AF_INET;
 				in->sin_addr.s_addr = (in_addr_t)next();
 			} else {
+				int b;
 				struct sockaddr_in6 *in6 =
 				    (struct sockaddr_in6 *)&ss;
 				in6->sin6_family = AF_INET6;
-				for (int b = 0; b < 16; b++)
+				for (b = 0; b < 16; b++)
 					in6->sin6_addr.s6_addr[b] =
 					    (uint8_t)next();
 			}
-			const struct asn_range *hit =
-			    asn_table_lookup(&table, (struct sockaddr *)&ss);
+			hit = asn_table_lookup(&table, (struct sockaddr *)&ss);
 			assert(hit == NULL ||
 			    (hit >= table.ranges &&
 				hit < table.ranges + table.count));

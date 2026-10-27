@@ -52,6 +52,7 @@ bind_random(sqlite3_stmt *st, int index, uint64_t minute_base)
 	    "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"};
 	unsigned char blob[20];
 	switch (next() % 8) {
+		size_t i;
 	case 0:
 		(void)sqlite3_bind_null(st, index);
 		break;
@@ -73,7 +74,7 @@ bind_random(sqlite3_stmt *st, int index, uint64_t minute_base)
 		    SQLITE_STATIC);
 		break;
 	case 5:
-		for (size_t i = 0; i < sizeof(blob); i++)
+		for (i = 0; i < sizeof(blob); i++)
 			blob[i] = (unsigned char)next();
 		(void)sqlite3_bind_blob(st, index, blob,
 		    (int)(1 + next() % sizeof(blob)), SQLITE_TRANSIENT);
@@ -91,6 +92,9 @@ bind_random(sqlite3_stmt *st, int index, uint64_t minute_base)
 static void
 fill(sqlite3 *db, const char *table, int rows, uint64_t minute_base)
 {
+	size_t used;
+	int i;
+	int r;
 	char sql[4096];
 	sqlite3_stmt *info = NULL, *insert = NULL;
 	int columns = 0;
@@ -101,16 +105,17 @@ fill(sqlite3 *db, const char *table, int rows, uint64_t minute_base)
 	assert(sqlite3_finalize(info) == SQLITE_OK);
 	if (columns == 0)
 		return;
-	size_t used = (size_t)snprintf(sql, sizeof(sql),
+	used = (size_t)snprintf(sql, sizeof(sql),
 	    "INSERT OR IGNORE INTO %s VALUES(?", table);
-	for (int i = 1; i < columns; i++)
+	for (i = 1; i < columns; i++)
 		used += (size_t)snprintf(sql + used, sizeof(sql) - used, ",?");
 	(void)snprintf(sql + used, sizeof(sql) - used, ")");
 	assert(sqlite3_prepare_v2(db, sql, -1, &insert, NULL) == SQLITE_OK);
-	for (int r = 0; r < rows; r++) {
+	for (r = 0; r < rows; r++) {
+		int c;
 		(void)sqlite3_reset(insert);
 		(void)sqlite3_clear_bindings(insert);
-		for (int c = 1; c <= columns; c++)
+		for (c = 1; c <= columns; c++)
 			bind_random(insert, c, minute_base);
 		/* CHECK/NOT NULL rejections are expected. */
 		(void)sqlite3_step(insert);
@@ -183,6 +188,8 @@ queries(sqlite3 *db, uint64_t minute_base)
 int
 main(int argc, char **argv)
 {
+	uint64_t seed;
+	unsigned long i;
 	static const char *const tables[] = {"schema_version",
 	    "capture_session", "capture_minute", "capture_source",
 	    "capture_run", "source_history", "capture_dimension",
@@ -192,10 +199,12 @@ main(int argc, char **argv)
 	    300;
 	if (argc > 2)
 		state = strtoull(argv[2], NULL, 0) | 1;
-	uint64_t seed = state;
+	seed = state;
 	if (iterations == 0 || iterations > 1000000)
 		return 2;
-	for (unsigned long i = 0; i < iterations; i++) {
+	for (i = 0; i < iterations; i++) {
+		size_t t;
+		int q;
 		sqlite3 *db = NULL;
 		uint64_t base = UINT64_C(28000000) + next() % 600;
 		assert(sqlite3_open(":memory:", &db) == SQLITE_OK);
@@ -234,8 +243,8 @@ main(int argc, char **argv)
 			exec(db,
 			    "CREATE TABLE IF NOT EXISTS source_minute(minute "
 			    "INTEGER,family INTEGER,source BLOB)");
-		for (size_t t = 0; t < sizeof(tables) / sizeof(tables[0]);
-		    t++) {
+		for (t = 0; t < sizeof(tables) / sizeof(tables[0]); t++) {
+			int present;
 			sqlite3_stmt *exists = NULL;
 			assert(sqlite3_prepare_v2(db,
 				   "SELECT 1 FROM sqlite_master WHERE "
@@ -243,12 +252,12 @@ main(int argc, char **argv)
 				   -1, &exists, NULL) == SQLITE_OK);
 			assert(sqlite3_bind_text(exists, 1, tables[t], -1,
 				   SQLITE_STATIC) == SQLITE_OK);
-			int present = sqlite3_step(exists) == SQLITE_ROW;
+			present = sqlite3_step(exists) == SQLITE_ROW;
 			assert(sqlite3_finalize(exists) == SQLITE_OK);
 			if (present)
 				fill(db, tables[t], (int)(next() % 40), base);
 		}
-		for (int q = 0; q < 3; q++)
+		for (q = 0; q < 3; q++)
 			queries(db, base);
 		assert(sqlite3_close(db) == SQLITE_OK);
 	}

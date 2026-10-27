@@ -21,21 +21,23 @@
 static void
 check_writable_database(int terminal_needed)
 {
+	int fd;
 	char directory[] = "/tmp/ntpgeo-sandbox.XXXXXXXX";
 	char path[PATH_MAX], geo[PATH_MAX], sidecar[PATH_MAX];
 	assert(mkdtemp(directory) != NULL);
 	assert(snprintf(path, sizeof(path), "%s/database.db", directory) > 0);
 	assert(snprintf(geo, sizeof(geo), "%s/country.mmdb", directory) > 0);
-	int fd = open(geo, O_CREAT | O_EXCL | O_WRONLY, 0600);
+	fd = open(geo, O_CREAT | O_EXCL | O_WRONLY, 0600);
 	assert(fd >= 0 && close(fd) == 0);
 	pid_t child = fork();
 	assert(child >= 0);
 	if (child == 0) {
+		int database_fd;
 		struct database database;
 		const struct sandbox_paths paths = {path, geo, "off"};
 		database_init(&database, path);
 		assert(database_open(&database) == 0);
-		int database_fd = open(path, O_RDONLY);
+		database_fd = open(path, O_RDONLY);
 		assert(database_fd >= 0);
 		assert(sandbox_apply(&paths, 1, terminal_needed) == 0);
 		/* SQLite can set sidecar attributes after the final sandbox. */

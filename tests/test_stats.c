@@ -32,10 +32,10 @@ MMDB_lookup_result_s
 __wrap_MMDB_lookup_sockaddr(const MMDB_s *database, const struct sockaddr *sa,
     int *error)
 {
+	uint32_t address;
 	MMDB_lookup_result_s result = {0};
 	assert(database == &geoip.mmdb && sa->sa_family == AF_INET);
-	uint32_t address =
-	    ntohl(((const struct sockaddr_in *)sa)->sin_addr.s_addr);
+	address = ntohl(((const struct sockaddr_in *)sa)->sin_addr.s_addr);
 	test_country = address & 1 ? "GB" : "US";
 	*error = MMDB_SUCCESS;
 	result.found_entry = 1;
@@ -156,6 +156,8 @@ snapshot(uint64_t tick)
 static void
 check_ui(struct analysis_result *r, int bucket_view)
 {
+	int lines;
+	size_t offset;
 	struct live_frame frame = {0};
 	terminal.width = 80;
 	terminal.height = 24;
@@ -182,7 +184,7 @@ check_ui(struct analysis_result *r, int bucket_view)
 		    strstr(frame.data, "Packets ") != NULL);
 		assert(strstr(frame.data, "Share: top 10 addresses") != NULL);
 	}
-	int lines = 0;
+	lines = 0;
 	for (const char *line = frame.data, *end;
 	    (end = strchr(line, '\n')) != NULL; line = end + 1) {
 		assert(end - line <= terminal.width);
@@ -199,7 +201,7 @@ check_ui(struct analysis_result *r, int bucket_view)
 	int request_last = 0, lifetime_last = 0, mode3 = 0, data = 0,
 	    last_window = 0, peak = 0, partial = 0, young = 0;
 	ui_context.population_detail_visible = 1;
-	for (size_t offset = 0; offset < 180; offset += 10) {
+	for (offset = 0; offset < 180; offset += 10) {
 		memset(&frame, 0, sizeof(frame));
 		ui_context.population_row_offset = offset;
 		test_render.frame = &frame;
@@ -230,12 +232,13 @@ check_ui(struct analysis_result *r, int bucket_view)
 static void
 test_complete_concentration(void)
 {
+	size_t i;
 	struct analysis_result r = {0};
 	struct obs_observation observation = {0};
 	struct live_source rows[100] = {{0}};
 	r.source_count = r.source_total = 100;
 	r.sources = rows;
-	for (size_t i = 0; i < 100; i++) {
+	for (i = 0; i < 100; i++) {
 		rows[i].packets = i + 1;
 		r.requests += i + 1;
 	}
@@ -284,9 +287,10 @@ static void
 check_version_row(const char *output, const char *group, const char *packets,
     const char *sources, const char *ratio)
 {
+	const char *row;
 	const char *heading = strstr(output, group);
 	assert(heading != NULL);
-	const char *row = strstr(heading, "\nNTPv4");
+	row = strstr(heading, "\nNTPv4");
 	assert(row != NULL);
 	char version[8], packet_cell[32], source_cell[32], ratio_cell[32];
 	assert(sscanf(row + 1, "%7s %31s %31s %31s", version, packet_cell,
@@ -300,13 +304,16 @@ check_version_row(const char *output, const char *group, const char *packets,
 static void
 test_capacity_quality(int limited)
 {
+	int status;
 	pid_t child = fork();
 	assert(child >= 0);
 	if (child == 0) {
+		struct analysis_result *before;
+		int page;
 		accounting.source_capacity.record_limit = limited ? 2 : 0;
 		emit(1, 3);
 		emit(2, 3);
-		struct analysis_result *before = snapshot(101);
+		before = snapshot(101);
 		emit(3, 3);
 		emit(3, 3);
 		emit(1, 3);
@@ -341,7 +348,7 @@ test_capacity_quality(int limited)
 		/* page 1 here is the rates view, now under Health. */
 		static const int shown[] = {0, UI_PAGE_HEALTH, UI_PAGE_NETWORKS,
 		    UI_PAGE_PROTOCOL, UI_PAGE_HEALTH, UI_PAGE_POPULATION};
-		for (int page = 1; page <= 5; page++) {
+		for (page = 1; page <= 5; page++) {
 			struct live_frame frame = {0};
 			ui_context.page = shown[page];
 			ui_context.rates_view = page == 1;
@@ -473,7 +480,6 @@ test_capacity_quality(int limited)
 		analysis_result_free(r);
 		_exit(0);
 	}
-	int status;
 	assert(waitpid(child, &status, 0) == child && WIFEXITED(status) &&
 	    WEXITSTATUS(status) == 0);
 }
@@ -481,6 +487,8 @@ test_capacity_quality(int limited)
 int
 main(void)
 {
+	uint64_t n;
+	uint32_t id;
 	coordinator_clock.gettime = stats_test_clock;
 	capture_start_ns = test_mono_ns;
 	accounting.mem_minute = now_minute();
@@ -502,9 +510,9 @@ main(void)
 	capture_state.io.dlt = DLT_EN10MB;
 	test_capacity_quality(1);
 	test_capacity_quality(0);
-	uint64_t n = 20000;
+	n = 20000;
 	test_mono_ns = 101000000000ULL;
-	for (uint32_t id = 1; id <= n; id++)
+	for (id = 1; id <= n; id++)
 		emit(id, 3);
 	emit(1, 3);
 	struct analysis_result *r = snapshot(102);

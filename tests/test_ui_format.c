@@ -51,6 +51,7 @@
 static void
 test_counts(void)
 {
+	size_t size;
 	char out[64], exact[UI_FORMAT_COUNT_SIZE];
 	CHECK(ui_format_count(out, sizeof(out), 0), "0");
 	CHECK(ui_format_count(out, sizeof(out), 999), "999");
@@ -61,7 +62,7 @@ test_counts(void)
 	assert(ui_format_count(exact, sizeof(exact), UINT64_MAX) == 26);
 	assert(strcmp(exact, out) == 0);
 	assert(ui_format_count(NULL, 0, UINT64_MAX) == 26);
-	for (size_t size = 1; size <= sizeof(exact); size++) {
+	for (size = 1; size <= sizeof(exact); size++) {
 		memset(out, 'X', sizeof(out));
 		assert(ui_format_count(out + 1, size, UINT64_MAX) == 26);
 		assert(out[0] == 'X' && out[size + 1] == 'X');
@@ -249,6 +250,8 @@ test_bytes(void)
 static void
 test_text_layout(void)
 {
+	unsigned int c;
+	size_t size;
 	char out[512], source[256];
 	CHECK(ui_format_sanitize(out, sizeof(out), "ASCII Org"), "ASCII Org");
 	CHECK(ui_format_sanitize(out, sizeof(out), NULL), "N/A");
@@ -277,12 +280,12 @@ test_text_layout(void)
 		    */
 	CHECK(ui_format_sanitize(out, sizeof(out), "\23331m\235title\234"),
 	    "?31m?title?");
-	for (unsigned int c = 1; c <= 255; c++)
+	for (c = 1; c <= 255; c++)
 		source[c - 1] = (char)c;
 	source[255] = '\0';
 	assert(ui_format_sanitize(out, sizeof(out), source) == 255);
 	assert(strlen(out) == 255);
-	for (unsigned int c = 1; c <= 255; c++)
+	for (c = 1; c <= 255; c++)
 		assert(out[c - 1] == (c >= 0x20 && c <= 0x7e ? (char)c : '?'));
 	assert(ui_format_sanitize(out, 128, source) == 255);
 	assert(strcmp(out + strlen(out) - 3, "...") == 0);
@@ -310,7 +313,7 @@ test_text_layout(void)
 	assert(strcmp(out, "Org") == 0);
 	assert(ui_format_sanitize(out, 3, "Org") == 3);
 	assert(strcmp(out, "..") == 0);
-	for (size_t size = 1; size <= 14; size++) {
+	for (size = 1; size <= 14; size++) {
 		memset(out, 'X', sizeof(out));
 		assert(ui_format_field(out + 1, size, "Important Org", 13, 0) ==
 		    13);

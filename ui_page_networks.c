@@ -14,7 +14,7 @@ void
 networks_cells(struct ui_render_context *ctx, const struct live_asn *asn,
     size_t rank, uint64_t total, char cells[NETWORKS_CELLS][128])
 {
-	(void)ctx;
+	int v;
 	ui_format_count(cells[0], 128, rank + 1);
 	ui_format_integer(cells[1], 128, asn->asn, 0);
 	ui_format_sanitize(cells[2], 128,
@@ -33,7 +33,7 @@ networks_cells(struct ui_render_context *ctx, const struct live_asn *asn,
 	ui_format_percent(cells[8], 128,
 	    total != 0 ? 100.0 * (double)asn->packets / (double)total : 0.0,
 	    total != 0);
-	for (int v = 1; v <= 4; v++)
+	for (v = 1; v <= 4; v++)
 		ui_format_count(cells[8 + v], 128, asn->versions.packets[v]);
 }
 
@@ -41,14 +41,14 @@ static void
 networks_diagnostics(struct ui_render_context *ctx,
     const struct analysis_result *snapshot, uint64_t unknown, uint64_t failures)
 {
-	(void)ctx;
+	int i;
 	char value[32];
 	static const char *const labels[] = {"Addresses with no network",
 	    "Allocation failures", "Malformed rows", "Unrouted rows"};
 	const uint64_t values[] = {unknown, failures,
 	    snapshot != NULL ? snapshot->asn_malformed_rows : 0,
 	    snapshot != NULL ? snapshot->asn_unrouted_rows : 0};
-	for (int i = 0; i < 4; i++) {
+	for (i = 0; i < 4; i++) {
 		ui_format_count(value, sizeof(value), values[i]);
 		ui_pair(ctx, labels[i], value, NULL, NULL);
 	}
@@ -57,7 +57,6 @@ networks_diagnostics(struct ui_render_context *ctx,
 void
 networks_original(struct ui_render_context *ctx, const char *original)
 {
-	(void)ctx;
 	char escaped[1024], line[512];
 	size_t pos = 0, used, token,
 	       width = ctx->view->environment.width > 2 ?
@@ -94,8 +93,9 @@ static void
 networks_detail_window(struct ui_render_context *ctx, struct live_frame *parent,
     struct live_frame *body)
 {
-	(void)ctx;
-	int height = ctx->view->environment.height > 0 ?
+	int height;
+	size_t i;
+	height = ctx->view->environment.height > 0 ?
 	    ctx->view->environment.height :
 	    24;
 	int limit = height > 6 ? height - 6 : 0, count = ui_rows(ctx, body),
@@ -111,7 +111,7 @@ networks_detail_window(struct ui_render_context *ctx, struct live_frame *parent,
 	if (offset > (size_t)(count > limit ? count - limit : 0))
 		offset = (size_t)(count > limit ? count - limit : 0);
 	ctx->ui->asn_detail_scroll = offset;
-	for (size_t i = 0; i < offset && line != NULL; i++) {
+	for (i = 0; i < offset && line != NULL; i++) {
 		end = strchr(line, '\n');
 		line = end != NULL ? end + 1 : NULL;
 	}
@@ -137,7 +137,6 @@ networks_detail(struct ui_render_context *ctx,
     const struct analysis_result *snapshot, uint64_t total, uint64_t unknown,
     uint64_t failures)
 {
-	(void)ctx;
 	struct live_frame *parent = ctx->frame, body = {0};
 	char cells[NETWORKS_CELLS][128], count[32];
 	live_page_begin(ctx, "Network detail");
@@ -362,8 +361,8 @@ networks_primary(struct ui_render_context *ctx,
     const struct analysis_result *snapshot, uint64_t total, uint64_t unknown,
     uint64_t failures)
 {
-	(void)ctx;
-	const char *const *labels = network_labels;
+	const char *const *labels;
+	labels = network_labels;
 	/*
 	 * Table column -> networks_cells index: the version counts sit beside
 	 * Data.
@@ -441,9 +440,10 @@ networks_primary(struct ui_render_context *ctx,
 			widths[c] = (int)strlen(headers[c]);
 	}
 	for (int i = 0; i < ctx->view->networks.count; i++) {
+		int c;
 		networks_cells(ctx, &ctx->view->networks.rows[i], (size_t)i,
 		    total, cells);
-		for (int c = 0; c < 13; c++)
+		for (c = 0; c < 13; c++)
 			if (c != 3 && (int)strlen(cells[cell[c]]) > widths[c])
 				widths[c] = (int)strlen(cells[cell[c]]);
 		if ((int)strlen(cells[3]) > name_natural)
@@ -545,9 +545,10 @@ networks_primary(struct ui_render_context *ctx,
 	for (size_t i = ctx->ui->asn_row_offset;
 	    i < (size_t)ctx->view->networks.count && shown < available;
 	    i++, shown++) {
+		const char *name;
 		networks_cells(ctx, &ctx->view->networks.rows[i], i, total,
 		    cells);
-		const char *name = ui_country_name(cells[2]);
+		name = ui_country_name(cells[2]);
 		if (registry)
 			networks_registry(ctx, &ctx->view->networks.rows[i],
 			    registry_cell, sizeof(registry_cell));
@@ -585,7 +586,6 @@ render_page2(struct ui_render_context *ctx,
     const struct analysis_result *snapshot, uint64_t total, uint64_t unknown,
     uint64_t failures)
 {
-	(void)ctx;
 	if (ctx->ui->asn_detail_visible)
 		networks_detail(ctx, snapshot, total, unknown, failures);
 	else if (ctx->ui->asn_view != 0)

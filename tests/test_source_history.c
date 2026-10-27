@@ -165,6 +165,7 @@ period_row_v2(const char *session, uint64_t minute, int metric_format)
 static void
 test_migration_and_snapshot(void)
 {
+	struct live_source a;
 	char path[] = "/tmp/ntpgeo-source-v1.XXXXXX";
 	int fd = mkstemp(path);
 	assert(fd >= 0);
@@ -191,7 +192,7 @@ test_migration_and_snapshot(void)
 	db_close();
 	assert(db_open() == 0 &&
 	    value("SELECT COUNT(*) FROM capture_session") == 1);
-	struct live_source a = row(100, 1, 5, 6000, 6256, 64);
+	a = row(100, 1, 5, 6000, 6256, 64);
 	assert(
 	    db_source_history("a", &a) == 0 && db_source_history("a", &a) == 0);
 	assert(value("SELECT SUM(client_requests) FROM source_rows") == 5 &&
@@ -228,11 +229,12 @@ drop_temp(void)
 static void
 population_text(int hours, int reopen, char *text, size_t size)
 {
+	int saved;
 	const struct report_context reports = report_context_from_options();
 	FILE *output = tmpfile();
 	assert(output != NULL);
 	fflush(stdout);
-	int saved = dup(STDOUT_FILENO);
+	saved = dup(STDOUT_FILENO);
 	assert(saved >= 0 && dup2(fileno(output), STDOUT_FILENO) >= 0);
 	assert(
 	    (reopen ? sandboxed_population(hours) :
@@ -310,13 +312,16 @@ test_migrated_legacy_fallback(void)
 static void
 test_window_weights_filters(void)
 {
+	uint64_t m;
+	uint32_t id;
+	int i;
 	fresh();
 	uint64_t start = 30000, end = start + 360;
 	double begin = (double)(start * 60);
 	const char *session = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
-	for (uint64_t m = start; m < end; m++)
+	for (m = start; m < end; m++)
 		period_row(session, m, 1, 1);
-	for (uint32_t id = 1; id <= 101; id++) {
+	for (id = 1; id <= 101; id++) {
 		unsigned int period = id == 1 ? 16 : 1024;
 		uint64_t requests = id == 1 ? 601 : 5;
 		struct live_source source =
@@ -331,7 +336,7 @@ test_window_weights_filters(void)
 	assert(result.intervals == 1000 &&
 	    poll_quantile(result.hist, result.intervals, 50) == 2);
 	uint64_t sources = 0;
-	for (int i = 0; i < HIST_BINS; i++)
+	for (i = 0; i < HIST_BINS; i++)
 		sources += result.cohorts.votes[0][i];
 	assert(sources == 101 &&
 	    poll_quantile(result.cohorts.votes[0], sources, 50) == 8);
@@ -401,6 +406,7 @@ test_window_weights_filters(void)
 static void
 test_boundaries_formats(void)
 {
+	size_t i;
 	fresh();
 	uint64_t start = 1000, end = 1060;
 	double begin = (double)(start * 60);
@@ -457,7 +463,7 @@ test_boundaries_formats(void)
 	 */
 	static const char *const corrupt[] = {"X'0400'", "X'0B04'", "X'0480'",
 	    "X'04'"};
-	for (size_t i = 0; i < sizeof(corrupt) / sizeof(corrupt[0]); i++) {
+	for (i = 0; i < sizeof(corrupt) / sizeof(corrupt[0]); i++) {
 		char sql[256];
 		snprintf(sql, sizeof(sql),
 		    "UPDATE source_history SET "
@@ -489,6 +495,7 @@ test_boundaries_formats(void)
 static void
 schema2_file(const char *path)
 {
+	uint64_t m;
 	strlcpy(options.db_path, path, sizeof(options.db_path));
 	assert(sqlite3_open(path, &history_session.database_state.handle) ==
 	    SQLITE_OK);
@@ -514,9 +521,9 @@ schema2_file(const char *path)
 		   "NULL,interval_min REAL NOT NULL,interval_max REAL NOT NULL,"
 		   "interval_hist TEXT NOT NULL,PRIMARY "
 		   "KEY(minute,family,source));") == 0);
-	for (uint64_t m = 30000; m < 30075; m++)
+	for (m = 30000; m < 30075; m++)
 		period_row_v2(V2_A, m, 1);
-	for (uint64_t m = 30020; m < 30031; m++)
+	for (m = 30020; m < 30031; m++)
 		period_row_v2(V2_B, m, m == 30025 ? 0 : 1);
 	assert(
 	    db_exec("WITH RECURSIVE n(m) AS(VALUES(30000) UNION ALL SELECT m+1 "
@@ -782,8 +789,10 @@ source_job(const char *session, uint64_t minute)
 static void
 test_source_transactions_retention_drain(void)
 {
+	struct flush_job job;
+	uint64_t i;
 	fresh();
-	struct flush_job job = source_job("rollback", 100);
+	job = source_job("rollback", 100);
 	assert(db_exec("CREATE TRIGGER reject_source BEFORE INSERT ON "
 		       "source_history BEGIN SELECT RAISE(ABORT,'source "
 		       "fixture'); END") == 0);
@@ -822,7 +831,7 @@ test_source_transactions_retention_drain(void)
 	assert(value("SELECT COUNT(*) FROM capture_session WHERE "
 		     "session_id='retained'") == 1);
 	fresh();
-	for (uint64_t i = 0; i < 3; i++) {
+	for (i = 0; i < 3; i++) {
 		struct flush_job drain = source_job("drain", now_minute() + i);
 		if (i == 2) {
 			drain.history.session_closed = 1;
@@ -882,6 +891,7 @@ test_source_transactions_retention_drain(void)
 static void
 test_empty_source_report(void)
 {
+	uint64_t minute;
 	fresh();
 	db_close();
 	char path[] = "/tmp/ntpgeo-source-empty.XXXXXX";
@@ -890,7 +900,7 @@ test_empty_source_report(void)
 	close(fd);
 	strlcpy(options.db_path, path, sizeof(options.db_path));
 	assert(db_open() == 0);
-	for (uint64_t minute = 30000; minute < 30060; minute++)
+	for (minute = 30000; minute < 30060; minute++)
 		period_row("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", minute, 1, 1);
 	db_close();
 	char text[8192];
@@ -910,12 +920,13 @@ test_empty_source_report(void)
 static void
 test_minute_fields(void)
 {
+	int slot;
 	struct sockaddr_in sa = {0};
 	sa.sin_family = AF_INET;
 	sa.sin_addr.s_addr = htonl(0xc0000201);
 	strlcpy(options.asn_mode, "off", sizeof(options.asn_mode));
 	accounting.mem_minute = now_minute();
-	int slot = accounting_live_country_slot(&accounting, "US");
+	slot = accounting_live_country_slot(&accounting, "US");
 	assert(slot >= 0);
 	accounting.live_mem[slot].total = 1;
 	capture_state.io.handle = pcap_open_dead(DLT_EN10MB, 512);

@@ -16,7 +16,8 @@ static void *owned[4096];
 static size_t
 slot(void *pointer)
 {
-	for (size_t i = 0; i < sizeof(owned) / sizeof(owned[0]); i++)
+	size_t i;
+	for (i = 0; i < sizeof(owned) / sizeof(owned[0]); i++)
 		if (owned[i] == pointer)
 			return i;
 	abort();
@@ -45,9 +46,10 @@ __wrap_malloc(size_t size)
 void *
 __wrap_realloc(void *pointer, size_t size)
 {
+	size_t index;
 	if (fail())
 		return NULL;
-	size_t index = slot(pointer);
+	index = slot(pointer);
 	void *result = __real_realloc(pointer, size);
 	if (result != NULL) {
 		if (pointer == NULL)
@@ -81,13 +83,14 @@ static size_t
 attempt(const struct ui_context *initial, const struct ui_view_input *view,
     size_t failure)
 {
+	int rc;
 	struct ui_context ui = *initial;
 	struct live_frame frame = {0};
 	struct ui_render_context ctx = {&frame, &ui, view};
 	struct ui_view_input before = *view;
 	calls = 0;
 	fail_at = failure;
-	int rc = ui_page_dispatch(&ctx);
+	rc = ui_page_dispatch(&ctx);
 	live_frame_finish(&ctx, &frame);
 	size_t count = calls;
 	fail_at = 0;
@@ -114,6 +117,9 @@ attempt(const struct ui_context *initial, const struct ui_view_input *view,
 int
 main(void)
 {
+	size_t injected;
+	int page;
+	int variant;
 	struct analysis_result snapshot = {0}, before;
 	struct live_asn asn = {.asn = 1, .packets = 10, .sources = 1};
 	struct live_source source = {.packets = 10, .asn = 1};
@@ -156,9 +162,11 @@ main(void)
 	    .wait_mode = "poll+timer",
 	    .block_bytes = 24592};
 	before = snapshot;
-	size_t injected = 0;
-	for (int page = 1; page <= UI_PAGE_COUNT; page++)
-		for (int variant = 0; variant < 7; variant++) {
+	injected = 0;
+	for (page = 1; page <= UI_PAGE_COUNT; page++)
+		for (variant = 0; variant < 7; variant++) {
+			size_t allocations;
+			size_t i;
 			struct ui_context ui;
 			ui_context_init(&ui);
 			ui.page = page;
@@ -196,8 +204,8 @@ main(void)
 			}
 			if (variant == 6)
 				ui.help_visible = 1;
-			size_t allocations = attempt(&ui, &view, 0);
-			for (size_t i = 1; i <= allocations; i++) {
+			allocations = attempt(&ui, &view, 0);
+			for (i = 1; i <= allocations; i++) {
 				attempt(&ui, &view, i);
 				injected++;
 			}

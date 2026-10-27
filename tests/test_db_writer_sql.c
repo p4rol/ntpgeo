@@ -337,6 +337,8 @@ test_live_taint_positions(void)
 static void
 test_failures(void)
 {
+	int old_limit;
+	int i;
 	struct fixture f;
 	struct flush_job job;
 	struct source_persist_row row;
@@ -374,10 +376,9 @@ test_failures(void)
 		   "SELECT count(*) FROM source_rows WHERE minute=11") == 0);
 	assert(database_exec(&f.database, "DROP TRIGGER fail_history;") == 0);
 	/* Eleven full-width counts pack to 121 bytes. */
-	for (int i = 0; i < POLL_BINS; i++)
+	for (i = 0; i < POLL_BINS; i++)
 		row.interval_hist[i] = UINT64_MAX;
-	int old_limit =
-	    sqlite3_limit(f.database.handle, SQLITE_LIMIT_LENGTH, 100);
+	old_limit = sqlite3_limit(f.database.handle, SQLITE_LIMIT_LENGTH, 100);
 	assert(db_writer_sql_source_history_row(&f.sql, "test-session", &row) ==
 	    -1);
 	assert(f.database.status.last_error == SQLITE_TOOBIG);
@@ -412,9 +413,10 @@ test_failures(void)
 static void
 test_cached_failure_recovery(void)
 {
+	size_t i;
 	static const char *const tables[] = {"traffic", "minute_stats",
 	    "capture_session", "source_history"};
-	for (size_t i = 0; i < sizeof(tables) / sizeof(tables[0]); i++) {
+	for (i = 0; i < sizeof(tables) / sizeof(tables[0]); i++) {
 		struct fixture f;
 		struct flush_job job;
 		struct source_persist_row row;
@@ -502,6 +504,7 @@ test_retention(void)
 static void
 test_database(void)
 {
+	sqlite3_stmt *held;
 	struct database database, reader;
 	int version;
 	char path[] = "/tmp/ntpgeo-sql-test.XXXXXXXX";
@@ -552,7 +555,7 @@ test_database(void)
 	assert(access(path, F_OK) == -1);
 	database_init(&database, ":memory:");
 	assert(database_open(&database) == 0);
-	sqlite3_stmt *held = NULL;
+	held = NULL;
 	assert(sqlite3_prepare_v2(database.handle, "SELECT 1", -1, &held,
 		   NULL) == SQLITE_OK);
 	assert(database_close(&database) == -1 && database.handle != NULL);
@@ -567,12 +570,13 @@ test_database(void)
 static void
 test_usage(void)
 {
+	int i;
 	struct database_usage usage;
 	char path[] = "/tmp/ntpgeo-usage-test.XXXXXXXX", wal[64];
 	int fd = mkstemp(path);
 	assert(fd >= 0);
 	char block[4096] = {0};
-	for (int i = 0; i < 3; i++)
+	for (i = 0; i < 3; i++)
 		assert(
 		    write(fd, block, sizeof(block)) == (ssize_t)sizeof(block));
 	close(fd);

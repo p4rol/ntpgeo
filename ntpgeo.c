@@ -9,7 +9,7 @@
 
 #include "coordinator.h"
 
-#define VERSION "3.21.0"
+#define VERSION "3.22.0"
 
 struct coordinator_clock coordinator_clock = {clock_gettime, time};
 const char coordinator_version[] = VERSION;
@@ -393,10 +393,11 @@ packet_begin(int short_capture)
 static void
 packet_record(void *context, const struct capture_record *record)
 {
+	int late;
 	struct packet_parse r;
 	(void)context;
 	capture_record_to_parse(record, &r);
-	int late = capture_session_lag(&capture_state,
+	late = capture_session_lag(&capture_state,
 	    record->delivered_usec > 0 ?
 		(double)record->delivered_usec / 1000000.0 :
 		0.0,
@@ -515,6 +516,7 @@ capture_poll_ready(int live)
 		(terminal.redraw_requested || terminal.resize_requested));
 	result = poll(pollfds, poll_count, timeout);
 	if (result == -1) {
+		nfds_t i;
 		if (errno != EINTR) {
 			fprintf(stderr, "ntpgeo: poll: %s\n", strerror(errno));
 			return -1;
@@ -523,7 +525,7 @@ capture_poll_ready(int live)
 		 * Interrupted polls provide no valid readiness, including
 		 * stdout.
 		 */
-		for (nfds_t i = 0; i < poll_count; i++)
+		for (i = 0; i < poll_count; i++)
 			pollfds[i].revents = 0;
 	}
 	if (stdin_index != -1 && (pollfds[stdin_index].revents & POLLNVAL)) {
@@ -561,12 +563,13 @@ capture_poll_ready(int live)
 struct shutdown_result
 finish_capture_state(int capture_failed, unsigned int timeout_ms)
 {
+	int final_flush;
 	struct shutdown_result result = {.capture_failed = capture_failed};
 	owned_lock_acquire(&state_lock);
 	history_session.session_history.shutdown = 1;
 	if (capture_failed)
 		history_session.session_history.errors |= 64;
-	int final_flush = session_flush_counters(&history_session, 1);
+	final_flush = session_flush_counters(&history_session, 1);
 	owned_lock_release(&state_lock);
 	if (final_flush == -1) {
 		uint64_t deadline =
@@ -644,10 +647,11 @@ finish_capture_state(int capture_failed, unsigned int timeout_ms)
 int
 run_capture(int live)
 {
+	time_t last_stats;
 	uint64_t accounted;
 	live_mode = live;
 	capture_report_style = shutdown_report_detect_style(stderr, 0);
-	time_t last_stats = 0;
+	last_stats = 0;
 	int fatal = 0;
 
 	/* isatty may issue terminal ioctls; cache both probes before pledge. */
@@ -781,6 +785,7 @@ run_capture(int live)
 	}
 
 	while (!stop_requested) {
+		uint64_t old_minute;
 		int ready, rc;
 		uint64_t mono_now, work_start, batch_start, batch_end;
 		unsigned int batches = 0;
@@ -881,7 +886,7 @@ run_capture(int live)
 		}
 
 		owned_lock_acquire(&state_lock);
-		uint64_t old_minute = accounting.mem_minute;
+		old_minute = accounting.mem_minute;
 		int rolled = old_minute != 0 && old_minute != now_minute();
 		owned_lock_release(&state_lock);
 		if (rolled) {
@@ -957,6 +962,8 @@ run_capture(int live)
 void
 collect_ui_health(struct ui_health_view *result)
 {
+	time_t now;
+	size_t i;
 	struct pcap_stat ps;
 	struct owned_lock_stats lock_stats;
 	size_t backlog;
@@ -976,7 +983,7 @@ collect_ui_health(struct ui_health_view *result)
 	uint64_t accounted, accounting_failed, ipv6_data, asn_unknown,
 	    asn_failures;
 	owned_lock_stats(&state_lock, &lock_stats);
-	time_t now = coordinator_clock.time(NULL);
+	now = coordinator_clock.time(NULL);
 	time_t analysis_age = analysis_state.analysis_last_completed &&
 		now >= analysis_state.analysis_last_completed ?
 	    now - analysis_state.analysis_last_completed :
@@ -1024,7 +1031,7 @@ collect_ui_health(struct ui_health_view *result)
 	    commits_failed != 0 ||
 	    !source_tracking_complete(source_failures, source_rejections) ||
 	    asn_failures != 0;
-	for (size_t i = 0; i < sizeof(gaps) / sizeof(gaps[0]); i++)
+	for (i = 0; i < sizeof(gaps) / sizeof(gaps[0]); i++)
 		if (gaps[i] != 0)
 			degraded = 1;
 	if (bpf_available && ps.ps_drop != 0)

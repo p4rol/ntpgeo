@@ -28,6 +28,7 @@ service(struct capture_schedule *s, uint64_t *now, int ready,
 static void
 test_timer_and_idle(void)
 {
+	int tick;
 	struct capture_schedule s;
 	uint64_t now = SECOND;
 	const int empty[] = {0};
@@ -39,7 +40,7 @@ test_timer_and_idle(void)
 	 * No selectable fd and a selectable fd without readiness take this
 	 * path.
 	 */
-	for (int tick = 0; tick < 20; tick++) {
+	for (tick = 0; tick < 20; tick++) {
 		assert(service(&s, &now, 0, empty, 1, 0) == 0);
 		now += (uint64_t)capture_schedule_timeout(&s, now, 0, 0) * MS;
 		assert(service(&s, &now, 0, empty, 1, 0) == 1);
@@ -130,11 +131,12 @@ test_monotonic_deadlines(void)
 static void
 test_rate_and_navigation(void)
 {
+	int i;
 	struct capture_schedule s;
 	uint64_t start = SECOND, now;
 	capture_schedule_init(&s, start, 100);
 	assert(capture_schedule_redraw(&s, start, 0, 2 * SECOND));
-	for (int i = 1; i < 10; i++) {
+	for (i = 1; i < 10; i++) {
 		now = start + (uint64_t)i * 100 * MS;
 		assert(capture_schedule_redraw(&s, now, 1, 2 * SECOND));
 		assert(

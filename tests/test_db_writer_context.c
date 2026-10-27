@@ -13,13 +13,15 @@ process_job(void *context, struct flush_job *job)
 int
 main(void)
 {
+	struct db_writer_result empty;
+	size_t i;
 	struct db_writer_context context;
 	db_writer_context_init(&context);
 	assert(context.initialized && context.queue.count == 0);
 	db_writer_context_set_processor(&context, process_job, (void *)0x1234);
 	assert(context.process == process_job &&
 	    context.process_context == (void *)0x1234);
-	struct db_writer_result empty = db_writer_context_result(&context);
+	empty = db_writer_context_result(&context);
 	assert(!empty.worker_stopped && empty.submitted == 0 &&
 	    empty.payload_highwater == 0);
 	struct flush_job pressure = {
@@ -28,7 +30,7 @@ main(void)
 	assert(db_writer_queue_enqueue(&context.queue, &pressure) ==
 	    DB_SUBMIT_OVERSIZE);
 	pressure.payload_bytes = 1;
-	for (size_t i = 0; i < DB_QUEUE_CAPACITY; i++)
+	for (i = 0; i < DB_QUEUE_CAPACITY; i++)
 		assert(db_writer_queue_enqueue(&context.queue, &pressure) ==
 		    DB_SUBMIT_OK);
 	assert(db_writer_queue_enqueue(&context.queue, &pressure) ==

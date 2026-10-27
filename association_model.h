@@ -52,6 +52,8 @@ static inline struct association_result
 association_evaluate(const struct poll_summary *summary, uint64_t start_ns,
     uint64_t asof_ns, uint64_t now_ns, uint64_t tracking_failures)
 {
+	int b;
+	int i;
 	struct association_result result = {0};
 	int c = ASSOCIATION_COHORT;
 	result.status = ASSOCIATION_NO_SNAPSHOT;
@@ -60,7 +62,7 @@ association_evaluate(const struct poll_summary *summary, uint64_t start_ns,
 	result.seconds = (double)(asof_ns - start_ns) / 1000000000.0;
 	result.requests = summary->requests[c];
 	result.intervals = summary->intervals[c];
-	for (int b = 0; b < POLL_BINS; b++)
+	for (b = 0; b < POLL_BINS; b++)
 		result.sources += summary->votes[c][b];
 	if (summary->pending || summary->rescan)
 		result.status = ASSOCIATION_PARTIAL;
@@ -88,7 +90,7 @@ association_evaluate(const struct poll_summary *summary, uint64_t start_ns,
 		return result;
 	result.qps = (double)result.requests / result.seconds;
 	static const unsigned int percent[] = {25, 50, 90};
-	for (int i = 0; i < 3; i++) {
+	for (i = 0; i < 3; i++) {
 		int bin = poll_quantile(summary->votes[c], result.sources,
 		    percent[i]);
 		if (bin < 0) {

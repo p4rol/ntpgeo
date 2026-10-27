@@ -73,7 +73,8 @@ struct poll_summary {
 static inline int
 poll_bin(double seconds)
 {
-	for (int i = 0; i < POLL_BINS - 1; i++)
+	int i;
+	for (i = 0; i < POLL_BINS - 1; i++)
 		if (seconds < poll_upper[i])
 			return i;
 	return POLL_BINS - 1;
@@ -87,11 +88,12 @@ static inline int
 poll_quantile(const uint64_t hist[POLL_BINS], uint64_t count,
     unsigned int percent)
 {
+	uint64_t rank;
+	int i;
 	if (count == 0 || percent > 100)
 		return -1;
-	uint64_t rank =
-	    (count - 1) / 100 * percent + (count - 1) % 100 * percent / 100;
-	for (int i = 0; i < POLL_BINS; i++) {
+	rank = (count - 1) / 100 * percent + (count - 1) % 100 * percent / 100;
+	for (i = 0; i < POLL_BINS; i++) {
 		if (rank < hist[i])
 			return i;
 		rank -= hist[i];
@@ -106,10 +108,12 @@ poll_quantile(const uint64_t hist[POLL_BINS], uint64_t count,
 static inline struct poll_vote
 poll_infer(const struct poll_input *input)
 {
+	int bin;
+	int i;
 	struct poll_vote vote = {0, input->flags, -1, -1};
 	if (input->requests < 5 || input->count < 4)
 		return vote;
-	int bin = poll_quantile(input->hist, input->count, 50);
+	bin = poll_quantile(input->hist, input->count, 50);
 	if (bin < 0)
 		return vote;
 	vote.bin = (signed char)bin;
@@ -124,7 +128,7 @@ poll_infer(const struct poll_input *input)
 	if (input->requests >= 10 && span >= 3600)
 		vote.mask |= 16;
 	double representative = input->sums[bin] / (double)input->hist[bin];
-	for (int i = 0; i < POLL_COMMON; i++)
+	for (i = 0; i < POLL_COMMON; i++)
 		if (representative >= 0.9 * poll_nominal[i] &&
 		    representative <= 1.1 * poll_nominal[i]) {
 			vote.common = (signed char)i;

@@ -28,11 +28,12 @@ ui_table_columns(int table)
 void
 ui_context_init(struct ui_context *c)
 {
+	int t;
 	memset(c, 0, sizeof(*c));
 	c->page = UI_PAGE_COUNTRY;
 	c->aliases_enabled = 1;
 	c->health_view_auto = 1;
-	for (int t = 0; t < UI_TABLES; t++) {
+	for (t = 0; t < UI_TABLES; t++) {
 		c->sort_column[t] = table_default[t];
 		/*
 		 * Every column after Rank until a frame says which are shown.
@@ -162,10 +163,10 @@ ui_context_network_order(const struct ui_context *c, const struct live_asn *a,
 static int
 reserve_entries(struct ui_context *c, size_t count)
 {
+	struct ui_sort_entry *entries;
 	if (count <= c->sort_entries_capacity)
 		return 0;
-	struct ui_sort_entry *entries =
-	    reallocarray(c->sort_entries, count, sizeof(*entries));
+	entries = reallocarray(c->sort_entries, count, sizeof(*entries));
 	if (entries == NULL)
 		return -1;
 	c->sort_entries = entries;
@@ -189,6 +190,7 @@ void
 ui_context_prepare_networks(struct ui_context *c,
     const struct analysis_result *snapshot, uint64_t *total)
 {
+	int table;
 	size_t count;
 	if (snapshot == NULL) {
 		*total = 0;
@@ -198,6 +200,7 @@ ui_context_prepare_networks(struct ui_context *c,
 	count = snapshot->asn_count;
 	*total = snapshot->requests;
 	if (count > c->sort_cache_capacity) {
+		struct live_asn *rows;
 		size_t capacity =
 		    c->sort_cache_capacity == 0 ? 64 : c->sort_cache_capacity;
 		while (capacity < count) {
@@ -207,8 +210,7 @@ ui_context_prepare_networks(struct ui_context *c,
 			}
 			capacity *= 2;
 		}
-		struct live_asn *rows =
-		    reallocarray(c->sort_cache, capacity, sizeof(*rows));
+		rows = reallocarray(c->sort_cache, capacity, sizeof(*rows));
 		if (rows == NULL) {
 			c->sort_cache_count = 0;
 			return;
@@ -226,8 +228,9 @@ ui_context_prepare_networks(struct ui_context *c,
 		memcpy(c->sort_cache, snapshot->asns,
 		    count * sizeof(*c->sort_cache));
 	if (ui_context_search(c, UI_PAGE_NETWORKS) != NULL) {
+		size_t i;
 		size_t kept = 0;
-		for (size_t i = 0; i < count; i++)
+		for (i = 0; i < count; i++)
 			if (asn_match(c, c->search[UI_PAGE_NETWORKS],
 				&c->sort_cache[i]))
 				c->sort_cache[kept++] = c->sort_cache[i];
@@ -235,15 +238,16 @@ ui_context_prepare_networks(struct ui_context *c,
 	}
 	c->sort_cache_count = count;
 	/* Order by the shown table's sort; keys first, then one permutation. */
-	int table = ui_context_view_table(c);
+	table = ui_context_view_table(c);
 	if (table < UI_TABLE_NETWORKS || table > UI_TABLE_NETWORK_VALIDATION)
 		table = UI_TABLE_NETWORKS;
 	if (count > 1 && reserve_entries(c, count) == 0) {
-		for (size_t i = 0; i < count; i++)
+		size_t i;
+		for (i = 0; i < count; i++)
 			network_key(c, table, &c->sort_cache[i], i,
 			    &c->sort_entries[i]);
 		ui_sort_entries(c->sort_entries, count);
-		for (size_t i = 0; i < count; i++)
+		for (i = 0; i < count; i++)
 			c->sort_scratch[i] =
 			    c->sort_cache[c->sort_entries[i].index];
 		memcpy(c->sort_cache, c->sort_scratch,
@@ -256,13 +260,14 @@ ui_context_prepare_networks(struct ui_context *c,
 int
 ui_search_match(const char *needle, const char *text)
 {
+	const char *start;
 	size_t n;
 	if (needle == NULL || needle[0] == '\0')
 		return 1;
 	if (text == NULL)
 		return 0;
 	n = strlen(needle);
-	for (const char *start = text; *start != '\0'; start++) {
+	for (start = text; *start != '\0'; start++) {
 		size_t i = 0;
 		while (i < n && start[i] != '\0' &&
 		    tolower((unsigned char)start[i]) ==
@@ -333,9 +338,10 @@ int
 ui_context_filter_rows(const struct ui_context *c, const struct row *rows,
     int count, struct row *out)
 {
+	int i;
 	const char *needle = ui_context_search(c, UI_PAGE_COUNTRY);
 	int kept = 0;
-	for (int i = 0; i < count; i++)
+	for (i = 0; i < count; i++)
 		if (needle == NULL || country_match(needle, rows[i].country))
 			out[kept++] = rows[i];
 	return kept;
@@ -392,6 +398,7 @@ ui_context_order_sources(struct ui_context *c, uint64_t stamp,
     const struct live_source *sources, int count,
     const struct live_source *const **out)
 {
+	int column;
 	const char *needle = ui_context_search(c, UI_PAGE_SOURCES);
 	size_t kept = 0, n = count > 0 && sources != NULL ? (size_t)count : 0;
 	if (c->source_order_valid && c->source_order_stamp == stamp &&
@@ -412,13 +419,15 @@ ui_context_order_sources(struct ui_context *c, uint64_t stamp,
 	for (size_t i = 0; i < n; i++)
 		if (needle == NULL || source_match(c, needle, &sources[i]))
 			c->source_order[kept++] = &sources[i];
-	int column = c->sort_column[UI_TABLE_SOURCES];
+	column = c->sort_column[UI_TABLE_SOURCES];
 	if (kept > 1 &&
 	    ((column != 5 && column != 6) ||
 		c->sort_reverse[UI_TABLE_SOURCES])) {
+		const struct live_source **scratch;
+		size_t i;
 		if (reserve_entries(c, kept) == -1)
 			return -1;
-		for (size_t i = 0; i < kept; i++)
+		for (i = 0; i < kept; i++)
 			source_key(c, c->source_order[i], i,
 			    &c->sort_entries[i]);
 		ui_sort_entries(c->sort_entries, kept);
@@ -426,11 +435,10 @@ ui_context_order_sources(struct ui_context *c, uint64_t stamp,
 		 * Entries hold positions in the filtered list: permute in
 		 * place.
 		 */
-		const struct live_source **scratch =
-		    malloc(kept * sizeof(*scratch));
+		scratch = malloc(kept * sizeof(*scratch));
 		if (scratch == NULL)
 			return -1;
-		for (size_t i = 0; i < kept; i++)
+		for (i = 0; i < kept; i++)
 			scratch[i] = c->source_order[c->sort_entries[i].index];
 		memcpy(c->source_order, scratch, kept * sizeof(*scratch));
 		free(scratch);
@@ -608,15 +616,17 @@ sort_key(struct ui_context *c, int table, unsigned char key)
 	if (key == 'r')
 		c->sort_reverse[table] = !c->sort_reverse[table];
 	else {
+		int column;
+		int i;
 		if (table == UI_TABLE_COUNTRY_VERSIONS ||
 		    table == UI_TABLE_NETWORK_VERSIONS)
 			positions[count++] = -1;
-		for (int column = 1; column < table_columns[table]; column++)
+		for (column = 1; column < table_columns[table]; column++)
 			if (c->sort_shown[table] & (1U << column))
 				positions[count++] = column;
 		if (count == 0)
 			return 0;
-		for (int i = 0; i < count; i++)
+		for (i = 0; i < count; i++)
 			if (positions[i] == c->sort_column[table])
 				current = i;
 		current = key == 's' ? (current + 1) % count :
@@ -834,12 +844,13 @@ ui_context_key(struct ui_context *cxt, unsigned char c)
 		result |= UI_ACTION_REDRAW;
 	} else if (cxt->page == UI_PAGE_HEALTH && cxt->health_detail_visible &&
 	    (c == '[' || c == ']')) {
+		int i;
 		/*
 		 * Jump to the previous or next section heading the last frame
 		 * drew.
 		 */
 		size_t target = cxt->health_row_offset;
-		for (int i = 0; i < UI_HEALTH_SECTIONS; i++) {
+		for (i = 0; i < UI_HEALTH_SECTIONS; i++) {
 			size_t line = cxt->health_sections[i];
 			if (c == ']' && line > cxt->health_row_offset) {
 				target = line;

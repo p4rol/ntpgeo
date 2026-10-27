@@ -5,10 +5,12 @@
 static int
 decode_frame(char *plain, size_t size, const char *styled, int width)
 {
+	const char *p;
 	size_t used = 0;
 	int cells = 0, rows = 0, sgr = 0;
-	for (const char *p = styled; *p != '\0'; p++) {
+	for (p = styled; *p != '\0'; p++) {
 		if (*p == '\033') {
+			const char *begin;
 			assert(p[1] == '[');
 			p += 2;
 			if (*p == 'H' || *p == 'J' ||
@@ -18,7 +20,7 @@ decode_frame(char *plain, size_t size, const char *styled, int width)
 				assert(rows == 0 && cells == 0);
 				continue;
 			}
-			const char *begin = p;
+			begin = p;
 			while ((*p >= '0' && *p <= '9') || *p == ';')
 				p++;
 			assert(*p == 'm' && p > begin);
@@ -52,6 +54,7 @@ decode_frame(char *plain, size_t size, const char *styled, int width)
 static void
 test_chrome(void)
 {
+	size_t d;
 	static const int dimensions[][2] = {{80, 24}, {100, 30}, {120, 40},
 	    {160, 45}, {200, 60}, {237, 62}};
 	static const char *const names[] = {"Country", "Networks", "Sources",
@@ -80,11 +83,12 @@ test_chrome(void)
 	live_stdout_tty = 1;
 	output_mode = OUTPUT_AUTO;
 	ui_context.monochrome = ui_context.help_visible = 0;
-	for (size_t d = 0; d < sizeof(dimensions) / sizeof(dimensions[0]);
-	    d++) {
+	for (d = 0; d < sizeof(dimensions) / sizeof(dimensions[0]); d++) {
+		int page;
 		test_view.environment.width = dimensions[d][0];
 		test_view.environment.height = dimensions[d][1];
-		for (int page = 1; page <= UI_PAGE_COUNT; page++) {
+		for (page = 1; page <= UI_PAGE_COUNT; page++) {
+			int row;
 			struct live_frame frame = {0};
 			ui_context.page = page;
 			test_render.frame = &frame;
@@ -95,7 +99,7 @@ test_chrome(void)
 			    asn.org);
 			live_frame_printf(&test_render,
 			    "Embedded\nnewline\r\t\233 and \033[31m style\n");
-			for (int row = 0; row < 100; row++)
+			for (row = 0; row < 100; row++)
 				live_frame_printf(&test_render,
 				    "Fixture body row %d\n", row);
 			live_frame_finish(&test_render, &frame);
@@ -134,10 +138,13 @@ test_chrome(void)
 static void
 test_capabilities_help(void)
 {
+	int mode;
+	int state;
 	char plain[65536];
 	test_view.environment.width = 80;
 	test_view.environment.height = 24;
-	for (int mode = 0; mode <= 6; mode++) {
+	for (mode = 0; mode <= 6; mode++) {
+		int page;
 		live_stdout_tty = mode == 2 ? 0 : 1;
 		output_mode = mode == 1 ? OUTPUT_PLAIN : OUTPUT_AUTO;
 		ui_context.monochrome = mode == 6;
@@ -146,7 +153,7 @@ test_capabilities_help(void)
 		if (mode == 4 || mode == 5)
 			assert(
 			    setenv("NO_COLOR", mode == 4 ? "" : "1", 1) == 0);
-		for (int page = 1; page <= UI_PAGE_COUNT; page++) {
+		for (page = 1; page <= UI_PAGE_COUNT; page++) {
 			struct live_frame frame = {0};
 			ui_context.page = page;
 			ui_context.help_visible = 1;
@@ -226,7 +233,7 @@ test_capabilities_help(void)
 		   "Request bucket Addresses Addr share") == UI_STYLE_HEADING);
 	assert(ui_presentation_row_style(UI_PAGE_POPULATION,
 		   "Accepted interval range Count") == UI_STYLE_HEADING);
-	for (int state = 0; state < 3; state++) {
+	for (state = 0; state < 3; state++) {
 		static const char *const labels[] = {"OK", "WAITING/UNKNOWN",
 		    "LOSS/FAILURE"};
 		static const char *const sgr[] = {"\033[32m", "\033[33m",
@@ -250,16 +257,18 @@ test_capabilities_help(void)
 static void
 test_original_and_cells(void)
 {
+	const char *expected;
+	size_t size;
 	char out[128], guarded[128], source[] = "Org\033\n\303\251\\";
 	char before[sizeof(source)];
 	memcpy(before, source, sizeof(source));
-	const char *expected = "Org\\x1B\\x0A\\xC3\\xA9\\\\";
+	expected = "Org\\x1B\\x0A\\xC3\\xA9\\\\";
 	assert(
 	    ui_format_original(out, sizeof(out), source) == strlen(expected));
 	assert(strcmp(out, expected) == 0 &&
 	    memcmp(source, before, sizeof(source)) == 0);
 	assert(ui_format_original(NULL, 0, source) == strlen(expected));
-	for (size_t size = 1; size <= strlen(expected) + 2; size++) {
+	for (size = 1; size <= strlen(expected) + 2; size++) {
 		memset(guarded, 'X', sizeof(guarded));
 		assert(ui_format_original(guarded + 1, size, source) ==
 		    strlen(expected));
@@ -299,6 +308,7 @@ static const char fixture_ipv6[] = "ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff";
 static void
 traffic_fixture_init(struct traffic_fixture *f)
 {
+	int i;
 	static const char *const codes[] = {"US", "DE", "ZZ"};
 	memset(f, 0, sizeof(*f));
 	f->snapshot.sources = f->sources;
@@ -310,7 +320,7 @@ traffic_fixture_init(struct traffic_fixture *f)
 	strlcpy(f->sources[0].text, fixture_ipv6, sizeof(f->sources[0].text));
 	strlcpy(f->sources[1].text, "192.0.2.123", sizeof(f->sources[1].text));
 	strlcpy(f->sources[2].text, "2001:db8::1", sizeof(f->sources[2].text));
-	for (int i = 0; i < 3; i++) {
+	for (i = 0; i < 3; i++) {
 		strlcpy(f->sources[i].country, codes[i],
 		    sizeof(f->sources[i].country));
 		strlcpy(f->sources[i].asn_org,
@@ -329,6 +339,7 @@ traffic_fixture_init(struct traffic_fixture *f)
 static void
 traffic_fixture_state(struct traffic_fixture *f, int state)
 {
+	int i;
 	struct analysis_result *s = &f->snapshot;
 	s->rates[0].current_count = state == 0 ? 0 : 2500;
 	s->rates[0].total = state == 0 ? 0 : 500000;
@@ -345,7 +356,8 @@ traffic_fixture_state(struct traffic_fixture *f, int state)
 	f->diagnostics[2] = state == 2 ? UINT64_MAX : state == 1 ? 17 : 0;
 	f->diagnostics[3] = s->source_total;
 	f->diagnostics[4] = state == 2 ? 7 : 0;
-	for (int i = 0; i < 3; i++) {
+	for (i = 0; i < 3; i++) {
+		int v;
 		f->countries[i].count = state == 2 ? UINT64_MAX :
 		    state == 0                     ? 0 :
 						     1000;
@@ -361,7 +373,7 @@ traffic_fixture_state(struct traffic_fixture *f, int state)
 		 */
 		static const uint64_t packets[] = {0, 2, 7, 13, 978},
 				      addresses[] = {0, 1, 1, 2, 5};
-		for (int v = 1; v < NTP_VERSION_MAX; v++) {
+		for (v = 1; v < NTP_VERSION_MAX; v++) {
 			f->countries[i].versions.packets[v] = state == 2 ?
 			    UINT64_MAX - (uint64_t)(4 - v) :
 			    state == 0 || (i == 2 && v == 1) ? 0 :
@@ -378,7 +390,7 @@ traffic_fixture_state(struct traffic_fixture *f, int state)
 		f->sources[i].packets = f->countries[i].count;
 		f->sources[i].requests_mode3 = f->countries[i].requests_mode3;
 		s->countries[i].total = f->countries[i].count;
-		for (int v = 1; v < NTP_VERSION_MAX; v++) {
+		for (v = 1; v < NTP_VERSION_MAX; v++) {
 			s->country_stats[i].versions.packets[v] =
 			    f->countries[i].count;
 			s->country_stats[i].versions.sources[v] =
@@ -413,6 +425,7 @@ check_frame(struct live_frame *frame, char *plain, size_t size)
 static void
 test_country_page(void)
 {
+	int state;
 	static const int dimensions[][2] = {{80, 24}, {100, 30}, {120, 40},
 	    {160, 45}, {200, 60}, {237, 62}};
 	struct traffic_fixture f, before;
@@ -469,18 +482,22 @@ test_country_page(void)
 	capture_schedule.instant_qps = 12345.6;
 	schedule_before = capture_schedule;
 	ui_context.page = UI_PAGE_COUNTRY;
-	for (int state = 0; state < 3; state++) {
+	for (state = 0; state < 3; state++) {
+		size_t d;
 		traffic_fixture_state(&f, state);
 		memcpy(&before, &f, sizeof(before));
-		for (size_t d = 0;
-		    d < sizeof(dimensions) / sizeof(dimensions[0]); d++) {
+		for (d = 0; d < sizeof(dimensions) / sizeof(dimensions[0]);
+		    d++) {
+			int mono;
+			int view;
 			test_view.environment.width = dimensions[d][0];
 			test_view.environment.height = dimensions[d][1];
-			for (int mono = 0; mono < 2; mono++) {
+			for (mono = 0; mono < 2; mono++) {
+				int detail;
 				output_mode = OUTPUT_AUTO;
 				live_stdout_tty = 1;
 				ui_context.monochrome = mono;
-				for (int detail = 0; detail < 2; detail++) {
+				for (detail = 0; detail < 2; detail++) {
 					struct live_frame frame = {0};
 					ui_context.traffic_detail_view = detail;
 					ui_context.traffic_detail_offset =
@@ -598,7 +615,8 @@ test_country_page(void)
 					free(frame.data);
 				}
 			}
-			for (int view = 1; view <= 2; view++) {
+			for (view = 1; view <= 2; view++) {
+				int wide;
 				struct live_frame frame = {0};
 				ui_context.traffic_detail_view = 0;
 				ui_context.country_view = view;
@@ -636,7 +654,7 @@ test_country_page(void)
 				 * One row per country, in ranking order, with
 				 * the same ranks.
 				 */
-				int wide = test_view.environment.width >=
+				wide = test_view.environment.width >=
 				    /*
 				     * the Pkts/addr group needs 108 columns
 				     * here
@@ -801,6 +819,9 @@ test_country_page(void)
 static void
 test_sources_page(void)
 {
+	int i;
+	int state;
+	size_t index;
 	static const int dimensions[][2] = {{80, 24}, {100, 30}, {120, 40},
 	    {160, 45}, {200, 60}, {237, 62}};
 	struct traffic_fixture f, before;
@@ -808,21 +829,24 @@ test_sources_page(void)
 	traffic_fixture_init(&f);
 	ui_context.page = UI_PAGE_SOURCES;
 	test_view.environment.wall_now = 1000000;
-	for (int i = 0; i < 3; i++)
+	for (i = 0; i < 3; i++)
 		f.sources[i].last_seen =
 		    i == 2 ? 0 : test_view.environment.wall_now - 5 - i * 60;
-	for (int state = 0; state < 3; state++) {
+	for (state = 0; state < 3; state++) {
+		size_t d;
 		traffic_fixture_state(&f, state);
 		memcpy(&before, &f, sizeof(before));
-		for (size_t d = 0;
-		    d < sizeof(dimensions) / sizeof(dimensions[0]); d++) {
+		for (d = 0; d < sizeof(dimensions) / sizeof(dimensions[0]);
+		    d++) {
+			int mono;
 			test_view.environment.width = dimensions[d][0];
 			test_view.environment.height = dimensions[d][1];
-			for (int mono = 0; mono < 2; mono++) {
+			for (mono = 0; mono < 2; mono++) {
+				int detail;
 				output_mode = OUTPUT_AUTO;
 				live_stdout_tty = 1;
 				ui_context.monochrome = mono;
-				for (int detail = 0; detail < 2; detail++) {
+				for (detail = 0; detail < 2; detail++) {
 					struct live_frame frame = {0};
 					ui_context.source_detail_visible =
 					    detail;
@@ -936,7 +960,7 @@ test_sources_page(void)
 	test_view.environment.width = 80;
 	test_view.environment.height = 24;
 	ui_context.monochrome = 0;
-	for (size_t index = 1; index < 3; index++) {
+	for (index = 1; index < 3; index++) {
 		struct live_frame frame = {0};
 		ui_context.source_detail_visible = 1;
 		ui_context.source_detail_offset = index;
@@ -1022,6 +1046,7 @@ test_sources_page(void)
 static void
 test_rates_view(void)
 {
+	int i;
 	struct traffic_fixture f;
 	struct analysis_result before;
 	char plain[65536];
@@ -1046,7 +1071,7 @@ test_rates_view(void)
 	 * require folded rows; brackets scroll presentation only, not the
 	 * snapshot.
 	 */
-	for (int i = 0; i < OBS_WINDOWS; i++) {
+	for (i = 0; i < OBS_WINDOWS; i++) {
 		f.snapshot.active_windows[i] = UINT64_MAX;
 		f.snapshot.new_windows[i] = UINT64_C(9223372036854775807);
 	}
@@ -1094,6 +1119,7 @@ test_rates_view(void)
 static void
 test_loss_marker(void)
 {
+	int loss;
 	char plain[65536];
 	struct ui_view_input saved = test_view;
 	test_view.environment.width = 80;
@@ -1101,9 +1127,11 @@ test_loss_marker(void)
 	output_mode = OUTPUT_AUTO;
 	live_stdout_tty = 1;
 	ui_context.monochrome = 0;
-	for (int loss = 0; loss < 2; loss++) {
+	for (loss = 0; loss < 2; loss++) {
+		int page;
 		test_view.health.health = loss ? "LOSS/FAILURE" : "OK";
-		for (int page = 1; page <= UI_PAGE_COUNT; page++) {
+		for (page = 1; page <= UI_PAGE_COUNT; page++) {
+			int marked;
 			struct live_frame frame = {0};
 			ui_context.page = page;
 			test_render.frame = &frame;
@@ -1113,9 +1141,8 @@ test_loss_marker(void)
 			test_render.frame = NULL;
 			assert(decode_frame(plain, sizeof(plain), frame.data,
 				   80) == 23);
-			int marked =
-			    strstr(plain, "! capture loss: see 6 Health") !=
-			    NULL;
+			marked = strstr(plain,
+				     "! capture loss: see 6 Health") != NULL;
 			assert(marked == (loss && page != UI_PAGE_HEALTH));
 			if (marked)
 				assert(strstr(frame.data, "\033[31m") != NULL);
@@ -1129,6 +1156,7 @@ test_loss_marker(void)
 static void
 test_country_display_names(void)
 {
+	int narrow;
 	static const char *const codes[] = {"NO", "JO", "TN", "LB", "IQ", "QA",
 	    "BH", "BT", "OM", "CN"};
 	static const char *const names[] = {"Norway", "Jordan", "Tunisia",
@@ -1154,7 +1182,7 @@ test_country_display_names(void)
 	ui_context.traffic_row_offset = 0;
 	output_mode = OUTPUT_PLAIN;
 	live_stdout_tty = 0;
-	for (int narrow = 0; narrow < 2; narrow++) {
+	for (narrow = 0; narrow < 2; narrow++) {
 		struct live_frame frame = {0};
 		test_view.environment.width = narrow ? 30 : 120;
 		test_view.environment.height = 40;
@@ -1211,6 +1239,8 @@ test_country_display_names(void)
 static void
 test_page2(void)
 {
+	int extreme;
+	int kind;
 	static const int sizes[][2] = {{80, 24}, {100, 30}, {120, 40},
 	    {160, 45}, {200, 60}, {237, 62}};
 	static const uint32_t ids[] = {64498, 64505, 64504, 64503, 64497, 64496,
@@ -1299,12 +1329,14 @@ test_page2(void)
 	output_mode = OUTPUT_AUTO;
 	live_stdout_tty = 1;
 	assert(setenv("TERM", "xterm", 1) == 0 && unsetenv("NO_COLOR") == 0);
-	for (int extreme = 0; extreme < 2; extreme++) {
+	for (extreme = 0; extreme < 2; extreme++) {
+		size_t sort;
 		snapshot.requests = extreme ? UINT64_MAX : 1000000000;
 		snapshot.asn_concentration[0] = 100000;
 		snapshot.asn_concentration[1] = snapshot.asn_concentration[2] =
 		    snapshot.requests;
 		for (int i = 0; i < 8; i++) {
+			int v;
 			asns[i].sources = extreme ? UINT64_MAX - (uint64_t)i :
 						    (uint64_t)(i + 1) * 1000;
 			asns[i].active5 = extreme ?
@@ -1313,7 +1345,7 @@ test_page2(void)
 			asns[i].packets = extreme ? UINT64_MAX - (uint64_t)i :
 			    i == 7                ? 1 :
 						    (uint64_t)(i + 1) * 10000;
-			for (int v = 1; v < NTP_VERSION_MAX; v++) {
+			for (v = 1; v < NTP_VERSION_MAX; v++) {
 				asns[i].versions.packets[v] = asns[i].packets;
 				asns[i].versions.sources[v] = asns[i].sources;
 			}
@@ -1326,27 +1358,32 @@ test_page2(void)
 		memcpy(&before, &snapshot, sizeof(before));
 		memcpy(asns_before, asns, sizeof(asns));
 		memcpy(&source_before, &source, sizeof(source));
-		for (size_t sort = 0; sort < sizeof(sorts) / sizeof(sorts[0]);
+		for (sort = 0; sort < sizeof(sorts) / sizeof(sorts[0]);
 		    sort++) {
+			int i;
+			size_t size;
 			ui_context.asn_view = 0;
 			ui_context.sort_column[UI_TABLE_NETWORKS] = sorts[sort];
 			ui_context_prepare_networks(&ui_context, &snapshot,
 			    &total);
 			assert(total == snapshot.requests &&
 			    ui_context.sort_cache_count == 8);
-			for (int i = 1; i < 8; i++)
+			for (i = 1; i < 8; i++)
 				assert(ui_context_network_order(&ui_context,
 					   &ui_context.sort_cache[i - 1],
 					   &ui_context.sort_cache[i]) <= 0);
 			memcpy(cache_before, ui_context.sort_cache,
 			    sizeof(cache_before));
-			for (size_t size = 0;
-			    size < sizeof(sizes) / sizeof(sizes[0]); size++) {
+			for (size = 0; size < sizeof(sizes) / sizeof(sizes[0]);
+			    size++) {
+				int names;
 				test_view.environment.width = sizes[size][0];
 				test_view.environment.height = sizes[size][1];
-				for (int names = 0; names < 2; names++) {
+				for (names = 0; names < 2; names++) {
+					int view;
+					size_t row;
 					ui_context.aliases_enabled = names;
-					for (int view = 0; view < 3; view++) {
+					for (view = 0; view < 3; view++) {
 						struct live_frame frame = {0};
 						ui_context.asn_view = view;
 						ui_context.asn_detail_visible =
@@ -1462,7 +1499,7 @@ test_page2(void)
 							    NULL);
 						free(frame.data);
 					}
-					for (size_t row = 0; row < 8; row++) {
+					for (row = 0; row < 8; row++) {
 						struct live_frame frame = {0};
 						ui_context.asn_detail_visible =
 						    1;
@@ -1583,7 +1620,7 @@ test_page2(void)
 		snprintf(want, sizeof(want), "%d,000", v);
 		assert(strcmp(cells[8 + v], want) == 0);
 	}
-	for (int kind = 0; kind < 4; kind++) {
+	for (kind = 0; kind < 4; kind++) {
 		struct live_frame frame = {0};
 		struct analysis_result empty = {0};
 		ui_context.asn_detail_visible = ui_context.asn_view = 0;
@@ -1651,6 +1688,7 @@ test_page2(void)
 static void
 test_page3(void)
 {
+	int state;
 	static const int sizes[][2] = {{80, 24}, {100, 30}, {120, 40},
 	    {160, 45}, {200, 60}, {237, 62}};
 	struct analysis_result snapshot = {0}, before;
@@ -1679,10 +1717,12 @@ test_page3(void)
 	live_stdout_tty = 1;
 	output_mode = OUTPUT_AUTO;
 	assert(setenv("TERM", "xterm", 1) == 0 && unsetenv("NO_COLOR") == 0);
-	for (int state = 0; state < 3; state++) {
+	for (state = 0; state < 3; state++) {
+		size_t size;
 		struct phase4_stats *stats = &snapshot.phase4;
 		memset(stats, 0, sizeof(*stats));
 		if (state != 0) {
+			int s;
 			stats->seen = state == 2 ? UINT64_MAX : 10000;
 			stats->recognized = state == 2 ? UINT64_MAX : 9000;
 			stats->data = state == 2 ? UINT64_MAX : 7000;
@@ -1707,7 +1747,7 @@ test_page3(void)
 			for (int m = 1; m < NTP_MODE_MAX; m++)
 				stats->header_modes[m] =
 				    state == 2 ? UINT64_MAX : (uint64_t)m * 10;
-			for (int s = 0; s < 17; s++)
+			for (s = 0; s < 17; s++)
 				stats->data_strata[s] =
 				    state == 2 ? UINT64_MAX : (uint64_t)s + 1;
 			for (int v = 1; v < NTP_VERSION_MAX; v++)
@@ -1716,13 +1756,15 @@ test_page3(void)
 					    state == 2 ?
 					    UINT64_MAX :
 					    (uint64_t)(100 * v + m);
-			for (int s = 0; s < 17; s++) {
-				for (int m = 1; m <= 5; m++)
+			for (s = 0; s < 17; s++) {
+				int m;
+				int v;
+				for (m = 1; m <= 5; m++)
 					stats->cross.stratum_mode[s][m] =
 					    state == 2 ?
 					    UINT64_MAX :
 					    (uint64_t)(100 * s + m);
-				for (int v = 1; v < NTP_VERSION_MAX; v++)
+				for (v = 1; v < NTP_VERSION_MAX; v++)
 					stats->cross.stratum_version[s][v] =
 					    state == 2 ?
 					    UINT64_MAX :
@@ -1734,22 +1776,25 @@ test_page3(void)
 		memcpy(asns_before, asns, sizeof(asns));
 		memcpy(countries_before, snapshot.countries,
 		    sizeof(countries_before));
-		for (size_t size = 0; size < sizeof(sizes) / sizeof(sizes[0]);
+		for (size = 0; size < sizeof(sizes) / sizeof(sizes[0]);
 		    size++) {
+			int mono;
 			test_view.environment.width = sizes[size][0];
 			test_view.environment.height = sizes[size][1];
-			for (int mono = 0; mono < 2; mono++) {
+			for (mono = 0; mono < 2; mono++) {
+				int view;
 				ui_context.monochrome = mono;
-				for (int view = 0; view < 4; view++) {
+				for (view = 0; view < 4; view++) {
+					int columns;
+					int col;
 					ui_context.ntp_view = view;
 					ui_context.ntp_detail_visible = 0;
 					ui_context.ntp_row_offset =
 					    ui_context.ntp_col_offset = 0;
-					int columns = view == 0 ? 1 :
-					    view == 3 ? NTP_VERSION_MAX :
-							NTP_MODE_MAX;
-					for (int col = 0; col < columns;
-					    col++) {
+					columns = view == 0 ? 1 :
+					    view == 3       ? NTP_VERSION_MAX :
+							      NTP_MODE_MAX;
+					for (col = 0; col < columns; col++) {
 						struct live_frame frame = {0};
 						ui_context.ntp_col_offset =
 						    (size_t)col;
@@ -1821,6 +1866,7 @@ test_page3(void)
 									NULL);
 							}
 						} else {
+							int row;
 							assert(
 							    strstr(plain,
 								"DATA only") !=
@@ -1829,7 +1875,7 @@ test_page3(void)
 								"[/] "
 								"columns") !=
 								NULL);
-							int row =
+							row =
 							    view == 1 ? 4 : 16;
 							ui_format_count(
 							    expected,
@@ -1986,6 +2032,7 @@ test_page3(void)
 static void
 test_page4(void)
 {
+	int state;
 	static const int sizes[][2] = {{80, 24}, {100, 30}, {120, 40},
 	    {160, 45}, {200, 60}, {237, 62}};
 	struct ui_health_view view = {0}, before;
@@ -2030,7 +2077,8 @@ test_page4(void)
 	live_stdout_tty = 1;
 	output_mode = OUTPUT_AUTO;
 	assert(setenv("TERM", "xterm", 1) == 0 && unsetenv("NO_COLOR") == 0);
-	for (int state = 0; state < 4; state++) {
+	for (state = 0; state < 4; state++) {
+		size_t size;
 		view.health = state == 0 ? "WAITING/UNKNOWN" :
 		    state >= 2           ? "LOSS/FAILURE" :
 					   "OK";
@@ -2047,13 +2095,15 @@ test_page4(void)
 			view.parser_reasons[3] = UINT64_MAX;
 		}
 		memcpy(&before, &view, sizeof(view));
-		for (size_t size = 0; size < sizeof(sizes) / sizeof(sizes[0]);
+		for (size = 0; size < sizeof(sizes) / sizeof(sizes[0]);
 		    size++) {
+			int mono;
 			test_view.environment.width = sizes[size][0];
 			test_view.environment.height = sizes[size][1];
-			for (int mono = 0; mono < 2; mono++) {
+			for (mono = 0; mono < 2; mono++) {
+				int detail;
 				ui_context.monochrome = mono;
-				for (int detail = 0; detail < 2; detail++) {
+				for (detail = 0; detail < 2; detail++) {
 					struct live_frame frame = {0},
 							  body = {0};
 					test_render.frame = &frame;
@@ -2184,6 +2234,7 @@ test_page4(void)
 static void
 test_page4_scroll_coverage(void)
 {
+	size_t size;
 	static const int sizes[][2] = {{80, 24}, {100, 30}, {120, 40},
 	    {160, 45}, {200, 60}, {237, 62}};
 	struct ui_health_view view = {0}, before;
@@ -2213,7 +2264,8 @@ test_page4_scroll_coverage(void)
 	live_stdout_tty = 1;
 	output_mode = OUTPUT_AUTO;
 	ui_context.health_detail_visible = 1;
-	for (size_t size = 0; size < sizeof(sizes) / sizeof(sizes[0]); size++) {
+	for (size = 0; size < sizeof(sizes) / sizeof(sizes[0]); size++) {
+		size_t h;
 		test_view.environment.width = sizes[size][0];
 		test_view.environment.height = sizes[size][1];
 		memset(&reference, 0, sizeof(reference));
@@ -2228,8 +2280,7 @@ test_page4_scroll_coverage(void)
 		static const char *const headings[] = {"PACKETS", "CHECKS",
 		    "PERFORMANCE", "DATABASE", "CAPTURE", "MEMORY",
 		    "VALIDATION REASONS", "PARSER STAGES", "LOOKUPS"};
-		for (size_t h = 0; h < sizeof(headings) / sizeof(headings[0]);
-		    h++)
+		for (h = 0; h < sizeof(headings) / sizeof(headings[0]); h++)
 			assert(strstr(reference.data, headings[h]) != NULL);
 		assert(strstr(reference.data, "Status ") != NULL &&
 		    strstr(reference.data, "Snapshot network") != NULL);
@@ -2244,14 +2295,16 @@ test_page4_scroll_coverage(void)
 		assert(strstr(reference.data, number) != NULL);
 		for (char *line = reference.data, *end;
 		    (end = strchr(line, '\n')) != NULL; line = end + 1) {
+			size_t offset;
+			char *p;
 			assert(end - line <= test_view.environment.width);
 			/*
 			 * Put each body row at the viewport start. The last
 			 * page clamps; the sought row must still be present,
 			 * including its exact numbers.
 			 */
-			size_t offset = 0;
-			for (char *p = reference.data; p < line; p++)
+			offset = 0;
+			for (p = reference.data; p < line; p++)
 				if (*p == '\n')
 					offset++;
 			struct live_frame frame = {0}, body = {0};
@@ -2288,12 +2341,14 @@ test_page4_scroll_coverage(void)
 static uint64_t
 ui_test_grouped_integer(const char *text)
 {
+	const char *p;
 	uint64_t result = 0;
-	for (const char *p = text; *p != '\0'; p++) {
+	for (p = text; *p != '\0'; p++) {
+		unsigned int digit;
 		if (*p == ',')
 			continue;
 		assert(*p >= '0' && *p <= '9');
-		unsigned int digit = (unsigned int)(*p - '0');
+		digit = (unsigned int)(*p - '0');
 		assert(result <= (UINT64_MAX - digit) / 10);
 		result = result * 10 + digit;
 	}
@@ -2303,6 +2358,9 @@ ui_test_grouped_integer(const char *text)
 static void
 test_narrow_review_regressions(void)
 {
+	int v;
+	int view;
+	int mode;
 	static const int sizes[][2] = {{40, 24}, {80, 20}, {80, 24}, {100, 30},
 	    {120, 40}, {160, 45}, {200, 60}};
 	struct analysis_result snapshot = {0}, before;
@@ -2329,7 +2387,7 @@ test_narrow_review_regressions(void)
 	strlcpy(sources[0].country, "US", sizeof(sources[0].country));
 	asns[0].asn = 64500;
 	asns[1].asn = UINT32_MAX;
-	for (int v = 1; v < NTP_VERSION_MAX; v++) {
+	for (v = 1; v < NTP_VERSION_MAX; v++) {
 		asns[0].versions.packets[v] = UINT64_MAX;
 		asns[0].versions.sources[v] = v == 1 ? 1 : UINT64_MAX;
 	}
@@ -2342,9 +2400,13 @@ test_narrow_review_regressions(void)
 	output_mode = OUTPUT_AUTO;
 	assert(setenv("TERM", "xterm", 1) == 0 && unsetenv("NO_COLOR") == 0);
 	for (size_t size = 0; size < sizeof(sizes) / sizeof(sizes[0]); size++) {
+		int mono;
 		test_view.environment.width = sizes[size][0];
 		test_view.environment.height = sizes[size][1];
-		for (int mono = 0; mono < 2; mono++) {
+		for (mono = 0; mono < 2; mono++) {
+			size_t requested;
+			size_t row;
+			size_t p;
 			ui_context.monochrome = mono;
 			ui_context.page = UI_PAGE_SOURCES;
 			ui_context.source_detail_visible = 1;
@@ -2352,8 +2414,9 @@ test_narrow_review_regressions(void)
 			    ui_context.source_detail_scroll = 0;
 			memset(body_rows, 0, sizeof(body_rows));
 			size_t count = 0, last_start = 0;
-			for (size_t requested = 0; requested < 64;
-			    requested++) {
+			for (requested = 0; requested < 64; requested++) {
+				char *line;
+				int header;
 				struct live_frame frame = {0};
 				test_render.frame = &frame;
 				test_sync();
@@ -2371,8 +2434,8 @@ test_narrow_review_regressions(void)
 					test_view.environment.width) ==
 					test_view.environment.height - 1);
 				assert(ui_context.source_detail_offset == 0);
-				char *line = plain;
-				for (int header = 0; header < 3; header++)
+				line = plain;
+				for (header = 0; header < 3; header++)
 					line = strchr(line, '\n') + 1;
 				size_t slot = last_start;
 				while (strncmp(line, "Rows ", 5) != 0) {
@@ -2395,7 +2458,7 @@ test_narrow_review_regressions(void)
 			}
 			recovered[0] = '\0';
 			int organization = 0;
-			for (size_t row = 0; row < count; row++) {
+			for (row = 0; row < count; row++) {
 				if (strcmp(body_rows[row],
 					"Organization (escaped original):") ==
 				    0)
@@ -2409,7 +2472,7 @@ test_narrow_review_regressions(void)
 			    strstr(recovered, "\\xFF\\xFFZ") != NULL);
 			char original[128];
 			size_t used = 0;
-			for (size_t p = 0; recovered[p] != '\0';) {
+			for (p = 0; recovered[p] != '\0';) {
 				if (recovered[p] == '\\') {
 					assert(memcmp(recovered + p, "\\xFF",
 						   4) == 0);
@@ -2424,7 +2487,7 @@ test_narrow_review_regressions(void)
 				sizeof(original)) == 0);
 			recovered[0] = '\0';
 			int address = 0;
-			for (size_t row = 0; row < count; row++) {
+			for (row = 0; row < count; row++) {
 				if (strcmp(body_rows[row],
 					"Address (escaped original):") == 0)
 					address = 1;
@@ -2443,7 +2506,8 @@ test_narrow_review_regressions(void)
 			    ui_context.source_detail_scroll == 0);
 		}
 	}
-	for (int view = 1; view <= 3; view++) {
+	for (view = 1; view <= 3; view++) {
+		size_t size;
 		memset(&protocol, 0, sizeof(protocol));
 		ui_context.ntp_view = view;
 		int rows = view == 1 ? NTP_VERSION_MAX : 17,
@@ -2466,15 +2530,18 @@ test_narrow_review_regressions(void)
 		if (view == 2)
 			protocol.cross.stratum_mode[16][3] = 123456789;
 		memcpy(&protocol_before, &protocol, sizeof(protocol));
-		for (size_t size = 0; size < sizeof(sizes) / sizeof(sizes[0]);
+		for (size = 0; size < sizeof(sizes) / sizeof(sizes[0]);
 		    size++) {
+			int col;
+			int start;
 			test_view.environment.width = sizes[size][0];
 			test_view.environment.height = sizes[size][1];
 			unsigned char seen[17][8] = {{0}};
 			ui_context.page = UI_PAGE_PROTOCOL;
 			ui_context.ntp_detail_visible = 0;
-			for (int col = 0; col < columns; col++)
-				for (int start = 0; start < rows; start++) {
+			for (col = 0; col < columns; col++)
+				for (start = 0; start < rows; start++) {
+					int header;
 					struct live_frame frame = {0};
 					ui_context.ntp_row_offset =
 					    (size_t)start;
@@ -2495,8 +2562,7 @@ test_narrow_review_regressions(void)
 					    test_view.environment.height - 1);
 					int labels[8], nlabels = 0;
 					char *line = plain, *end;
-					for (int header = 0; header < 4;
-					    header++)
+					for (header = 0; header < 4; header++)
 						line = strchr(line, '\n') + 1;
 					end = strchr(line, '\n');
 					*end = '\0';
@@ -2512,6 +2578,8 @@ test_narrow_review_regressions(void)
 					for (line = end + 1;
 					    (end = strchr(line, '\n')) != NULL;
 					    line = end + 1) {
+						int row;
+						int slot;
 						if (!((line[0] == 's' ||
 							  line[0] == 'v') &&
 							line[1] >= '0' &&
@@ -2520,10 +2588,10 @@ test_narrow_review_regressions(void)
 						*end = '\0';
 						token =
 						    strtok_r(line, " ", &save);
-						int row = atoi(token + 1);
+						row = atoi(token + 1);
 						assert(row < rows);
-						for (int slot = 0;
-						    slot < nlabels; slot++) {
+						for (slot = 0; slot < nlabels;
+						    slot++) {
 							token = strtok_r(NULL,
 							    " ", &save);
 							assert(token != NULL);
@@ -2541,7 +2609,7 @@ test_narrow_review_regressions(void)
 					free(frame.data);
 				}
 			for (int row = 0; row < rows; row++)
-				for (int col = 0; col < columns; col++)
+				for (col = 0; col < columns; col++)
 					assert(seen[row][col]);
 			ui_context.ntp_col_offset = 3;
 			ui_context.ntp_row_offset = 0;
@@ -2561,7 +2629,8 @@ test_narrow_review_regressions(void)
 	 */
 	test_view.environment.width = 40;
 	test_view.environment.height = 24;
-	for (int mode = 0; mode < 2; mode++) {
+	for (mode = 0; mode < 2; mode++) {
+		size_t start;
 		int found = 0, ratio = 0;
 		struct row detail_row = {.country = "US",
 		    .count = UINT64_MAX,
@@ -2574,7 +2643,7 @@ test_narrow_review_regressions(void)
 		ui_context.sort_cache = asns;
 		ui_context.sort_cache_count = 2;
 		ui_context.asn_row_offset = 0;
-		for (size_t start = 0; start < 40; start++) {
+		for (start = 0; start < 40; start++) {
 			struct live_frame frame = {0};
 			test_render.frame = &frame;
 			test_sync();
@@ -2636,6 +2705,7 @@ test_narrow_review_regressions(void)
 static void
 test_page5(void)
 {
+	int scenario;
 	static const int sizes[][2] = {{80, 24}, {100, 30}, {120, 40},
 	    {160, 45}, {200, 60}, {237, 62}};
 	struct analysis_result snapshot = {0}, before;
@@ -2650,7 +2720,9 @@ test_page5(void)
 	live_stdout_tty = 1;
 	output_mode = OUTPUT_AUTO;
 	assert(setenv("TERM", "xterm", 1) == 0 && unsetenv("NO_COLOR") == 0);
-	for (int scenario = 0; scenario < 13; scenario++) {
+	for (scenario = 0; scenario < 13; scenario++) {
+		struct association_result result_before;
+		size_t size;
 		memset(&snapshot, 0, sizeof(snapshot));
 		snapshot.sources = sources;
 		snapshot.asns = asns;
@@ -2659,16 +2731,19 @@ test_page5(void)
 		test_view.environment.monotonic_now =
 		    snapshot.asof_ns + 200000000ULL;
 		if (scenario >= 2) {
+			int k;
+			int i;
+			int c;
 			snapshot.source_total = 100;
 			snapshot.source_count = snapshot.asn_count = 2;
 			snapshot.mode3_requests = 960;
 			snapshot.requests = 2000;
 			snapshot.source_concentration_mask = 63;
 			snapshot.source_concentration_ready = 1;
-			for (int k = 0; k < 6; k++)
+			for (k = 0; k < 6; k++)
 				snapshot.source_concentration[k] =
 				    (uint64_t)(k + 1) * 100;
-			for (int i = 0; i < OBS_WINDOWS; i++) {
+			for (i = 0; i < OBS_WINDOWS; i++) {
 				snapshot.active_windows[i] = 80;
 				snapshot.new_windows[i] = 10;
 				snapshot.departed_windows[i] = 5;
@@ -2684,7 +2759,7 @@ test_page5(void)
 			snapshot.polling.observations = 960;
 			snapshot.polling.observed_asof_ns = snapshot.asof_ns;
 			snapshot.polling.inferred_asof_ns = snapshot.asof_ns;
-			for (int c = 0; c < POLL_COHORTS; c++) {
+			for (c = 0; c < POLL_COHORTS; c++) {
 				snapshot.polling.votes[c][4] = 40;
 				snapshot.polling.requests[c] = 900;
 				snapshot.polling.intervals[c] = 200;
@@ -2719,9 +2794,10 @@ test_page5(void)
 			    .votes[ASSOCIATION_COHORT][POLL_BINS - 1] = 40;
 		}
 		if (scenario == 10) {
+			int i;
 			snapshot.source_total = snapshot.mode3_requests =
 			    snapshot.requests = UINT64_MAX;
-			for (int i = 0; i < OBS_WINDOWS; i++) {
+			for (i = 0; i < OBS_WINDOWS; i++) {
 				snapshot.active_windows[i] = UINT64_MAX;
 				snapshot.new_windows[i] =
 				    UINT64_C(9223372036854775807);
@@ -2741,22 +2817,24 @@ test_page5(void)
 		memcpy(asns_before, asns, sizeof(asns));
 		memcpy(countries_before, snapshot.countries,
 		    sizeof(countries_before));
-		struct association_result result_before =
+		result_before =
 		    association_evaluate(&snapshot.polling, snapshot.start_ns,
 			snapshot.asof_ns, test_view.environment.monotonic_now,
 			!analysis_sources_complete(&snapshot));
-		for (size_t size = 0; size < sizeof(sizes) / sizeof(sizes[0]);
+		for (size = 0; size < sizeof(sizes) / sizeof(sizes[0]);
 		    size++) {
+			int view;
 			test_view.environment.width = sizes[size][0];
 			test_view.environment.height = sizes[size][1];
-			for (int view = 0; view < 5; view++) {
+			for (view = 0; view < 5; view++) {
+				int detail;
 				ui_context.population_bucket_view = view == 1;
 				ui_context.population_poll_view = view == 2 ?
 				    1 :
 				    view == 3 ? 2 :
 						0;
 				ui_context.population_model_view = view == 4;
-				for (int detail = 0; detail < 2; detail++) {
+				for (detail = 0; detail < 2; detail++) {
 					struct live_frame frame = {0};
 					test_render.frame = &frame;
 					test_sync();

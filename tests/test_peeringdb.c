@@ -40,6 +40,8 @@ rejects(const char *text, const char *message)
 static void
 test_valid(void)
 {
+	const struct peeringdb_entry *e;
+	unsigned int asn;
 	struct peeringdb_table t;
 	char error[256] = "";
 	const char *text =
@@ -52,7 +54,7 @@ test_valid(void)
 		   "4294967295\t\tLast\tSomething New\tSomewhere\t4294967295\n";
 	assert(parse(text, &t, error, sizeof(error)) == 0);
 	assert(t.count == 4 && strcmp(t.fetched, "2026-10-27") == 0);
-	const struct peeringdb_entry *e = peeringdb_find(&t, 64498);
+	e = peeringdb_find(&t, 64498);
 	assert(e != NULL && e->id == 2001 &&
 	    strcmp(peeringdb_name(&t, e), "Zeta EX") == 0);
 	assert(strcmp(peeringdb_type_name(e->type), "Cable/DSL/ISP") == 0);
@@ -78,7 +80,7 @@ test_valid(void)
 	FILE *f = tmpfile();
 	assert(f != NULL);
 	fputs(HEADER, f);
-	for (unsigned int asn = 1; asn <= 40000; asn++)
+	for (asn = 1; asn <= 40000; asn++)
 		fprintf(f,
 		    "%u\tNetwork number %u with a longer name\taka "
 		    "%u\tNSP\tRegional\t%u\n",

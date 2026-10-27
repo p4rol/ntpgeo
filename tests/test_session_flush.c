@@ -136,6 +136,8 @@ request(void)
 int
 main(void)
 {
+	struct db_writer_result result;
+	int i;
 	char directory[] = "/tmp/ntpgeo-session.XXXXXXXX", path[256],
 	     sidecar[272];
 	assert(mkdtemp(directory) != NULL);
@@ -167,7 +169,7 @@ main(void)
 	 * Ten requests in the first minute, then one in the next: the boundary
 	 * closes and enqueues the first minute with its own ten requests.
 	 */
-	for (int i = 0; i < 10; i++) {
+	for (i = 0; i < 10; i++) {
 		request();
 		clock_real_us += 1000000ULL;
 		clock_mono_ns += 1000000000ULL;
@@ -182,7 +184,6 @@ main(void)
 	owned_lock_release(&state_lock);
 
 	/* Shutdown drains the queue; the minute is in the database. */
-	struct db_writer_result result;
 	assert(session_flush_shutdown(&session, 5000, &result) == 0);
 	assert(result.committed >= 1 && result.failed == 0 &&
 	    result.drain_complete);

@@ -57,6 +57,7 @@ query_rows(sqlite3 *db, int hours, struct row *rows, int *nrows,
 int
 report_top(const struct report_context *ctx, int hours, int limit)
 {
+	int i;
 	struct database database;
 	struct row rows[NCOUNTRY];
 	int n;
@@ -86,7 +87,7 @@ report_top(const struct report_context *ctx, int hours, int limit)
 
 	if (limit > n)
 		limit = n;
-	for (int i = 0; i < limit; i++)
+	for (i = 0; i < limit; i++)
 		printf("%-4d %-8s %16llu %9.2f%%\n", i + 1, rows[i].country,
 		    (unsigned long long)rows[i].count, rows[i].pct);
 
@@ -99,6 +100,9 @@ report_top(const struct report_context *ctx, int hours, int limit)
 int
 report_countries(const struct report_context *ctx)
 {
+	int have_other;
+	size_t i;
+	size_t k;
 	struct database database;
 	struct history_query query;
 	struct history_countries_result result;
@@ -144,8 +148,8 @@ report_countries(const struct report_context *ctx)
 		(void)database_close(&database);
 		return 0;
 	}
-	for (size_t i = 0; i < result.row_count; i++)
-		for (size_t k = i + 1; k < result.row_count; k++)
+	for (i = 0; i < result.row_count; i++)
+		for (k = i + 1; k < result.row_count; k++)
 			if (result.rows[k].values[sort_period] >
 			    result.rows[i].values[sort_period]) {
 				struct history_country_row swap =
@@ -166,11 +170,12 @@ report_countries(const struct report_context *ctx)
 		if (result.coverage[j] >= (uint64_t)periods[j] * 60)
 			printf(" %14s", "--------------");
 	printf("\n");
-	for (size_t i = 0; i < result.row_count && printed < 15; i++) {
+	for (i = 0; i < result.row_count && printed < 15; i++) {
+		int j;
 		if (result.rows[i].values[sort_period] == 0)
 			continue;
 		printf("%-8s", result.rows[i].code);
-		for (int j = 0; j < 6; j++)
+		for (j = 0; j < 6; j++)
 			if (result.coverage[j] >= (uint64_t)periods[j] * 60) {
 				printf(" %14llu",
 				    (unsigned long long)result.rows[i]
@@ -180,14 +185,15 @@ report_countries(const struct report_context *ctx)
 		printf("\n");
 		printed++;
 	}
-	int have_other = 0;
+	have_other = 0;
 	for (int j = 0; j < 6; j++)
 		if (result.coverage[j] >= (uint64_t)periods[j] * 60 &&
 		    result.grand_totals[j] > totals[j])
 			have_other = 1;
 	if (have_other) {
+		int j;
 		printf("%-8s", "Other");
-		for (int j = 0; j < 6; j++)
+		for (j = 0; j < 6; j++)
 			if (result.coverage[j] >= (uint64_t)periods[j] * 60)
 				printf(" %14llu",
 				    (unsigned long long)(result
@@ -205,6 +211,7 @@ report_countries(const struct report_context *ctx)
 int
 report_country(const struct report_context *ctx, const char *code)
 {
+	size_t i;
 	struct database database;
 	struct history_query query;
 	struct history_country_result result;
@@ -242,7 +249,7 @@ report_country(const struct report_context *ctx, const char *code)
 		return 0;
 	}
 	printf("%s\n\n", cc);
-	for (size_t i = 0; i < 6; i++)
+	for (i = 0; i < 6; i++)
 		printf("%2dh  %llu\n", hours[i],
 		    (unsigned long long)result.packets[i]);
 	history_query_close(&query);
@@ -253,6 +260,8 @@ report_country(const struct report_context *ctx, const char *code)
 int
 report_rate(const struct report_context *ctx, int hours)
 {
+	uint64_t expected;
+	size_t i;
 	struct database database;
 	struct history_query query;
 	struct history_rate_result result;
@@ -288,7 +297,7 @@ report_rate(const struct report_context *ctx, int hours)
 		(void)database_close(&database);
 		return 0;
 	}
-	uint64_t expected = (uint64_t)hours * 60;
+	expected = (uint64_t)hours * 60;
 	uint64_t missing =
 	    expected > result.minutes ? expected - result.minutes : 0;
 	printf("NTP TRAFFIC RATE - LAST %dh\n\n", hours);
@@ -325,7 +334,7 @@ report_rate(const struct report_context *ctx, int hours)
 		printf("Peak req/min:     0\nPeak req/sec:     unavailable\n");
 	}
 	printf("\nRolling rates:\n");
-	for (size_t i = 0; i < 4; i++) {
+	for (i = 0; i < 4; i++) {
 		if (windows[i] > expected)
 			continue;
 		if (result.rolling_minutes[i] == windows[i])
@@ -427,6 +436,7 @@ int
 report_source_population(const struct report_context *ctx, sqlite3 *db,
     int hours)
 {
+	int c;
 	uint64_t newest = 0;
 	int history_attached = 0, status = 1;
 	struct source_history_result result;
@@ -533,9 +543,10 @@ report_source_population(const struct report_context *ctx, sqlite3 *db,
 	printf("Packet-weighted P50=%s (accepted intervals, not source "
 	       "votes)\n",
 	    median < 0 ? "N/A" : poll_ranges[median]);
-	for (int c = 0; c < POLL_COHORTS; c++) {
+	for (c = 0; c < POLL_COHORTS; c++) {
+		int i;
 		uint64_t sources = 0;
-		for (int i = 0; i < HIST_BINS; i++)
+		for (i = 0; i < HIST_BINS; i++)
 			sources += result.cohorts.votes[c][i];
 		median = poll_quantile(result.cohorts.votes[c], sources, 50);
 		printf("Source-weighted %s: sources=%llu P50=%s (one "
@@ -549,20 +560,21 @@ report_source_population(const struct report_context *ctx, sqlite3 *db,
 		    "Historical model: N/A (incomplete coverage/cross-session "
 		    "identity/format/boundary ambiguity)\n");
 	else {
+		struct association_result model;
 		uint64_t start_ns = start * 60000000000ULL,
 			 end_ns = end * 60000000000ULL;
 		result.cohorts.observed_asof_ns = end_ns;
-		struct association_result model =
-		    association_evaluate(&result.cohorts, start_ns, end_ns,
-			end_ns, 0);
+		model = association_evaluate(&result.cohorts, start_ns, end_ns,
+		    end_ns, 0);
 		if (model.status != ASSOCIATION_READY)
 			printf("Historical model: N/A (%s)\n",
 			    association_reasons[model.status]);
 		else {
+			int i;
 			printf("EXPERIMENTAL same-window qualified QPS=%.3g; "
 			       "scenarios not confidence intervals\n",
 			    model.qps);
-			for (int i = 0; i < 3; i++)
+			for (i = 0; i < 3; i++)
 				if (model.scenarios[i].open_upper)
 					printf("  scenario%d [%.2g,open)\n", i,
 					    model.scenarios[i].lower);
@@ -660,6 +672,7 @@ print_legacy_population(int hours,
 int
 report_population(const struct report_context *ctx, int hours)
 {
+	int schema;
 	struct database database;
 	struct history_query history;
 	struct history_legacy_population_result legacy;
@@ -676,7 +689,6 @@ report_population(const struct report_context *ctx, int hours)
 		(void)database_close(&database);
 		return 1;
 	}
-	int schema;
 	if (database_schema_version(&database, &schema) == -1) {
 		(void)database_close(&database);
 		return 1;
@@ -745,6 +757,7 @@ report_historical(sqlite3 *db, unsigned int window, const char *country,
 int
 report_stats(const struct report_context *ctx, const char *window)
 {
+	struct historical_result result;
 	struct database database;
 	unsigned int minutes = history_window_minutes(window);
 	if (!minutes) {
@@ -759,7 +772,6 @@ report_stats(const struct report_context *ctx, const char *window)
 		(void)database_close(&database);
 		return 1;
 	}
-	struct historical_result result;
 	if (report_historical(database.handle, minutes, ctx->filters.country,
 		ctx->filters.asn, ctx->filters.family, &result) == -1) {
 		fprintf(stderr, "ntpgeo: stats query: %s\n",

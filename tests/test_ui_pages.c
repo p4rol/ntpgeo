@@ -17,6 +17,9 @@ render(struct ui_context *ui, const struct ui_view_input *view,
 static void
 test_isolation(void)
 {
+	uint64_t total;
+	int page;
+	int detail;
 	struct ui_context a, b;
 	struct ui_view_input va = {0}, vb;
 	struct analysis_result snapshot = {0}, snapshot_before;
@@ -52,15 +55,15 @@ test_isolation(void)
 	snapshot_before = snapshot;
 	memcpy(before, asns, sizeof(before));
 	a.sort_column[UI_TABLE_NETWORKS] = 4; /* Addresses */
-	uint64_t total;
 	ui_context_prepare_networks(&a, &snapshot, &total);
 	ui_context_prepare_networks(&b, &snapshot, &total);
 	assert(a.sort_cache != b.sort_cache && a.sort_cache[0].asn == 1 &&
 	    b.sort_cache[0].asn == 2);
 	va.networks = (struct ui_networks_view){a.sort_cache, 2, 3, 0, 0};
 	vb.networks = (struct ui_networks_view){b.sort_cache, 2, 3, 0, 0};
-	for (int page = 1; page <= UI_PAGE_COUNT; page++)
-		for (int detail = 0; detail < 2; detail++) {
+	for (page = 1; page <= UI_PAGE_COUNT; page++)
+		for (detail = 0; detail < 2; detail++) {
+			struct ui_context saved;
 			struct live_frame fa = {0}, fb = {0}, repeated = {0};
 			a.page = b.page = page;
 			a.traffic_detail_view = b.traffic_detail_view = detail;
@@ -79,7 +82,7 @@ test_isolation(void)
 			    b.ntp_row_offset = b.health_row_offset =
 				b.population_row_offset = SIZE_MAX;
 			render(&a, &va, &fa);
-			struct ui_context saved = a;
+			saved = a;
 			render(&b, &vb, &fb);
 			assert(memcmp(&a, &saved, sizeof(a)) == 0);
 			render(&a, &va, &repeated);
@@ -102,6 +105,7 @@ test_isolation(void)
 static void
 test_precedence_and_failure(void)
 {
+	int page;
 	struct ui_context ui;
 	struct ui_view_input view = {0};
 	struct live_frame frame = {0};
@@ -155,7 +159,7 @@ test_precedence_and_failure(void)
 	render(&ui, &view, &frame);
 	assert(strstr(frame.data, "Observed request intervals") != NULL);
 	free(frame.data);
-	for (int page = 1; page <= UI_PAGE_COUNT; page++) {
+	for (page = 1; page <= UI_PAGE_COUNT; page++) {
 		ui.page = page;
 		frame = (struct live_frame){.failed = 1};
 		struct ui_render_context ctx = {&frame, &ui, &view};
@@ -171,7 +175,8 @@ test_precedence_and_failure(void)
 static void
 type(struct ui_context *ui, const char *text)
 {
-	for (const char *c = text; *c != '\0'; c++)
+	const char *c;
+	for (c = text; *c != '\0'; c++)
 		assert(
 		    ui_context_key(ui, (unsigned char)*c) & UI_ACTION_REDRAW);
 }
@@ -179,6 +184,8 @@ type(struct ui_context *ui, const char *text)
 static void
 test_search(void)
 {
+	int i;
+	int view_index;
 	struct ui_context ui;
 	struct ui_view_input view = {0};
 	struct analysis_result snapshot = {0};
@@ -213,7 +220,7 @@ test_search(void)
 	sources[1].asn = 64500;
 	strlcpy(sources[2].text, "2001:db8::9", sizeof(sources[2].text));
 	strlcpy(sources[2].country, "CN", 3);
-	for (int i = 0; i < 3; i++)
+	for (i = 0; i < 3; i++)
 		sources[i].packets = (uint64_t)(10 - i);
 
 	assert(ui_search_match("china", "CHINANET") &&
@@ -330,7 +337,7 @@ test_search(void)
 	assert(ui_context_key(&ui, '/') == 0 && !ui.search_editing);
 	/* / keeps the versions and validation tables; a detail view closes. */
 	ui.page = UI_PAGE_COUNTRY;
-	for (int view_index = 1; view_index <= 2; view_index++) {
+	for (view_index = 1; view_index <= 2; view_index++) {
 		ui.country_view = view_index;
 		ui.traffic_detail_view = 0;
 		assert(ui_context_key(&ui, '/') == UI_ACTION_REDRAW &&
@@ -360,6 +367,7 @@ test_search(void)
 static void
 test_scroll_every_view(void)
 {
+	size_t i;
 	struct ui_context ui;
 	ui_context_init(&ui);
 	ui.traffic_row_count = 3;
@@ -385,7 +393,7 @@ test_scroll_every_view(void)
 	    {UI_PAGE_HEALTH, 0, &ui.health_row_offset},
 	    {UI_PAGE_HEALTH, 5, &ui.rates_offset},
 	};
-	for (size_t i = 0; i < sizeof(views) / sizeof(views[0]); i++) {
+	for (i = 0; i < sizeof(views) / sizeof(views[0]); i++) {
 		ui.page = views[i].page;
 		ui.traffic_detail_view = views[i].setup == 1;
 		ui.country_view = views[i].setup == 2 ? 2 : 0;
@@ -407,6 +415,7 @@ test_scroll_every_view(void)
 static void
 test_help_scroll(void)
 {
+	char *line;
 	struct ui_context ui;
 	struct ui_view_input view = {0};
 	struct live_frame frame = {0};
@@ -426,8 +435,7 @@ test_help_scroll(void)
 	live_frame_finish(&ctx, &frame);
 	assert(ui.help_scroll < 200 &&
 	    strstr(frame.data, "q or Ctrl-C: quit ntpgeo.") != NULL);
-	for (char *line = frame.data; (line = strchr(line, '\n')) != NULL;
-	    line++) {
+	for (line = frame.data; (line = strchr(line, '\n')) != NULL; line++) {
 		char *next = strchr(line + 1, '\n');
 		assert(next == NULL || next - line - 1 <= 60);
 	}

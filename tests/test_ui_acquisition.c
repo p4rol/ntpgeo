@@ -114,6 +114,8 @@ __wrap_ioctl(int fd, unsigned long request, ...)
 static void
 check_validation_telemetry(void)
 {
+	int i;
+	size_t offset;
 	struct live_frame frame = {0};
 	terminal.width = 120;
 	terminal.height = 60;
@@ -141,11 +143,11 @@ check_validation_telemetry(void)
 	accounting.packet_counts.strata[1] = 10;
 	uint64_t before_gaps[8], after_gaps[8];
 	accounting_discrepancies(&accounting, before_gaps);
-	for (int i = 0; i < 8; i++)
+	for (i = 0; i < 8; i++)
 		assert(before_gaps[i] == 0);
 	int found_valid = 0, found_invalid = 0, found_truncated = 0,
 	    found_version = 0, found_mode = 0;
-	for (size_t offset = 0; offset < 110; offset += 10) {
+	for (offset = 0; offset < 110; offset += 10) {
 		memset(&frame, 0, sizeof(frame));
 		ui_context.health_row_offset = offset;
 		test_render.frame = &frame;
@@ -216,6 +218,7 @@ check_validation_telemetry(void)
 static void
 check_health_predicate_and_highwater(void)
 {
+	int state;
 	const int widths[] = {80, 100, 120, 160, 200},
 		  heights[] = {24, 30, 40, 45, 60};
 	time_t saved_completed = analysis_state.analysis_last_completed;
@@ -223,20 +226,23 @@ check_health_predicate_and_highwater(void)
 	analysis_state.analysis_last_completed = time(NULL) - 9;
 	/* Existing maximum must never drift down. */
 	analysis_age_highwater = 1000.0;
-	for (int state = 0; state < 4; state++) {
+	for (state = 0; state < 4; state++) {
+		const char *expected;
+		int size;
 		bpf_unavailable = state == 0;
 		bpf_drop = state == 2 ? 4 : 0;
 		capture_state.stats_last_bpf_drop =
 		    /* Counter reset => baseline delta 0. */
 		    state == 3 ? 10 : 0;
-		const char *expected = state == 0 ?
-		    "Status    WAITING/UNKNOWN" :
-		    state == 2 ? "Status    LOSS/FAILURE" :
-				 "Status    OK";
-		for (int size = 0; size < 5; size++) {
+		expected = state == 0 ? "Status    WAITING/UNKNOWN" :
+		    state == 2        ? "Status    LOSS/FAILURE" :
+					"Status    OK";
+		for (size = 0; size < 5; size++) {
+			int detail;
 			terminal.width = widths[size];
 			terminal.height = heights[size];
-			for (int detail = 0; detail < 2; detail++) {
+			for (detail = 0; detail < 2; detail++) {
+				unsigned int calls;
 				struct live_frame frame = {0};
 				struct phase4_stats phase_before =
 				    accounting.live_phase4;
@@ -246,7 +252,7 @@ check_health_predicate_and_highwater(void)
 				    capture_schedule;
 				uint64_t before[8], after[8];
 				accounting_discrepancies(&accounting, before);
-				unsigned int calls = bpf_calls;
+				calls = bpf_calls;
 				ui_context.health_detail_visible = detail;
 				ui_context.health_row_offset = 0;
 				ui_context.page = UI_PAGE_HEALTH;
@@ -319,17 +325,20 @@ check_health_predicate_and_highwater(void)
 static void
 check_terminal_access(void)
 {
+	int stdin_tty;
 	const enum output_mode modes[] = {OUTPUT_PLAIN, OUTPUT_AUTO,
 	    OUTPUT_FULL, OUTPUT_COMPACT};
 	unsigned int previous_calls;
 	terminal.stdout_tty = 0;
-	for (int stdin_tty = 0; stdin_tty <= 1; stdin_tty++) {
+	for (stdin_tty = 0; stdin_tty <= 1; stdin_tty++) {
+		size_t m;
 		terminal.stdin_tty = stdin_tty;
-		for (size_t m = 0; m < sizeof(modes) / sizeof(modes[0]); m++) {
+		for (m = 0; m < sizeof(modes) / sizeof(modes[0]); m++) {
+			int page;
 			options.output_mode = modes[m];
 			terminal.plain = options.output_mode == OUTPUT_PLAIN;
 			assert(live_terminal_setup(&terminal) == 0);
-			for (int page = 1; page <= UI_PAGE_COUNT; page++) {
+			for (page = 1; page <= UI_PAGE_COUNT; page++) {
 				ui_context.page = page;
 				terminal.width = 120;
 				terminal.height = 60;
@@ -400,13 +409,15 @@ check_terminal_access(void)
 static void
 check_summary_viewport(void)
 {
+	int i;
+	int capped;
 	struct analysis_result snapshot = {0};
 	struct live_source *source_rows;
 	const char *line, *end;
 	int lines;
 	source_rows = calloc(LIVE_SOURCE_CACHE_MAX, sizeof(*source_rows));
 	assert(source_rows != NULL);
-	for (int i = 0; i < LIVE_SOURCE_CACHE_MAX; i++) {
+	for (i = 0; i < LIVE_SOURCE_CACHE_MAX; i++) {
 		snprintf(source_rows[i].text, sizeof(source_rows[i].text),
 		    "192.0.2.%d", i % 255 + 1);
 		strlcpy(source_rows[i].country, "US",
@@ -415,7 +426,7 @@ check_summary_viewport(void)
 		    sizeof(source_rows[i].asn_org));
 		source_rows[i].packets = 100;
 	}
-	for (int i = 0; i < 10; i++) {
+	for (i = 0; i < 10; i++) {
 		accounting.live_mem[i].code[0] = 'A';
 		accounting.live_mem[i].code[1] = (char)('A' + i);
 		accounting.live_mem[i].total = 100;
@@ -427,7 +438,7 @@ check_summary_viewport(void)
 	snapshot.asof_ns = 2000000000ULL;
 	memcpy(snapshot.countries, accounting.live_mem,
 	    sizeof(snapshot.countries));
-	for (int i = 0; i < 10; i++) {
+	for (i = 0; i < 10; i++) {
 		snapshot.country_stats[i].sources = 1;
 		snapshot.country_stats[i].requests_mode3 = 50;
 	}
@@ -436,12 +447,13 @@ check_summary_viewport(void)
 	terminal.stdout_tty = 1;
 	options.output_mode = OUTPUT_AUTO;
 	terminal.plain = options.output_mode == OUTPUT_PLAIN;
-	for (int capped = 0; capped <= 1; capped++) {
+	for (capped = 0; capped <= 1; capped++) {
+		int page;
 		snapshot.source_count = capped ? LIVE_SOURCE_CACHE_MAX : 10;
 		accounting.live_source_store.count =
 		    snapshot.source_count + (size_t)capped;
 		snapshot.source_total = accounting.live_source_store.count;
-		for (int page = UI_PAGE_COUNTRY; page <= UI_PAGE_SOURCES;
+		for (page = UI_PAGE_COUNTRY; page <= UI_PAGE_SOURCES;
 		    page += UI_PAGE_SOURCES - UI_PAGE_COUNTRY) {
 			ui_context.page = page;
 			test_terminal_width = 80;
@@ -527,8 +539,9 @@ check_summary_viewport(void)
 static void
 decode_rendered_frame(void)
 {
+	const char *src;
 	char *dst = rendered_frame;
-	for (const char *src = rendered_frame; *src != '\0'; src++) {
+	for (src = rendered_frame; *src != '\0'; src++) {
 		if (*src == '\033') {
 			assert(src[1] == '[');
 			src += 2;

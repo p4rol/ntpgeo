@@ -33,6 +33,7 @@ stored_packets(void)
 static int
 child_shutdown(enum shutdown_case scenario)
 {
+	uint64_t started;
 	alarm(15);
 	strlcpy(options.db_path, ":memory:", sizeof(options.db_path));
 	assert(db_open() == 0);
@@ -114,7 +115,7 @@ child_shutdown(enum shutdown_case scenario)
 		assert(sigaction(sig, &action, NULL) == 0 && raise(sig) == 0);
 		assert(stop_requested);
 	}
-	uint64_t started = monotonic_ns();
+	started = monotonic_ns();
 	struct shutdown_result result =
 	    finish_capture_state(scenario == CAPTURE_FAILURE,
 		scenario == CANCELLED ? 20 : 1000);
@@ -181,6 +182,7 @@ child_shutdown(enum shutdown_case scenario)
 static void
 check_broken_live_pipe(void)
 {
+	int status;
 	pid_t child = fork();
 	assert(child >= 0);
 	if (child == 0) {
@@ -213,7 +215,6 @@ check_broken_live_pipe(void)
 		ui_output_destroy(&terminal.output);
 		_exit(0);
 	}
-	int status;
 	assert(waitpid(child, &status, 0) == child);
 	assert(WIFEXITED(status) && WEXITSTATUS(status) == 0);
 }
@@ -221,9 +222,10 @@ check_broken_live_pipe(void)
 static void
 check_shutdown(enum shutdown_case scenario)
 {
+	pid_t child;
 	int channel[2];
 	assert(pipe(channel) == 0);
-	pid_t child = fork();
+	child = fork();
 	assert(child >= 0);
 	if (child == 0) {
 		assert(close(channel[0]) == 0);
@@ -279,7 +281,8 @@ check_shutdown(enum shutdown_case scenario)
 int
 main(void)
 {
-	for (int scenario = NORMAL; scenario <= TERMINATED; scenario++)
+	int scenario;
+	for (scenario = NORMAL; scenario <= TERMINATED; scenario++)
 		check_shutdown((enum shutdown_case)scenario);
 	check_broken_live_pipe();
 	puts(

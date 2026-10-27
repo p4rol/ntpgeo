@@ -143,6 +143,7 @@ empty_and_malformed(void)
 static void
 mixed_filters_hourly(void)
 {
+	int i;
 	sqlite3 *db = NULL;
 	struct history_legacy_population_result result;
 	assert(sqlite3_open(":memory:", &db) == SQLITE_OK);
@@ -165,7 +166,7 @@ mixed_filters_hourly(void)
 	assert(result.lifetime[0] == 2 && result.lifetime[2] == 1 &&
 	    result.lifetime[4] == 2);
 	assert(result.lifetime[7] == 1);
-	for (int i = 0; i < 4; i++)
+	for (i = 0; i < 4; i++)
 		assert(result.top_packets[i] == 54);
 	assert(result.hour_count == 6 && result.hours[0].hour == 6);
 	assert(result.hours[0].active == 3 && result.hours[0].new_sources == 3);
@@ -274,6 +275,7 @@ interrupt_once(void *context)
 static void
 failures_and_transactions(void)
 {
+	int i;
 	sqlite3 *db = NULL;
 	struct history_query query;
 	struct history_legacy_population_result result;
@@ -288,13 +290,14 @@ failures_and_transactions(void)
 	assert(sqlite3_set_authorizer(db, NULL, NULL) == SQLITE_OK);
 	clean(db);
 	history_query_close(&query);
-	for (int i = 1; i <= 40; i++) {
+	for (i = 1; i <= 40; i++) {
+		int rc;
 		int remaining = i;
 		history_query_attach(&query, db);
 		assert(sqlite3_set_authorizer(db, deny_sum, &remaining) ==
 		    SQLITE_OK);
-		int rc = history_query_legacy_population(&query, 1, "", -1, 0,
-		    "", &result);
+		rc = history_query_legacy_population(&query, 1, "", -1, 0, "",
+		    &result);
 		assert(rc == (remaining <= 0 ? -1 : 0));
 		assert(sqlite3_set_authorizer(db, NULL, NULL) == SQLITE_OK);
 		clean(db);
@@ -316,12 +319,13 @@ failures_and_transactions(void)
 	 * Interrupt preparation/materialization/aggregation at different VM
 	 * steps.
 	 */
-	for (int i = 1; i < 1500; i += 7) {
+	for (i = 1; i < 1500; i += 7) {
+		int rc;
 		int remaining = i;
 		history_query_attach(&query, db);
 		sqlite3_progress_handler(db, 1, interrupt_once, &remaining);
-		int rc = history_query_legacy_population(&query, 1, "", -1, 0,
-		    "", &result);
+		rc = history_query_legacy_population(&query, 1, "", -1, 0, "",
+		    &result);
 		sqlite3_progress_handler(db, 0, NULL, NULL);
 		assert(rc == 0 || rc == -1);
 		if (rc == -1)

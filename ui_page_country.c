@@ -25,7 +25,8 @@ traffic_country_cells(struct ui_render_context *ctx, const struct row *row,
 static void
 country_version_cells(const struct row *row, char versions[4][32])
 {
-	for (int v = 0; v < 4; v++)
+	int v;
+	for (v = 0; v < 4; v++)
 		ui_format_count(versions[v], sizeof(versions[v]),
 		    row->versions.packets[v + 1]);
 }
@@ -83,13 +84,14 @@ static void
 country_sort(struct ui_render_context *ctx, int table, const struct row *rows,
     int nrows, struct row *out)
 {
+	int i;
 	struct ui_sort_entry entries[NCOUNTRY];
 	if (nrows > NCOUNTRY)
 		nrows = NCOUNTRY;
-	for (int i = 0; i < nrows; i++)
+	for (i = 0; i < nrows; i++)
 		country_key(ctx->ui, table, &rows[i], (size_t)i, &entries[i]);
 	ui_sort_entries(entries, (size_t)nrows);
-	for (int i = 0; i < nrows; i++)
+	for (i = 0; i < nrows; i++)
 		out[i] = rows[entries[i].index];
 }
 
@@ -101,9 +103,10 @@ static int
 country_validation_rows(struct ui_render_context *ctx,
     const struct analysis_result *snapshot, struct row rows[NCOUNTRY])
 {
+	int i;
 	struct row all[NCOUNTRY];
 	int count = 0;
-	for (int i = 0; i < NCOUNTRY; i++) {
+	for (i = 0; i < NCOUNTRY; i++) {
 		const struct obs_country *country = &snapshot->country_stats[i];
 		if (snapshot->countries[i].total == 0 &&
 		    validation_total(ctx, &country->validation) == 0)
@@ -144,6 +147,8 @@ static void
 country_detail(struct ui_render_context *ctx, const struct row *rows, int nrows,
     uint64_t total, int sources_complete)
 {
+	const struct row *country;
+	int i;
 	struct live_frame *parent = ctx->frame, body = {0};
 	char number[128], cells[5][128], index[32], count[32];
 	live_page_begin(ctx, "Country detail");
@@ -157,7 +162,7 @@ country_detail(struct ui_render_context *ctx, const struct row *rows, int nrows,
 		goto done;
 	}
 	ctx->ui->traffic_detail_offset %= (size_t)nrows;
-	const struct row *country = &rows[ctx->ui->traffic_detail_offset];
+	country = &rows[ctx->ui->traffic_detail_offset];
 	ui_format_count(index, sizeof(index),
 	    ctx->ui->traffic_detail_offset + 1);
 	ui_format_count(count, sizeof(count), (uint64_t)nrows);
@@ -169,7 +174,7 @@ country_detail(struct ui_render_context *ctx, const struct row *rows, int nrows,
 	    cells[0]);
 	static const char *const fields[] = {"Packets", "Addresses",
 	    "Reqs/addr", "Share"};
-	for (int i = 1; i < 5; i++)
+	for (i = 1; i < 5; i++)
 		ui_pair(ctx, fields[i - 1], cells[i], NULL, NULL);
 	ui_format_count(number, sizeof(number), country->requests_mode3);
 	ui_pair(ctx, "Requests", number, NULL, NULL);
@@ -260,14 +265,16 @@ render_country_page(struct ui_render_context *ctx, const struct row *rows,
 		    "N/A: address tracking incomplete; Reqs/addr unavailable; "
 		    "packet totals are complete.");
 	for (int i = 0; i < nrows; i++) {
+		int c;
+		int v;
 		traffic_country_cells(ctx, &rows[i], total, sources_complete,
 		    cells);
 		int fields[] = {2, 3, 8, 9, 10};
-		for (int c = 0; c < 5; c++)
+		for (c = 0; c < 5; c++)
 			if ((int)strlen(cells[c]) > cw[fields[c]])
 				cw[fields[c]] = (int)strlen(cells[c]);
 		country_version_cells(&rows[i], versions);
-		for (int v = 0; v < 4; v++)
+		for (v = 0; v < 4; v++)
 			if ((int)strlen(versions[v]) > cw[4 + v])
 				cw[4 + v] = (int)strlen(versions[v]);
 		if ((int)strlen(ui_country_name(rows[i].country)) > cw[1])
@@ -310,12 +317,13 @@ render_country_page(struct ui_render_context *ctx, const struct row *rows,
 	if (nrows == 0)
 		live_text(ctx, "No accounted country rows.");
 	for (int i = 0; i < shown; i++) {
+		const char *name;
 		const struct row *row =
 		    &rows[ctx->ui->traffic_row_offset + (size_t)i];
 		ui_format_count(rank, sizeof(rank),
 		    (uint64_t)ctx->ui->traffic_row_offset + (uint64_t)i + 1);
 		traffic_country_cells(ctx, row, total, sources_complete, cells);
-		const char *name = ui_country_name(cells[0]);
+		name = ui_country_name(cells[0]);
 		country_version_cells(row, versions);
 		const char *values[] = {rank,
 		    (int)strlen(name) <= cw[1] ? name : cells[0], cells[0],
@@ -333,8 +341,9 @@ country_version_identity(struct ui_render_context *ctx, const void *data,
     size_t index, char cells[UI_VERSION_IDS][128],
     const struct version_stats **stats, uint64_t *total)
 {
+	const struct row *row;
 	(void)ctx;
-	const struct row *row = (const struct row *)data + index;
+	row = (const struct row *)data + index;
 	ui_format_count(cells[0], 128, (uint64_t)index + 1);
 	ui_format_sanitize(cells[2], 128, row->country);
 	strlcpy(cells[1], ui_country_name(cells[2]), 128);
@@ -395,8 +404,9 @@ country_validation_identity(struct ui_render_context *ctx, const void *data,
     size_t index, char cells[UI_VERSION_IDS][128],
     const struct validation_stats **stats)
 {
+	const struct row *row;
 	(void)ctx;
-	const struct row *row = (const struct row *)data + index;
+	row = (const struct row *)data + index;
 	ui_format_count(cells[0], 128, (uint64_t)index + 1);
 	ui_format_sanitize(cells[2], 128, row->country);
 	strlcpy(cells[1], ui_country_name(cells[2]), 128);
@@ -408,6 +418,7 @@ void
 render_country_alternate(struct ui_render_context *ctx,
     const struct analysis_result *snapshot)
 {
+	int count;
 	static const char *const headers[] = {"Rank", "Country", "CC"};
 	static const char *const all_headers[] = {"Rank", "Country", "CC",
 	    "UDP 123", "Data", "Control", "Private", "Invalid", "Truncated",
@@ -420,7 +431,7 @@ render_country_alternate(struct ui_render_context *ctx,
 		live_text(ctx, "N/A: waiting for the first analysis.");
 		return;
 	}
-	int count = country_validation_rows(ctx, snapshot, rows);
+	count = country_validation_rows(ctx, snapshot, rows);
 	country_sort(ctx, UI_TABLE_COUNTRY_VALIDATION, rows, count, sorted);
 	ctx->ui->traffic_row_count = (size_t)count;
 	country_search_status(ctx, count);

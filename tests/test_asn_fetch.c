@@ -69,12 +69,13 @@ serve_once(int status, const unsigned char *body, size_t length, pid_t *server)
 	*server = fork();
 	assert(*server >= 0);
 	if (*server == 0) {
+		int n;
 		char request[2048], header[256];
 		int c = accept(s, NULL, NULL);
 		if (c < 0)
 			_exit(1);
 		(void)read(c, request, sizeof(request));
-		int n = snprintf(header, sizeof(header),
+		n = snprintf(header, sizeof(header),
 		    "HTTP/1.0 %d X\r\nContent-Length: %zu\r\nConnection: "
 		    "close\r\n\r\n",
 		    status, length);

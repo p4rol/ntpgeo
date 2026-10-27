@@ -8,6 +8,7 @@ void
 live_view_render(struct live_terminal *t, const struct live_view_sample *sample,
     const struct analysis_result *snapshot, const struct ui_health_view *health)
 {
+	double elapsed;
 	struct ui_context *ui = t->ui;
 	struct live_frame frame = {0};
 	struct mem_country countries[NCOUNTRY];
@@ -65,7 +66,7 @@ live_view_render(struct live_terminal *t, const struct live_view_sample *sample,
 
 	nrows = ui_country_rows(countries, country_stats, total, rows);
 
-	double elapsed = snapshot != NULL && snapshot->start_ns != 0 ?
+	elapsed = snapshot != NULL && snapshot->start_ns != 0 ?
 	    (double)(snapshot->asof_ns - snapshot->start_ns) / 1000000000.0 :
 	    sample->uptime;
 	sources = snapshot != NULL ? snapshot->sources : NULL;

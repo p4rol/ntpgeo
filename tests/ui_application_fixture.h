@@ -29,9 +29,10 @@ static void __attribute__((unused))
 test_application_networks(struct ui_render_context *ctx,
     const struct analysis_result *snapshot)
 {
+	struct ui_view_input view;
 	uint64_t total;
 	ui_context_prepare_networks(ctx->ui, snapshot, &total);
-	struct ui_view_input view = *ctx->view;
+	view = *ctx->view;
 	view.analysis = snapshot;
 	view.networks = (struct ui_networks_view){ctx->ui->sort_cache,
 	    (int)ctx->ui->sort_cache_count, total,

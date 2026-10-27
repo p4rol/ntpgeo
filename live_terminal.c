@@ -185,19 +185,21 @@ live_terminal_keyboard_poll(struct live_terminal *t, uint64_t now_ns)
 	 * burst.
 	 */
 	while (remaining != 0) {
+		ssize_t i;
 		n = read(STDIN_FILENO, buf,
 		    remaining < sizeof(buf) ? remaining : sizeof(buf));
 		if (n <= 0)
 			break;
 		remaining -= (size_t)n;
-		for (ssize_t i = 0; i < n; i++) {
+		for (i = 0; i < n; i++) {
+			int key;
 			if (buf[i] == 0x1b) {
 				t->ui->escape_help = t->ui->help_visible;
 				ui_context_escape_begin(t->ui);
 			}
 			if (t->key_decoder.state != 0 || buf[i] == 0x1b)
 				t->key_fragment_ns = now;
-			int key = ui_presentation_key(&t->key_decoder, buf[i]);
+			key = ui_presentation_key(&t->key_decoder, buf[i]);
 			if (key >= UI_KEY_NEXT && key != UI_KEY_ESCAPE &&
 			    (ui_context_escape_sequence(t->ui) ||
 				t->ui->search_editing)) {

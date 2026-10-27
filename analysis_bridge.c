@@ -61,6 +61,7 @@ copy_adapter(void *context, struct analysis_result *r,
     struct obs_observation *observation, size_t source_buffer_capacity,
     size_t asn_capacity)
 {
+	size_t i;
 	struct timespec asof;
 	struct analysis_bridge *b = context;
 	owned_lock_acquire(&state_lock);
@@ -111,11 +112,11 @@ copy_adapter(void *context, struct analysis_result *r,
 	r->polling.observed_asof_ns = r->asof_ns;
 	r->source_count =
 	    r->sources == NULL ? 0 : b->accounting->live_top_heap_count;
-	for (size_t i = 0; i < r->source_count; i++)
+	for (i = 0; i < r->source_count; i++)
 		r->sources[i] = *b->accounting->live_top_heap[i];
 	r->asn_total = b->accounting->live_asn_count;
 	r->asn_count = r->asns == NULL ? 0 : b->accounting->live_asn_count;
-	for (size_t i = 0; i < r->asn_count; i++) {
+	for (i = 0; i < r->asn_count; i++) {
 		r->asns[i] = b->accounting->live_asns[i];
 		r->asns[i].active5 =
 		    obs_bin_sum(b->accounting->live_asns[i].activity,

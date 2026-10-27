@@ -27,10 +27,11 @@ __wrap_poll(struct pollfd *descriptors, nfds_t count, int timeout)
 int
 ui_test_poll(struct pollfd *descriptors, nfds_t count, int timeout)
 {
+	nfds_t i;
 	int ready = 0;
 	poll_stdout_seen = 0;
 	poll_timeout_seen = timeout;
-	for (nfds_t i = 0; i < count; i++) {
+	for (i = 0; i < count; i++) {
 		if (descriptors[i].fd == STDOUT_FILENO) {
 			assert(descriptors[i].events == POLLOUT);
 			poll_stdout_seen++;

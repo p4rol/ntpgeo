@@ -35,6 +35,7 @@ scalar(const char *sql)
 static struct flush_job
 fixture_job(uint64_t minute)
 {
+	size_t i;
 	struct flush_job job = {0};
 	job.minute = minute;
 	job.persist_sources = 1;
@@ -51,7 +52,7 @@ fixture_job(uint64_t minute)
 	job.history.duration_us = 60000000ULL;
 	job.history.closed = 1;
 	job.history.session_closed = minute == FIXTURE_MINUTE + 59;
-	for (size_t i = 0; i < 2; i++) {
+	for (i = 0; i < 2; i++) {
 		struct history_group *group = &job.groups[i];
 		struct live_source *source = &job.sources[i];
 		uint64_t packets = i == 0 ? 2 : 3;
@@ -162,6 +163,8 @@ reject_commit(void *argument)
 static void
 failure_fixture(const char *scenario)
 {
+	struct db_writer_result drained;
+	uint64_t i;
 	int reject = strcmp(scenario, "failed-commit") == 0;
 	int cancel = strcmp(scenario, "cancelled") == 0;
 	int sql_failure = strcmp(scenario, "failed-write") == 0;
@@ -191,7 +194,7 @@ failure_fixture(const char *scenario)
 	/*
 	 * A failed statement must not discard the following valid queued job.
 	 */
-	for (uint64_t i = 0; i < submitted; i++) {
+	for (i = 0; i < submitted; i++) {
 		struct flush_job job = fixture_job(FIXTURE_MINUTE + i);
 		assert(db_writer_queue_enqueue(&history_session
 						   .db_writer_context.queue,
@@ -200,7 +203,6 @@ failure_fixture(const char *scenario)
 	if (cancel)
 		history_session.db_writer_context.queue.cancel_requested = 1;
 	ts_mutex_unlock(&history_session.db_writer_context.queue.lock);
-	struct db_writer_result drained;
 	int drain_status = db_shutdown_with_result(5000, &drained);
 	assert(drain_status == 0 && drained.worker_stopped &&
 	    drained.drain_complete);
@@ -335,10 +337,11 @@ concurrent_write(void *argument)
 static void
 concurrent_fixture(void)
 {
+	sqlite3 *reader;
 	struct flush_job first = fixture_job(FIXTURE_MINUTE);
 	assert(db_write_job(&first) == 0);
 	db_writer_job_destroy(&first);
-	sqlite3 *reader = NULL;
+	reader = NULL;
 	assert(sqlite3_open_v2(options.db_path, &reader, SQLITE_OPEN_READONLY,
 		   NULL) == SQLITE_OK);
 	assert(sqlite3_exec(reader, "BEGIN", NULL, NULL, NULL) == SQLITE_OK);
@@ -382,6 +385,7 @@ concurrent_fixture(void)
 int
 main(int argc, char **argv)
 {
+	const char *scenario;
 	if (argc >= 3 && strcmp(argv[1], "--exec") == 0) {
 		alarm(30);
 		execv(argv[2], argv + 2);
@@ -395,7 +399,7 @@ main(int argc, char **argv)
 		    argv[0]);
 		return 2;
 	}
-	const char *scenario = argv[1];
+	scenario = argv[1];
 	int legacy = strcmp(scenario, "legacy") == 0 ||
 	    strcmp(scenario, "legacy-migrated") == 0;
 	int malformed = strcmp(scenario, "malformed") == 0;
@@ -449,11 +453,13 @@ main(int argc, char **argv)
 		else if (strcmp(scenario, "concurrent") == 0)
 			concurrent_fixture();
 		else if (strcmp(scenario, "empty") != 0) {
-			for (uint64_t i = 0; i < 60; i++) {
+			struct historical_result result;
+			uint64_t i;
+			for (i = 0; i < 60; i++) {
+				struct flush_job job;
 				if (partial && i == 57)
 					continue;
-				struct flush_job job =
-				    fixture_job(FIXTURE_MINUTE + i);
+				job = fixture_job(FIXTURE_MINUTE + i);
 				if (partial && i == 58)
 					job.history.errors =
 					    HISTORY_ERROR_SOURCE_TRACKING;
@@ -472,7 +478,6 @@ main(int argc, char **argv)
 				      "capture_minute") == (partial ? 57 : 60));
 			assert(scalar("SELECT SUM(source_coverage) FROM "
 				      "capture_minute") == (partial ? 58 : 60));
-			struct historical_result result;
 			assert(report_historical(history_session.database_state
 						     .handle,
 				   5, "", -1, 0, &result) == 0);

@@ -7,11 +7,13 @@
 int
 main(void)
 {
+	FILE *stream;
+	int i;
 	struct diagnostic_sink sink;
 	diagnostic_init(&sink);
-	for (int i = 0; i < DIAGNOSTIC_QUEUE_CAPACITY + 7; i++)
+	for (i = 0; i < DIAGNOSTIC_QUEUE_CAPACITY + 7; i++)
 		diagnostic_emit(&sink, "event-%d", i);
-	FILE *stream = tmpfile();
+	stream = tmpfile();
 	assert(stream != NULL);
 	diagnostic_flush(&sink, stream);
 	assert(fseek(stream, 0, SEEK_END) == 0);

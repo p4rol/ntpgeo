@@ -85,13 +85,14 @@ distance(uint64_t a, uint64_t b)
 uint64_t
 packet_counters_gap(const struct packet_counters *c)
 {
+	int i;
 	uint64_t versions = 0, modes = 0, strata = 0,
 		 headers = c->data + c->control + c->private_msgs;
-	for (int i = 1; i < 5; i++)
+	for (i = 1; i < 5; i++)
 		versions += c->versions[i];
-	for (int i = 1; i < 8; i++)
+	for (i = 1; i < 8; i++)
 		modes += c->modes[i];
-	for (int i = 0; i < 17; i++)
+	for (i = 0; i < 17; i++)
 		strata += c->strata[i];
 	return distance(c->seen,
 		   c->rejected + c->capture_truncated + c->ignored +

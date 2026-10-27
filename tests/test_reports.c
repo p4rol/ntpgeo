@@ -45,6 +45,7 @@ static int
 run(int (*report)(const struct report_context *, const char *),
     const char *argument, const char *db, char *text, size_t size)
 {
+	pid_t child;
 	const struct report_context ctx = {.db_path = db,
 	    .geoip_path = "/nonexistent",
 	    .asn_mode = "off",
@@ -54,11 +55,12 @@ run(int (*report)(const struct report_context *, const char *),
 	int status;
 	assert(output != NULL);
 	fflush(stdout);
-	pid_t child = fork();
+	child = fork();
 	assert(child >= 0);
 	if (child == 0) {
+		int rc;
 		assert(dup2(fileno(output), STDOUT_FILENO) >= 0);
-		int rc = report(&ctx, argument);
+		rc = report(&ctx, argument);
 		fflush(stdout);
 		_exit(rc);
 	}

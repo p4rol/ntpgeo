@@ -165,6 +165,7 @@ put16(u_char *p, size_t value)
 static size_t
 seed_frame(int dlt, int family, u_char *bytes, size_t capacity)
 {
+	size_t udp;
 	size_t ip, header = family == AF_INET ? 20 : 40, payload = 48;
 	uint16_t proto = family == AF_INET ? 0x0021 : 0x0057;
 	memset(bytes, 0, capacity);
@@ -198,7 +199,7 @@ seed_frame(int dlt, int family, u_char *bytes, size_t capacity)
 		bytes[ip + 9] = 0x01;
 		bytes[ip + 23] = (u_char)next();
 	}
-	size_t udp = ip + header;
+	udp = ip + header;
 	put16(bytes + udp, 49152);
 	put16(bytes + udp + 2, 123);
 	put16(bytes + udp + 4, 8 + payload);
@@ -212,11 +213,12 @@ seed_frame(int dlt, int family, u_char *bytes, size_t capacity)
 static void
 mutate(u_char *bytes, size_t *length, size_t capacity)
 {
+	unsigned int r;
 	static const u_char interesting[] = {0x00, 0x01, 0x05, 0x06, 0x11, 0x2b,
 	    0x2c, 0x33, 0x3c, 0x45, 0x46, 0x4f, 0x60, 0x7b, 0x7f, 0x80, 0x86,
 	    0xdd, 0xfe, 0xff};
 	unsigned int rounds = 1 + (unsigned int)(next() % 8);
-	for (unsigned int r = 0; r < rounds; r++) {
+	for (r = 0; r < rounds; r++) {
 		size_t at = *length ? (size_t)(next() % *length) : 0;
 		switch (next() % 7) {
 		case 0:
@@ -238,10 +240,11 @@ mutate(u_char *bytes, size_t *length, size_t capacity)
 			break;
 		case 4:
 			if (*length < capacity) {
+				size_t i;
 				size_t grow = 1 + (size_t)(next() % 64);
 				if (grow > capacity - *length)
 					grow = capacity - *length;
-				for (size_t i = 0; i < grow; i++)
+				for (i = 0; i < grow; i++)
 					bytes[*length + i] = (u_char)next();
 				*length += grow;
 			}
@@ -287,11 +290,13 @@ outcome_total(const struct packet_counters *c)
 static void
 assert_reconciled(void)
 {
+	struct packet_counters c;
+	int i;
 	uint64_t gaps[8], extra[5], accounted, failed;
 	accounting_discrepancies(&accounting, gaps);
 	accounting_phase4_discrepancies(&accounting, extra);
-	struct packet_counters c = counters(&accounted, &failed);
-	for (int i = 0; i < 13; i++)
+	c = counters(&accounted, &failed);
+	for (i = 0; i < 13; i++)
 		if (i < 8 ? gaps[i] != 0 : extra[i - 8] != 0) {
 			fprintf(stderr,
 			    "reconciliation gap %s%d=%llu seen=%llu ntp=%llu "
@@ -312,10 +317,12 @@ assert_reconciled(void)
 static void
 fuzz_packets(unsigned long iterations)
 {
+	unsigned long i;
 	static const int dlts[] = {DLT_PPP_ETHER, DLT_PPP, DLT_LOOP,
 	    DLT_EN10MB};
 	static u_char bytes[2048];
-	for (unsigned long i = 0; i < iterations; i++) {
+	for (i = 0; i < iterations; i++) {
+		struct packet_counters before;
 		int dlt = dlts[next() % 4],
 		    family = next() % 2 ? AF_INET : AF_INET6;
 		size_t length = seed_frame(dlt, family, bytes, sizeof(bytes));
@@ -328,7 +335,7 @@ fuzz_packets(unsigned long iterations)
 			h.len--; /* invalid declared wire length */
 		h.ts.tv_sec = (bpf_u_int32)(1760000000 + i / 1000);
 		h.ts.tv_usec = (bpf_u_int32)(i % 1000000);
-		struct packet_counters before = counters(NULL, NULL);
+		before = counters(NULL, NULL);
 		struct packet_parse r;
 		(void)packet_parse(dlt, bytes, h.caplen, h.len, &r);
 		owned_lock_acquire(&state_lock);
@@ -354,14 +361,17 @@ fuzz_packets(unsigned long iterations)
 static void
 fuzz_source_limit(unsigned long iterations)
 {
+	unsigned long i;
 	char text[64];
-	for (unsigned long i = 0; i < iterations; i++) {
+	for (i = 0; i < iterations; i++) {
+		int rc;
+		size_t c;
 		size_t limit = 12345, n = (size_t)(next() % (sizeof(text) - 1));
 		static const char alphabet[] = "0123456789 +-xX\t";
-		for (size_t c = 0; c < n; c++)
+		for (c = 0; c < n; c++)
 			text[c] = alphabet[next() % (sizeof(alphabet) - 1)];
 		text[n] = '\0';
-		int rc = source_capacity_parse(text, &limit);
+		rc = source_capacity_parse(text, &limit);
 		assert(rc == 0 || rc == -1);
 		if (rc == -1)
 			assert(limit == 12345);
@@ -371,12 +381,13 @@ fuzz_source_limit(unsigned long iterations)
 int
 main(int argc, char **argv)
 {
+	uint64_t seed;
 	unsigned long iterations = argc > 1 ?
 	    (unsigned long)strtonum(argv[1], 0, 10000000, NULL) :
 	    200000;
 	if (argc > 2)
 		state = strtoull(argv[2], NULL, 0) | 1;
-	uint64_t seed = state;
+	seed = state;
 	if (iterations == 0 || iterations > 100000000)
 		return 2;
 	owned_lock_acquire(&state_lock);

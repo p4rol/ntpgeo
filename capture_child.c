@@ -131,8 +131,9 @@ read_control(int sock)
 static void
 close_other_descriptors(int keep_a, int keep_b)
 {
+	int fd;
 	int max = getdtablesize();
-	for (int fd = 3; fd < max; fd++)
+	for (fd = 3; fd < max; fd++)
 		if (fd != keep_a && fd != keep_b)
 			(void)close(fd);
 }
@@ -166,7 +167,6 @@ restrict_child(const struct capture_child_identity *id, int offline)
 	if (pledge(offline ? "stdio" : "stdio bpf", NULL) == -1)
 		return -1;
 #else
-	(void)offline;
 #endif
 	return 0;
 }
@@ -336,8 +336,9 @@ capture_child_start(int fd)
 int
 capture_child_reap(pid_t pid, unsigned int timeout_ms)
 {
+	unsigned int waited;
 	int status;
-	for (unsigned int waited = 0;; waited += 10) {
+	for (waited = 0;; waited += 10) {
 		pid_t r = waitpid(pid, &status, WNOHANG);
 		if (r == pid)
 			return WIFEXITED(status) ? WEXITSTATUS(status) :

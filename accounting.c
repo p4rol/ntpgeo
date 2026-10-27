@@ -106,12 +106,13 @@ country_slot_live(struct accounting *a, const char *code)
 static uint64_t
 live_source_hash(int family, const void *address, size_t address_len)
 {
+	size_t i;
 	const unsigned char *p = address;
 	uint64_t hash = UINT64_C(1469598103934665603);
 
 	hash ^= (unsigned char)family;
 	hash *= UINT64_C(1099511628211);
-	for (size_t i = 0; i < address_len; i++) {
+	for (i = 0; i < address_len; i++) {
 		hash ^= p[i];
 		hash *= UINT64_C(1099511628211);
 	}
@@ -145,10 +146,11 @@ live_source_lookup(struct accounting *a, int family, const void *address,
 static size_t
 source_growth_migrate(struct accounting *a, size_t limit)
 {
+	uint64_t began;
 	assert_state_locked();
 	if (a->live_source_store.old == NULL)
 		return 0;
-	uint64_t began = a->hooks.monotonic_ns(a->hooks.context);
+	began = a->hooks.monotonic_ns(a->hooks.context);
 	size_t units = source_store_step(&a->live_source_store, limit);
 	a->source_growth_last_ns =
 	    a->hooks.monotonic_ns(a->hooks.context) - began;
@@ -227,6 +229,7 @@ asn_index_hash(uint32_t asn)
 static int
 asn_index_rehash(struct accounting *a, size_t new_capacity)
 {
+	size_t i;
 	struct asn_index_entry *new_index;
 
 	if (new_capacity < 128 ||
@@ -237,7 +240,7 @@ asn_index_rehash(struct accounting *a, size_t new_capacity)
 	new_index = calloc(new_capacity, sizeof(*new_index));
 	if (new_index == NULL)
 		return -1;
-	for (size_t i = 0; i < a->live_asn_count; i++) {
+	for (i = 0; i < a->live_asn_count; i++) {
 		size_t slot =
 		    asn_index_hash(a->live_asns[i].asn) & (new_capacity - 1);
 		while (new_index[slot].used)
@@ -374,8 +377,9 @@ attribute_udp123(struct accounting *a, const struct sockaddr *sa,
     enum packet_outcome outcome, int known_country, const char *country,
     unsigned int version, unsigned int mode)
 {
+	int index;
 	assert_state_locked();
-	int index = (int)outcome - (int)PACKET_DATA;
+	index = (int)outcome - (int)PACKET_DATA;
 	if (index < 0 || index >= VALIDATION_OUTCOMES)
 		return;
 	int slot = known_country ? country_slot_live(a, country) : -1;
@@ -429,6 +433,7 @@ static void
 track_source_version(struct accounting *a, struct live_source *src,
     unsigned int version)
 {
+	uint16_t owner;
 	unsigned int bit = 1U << (version - 1), old = src->version_mask;
 	a->live_phase4.population.tracked_packets[version]++;
 	if (old & bit)
@@ -437,14 +442,14 @@ track_source_version(struct accounting *a, struct live_source *src,
 	if (old == 0)
 		a->live_phase4.population.only[version]++;
 	else if ((old & (old - 1)) == 0) {
-		for (int v = 1; v < NTP_VERSION_MAX; v++)
+		int v;
+		for (v = 1; v < NTP_VERSION_MAX; v++)
 			if (old == (1U << (v - 1)))
 				a->live_phase4.population.only[v]--;
 		a->live_phase4.population.mixed++;
 	}
 	src->version_mask = (unsigned char)(old | bit);
-	uint16_t owner =
-	    a->live_country_index[accounting_country_key(src->country)];
+	owner = a->live_country_index[accounting_country_key(src->country)];
 	if (owner != 0)
 		a->live_country_stats[owner - 1].versions.sources[version]++;
 	struct live_asn *asn = src->asn ? accounting_asn(a, src->asn) : NULL;
@@ -582,8 +587,8 @@ void
 accounting_track_source(struct accounting *a, const struct sockaddr *sa,
     const char *country, time_t seen, int request, unsigned int version)
 {
-	assert_state_locked();
 	struct live_source *src;
+	assert_state_locked();
 	const void *address;
 	size_t address_len;
 	char text[INET6_ADDRSTRLEN];
@@ -624,6 +629,7 @@ accounting_track_source(struct accounting *a, const struct sockaddr *sa,
 			return;
 		}
 		{
+			int country_index;
 			memset(src, 0, sizeof(*src));
 			src->used = 1;
 			src->top_heap_index = SIZE_MAX;
@@ -639,7 +645,7 @@ accounting_track_source(struct accounting *a, const struct sockaddr *sa,
 			src->first_seen = seen;
 			src->first_tick = a->packet_mono_tick;
 			new_source = 1;
-			int country_index = country_slot_live(a, country);
+			country_index = country_slot_live(a, country);
 			if (country_index >= 0)
 				a->live_country_stats[country_index].sources++;
 			obs_bin_add(a->live_observation.first, OBS_SOURCE_SLOTS,
@@ -887,15 +893,16 @@ accounting_finish_packet(struct accounting *a, enum packet_outcome outcome)
 void
 accounting_discrepancies(struct accounting *a, uint64_t gaps[8])
 {
+	int i;
 	uint64_t countries = 0, modes = 0, strata = 0, versions = 0;
 	owned_lock_acquire(&state_lock);
-	for (int i = 0; i < NCOUNTRY; i++)
+	for (i = 0; i < NCOUNTRY; i++)
 		countries += a->live_mem[i].total;
-	for (int i = 1; i < NTP_MODE_MAX; i++)
+	for (i = 1; i < NTP_MODE_MAX; i++)
 		modes += a->packet_counts.modes[i];
-	for (int i = 0; i <= 16; i++)
+	for (i = 0; i <= 16; i++)
 		strata += a->packet_counts.strata[i];
-	for (int i = 1; i < NTP_VERSION_MAX; i++)
+	for (i = 1; i < NTP_VERSION_MAX; i++)
 		versions += a->packet_counts.versions[i];
 	gaps[0] = accounting_counter_gap(a->packet_counts.seen,
 	    a->packet_counts.rejected + a->packet_counts.capture_truncated +
@@ -925,19 +932,24 @@ accounting_discrepancies(struct accounting *a, uint64_t gaps[8])
 void
 accounting_phase4_discrepancies(struct accounting *a, uint64_t gaps[5])
 {
+	int s;
+	int kind;
 	owned_lock_acquire(&state_lock);
 	uint64_t vm = 0, sm = 0, sv = 0,
 		 sources = a->live_phase4.population.mixed, tracked = 0;
 	for (int v = 0; v < NTP_VERSION_MAX; v++) {
-		for (int m = 0; m < NTP_MODE_MAX; m++)
+		int m;
+		for (m = 0; m < NTP_MODE_MAX; m++)
 			vm += a->live_phase4.cross.version_mode[v][m];
 		sources += a->live_phase4.population.only[v];
 		tracked += a->live_phase4.population.tracked_packets[v];
 	}
-	for (int s = 0; s < 17; s++) {
-		for (int m = 0; m < NTP_MODE_MAX; m++)
+	for (s = 0; s < 17; s++) {
+		int m;
+		int v;
+		for (m = 0; m < NTP_MODE_MAX; m++)
 			sm += a->live_phase4.cross.stratum_mode[s][m];
-		for (int v = 0; v < NTP_VERSION_MAX; v++)
+		for (v = 0; v < NTP_VERSION_MAX; v++)
 			sv += a->live_phase4.cross.stratum_version[s][v];
 	}
 	gaps[0] = accounting_counter_gap(vm, a->packet_counts.data) +
@@ -948,9 +960,10 @@ accounting_phase4_discrepancies(struct accounting *a, uint64_t gaps[5])
 	uint64_t outcomes[VALIDATION_OUTCOMES] = {a->packet_counts.data,
 	    a->packet_counts.control, a->packet_counts.private_msgs,
 	    a->packet_counts.invalid, a->packet_counts.truncated};
-	for (int kind = 0; kind < ATTR_KINDS; kind++) {
+	for (kind = 0; kind < ATTR_KINDS; kind++) {
+		int i;
 		gaps[3 + kind] = 0;
-		for (int i = 0; i < VALIDATION_OUTCOMES; i++)
+		for (i = 0; i < VALIDATION_OUTCOMES; i++)
 			gaps[3 + kind] += accounting_counter_gap(outcomes[i],
 			    a->live_phase4.attributed[kind].outcomes[i] +
 				a->live_phase4.unattributable[kind]
@@ -975,10 +988,11 @@ accounting_begin_packet(struct accounting *a, int short_capture,
 void
 accounting_reset(struct accounting *a)
 {
+	size_t i;
 	memset(&a->live_observation, 0, sizeof(a->live_observation));
 	memset(a->live_country_stats, 0, sizeof(a->live_country_stats));
 	memset(&a->live_phase4, 0, sizeof(a->live_phase4));
-	for (size_t i = 0; i < a->live_asn_count; i++)
+	for (i = 0; i < a->live_asn_count; i++)
 		free(a->live_asns[i].activity);
 	free(a->live_asns);
 	a->live_asns = NULL;

@@ -12,6 +12,7 @@
 static inline const char *
 ui_country_name(const char *code)
 {
+	size_t i;
 	static const struct {
 		const char *code, *name;
 	} names[] = {{"??", "Unknown"}, {"AD", "Andorra"},
@@ -112,7 +113,7 @@ ui_country_name(const char *code)
 	    {"ZW", "Zimbabwe"}};
 	if (code == NULL || code[0] == '\0')
 		return "Unknown";
-	for (size_t i = 0; i < sizeof(names) / sizeof(names[0]); i++)
+	for (i = 0; i < sizeof(names) / sizeof(names[0]); i++)
 		if (strcmp(code, names[i].code) == 0)
 			return names[i].name;
 	return code;
@@ -173,7 +174,8 @@ ui_asn_display_name(uint32_t asn, const char *original, const char *peeringdb,
 	    {64503, "Fibrelink"}, {64497, "Quantumnet"}, {64496, "Bluenet"},
 	    {64499, "Arc/Zenith"}};
 	if (tidy) {
-		for (size_t i = 0; i < sizeof(names) / sizeof(names[0]); i++)
+		size_t i;
+		for (i = 0; i < sizeof(names) / sizeof(names[0]); i++)
 			if (asn == names[i].asn)
 				return names[i].name;
 		if (ui_peeringdb_name_useful(peeringdb, original))

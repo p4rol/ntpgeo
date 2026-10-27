@@ -371,6 +371,7 @@ int
 options_parse(struct options *o, int argc, char **argv, const char *version,
     int *status)
 {
+	int population;
 	struct seen seen = {0};
 	const char *cmd = argv[1];
 
@@ -422,7 +423,7 @@ options_parse(struct options *o, int argc, char **argv, const char *version,
 		    "live\n");
 		FAIL();
 	}
-	int population = strcmp(cmd, "population") == 0;
+	population = strcmp(cmd, "population") == 0;
 	if (!population && strcmp(cmd, "stats") != 0 &&
 	    (o->population_country[0] || o->population_asn >= 0 ||
 		o->population_family)) {

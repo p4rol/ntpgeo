@@ -36,6 +36,8 @@ health_coarse_ms(struct ui_render_context *ctx, char *dst, size_t size,
 static void
 health_line(struct ui_render_context *ctx, const char *label, const char *text)
 {
+	int empty;
+	char *part;
 	char line[512], rest[512];
 	size_t width = ctx->view->environment.width > 0 ?
 	    (size_t)ctx->view->environment.width :
@@ -47,8 +49,8 @@ health_line(struct ui_render_context *ctx, const char *label, const char *text)
 	}
 	strlcpy(rest, text, sizeof(rest));
 	snprintf(line, sizeof(line), "%-9s", label);
-	int empty = 1;
-	for (char *part = rest; part != NULL;) {
+	empty = 1;
+	for (part = rest; part != NULL;) {
 		char *separator = strstr(part, " | ");
 		if (separator != NULL)
 			*separator = '\0';
@@ -119,6 +121,7 @@ static void
 health_age(struct ui_render_context *ctx, time_t when, int limit, char *out,
     size_t size)
 {
+	long days;
 	struct tm tm;
 	char date[16];
 	time_t now = ctx->view->environment.wall_now;
@@ -127,7 +130,7 @@ health_age(struct ui_render_context *ctx, time_t when, int limit, char *out,
 		snprintf(out, size, "date unknown");
 		return;
 	}
-	long days = now > when ? (long)((now - when) / 86400) : 0;
+	days = now > when ? (long)((now - when) / 86400) : 0;
 	if (now <= 0)
 		snprintf(out, size, "%s", date);
 	else if (days == 0)
@@ -184,6 +187,7 @@ health_lookups(struct ui_render_context *ctx, const struct ui_health_view *view,
 static void
 health_checks(struct ui_render_context *ctx, const struct ui_health_view *view)
 {
+	int i;
 	static const char *const names[] = {"seen gap", "UDP 123 gap",
 	    "data gap", "country gap", "family gap", "address gap",
 	    "mode/version gap", "data-strata gap"};
@@ -192,7 +196,7 @@ health_checks(struct ui_render_context *ctx, const struct ui_health_view *view)
 		view->source_rejections),
 	    problems = 0;
 	text[0] = '\0';
-	for (int i = 0; i < 8; i++) {
+	for (i = 0; i < 8; i++) {
 		/*
 		 * Kept addresses legitimately differ when tracking is
 		 * incomplete.
@@ -209,7 +213,7 @@ health_checks(struct ui_render_context *ctx, const struct ui_health_view *view)
 	    view->source_failures};
 	static const char *const failure_names[] = {"accounting failures",
 	    "address tracking failures"};
-	for (int i = 0; i < 2; i++) {
+	for (i = 0; i < 2; i++) {
 		if (failures[i] == 0)
 			continue;
 		ui_format_count(number, sizeof(number), failures[i]);
@@ -233,6 +237,7 @@ static void
 health_performance(struct ui_render_context *ctx,
     const struct ui_health_view *view)
 {
+	int i;
 	static const char *const headers[] = {"Metric", "Current", "Peak"};
 	const char *labels[] = {"Dispatch time", "Processing lag", "DB commit",
 	    "Analysis duration", "Completion age (wall)"};
@@ -263,7 +268,7 @@ health_performance(struct ui_render_context *ctx,
 	ui_format_duration(peak[4], sizeof(peak[4]), view->analysis_age_peak_s,
 	    UI_TIME_S,
 	    view->analysis_available || view->analysis_age_peak_s != 0);
-	for (int i = 0; i < 5; i++) {
+	for (i = 0; i < 5; i++) {
 		if ((int)strlen(current[i]) > widths[1])
 			widths[1] = (int)strlen(current[i]);
 		if ((int)strlen(peak[i]) > widths[2])
@@ -271,7 +276,7 @@ health_performance(struct ui_render_context *ctx,
 	}
 	ui_table_row(ctx, line, sizeof(line), headers, widths, 3, 6);
 	live_text(ctx, line);
-	for (int i = 0; i < 5; i++) {
+	for (i = 0; i < 5; i++) {
 		const char *cells[] = {labels[i], current[i], peak[i]};
 		if (ui_columns_width(ctx, widths, 3) <=
 		    ctx->view->environment.width) {
@@ -385,13 +390,15 @@ static void
 health_table(struct ui_render_context *ctx, const char *const headers[],
     char cells[][8][64], int rows, int columns)
 {
+	int c;
 	/* Right-align the numbers: Packets and Share, or the Value column. */
 	unsigned int numeric =
 	    columns >= 3 && strcmp(headers[2], "Share") == 0 ? 0x6 : 0x2;
 	int widths[8] = {0};
-	for (int c = 0; c < columns; c++) {
+	for (c = 0; c < columns; c++) {
+		int r;
 		widths[c] = (int)strlen(headers[c]);
-		for (int r = 0; r < rows; r++)
+		for (r = 0; r < rows; r++)
 			if ((int)strlen(cells[r][c]) > widths[c])
 				widths[c] = (int)strlen(cells[r][c]);
 	}
@@ -421,6 +428,13 @@ health_value_row(char row[8][64], const char *label, const char *value,
 	strlcpy(row[1], value, 64);
 	strlcpy(row[2], meaning != NULL ? meaning : "", 64);
 }
+
+/* What each parser stage's rejections mean, in parser_reasons order. */
+static const char *const parser_notes[] = {"unsupported or bad framing",
+    "bad header or version", "length beyond the frame",
+    "ignored, not malformed", "bad UDP header or length",
+    "bad header or payload length", "bad extension bounds",
+    "bad fragment; whole fragments ignored", "bad UDP header or length"};
 
 /* One technical section, its heading and tables, at the current width. */
 static void
@@ -473,6 +487,7 @@ health_technical_section(struct ui_render_context *ctx,
 		    "Shares: first table of packets seen, second of UDP 123.");
 		health_table(ctx, count_headers, cells, n, 4);
 	} else if (section == 1) {
+		int i;
 		static const char *const gap_names[] = {"Seen", "UDP 123",
 		    "Data", "Country", "Family", "Kept address",
 		    "Mode/version table", "Data-strata table"};
@@ -480,11 +495,11 @@ health_technical_section(struct ui_render_context *ctx,
 		    "Snapshot population", "Snapshot tracked",
 		    "Snapshot country", "Snapshot network"};
 		n = 0;
-		for (int i = 0; i < 8; i++) {
+		for (i = 0; i < 8; i++) {
 			ui_format_count(value, sizeof(value), view->gaps[i]);
 			health_value_row(cells[n++], gap_names[i], value, NULL);
 		}
-		for (int i = 0; i < 5; i++) {
+		for (i = 0; i < 5; i++) {
 			ui_format_count(value, sizeof(value),
 			    view->phase4_gaps[i]);
 			health_value_row(cells[n++], snapshot_names[i], value,
@@ -663,13 +678,6 @@ health_technical_section(struct ui_render_context *ctx,
 		static const char *const parser[] = {"DLT/link", "IPv4 header",
 		    "IPv4 length", "IPv4 non-UDP", "IPv4 UDP", "IPv6 header",
 		    "IPv6 extension", "IPv6 fragment", "IPv6 UDP"};
-		static const char *const parser_notes[] = {
-		    "unsupported or bad framing",
-		    "bad header or version", "length beyond the frame",
-		    "ignored, not malformed", "bad UDP header or length",
-		    "bad header or payload length", "bad extension bounds",
-		    "bad fragment; whole fragments ignored",
-		    "bad UDP header or length"};
 		for (n = 0; n < 9; n++)
 			health_count_row(cells[n], parser[n],
 			    view->parser_reasons[n], view->seen,
@@ -759,6 +767,7 @@ health_render_sections(struct ui_render_context *ctx,
     const struct ui_health_view *view, struct live_frame parts[], int columns,
     int width)
 {
+	int band;
 	struct ui_view_input narrow = *ctx->view;
 	struct ui_render_context column = {.ui = ctx->ui, .view = &narrow};
 	int rows = 1;
@@ -771,9 +780,10 @@ health_render_sections(struct ui_render_context *ctx,
 		if (parts[i].failed)
 			return -1;
 	}
-	for (int band = 0; band < UI_HEALTH_SECTIONS; band += columns) {
+	for (band = 0; band < UI_HEALTH_SECTIONS; band += columns) {
+		int i;
 		int tallest = 0;
-		for (int i = band; i < band + columns && i < UI_HEALTH_SECTIONS;
+		for (i = band; i < band + columns && i < UI_HEALTH_SECTIONS;
 		    i++)
 			if (ui_rows(ctx, &parts[i]) > tallest)
 				tallest = ui_rows(ctx, &parts[i]);
@@ -823,10 +833,11 @@ health_technical(struct ui_render_context *ctx,
 	if (rows < 0)
 		ctx->frame->failed = 1;
 	else {
+		int band;
 		int column_width =
 		    (width - HEALTH_GAP * (columns - 1)) / columns;
 		health_line(ctx, "Status", view->health);
-		for (int band = 0; band < UI_HEALTH_SECTIONS; band += columns) {
+		for (band = 0; band < UI_HEALTH_SECTIONS; band += columns) {
 			const char *cursor[UI_HEALTH_SECTIONS];
 			int last = band + columns < UI_HEALTH_SECTIONS ?
 			    band + columns :
@@ -839,13 +850,15 @@ health_technical(struct ui_render_context *ctx,
 				cursor[i] = parts[i].data;
 			}
 			while (more) {
+				size_t row;
 				char line[1024] = "";
 				more = 0;
-				size_t row = (size_t)ui_rows(ctx, ctx->frame);
+				row = (size_t)ui_rows(ctx, ctx->frame);
 				int styles[UI_HEALTH_SECTIONS] = {0};
 				size_t starts[UI_HEALTH_SECTIONS] = {0},
 				       lengths[UI_HEALTH_SECTIONS] = {0};
 				for (int i = band; i < last; i++) {
+					size_t used;
 					const char *text =
 					    cursor[i] != NULL ? cursor[i] : "";
 					const char *end = strchr(text, '\n');
@@ -859,7 +872,7 @@ health_technical(struct ui_render_context *ctx,
 						cursor[i] = NULL;
 					if (length > column_width)
 						length = column_width;
-					size_t used = strlen(line);
+					used = strlen(line);
 					snprintf(line + used,
 					    sizeof(line) - used, "%s%-*.*s",
 					    i == band ? "" : "   ",
@@ -884,10 +897,11 @@ health_technical(struct ui_render_context *ctx,
 				    used > 0 && line[used - 1] == ' '; used--)
 					line[used - 1] = '\0';
 				if (columns > 1) {
+					int i;
 					ui_frame_span(ctx->frame, row, 0, 0,
 					    /* styled by parts */
 					    UI_STYLE_NONE);
-					for (int i = band; i < last; i++)
+					for (i = band; i < last; i++)
 						if (styles[i] != UI_STYLE_NONE)
 							ui_frame_span(
 							    ctx->frame, row,
@@ -920,6 +934,7 @@ void
 health_window(struct ui_render_context *ctx, struct live_frame *parent,
     struct live_frame *body)
 {
+	int limit;
 	int height = ctx->view->environment.height > 0 ?
 	    ctx->view->environment.height :
 	    24;
@@ -933,17 +948,18 @@ health_window(struct ui_render_context *ctx, struct live_frame *parent,
 		free(body->data);
 		return;
 	}
-	int limit = height - 3 - ui_rows(ctx, parent) - (detail ? 1 : 0);
+	limit = height - 3 - ui_rows(ctx, parent) - (detail ? 1 : 0);
 	if (limit < 0)
 		limit = 0;
 	if (offset > (size_t)(count > limit ? count - limit : 0))
 		offset = (size_t)(count > limit ? count - limit : 0);
 	ctx->ui->health_row_offset = offset;
 	if (detail) {
+		int i;
 		/* Sections side by side share a starting row; name them all. */
 		int first_section = 0, last_section = 0;
 		char names[256] = "";
-		for (int i = 0; i < UI_HEALTH_SECTIONS; i++)
+		for (i = 0; i < UI_HEALTH_SECTIONS; i++)
 			if (ctx->ui->health_sections[i] <= offset)
 				last_section = i;
 		while (last_section + 1 < UI_HEALTH_SECTIONS &&
@@ -955,7 +971,7 @@ health_window(struct ui_render_context *ctx, struct live_frame *parent,
 		    ctx->ui->health_sections[first_section - 1] ==
 			ctx->ui->health_sections[last_section])
 			first_section--;
-		for (int i = first_section; i <= last_section; i++) {
+		for (i = first_section; i <= last_section; i++) {
 			strlcat(names, i == first_section ? "" : ", ",
 			    sizeof(names));
 			strlcat(names, health_section_names[i], sizeof(names));
@@ -1007,7 +1023,7 @@ void
 render_live_rates_page(struct ui_render_context *ctx,
     const struct analysis_result *snapshot)
 {
-	(void)ctx;
+	int i;
 	struct live_frame *parent = ctx->frame, body = {0};
 	char number[64], value[64], when[64], label[64];
 	live_page_begin(ctx, "Traffic rates and address activity");
@@ -1033,7 +1049,7 @@ render_live_rates_page(struct ui_render_context *ctx,
 		ui_pair(ctx, "Current (completed 1s)", value, NULL, NULL);
 	} else
 		live_text(ctx, "Current N/A (young session)");
-	for (int i = 0; i < 3; i++) {
+	for (i = 0; i < 3; i++) {
 		ui_format_count(number, sizeof(number), obs_windows[i] / 60);
 		snprintf(label, sizeof(label), "%sm average", number);
 		if (coverage >= obs_windows[i]) {
@@ -1071,12 +1087,13 @@ render_live_rates_page(struct ui_render_context *ctx,
 	static const char *const headers[] = {"Window", "Active", "New",
 	    "Returning"};
 	char activity[OBS_WINDOWS][8][64] = {{{0}}};
-	for (int i = 0; i < OBS_WINDOWS; i++) {
+	for (i = 0; i < OBS_WINDOWS; i++) {
 		ui_format_count(number, sizeof(number), obs_windows[i] / 60);
 		snprintf(label, sizeof(label), "%sm", number);
 		strlcpy(activity[i][0], label, sizeof(activity[i][0]));
 		if (elapsed < obs_windows[i]) {
-			for (int c = 1; c < 4; c++)
+			int c;
+			for (c = 1; c < 4; c++)
 				strlcpy(activity[i][c], "N/A",
 				    sizeof(activity[i][c]));
 			continue;

@@ -129,10 +129,11 @@ session_flush_record(struct session_flush *s, const char *country, uint32_t asn,
     int family, enum packet_outcome outcome, unsigned int version,
     unsigned int mode)
 {
+	int index;
 	assert_state_locked();
 	if (!s->session_history.active)
 		return 0;
-	int index = (int)outcome - (int)PACKET_DATA;
+	index = (int)outcome - (int)PACKET_DATA;
 	if (index < 0 || index >= 5)
 		return 0;
 	s->session_history.delta.outcomes[index]++;
@@ -199,11 +200,12 @@ session_totals(struct session_flush *s, struct history_totals *totals)
 void
 session_flush_begin(struct session_flush *s, uint64_t real_us, uint64_t mono_ns)
 {
+	int i;
 	unsigned char random[16];
 	sqlite3_randomness(sizeof(random), random);
 	memset(&s->session_history.current, 0,
 	    sizeof(s->session_history.current));
-	for (int i = 0; i < 16; i++)
+	for (i = 0; i < 16; i++)
 		snprintf(s->session_history.current.session + i * 2, 3, "%02x",
 		    random[i]);
 	s->session_history.current.minute = real_us / 60000000ULL;
@@ -225,6 +227,7 @@ int
 session_flush_shutdown(struct session_flush *s, unsigned int timeout_ms,
     struct db_writer_result *result)
 {
+	uint64_t deadline;
 	session_flush_request_stop(s);
 	if (!s->db_writer_context.queue.worker_started &&
 	    !s->db_writer_context.queue.worker_started) {
@@ -232,8 +235,7 @@ session_flush_shutdown(struct session_flush *s, unsigned int timeout_ms,
 			*result = s->db_writer_context.queue.result;
 		return 0;
 	}
-	uint64_t deadline =
-	    s->monotonic_ns() + (uint64_t)timeout_ms * 1000000ULL;
+	deadline = s->monotonic_ns() + (uint64_t)timeout_ms * 1000000ULL;
 	ts_mutex_lock(&s->db_writer_context.queue.lock);
 	while (!s->db_writer_context.queue.worker_exited &&
 	    s->monotonic_ns() < deadline) {
@@ -299,8 +301,8 @@ session_flush_shutdown(struct session_flush *s, unsigned int timeout_ms,
 int
 session_flush_enqueue(struct session_flush *s, int persist_sources)
 {
-	assert_state_locked();
 	struct flush_job job;
+	assert_state_locked();
 	uint64_t packets = 0;
 	size_t i;
 	memset(&job, 0, sizeof(job));
@@ -313,6 +315,8 @@ session_flush_enqueue(struct session_flush *s, int persist_sources)
 	job.packets = packets;
 	struct history_totals totals;
 	if (s->session_history.active) {
+		uint64_t elapsed;
+		int h;
 		uint64_t real = s->realtime_us(), mono = s->monotonic_ns();
 		uint64_t boundary =
 		    (s->session_history.current.minute + 1) * 60000000ULL;
@@ -324,7 +328,7 @@ session_flush_enqueue(struct session_flush *s, int persist_sources)
 		}
 		job.history.duration_us =
 		    job.history.end_us - job.history.start_us;
-		uint64_t elapsed = mono >= s->session_history.start_mono ?
+		elapsed = mono >= s->session_history.start_mono ?
 		    (mono - s->session_history.start_mono) / 1000 :
 		    0;
 		uint64_t wall = real >= s->session_history.start_real ?
@@ -347,7 +351,7 @@ session_flush_enqueue(struct session_flush *s, int persist_sources)
 		HISTORY_DELTA(account_errors);
 		HISTORY_DELTA(source_errors);
 		HISTORY_DELTA(intervals);
-		for (int h = 0; h < 11; h++)
+		for (h = 0; h < 11; h++)
 			job.history.totals.hist[h] = totals.hist[h] >=
 				s->session_history.baseline.hist[h] ?
 			    totals.hist[h] -
@@ -370,13 +374,14 @@ session_flush_enqueue(struct session_flush *s, int persist_sources)
 		job.history.session_closed = s->session_history.shutdown;
 		job.history.protocol = s->session_history.delta;
 		if (s->session_history.group_count) {
+			size_t g;
 			job.groups = calloc(s->session_history.group_count,
 			    sizeof(*job.groups));
 			if (!job.groups) {
 				s->session_history.errors |= 32;
 				return -1;
 			}
-			for (size_t g = 0; g < HISTORY_GROUP_SLOTS; g++)
+			for (g = 0; g < HISTORY_GROUP_SLOTS; g++)
 				if (s->session_history.groups[g].used)
 					job.groups[job.group_count++] =
 					    s->session_history.groups[g];
@@ -404,8 +409,9 @@ session_flush_enqueue(struct session_flush *s, int persist_sources)
 		}
 		job.source_count = 0;
 		if (!s->accounting->active_minute_tracking_failed) {
-			for (size_t j = 0;
-			    j < s->accounting->active_minute_count; j++) {
+			size_t j;
+			for (j = 0; j < s->accounting->active_minute_count;
+			    j++) {
 				source_persist_project(&job.persist_rows[j],
 				    s->accounting->active_minute_sources[j]);
 				job.source_count++;
@@ -494,9 +500,11 @@ session_flush_enqueue(struct session_flush *s, int persist_sources)
 void
 session_flush_discard(struct session_flush *s)
 {
+	uint64_t packets;
+	int i;
 	assert_state_locked();
-	uint64_t packets = 0;
-	for (int i = 0; i < NCOUNTRY; i++)
+	packets = 0;
+	for (i = 0; i < NCOUNTRY; i++)
 		packets += s->accounting->mem[i].total;
 	ts_mutex_lock(&s->db_writer_context.queue.lock);
 	s->db_jobs_dropped++;
@@ -520,11 +528,12 @@ session_flush_discard(struct session_flush *s)
 void
 session_flush_advance(struct session_flush *s, uint64_t real, uint64_t mono)
 {
+	uint64_t next;
 	assert_state_locked();
 	if (!s->session_history.active ||
 	    real / 60000000ULL == s->session_history.current.minute)
 		return;
-	uint64_t next = real / 60000000ULL;
+	next = real / 60000000ULL;
 	s->session_history.closing = 1;
 	if (session_flush_enqueue(s, 1) == -1)
 		session_flush_discard(s);

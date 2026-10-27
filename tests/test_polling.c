@@ -155,16 +155,18 @@ emit(uint32_t id, unsigned int mode, double timestamp, unsigned int advance,
 static void
 drain(void)
 {
+	int i;
+	int c;
 	struct poll_work *work = calloc(POLL_WORK_BATCH, sizeof(*work));
 	assert(work != NULL);
-	for (int i = 0; i < 100 && polls.live_polling.pending; i++)
+	for (i = 0; i < 100 && polls.live_polling.pending; i++)
 		poll_scheduler_analyze(&polls, &accounting, work);
 	assert(polls.live_polling.pending == 0 && !polls.live_polling.rescan &&
 	    polls.poll_queue_count == 0);
 	/*
 	 * Shared model deltas must match current membership, not all traffic.
 	 */
-	for (int c = 0; c < POLL_COHORTS; c++) {
+	for (c = 0; c < POLL_COHORTS; c++) {
 		uint64_t requests = 0, intervals = 0;
 		struct source_cursor cursor =
 		    source_store_cursor(&accounting.live_source_store);
@@ -188,8 +190,9 @@ drain(void)
 static uint64_t
 votes(int cohort)
 {
+	int i;
 	uint64_t count = 0;
-	for (int i = 0; i < POLL_BINS; i++)
+	for (i = 0; i < POLL_BINS; i++)
 		count += polls.live_polling.votes[cohort][i];
 	return count;
 }
@@ -197,7 +200,8 @@ votes(int cohort)
 static void
 test_bins_and_cohorts(void)
 {
-	for (int i = 0; i < POLL_BINS - 1; i++) {
+	int i;
+	for (i = 0; i < POLL_BINS - 1; i++) {
 		assert(poll_bin(poll_upper[i] - 0.01) == i);
 		assert(poll_bin(poll_upper[i]) == i + 1);
 	}
@@ -225,11 +229,12 @@ test_bins_and_cohorts(void)
 	input.count = 4;
 	input.requests = 4;
 	assert(poll_infer(&input).mask == 0);
-	for (int i = 0; i < POLL_COMMON; i++) {
+	for (i = 0; i < POLL_COMMON; i++) {
+		double value;
 		memset(&input, 0, sizeof(input));
 		input.count = 4;
 		input.requests = 5;
-		double value = poll_nominal[i] * 1.05;
+		value = poll_nominal[i] * 1.05;
 		int bin = poll_bin(value);
 		input.hist[bin] = 4;
 		input.sums[bin] = value * 4;
@@ -240,14 +245,17 @@ test_bins_and_cohorts(void)
 static void
 test_periodic_and_rollover(void)
 {
+	int p;
 	const unsigned int periods[] = {64, 128, 1024};
-	for (int p = 0; p < 3; p++) {
+	for (p = 0; p < 3; p++) {
+		int bin;
+		int i;
 		reset_case();
-		for (int i = 0; i < 10; i++)
+		for (i = 0; i < 10; i++)
 			emit(1, 3, (double)i * periods[p], periods[p], 0);
 		assert(source(1)->poll.count == 9 &&
 		    polls.live_interval_count == 9);
-		int bin = poll_bin(periods[p]);
+		bin = poll_bin(periods[p]);
 		assert(polls.live_interval_hist[bin] == 9 &&
 		    source(1)->poll.hist[bin] == 9);
 		assert(poll_quantile(polls.live_interval_hist, 9, 50) == bin);
@@ -265,10 +273,12 @@ test_periodic_and_rollover(void)
 		assert(polls.live_interval_count == old_count + 1 &&
 		    polls.live_interval_sum == old_sum + periods[p]);
 	}
-	for (int p = 0; p < 3; p++) {
+	for (p = 0; p < 3; p++) {
+		double timestamp;
+		int i;
 		reset_case();
-		double timestamp = 0;
-		for (int i = 0; i < 7; i++) {
+		timestamp = 0;
+		for (i = 0; i < 7; i++) {
 			if (i)
 				timestamp +=
 				    (double)periods[p] + (i % 2 ? -1.0 : 1.0);
@@ -290,12 +300,13 @@ test_periodic_and_rollover(void)
 static void
 test_exclusions_and_modes(void)
 {
+	unsigned int mode;
 	reset_case();
 	emit(1, 3, 0, 1, 0);
 	emit(1, 4, 32, 32, 0);
 	emit(1, 3, 64, 32, 0);
 	assert(polls.live_interval_count == 1 && polls.live_interval_sum == 64);
-	for (unsigned int mode = 1; mode <= 5; mode++)
+	for (mode = 1; mode <= 5; mode++)
 		if (mode != 3)
 			emit(1, mode, 96, 1, 0);
 	emit(1, 3, 128, 32, 0);
@@ -329,11 +340,13 @@ test_exclusions_and_modes(void)
 static void
 test_weights_and_stale_copy(void)
 {
+	int i;
+	uint32_t id;
 	reset_case();
-	for (int i = 0; i <= 500; i++)
+	for (i = 0; i <= 500; i++)
 		emit(1, 3, (double)i * 16, 16, 0);
-	for (uint32_t id = 2; id <= 101; id++)
-		for (int i = 0; i < 5; i++)
+	for (id = 2; id <= 101; id++)
+		for (i = 0; i < 5; i++)
 			emit(id, 3, (double)i * 1024, 1024, 0);
 	assert(votes(0) == 0); /* callbacks do no median/cohort inference */
 	drain();
@@ -344,7 +357,7 @@ test_weights_and_stale_copy(void)
 		   polls.live_interval_count, 50) == 2);
 	assert(poll_quantile(polls.live_polling.votes[0], votes(0), 50) == 8);
 	reset_case();
-	for (int i = 0; i < 5; i++)
+	for (i = 0; i < 5; i++)
 		emit(1, 3, (double)i * 64, 64, 0);
 	struct poll_work work[POLL_WORK_BATCH];
 	size_t count = poll_scheduler_take(&polls, &accounting, work);
@@ -353,7 +366,7 @@ test_weights_and_stale_copy(void)
 	pthread_mutex_unlock(&state_lock.mutex);
 	work[0].vote = poll_infer(&work[0].input);
 	size_t old_capacity = accounting.live_source_store.capacity;
-	for (uint32_t id = 2; id <= 1025; id++)
+	for (id = 2; id <= 1025; id++)
 		emit(id, 3, 0, 1, 0);
 	assert(accounting.live_source_store.capacity > old_capacity); /* copied
 									 work
@@ -372,10 +385,13 @@ test_weights_and_stale_copy(void)
 static void
 test_pressure(void)
 {
+	uint32_t clients;
+	uint32_t id;
+	int i;
 	reset_case();
-	uint32_t clients = POLL_DIRTY_CAPACITY + 3000;
-	for (uint32_t id = 1; id <= clients; id++)
-		for (int i = 0; i < 5; i++)
+	clients = POLL_DIRTY_CAPACITY + 3000;
+	for (id = 1; id <= clients; id++)
+		for (i = 0; i < 5; i++)
 			emit(id, 3, (double)i * 64, 64, 0);
 	assert(polls.poll_queue_count == POLL_DIRTY_CAPACITY &&
 	    polls.live_polling.pending == clients);
@@ -408,10 +424,13 @@ test_pressure(void)
 static void
 test_schema_and_ui(void)
 {
+	sqlite3_stmt *st;
+	int i;
+	int panel;
 	strlcpy(options.db_path, ":memory:", sizeof(options.db_path));
 	assert(db_open() == 0);
 	assert(db_source_history("a", source(1)) == 0);
-	sqlite3_stmt *st = NULL;
+	st = NULL;
 	uint64_t hist[HIST_BINS];
 	assert(sqlite3_prepare_v2(history_session.database_state.handle,
 		   "SELECT interval_format,interval_count,interval_hist FROM "
@@ -423,7 +442,7 @@ test_schema_and_ui(void)
 	assert(sqlite3_column_type(st, 2) == SQLITE_BLOB);
 	assert(history_hist_unpack(sqlite3_column_blob(st, 2),
 		   (size_t)sqlite3_column_bytes(st, 2), hist) == 0);
-	for (int i = 0; i < HIST_BINS; i++)
+	for (i = 0; i < HIST_BINS; i++)
 		assert(hist[i] == (i == 4 ? 4U : 0U));
 	sqlite3_finalize(st);
 	/* New files have no legacy table. */
@@ -467,7 +486,8 @@ test_schema_and_ui(void)
 	memcpy(r.hist, polls.live_interval_hist, sizeof(r.hist));
 	r.polling = polls.live_polling;
 	r.polling.observed_asof_ns = mono_ns;
-	for (int panel = 1; panel <= 2; panel++) {
+	for (panel = 1; panel <= 2; panel++) {
+		int lines;
 		struct live_frame frame = {0};
 		terminal.width = 80;
 		terminal.height = 24;
@@ -483,7 +503,7 @@ test_schema_and_ui(void)
 		assert(strstr(frame.data,
 			   panel == 1 ? "overflow <=24h" :
 					"one median-bucket vote") != NULL);
-		int lines = 0;
+		lines = 0;
 		for (const char *line = frame.data, *end;
 		    (end = strchr(line, '\n')) != NULL; line = end + 1) {
 			assert(end - line <= 80);
@@ -534,11 +554,13 @@ static void
 model_cohort(unsigned int sources, unsigned int requests, unsigned int period,
     int jitter)
 {
+	unsigned int i;
 	reset_case();
-	for (unsigned int i = 0; i < requests; i++) {
+	for (i = 0; i < requests; i++) {
+		uint32_t id;
 		unsigned int second =
 		    i * period - (unsigned int)(jitter && i % 2);
-		for (uint32_t id = 1; id <= sources; id++)
+		for (id = 1; id <= sources; id++)
 			model_emit(id, 3, second);
 	}
 	drain();
@@ -547,6 +569,7 @@ model_cohort(unsigned int sources, unsigned int requests, unsigned int period,
 static void
 check_model_ui(struct analysis_result *r, const char *expected)
 {
+	int lines;
 	struct live_frame frame = {0};
 	terminal.width = 80;
 	terminal.height = 24;
@@ -562,7 +585,7 @@ check_model_ui(struct analysis_result *r, const char *expected)
 	assert(strstr(frame.data, "not confidence intervals") != NULL);
 	assert(strstr(frame.data, "Cannot exclude top1%") != NULL);
 	assert(strstr(frame.data, expected) != NULL);
-	int lines = 0;
+	lines = 0;
 	for (const char *line = frame.data, *end;
 	    (end = strchr(line, '\n')) != NULL; line = end + 1) {
 		assert(end - line <= 80);
@@ -576,8 +599,11 @@ check_model_ui(struct analysis_result *r, const char *expected)
 static void
 test_models(void)
 {
+	struct association_result result;
+	unsigned int i;
+	unsigned int second;
 	model_cohort(30, 16, 64, 0);
-	struct association_result result = current_model();
+	result = current_model();
 	assert(result.status == ASSOCIATION_READY && result.requests == 480 &&
 	    result.intervals == 450);
 	assert(result.qps == 0.5 && result.scenarios[1].bin == 4);
@@ -606,7 +632,7 @@ test_models(void)
 	    polls.live_polling.intervals[2] == 271);
 	assert(frozen.polling.requests[2] == 300 &&
 	    frozen.polling.intervals[2] == 270);
-	for (unsigned int i = 0; i < 5; i++)
+	for (i = 0; i < 5; i++)
 		model_emit(31, 3, 1280 + i * 64);
 	drain();
 	/* short new member excluded */
@@ -637,9 +663,10 @@ test_models(void)
 	model_cohort(30, 10, 128, 0);
 	struct association_result baseline = current_model();
 	reset_case();
-	for (unsigned int second = 0; second <= 1152; second++) {
+	for (second = 0; second <= 1152; second++) {
+		uint32_t id;
 		if (second % 128 == 0)
-			for (uint32_t id = 1; id <= 30; id++)
+			for (id = 1; id <= 30; id++)
 				model_emit(id, 3, second);
 		/* 1-second cadence is high-volume, not subsecond */
 		model_emit(31, 3, second);

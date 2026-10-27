@@ -381,9 +381,10 @@ database_upgrade_run(struct database *database, const char *session,
 		goto fail;
 	for (sqlite3_int64 start = first; start <= last;
 	    start += DATABASE_UPGRADE_CHUNK) {
+		int i;
 		if (database_exec(database, "BEGIN IMMEDIATE;") == -1)
 			goto fail;
-		for (int i = 0; i < 2; i++) {
+		for (i = 0; i < 2; i++) {
 			sqlite3_stmt *st = i == 0 ? copy : drop;
 			if ((rc = sqlite3_reset(st)) != SQLITE_OK ||
 			    (i == 0 &&

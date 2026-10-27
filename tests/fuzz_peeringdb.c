@@ -28,17 +28,19 @@ next(void)
 static void
 random_field(char *out, size_t size)
 {
+	unsigned int p;
 	static const char *const pieces[] = {"1", "0", "64498", "4294967295",
 	    "4294967296", "-1", "01", "Zeta EX", "NSP", "Cable/DSL/ISP",
 	    "Middle East", "Global", "", " ", "\t", "\xc3\xa9", "\r", "#"};
 	size_t used = 0;
 	unsigned int parts = 1 + (unsigned int)(next() % 3);
 	out[0] = '\0';
-	for (unsigned int p = 0; p < parts && used < size - 1; p++) {
+	for (p = 0; p < parts && used < size - 1; p++) {
 		if (next() % 5 == 0) {
+			size_t i;
 			size_t n =
 			    1 + (size_t)(next() % (next() % 8 == 0 ? 200 : 12));
-			for (size_t i = 0; i < n && used < size - 1; i++)
+			for (i = 0; i < n && used < size - 1; i++)
 				out[used++] = (char)(1 + next() % 255);
 			out[used] = '\0';
 		} else
@@ -54,6 +56,8 @@ random_field(char *out, size_t size)
 int
 main(int argc, char **argv)
 {
+	uint64_t seed;
+	unsigned long i;
 	unsigned long iterations = argc > 1 ?
 	    (unsigned long)strtonum(argv[1], 0, 10000000, NULL) :
 	    4000;
@@ -62,17 +66,23 @@ main(int argc, char **argv)
 	struct peeringdb_table table;
 	if (argc > 2)
 		state = strtoull(argv[2], NULL, 0) | 1;
-	uint64_t seed = state;
+	seed = state;
 	if (iterations == 0 || iterations > 10000000)
 		return 2;
-	for (unsigned long i = 0; i < iterations; i++) {
+	for (i = 0; i < iterations; i++) {
+		unsigned int l;
+		size_t r;
+		int q;
 		FILE *f = tmpfile();
 		assert(f != NULL);
 		if (next() % 8)
 			fputs(PEERINGDB_HEADER "\n", f);
 		unsigned int lines = (unsigned int)(next() % 20), asn = 0;
 		int broken = next() % 3 == 0;
-		for (unsigned int l = 0; l < lines; l++) {
+		for (l = 0; l < lines; l++) {
+			unsigned int fields;
+			unsigned int k;
+			int n;
 			if (!broken || next() % 4) {
 				asn += 1 + (unsigned int)(next() % 1000);
 				fprintf(f, "%u\tNetwork %u\t%s\t%s\t%s\t%u\n",
@@ -82,15 +92,15 @@ main(int argc, char **argv)
 				    1 + (unsigned int)(next() % 99999));
 				continue;
 			}
-			unsigned int fields = 1 + (unsigned int)(next() % 8);
-			for (unsigned int k = 0; k < fields; k++) {
+			fields = 1 + (unsigned int)(next() % 8);
+			for (k = 0; k < fields; k++) {
 				random_field(field, sizeof(field));
 				fputs(field, f);
 				if (k + 1 < fields)
 					fputc('\t', f);
 			}
 			if (next() % 32 == 0)
-				for (int n = 0; n < 2000; n++)
+				for (n = 0; n < 2000; n++)
 					fputc('a', f);
 			if (next() % 16)
 				fputc('\n', f);
@@ -106,7 +116,7 @@ main(int argc, char **argv)
 		}
 		loaded++;
 		assert(table.count > 0);
-		for (size_t r = 0; r < table.count; r++) {
+		for (r = 0; r < table.count; r++) {
 			const struct peeringdb_entry *e = &table.entries[r];
 			if (r)
 				assert(table.entries[r - 1].asn < e->asn);
@@ -121,7 +131,7 @@ main(int argc, char **argv)
 			    PEERINGDB_TEXT_MAX);
 			assert(peeringdb_find(&table, e->asn) == e);
 		}
-		for (int q = 0; q < 16; q++) {
+		for (q = 0; q < 16; q++) {
 			const struct peeringdb_entry *hit =
 			    peeringdb_find(&table, (uint32_t)next());
 			assert(hit == NULL ||

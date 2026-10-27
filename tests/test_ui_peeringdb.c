@@ -50,13 +50,15 @@ render(struct analysis_result *snapshot, int page)
 static void
 check_networks(void)
 {
+	char *data;
+	int i;
 	static struct live_asn asns[4];
 	struct analysis_result snapshot = {0};
 	static const uint32_t ids[] = {64498, 4134, 24444, 64512};
 	static const char *const orgs[] = {"ZETA-EX",
 	    "CHINANET-BACKBONE No.31,Jin-rong Street",
 	    "CMNET-V4SHANDONG-AS-AP Shandong Mobile", "PRIVATE-EXAMPLE"};
-	for (int i = 0; i < 4; i++) {
+	for (i = 0; i < 4; i++) {
 		asns[i].asn = ids[i];
 		strlcpy(asns[i].org, orgs[i], sizeof(asns[i].org));
 		strlcpy(asns[i].country, "NO", sizeof(asns[i].country));
@@ -72,7 +74,7 @@ check_networks(void)
 	test_view.environment.height = 30;
 	output_mode = OUTPUT_PLAIN;
 	ui_context.peeringdb = &table;
-	char *data = render(&snapshot, UI_PAGE_NETWORKS);
+	data = render(&snapshot, UI_PAGE_NETWORKS);
 	/* Alias, PeeringDB name, registry text over a bare handle, unlisted. */
 	assert(strstr(data, "Zeta Online") != NULL &&
 	    strstr(data, "China Telecom") != NULL);
@@ -177,6 +179,7 @@ check_networks(void)
 static void
 check_sources_and_health(void)
 {
+	char *data;
 	struct live_source source = {0};
 	char cells[6][128];
 	source.used = 1;
@@ -200,7 +203,7 @@ check_sources_and_health(void)
 	ui_context.health_row_offset = 0;
 	test_view.environment.width = 237;
 	test_view.environment.height = 62;
-	char *data = render(NULL, UI_PAGE_HEALTH);
+	data = render(NULL, UI_PAGE_HEALTH);
 	assert(strstr(data, "PeeringDB names") != NULL &&
 	    strstr(data, "3 networks") != NULL &&
 	    strstr(data, "fetched 2026-10-27") != NULL);

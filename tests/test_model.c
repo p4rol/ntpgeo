@@ -20,6 +20,8 @@ qualified(int bin)
 int
 main(void)
 {
+	uint64_t young;
+	int i;
 	struct poll_summary s = qualified(4);
 	struct association_result r =
 	    association_evaluate(&s, start, asof, asof, 0);
@@ -34,7 +36,7 @@ main(void)
 	    r.scenarios[1].upper == r.qps * 256);
 	s = qualified(10);
 	r = association_evaluate(&s, start, asof, asof, 0);
-	for (int i = 0; i < 3; i++)
+	for (i = 0; i < 3; i++)
 		assert(r.scenarios[i].open_upper &&
 		    r.scenarios[i].lower == r.qps * 3600);
 	s = qualified(0);
@@ -81,7 +83,7 @@ main(void)
 	    ASSOCIATION_NO_SNAPSHOT);
 	assert(association_evaluate(&s, start, start, start, 0).status ==
 	    ASSOCIATION_NO_SNAPSHOT);
-	uint64_t young = start + 899999999999ULL;
+	young = start + 899999999999ULL;
 	s.observed_asof_ns = young;
 	assert(association_evaluate(&s, start, young, young, 0).status ==
 	    ASSOCIATION_TOO_YOUNG);

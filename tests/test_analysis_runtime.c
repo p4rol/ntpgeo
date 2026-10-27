@@ -97,8 +97,9 @@ poll_service(void *context, void *scratch, size_t size)
 	if (size != 0) {
 		assert(scratch != NULL);
 		if (f->polls == 0) {
+			size_t i;
 			f->first_scratch = scratch;
-			for (size_t i = 0; i < size; i++)
+			for (i = 0; i < size; i++)
 				assert(((unsigned char *)scratch)[i] == 0);
 		} else {
 			assert(scratch == f->first_scratch);
@@ -243,6 +244,7 @@ allow_allocation(void *context, enum analysis_allocation kind, size_t count,
 static struct fixture *
 fixture_create(void)
 {
+	size_t i;
 	struct fixture *f = calloc(1, sizeof(*f));
 	assert(f != NULL);
 	assert(ts_mutex_init(&f->lock) == 0);
@@ -271,12 +273,12 @@ fixture_create(void)
 	f->asn_capacity = 4;
 	static const uint64_t packets[] = {5, 40, 10, 40, 5};
 	static const char *const texts[] = {"z", "b", "x", "a", "c"};
-	for (size_t i = 0; i < 5; i++) {
+	for (i = 0; i < 5; i++) {
 		f->sources[i].packets = packets[i];
 		memcpy(f->sources[i].text, texts[i], 2);
 	}
 	static const uint64_t asn_packets[] = {5, 5, 1, 4};
-	for (size_t i = 0; i < 4; i++) {
+	for (i = 0; i < 4; i++) {
 		f->asns[i].packets = asn_packets[i];
 		f->asns[i].asn = (uint32_t)(10 - i);
 		f->asns[i].active5 = 10 + i;
@@ -284,13 +286,13 @@ fixture_create(void)
 	static const char *const countries[] = {"US", "GB", "DE", "FR", "JP",
 	    "CA", "??"};
 	static const uint64_t totals[] = {40, 30, 20, 10, 5, 1, 1000};
-	for (size_t i = 0; i < 7; i++) {
+	for (i = 0; i < 7; i++) {
 		memcpy(f->input.countries[i].code, countries[i], 3);
 		f->input.countries[i].total = totals[i];
 	}
 	static const uint64_t ages[] = {0, 59, 60, 299, 300, 599, 600, 899, 900,
 	    1799, 1800, 3599, 3600, 7199, 7200};
-	for (size_t i = 0; i < sizeof(ages) / sizeof(ages[0]); i++)
+	for (i = 0; i < sizeof(ages) / sizeof(ages[0]); i++)
 		obs_bin_add(f->observation.last, OBS_LAST_SLOTS,
 		    10000 - ages[i], i + 1);
 	obs_bin_add(f->observation.last, OBS_LAST_SLOTS, 10001, 999);
@@ -298,10 +300,10 @@ fixture_create(void)
 	    1799, 1800, 3599, 3600};
 	static const uint64_t first_counts[] = {2, 3, 5, 7, 11, 13, 17, 19, 23,
 	    29, 31};
-	for (size_t i = 0; i < sizeof(first_ages) / sizeof(first_ages[0]); i++)
+	for (i = 0; i < sizeof(first_ages) / sizeof(first_ages[0]); i++)
 		obs_bin_add(f->observation.first, OBS_SOURCE_SLOTS,
 		    10000 - first_ages[i], first_counts[i]);
-	for (size_t i = 0; i < 2; i++) {
+	for (i = 0; i < 2; i++) {
 		obs_rate_add(&f->observation.rates[i], 9100, 1);
 		obs_rate_add(&f->observation.rates[i], 9700, 2);
 		obs_rate_add(&f->observation.rates[i], 9940, 3);
@@ -338,12 +340,14 @@ last_status(struct fixture *f, enum analysis_status_phase phase)
 static void
 test_golden_and_lifetime(void)
 {
+	struct analysis_status status;
+	size_t i;
 	struct fixture *f = fixture_create();
 	f->mutate_after_copy = 1;
 	assert(analysis_runtime_iteration(&f->runtime) == 0);
 	assert(
 	    f->status_count == 2 && f->statuses[0].phase == ANALYSIS_STARTED);
-	struct analysis_status status = last_status(f, ANALYSIS_PUBLISHED);
+	status = last_status(f, ANALYSIS_PUBLISHED);
 	assert(status.errors == 0 &&
 	    status.started_ns == 10000ULL * 1000000000ULL);
 	assert(status.completed_at == 1700000000 && status.duration_ms == 7.5);
@@ -365,7 +369,7 @@ test_golden_and_lifetime(void)
 	assert(
 	    memcmp(held->new_windows, new_sources, sizeof(new_sources)) == 0);
 	assert(held->active == 10);
-	for (size_t i = 0; i < 2; i++) {
+	for (i = 0; i < 2; i++) {
 		assert(held->rates[i].counts[0] == 7);
 		assert(held->rates[i].counts[1] == 9);
 		assert(held->rates[i].counts[2] == 10);
@@ -377,7 +381,7 @@ test_golden_and_lifetime(void)
 	assert(held->country_count == 6 && held->country_top2 == 70 &&
 	    held->country_top5 == 105);
 	static const char *const sorted[] = {"a", "b", "x", "c", "z"};
-	for (size_t i = 0; i < 5; i++)
+	for (i = 0; i < 5; i++)
 		assert(strcmp(held->sources[i].text, sorted[i]) == 0);
 	static const uint64_t concentrations[] = {100, 100, 100, 100, 40, 60};
 	assert(memcmp(held->source_concentration, concentrations,
@@ -407,7 +411,8 @@ test_golden_and_lifetime(void)
 static void
 test_growth_retry(void)
 {
-	for (int asn = 0; asn < 2; asn++) {
+	int asn;
+	for (asn = 0; asn < 2; asn++) {
 		struct fixture *f = fixture_create();
 		f->grow_source = !asn;
 		f->grow_asn = asn;
@@ -429,15 +434,18 @@ test_growth_retry(void)
 static void
 test_allocation_failures(void)
 {
-	for (unsigned int kind = ANALYSIS_ALLOC_OBSERVATION;
-	    kind <= ANALYSIS_ALLOC_ASNS; kind++) {
+	unsigned int kind;
+	for (kind = ANALYSIS_ALLOC_OBSERVATION; kind <= ANALYSIS_ALLOC_ASNS;
+	    kind++) {
+		int nonfatal;
 		struct fixture *f = fixture_create();
 		f->denied = 1U << kind;
-		int nonfatal = kind == ANALYSIS_ALLOC_SOURCES ||
+		nonfatal = kind == ANALYSIS_ALLOC_SOURCES ||
 		    kind == ANALYSIS_ALLOC_ASNS;
 		assert(analysis_runtime_iteration(&f->runtime) ==
 		    (nonfatal ? 0 : -1));
 		if (nonfatal) {
+			unsigned int error;
 			struct analysis_result *r = f->published;
 			assert(r != NULL && r->source_total == 5 &&
 			    r->asn_total == 4);
@@ -445,7 +453,7 @@ test_allocation_failures(void)
 			    (kind == ANALYSIS_ALLOC_SOURCES ? 0U : 5U));
 			assert(r->asn_count ==
 			    (kind == ANALYSIS_ALLOC_ASNS ? 0U : 4U));
-			unsigned int error = kind == ANALYSIS_ALLOC_SOURCES ?
+			error = kind == ANALYSIS_ALLOC_SOURCES ?
 			    ANALYSIS_ERROR_SOURCES :
 			    ANALYSIS_ERROR_ASNS;
 			assert(
@@ -453,8 +461,9 @@ test_allocation_failures(void)
 			if (kind == ANALYSIS_ALLOC_SOURCES)
 				assert(!r->source_concentration_ready);
 		} else {
+			unsigned int error;
 			assert(f->published == NULL);
-			unsigned int error = kind == ANALYSIS_ALLOC_RESULT ?
+			error = kind == ANALYSIS_ALLOC_RESULT ?
 			    ANALYSIS_ERROR_RESULT :
 			    ANALYSIS_ERROR_SCRATCH;
 			assert(last_status(f, ANALYSIS_FAILED).errors == error);
@@ -485,11 +494,13 @@ test_allocation_failures(void)
 static void
 test_stop_boundaries(void)
 {
+	unsigned int check;
+	int after_copy;
 	/*
 	 * Initial, after polling, before copy, after copy, immediately
 	 * pre-publish.
 	 */
-	for (unsigned int check = 1; check <= 5; check++) {
+	for (check = 1; check <= 5; check++) {
 		struct fixture *f = fixture_create();
 		f->stop_on_check = check;
 		assert(analysis_runtime_iteration(&f->runtime) == 1);
@@ -498,10 +509,11 @@ test_stop_boundaries(void)
 		assert(f->status_count == (check == 1 ? 1U : 2U));
 		fixture_destroy(f);
 	}
-	for (int after_copy = 0; after_copy < 2; after_copy++) {
+	for (after_copy = 0; after_copy < 2; after_copy++) {
+		struct analysis_result *old;
 		struct fixture *f = fixture_create();
 		assert(analysis_runtime_iteration(&f->runtime) == 0);
-		struct analysis_result *old = f->published;
+		old = f->published;
 		f->stop_after_copy = after_copy;
 		f->stop_before_publish = !after_copy;
 		assert(analysis_runtime_iteration(&f->runtime) == 1);
@@ -516,10 +528,12 @@ test_stop_boundaries(void)
 static void
 test_error_cleanup(void)
 {
-	for (int failure = 0; failure < 12; failure++) {
+	int failure;
+	for (failure = 0; failure < 12; failure++) {
+		struct analysis_result *old;
 		struct fixture *f = fixture_create();
 		assert(analysis_runtime_iteration(&f->runtime) == 0);
-		struct analysis_result *old = f->published;
+		old = f->published;
 		unsigned int error;
 		switch (failure) {
 		case 0:
@@ -585,6 +599,7 @@ test_error_cleanup(void)
 static void
 test_prefix_rules(void)
 {
+	size_t i;
 	struct fixture *f = fixture_create();
 	struct analysis_result *r = &f->input;
 	r->sources =
@@ -593,7 +608,7 @@ test_prefix_rules(void)
 	r->source_count = ANALYSIS_SOURCE_PREFIX_CAPACITY;
 	r->source_total = 20000;
 	r->requests = 20000;
-	for (size_t i = 0; i <= ANALYSIS_SOURCE_PREFIX_CAPACITY; i++)
+	for (i = 0; i <= ANALYSIS_SOURCE_PREFIX_CAPACITY; i++)
 		r->sources[i].packets = 1;
 	analysis_observability_finish(r, &f->observation,
 	    ANALYSIS_SOURCE_PREFIX_CAPACITY);
@@ -637,7 +652,7 @@ test_prefix_rules(void)
 	r->asns = calloc(TEST_ROWS, sizeof(*r->asns));
 	assert(r->asns != NULL);
 	r->asn_count = TEST_ROWS;
-	for (size_t i = 0; i < TEST_ROWS; i++) {
+	for (i = 0; i < TEST_ROWS; i++) {
 		r->asns[i].packets = i + 1;
 		r->asns[i].asn = (uint32_t)i;
 	}

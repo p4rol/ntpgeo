@@ -152,11 +152,12 @@ __wrap_tcsetattr(int fd, int action, const struct termios *attributes)
 static void
 test_output_disconnect(void)
 {
+	size_t i;
 	struct live_frame frame = {.data = "test", .length = 4};
 	struct pollfd descriptor;
 	static const short events[] = {POLLERR, POLLHUP, POLLNVAL};
 	diagnostic_init(&diagnostics);
-	for (size_t i = 0; i < 5; i++) {
+	for (i = 0; i < 5; i++) {
 		ui_output_destroy(&t.output);
 		ui_output_init(&t.output);
 		t.output_disabled = 0;
@@ -187,13 +188,16 @@ test_output_disconnect(void)
 static void
 test_frame_transport(void)
 {
+	size_t size;
 	static const int sizes[][2] = {{80, 24}, {100, 30}, {120, 40},
 	    {160, 45}, {200, 60}, {237, 62}};
 	char bytes[32768];
-	for (size_t size = 0; size < sizeof(sizes) / sizeof(sizes[0]); size++) {
+	for (size = 0; size < sizeof(sizes) / sizeof(sizes[0]); size++) {
+		int row;
+		int tick;
 		size_t length = 7;
 		memcpy(bytes, "\033[2J\033[H", length);
-		for (int row = 0; row < sizes[size][1] - 1; row++) {
+		for (row = 0; row < sizes[size][1] - 1; row++) {
 			memset(bytes + length,
 			    row == 0                      ? 'H' :
 				row == sizes[size][1] - 2 ? 'F' :
@@ -216,7 +220,7 @@ test_frame_transport(void)
 		}
 		assert(output_length == frame.length &&
 		    memcmp(output, frame.data, frame.length) == 0);
-		for (int tick = 0; tick < 20; tick++) {
+		for (tick = 0; tick < 20; tick++) {
 			output_length = 0;
 			write_chunk = sizeof(output);
 			write_allowance = frame.length / 2;
@@ -444,6 +448,9 @@ test_keys(void)
 static void
 test_terminal_restore(void)
 {
+	int nonblock;
+	int failure;
+	int mode;
 	memset(&original_termios, 0, sizeof(original_termios));
 	original_termios.c_iflag = ICRNL;
 	original_termios.c_oflag = OPOST | ONLCR;
@@ -452,7 +459,8 @@ test_terminal_restore(void)
 	t.stdin_tty = t.stdout_tty = 1;
 	t.plain = 0;
 	assert(setenv("TERM", "xterm", 1) == 0);
-	for (int nonblock = 0; nonblock <= 1; nonblock++) {
+	for (nonblock = 0; nonblock <= 1; nonblock++) {
+		unsigned int restores;
 		int original_flags =
 		    O_RDONLY | O_APPEND | (nonblock ? O_NONBLOCK : 0);
 		current_termios = original_termios;
@@ -470,11 +478,11 @@ test_terminal_restore(void)
 		    stdout_fd_flags == original_flags);
 		assert(memcmp(&current_termios, &original_termios,
 			   sizeof(current_termios)) == 0);
-		unsigned int restores = setfl_calls;
+		restores = setfl_calls;
 		live_terminal_restore(&t);
 		assert(setfl_calls == restores);
 	}
-	for (int failure = 0; failure < 4; failure++) {
+	for (failure = 0; failure < 4; failure++) {
 		current_termios = original_termios;
 		fd_flags = stdout_fd_flags = O_RDONLY | O_APPEND;
 		getterm_failure = failure == 0;
@@ -489,12 +497,13 @@ test_terminal_restore(void)
 		getterm_failure = getfl_failure = setterm_failure =
 		    setfl_failure = 0;
 	}
-	for (int mode = 0; mode < 4; mode++) {
+	for (mode = 0; mode < 4; mode++) {
+		unsigned int calls;
 		t.stdin_tty = mode != 0;
 		t.stdout_tty = mode != 1;
 		t.plain = mode == 2;
 		assert(setenv("TERM", mode == 3 ? "dumb" : "xterm", 1) == 0);
-		unsigned int calls = getterm_calls;
+		calls = getterm_calls;
 		assert(live_terminal_setup(&t) == 0 && !t.tty_enabled &&
 		    getterm_calls == calls);
 	}

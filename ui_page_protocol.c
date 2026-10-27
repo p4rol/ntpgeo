@@ -23,10 +23,12 @@ ui_protocol_stratum_label(int stratum)
 static void
 protocol_measure(struct ui_render_context *ctx, struct protocol_table *table)
 {
+	int c;
 	(void)ctx;
-	for (int c = 0; c < table->columns; c++) {
+	for (c = 0; c < table->columns; c++) {
+		int r;
 		table->widths[c] = (int)strlen(table->headers[c]);
-		for (int r = 0; r < table->rows; r++)
+		for (r = 0; r < table->rows; r++)
 			if ((int)strlen(table->cells[r][c]) > table->widths[c])
 				table->widths[c] =
 				    (int)strlen(table->cells[r][c]);
@@ -38,7 +40,9 @@ protocol_tables(struct ui_render_context *ctx, const struct phase4_stats *stats,
     const uint64_t data[NTP_VERSION_MAX], uint64_t mode_total,
     uint64_t strata_total, struct protocol_table tables[3])
 {
-	(void)ctx;
+	int c;
+	int v;
+	int i;
 	static const int mode_order[] = {3, 4, 1, 2, 5, 6, 7, 0};
 	static const char *const version_headers[] = {"Version", "Seen",
 	    "Packets", "Tracked", "Addresses", "Pkts/addr", "Share"};
@@ -47,9 +51,9 @@ protocol_tables(struct ui_render_context *ctx, const struct phase4_stats *stats,
 	    "Seen includes control/private; Share = part of counted packets";
 	tables[0].columns = 7;
 	tables[0].rows = NTP_VERSION_MAX - 1;
-	for (int c = 0; c < 7; c++)
+	for (c = 0; c < 7; c++)
 		tables[0].headers[c] = version_headers[c];
-	for (int v = 1; v < NTP_VERSION_MAX; v++) {
+	for (v = 1; v < NTP_VERSION_MAX; v++) {
 		char (*cells)[64] = tables[0].cells[v - 1];
 		snprintf(cells[0], 64, "v%d", v);
 		ui_format_count(cells[1], 64, stats->header_versions[v]);
@@ -74,13 +78,14 @@ protocol_tables(struct ui_render_context *ctx, const struct phase4_stats *stats,
 	    "Seen% = part of valid modes 1-7; mode 0 is reserved";
 	tables[2].title = "STRATUM";
 	tables[2].legend = "Share = part of counted packets with stratum 0-16";
-	for (int i = 1; i < 3; i++) {
+	for (i = 1; i < 3; i++) {
+		int row;
 		tables[i].columns = 3;
 		tables[i].rows = i == 1 ? NTP_MODE_MAX : 17;
 		tables[i].headers[0] = i == 1 ? "Mode" : "Stratum";
 		tables[i].headers[1] = i == 1 ? "Seen" : "Packets";
 		tables[i].headers[2] = i == 1 ? "Seen%" : "Share";
-		for (int row = 0; row < tables[i].rows; row++) {
+		for (row = 0; row < tables[i].rows; row++) {
 			int index = i == 1 ? mode_order[row] : row;
 			uint64_t value = i == 1 ? stats->header_modes[index] :
 						  stats->data_strata[index];
@@ -98,7 +103,7 @@ protocol_tables(struct ui_render_context *ctx, const struct phase4_stats *stats,
 			    denominator != 0);
 		}
 	}
-	for (int i = 0; i < 3; i++)
+	for (i = 0; i < 3; i++)
 		protocol_measure(ctx, &tables[i]);
 }
 
@@ -106,14 +111,14 @@ static void
 protocol_table_render(struct ui_render_context *ctx,
     const struct protocol_table *table, int width, int full)
 {
-	(void)ctx;
 	static const int version_drop[] = {5, 4, 3, 6};
 	int widths[7], omitted = 0;
 	char line[1024], text[128];
 	memcpy(widths, table->widths, sizeof(widths));
 	if (!full) {
 		if (table->columns == 7) {
-			for (size_t i = 0; i < sizeof(version_drop) /
+			size_t i;
+			for (i = 0; i < sizeof(version_drop) /
 				    sizeof(version_drop[0]) &&
 			    ui_columns_width(ctx, widths, 7) > width;
 			    i++) {
@@ -136,25 +141,29 @@ protocol_table_render(struct ui_render_context *ctx,
 		live_frame_printf(ctx, "%s\n", text);
 	}
 	if (ui_columns_width(ctx, widths, table->columns) <= width) {
+		int row;
 		ui_table_row(ctx, line, sizeof(line), table->headers, widths,
 		    table->columns, 126);
 		live_frame_printf(ctx, "%s\n", line);
-		for (int row = 0; row < table->rows; row++) {
+		for (row = 0; row < table->rows; row++) {
+			int c;
 			const char *cells[7];
-			for (int c = 0; c < table->columns; c++)
+			for (c = 0; c < table->columns; c++)
 				cells[c] = table->cells[row][c];
 			ui_table_row(ctx, line, sizeof(line), cells, widths,
 			    table->columns, 126);
 			live_frame_printf(ctx, "%s\n", line);
 		}
 	} else {
+		int row;
 		/*
 		 * Full diagnostics fold fields instead of clipping exact
 		 * numeric tails.
 		 */
-		for (int row = 0; row < table->rows; row++) {
+		for (row = 0; row < table->rows; row++) {
+			int c;
 			live_frame_printf(ctx, "%s\n", table->cells[row][0]);
-			for (int c = 1; c < table->columns; c += 2)
+			for (c = 1; c < table->columns; c += 2)
 				ui_pair(ctx, table->headers[c],
 				    table->cells[row][c],
 				    c + 1 < table->columns ?
@@ -171,8 +180,9 @@ static void
 protocol_window(struct ui_render_context *ctx, struct live_frame *parent,
     struct live_frame *body)
 {
-	(void)ctx;
-	int height = ctx->view->environment.height > 0 ?
+	int height;
+	size_t i;
+	height = ctx->view->environment.height > 0 ?
 	    ctx->view->environment.height :
 	    24;
 	int limit = height > 6 ? height - 6 : 0, count = ui_rows(ctx, body),
@@ -188,7 +198,7 @@ protocol_window(struct ui_render_context *ctx, struct live_frame *parent,
 	if (offset > (size_t)(count > limit ? count - limit : 0))
 		offset = (size_t)(count > limit ? count - limit : 0);
 	ctx->ui->ntp_row_offset = offset;
-	for (size_t i = 0; i < offset && line != NULL; i++) {
+	for (i = 0; i < offset && line != NULL; i++) {
 		end = strchr(line, '\n');
 		line = end != NULL ? end + 1 : NULL;
 	}
@@ -213,7 +223,6 @@ uint64_t
 protocol_matrix_value(struct ui_render_context *ctx,
     const struct phase4_stats *stats, int row, int col)
 {
-	(void)ctx;
 	return ctx->ui->ntp_view == 1 ? stats->cross.version_mode[row][col] :
 	    ctx->ui->ntp_view == 2    ? stats->cross.stratum_mode[row][col] :
 					stats->cross.stratum_version[row][col];
@@ -222,8 +231,8 @@ protocol_matrix_value(struct ui_render_context *ctx,
 static void
 protocol_matrix(struct ui_render_context *ctx, const struct phase4_stats *stats)
 {
-	(void)ctx;
-	int rows = ctx->ui->ntp_view == 1 ? NTP_VERSION_MAX : 17;
+	int rows;
+	rows = ctx->ui->ntp_view == 1 ? NTP_VERSION_MAX : 17;
 	int columns = ctx->ui->ntp_view == 3 ? NTP_VERSION_MAX : NTP_MODE_MAX;
 	int width = ctx->view->environment.width > 0 ?
 	    ctx->view->environment.width :
@@ -232,8 +241,9 @@ protocol_matrix(struct ui_render_context *ctx, const struct phase4_stats *stats)
 	char fields[9][64], line[1024], title[128];
 	const char *cells[9];
 	for (int col = 0; col < columns; col++) {
+		int row;
 		widths[col + 1] = 2;
-		for (int row = 0; row < rows; row++) {
+		for (row = 0; row < rows; row++) {
 			ui_format_count(fields[0], 64,
 			    protocol_matrix_value(ctx, stats, row, col));
 			if ((int)strlen(fields[0]) > widths[col + 1])
@@ -288,9 +298,10 @@ protocol_matrix(struct ui_render_context *ctx, const struct phase4_stats *stats)
 	int row_end =
 	    row_first + available < rows ? row_first + available : rows;
 	for (int row = row_first; row < row_end; row++) {
+		int col;
 		snprintf(fields[0], 64, "%c%d",
 		    ctx->ui->ntp_view == 1 ? 'v' : 's', row);
-		for (int col = first; col < end; col++)
+		for (col = first; col < end; col++)
 			ui_format_count(fields[col - first + 1], 64,
 			    protocol_matrix_value(ctx, stats, row, col));
 		ui_table_row(ctx, line, sizeof(line), cells, shown_widths,
@@ -309,7 +320,6 @@ render_page3(struct ui_render_context *ctx, const struct phase4_stats *stats,
     uint64_t asof_ns, uint64_t start_ns, const uint64_t data[NTP_VERSION_MAX],
     uint64_t mode_total, uint64_t strata_total, int sources_complete)
 {
-	(void)ctx;
 	struct live_frame *parent = ctx->frame, body = {0}, panels[3] = {{0}};
 	struct protocol_table tables[3] = {{0}};
 	char value[32], second[32], third[32], line[1024], field[512];
@@ -378,8 +388,9 @@ render_page3(struct ui_render_context *ctx, const struct phase4_stats *stats,
 		while ((cursor[0] != NULL && *cursor[0] != '\0') ||
 		    (cursor[1] != NULL && *cursor[1] != '\0') ||
 		    (cursor[2] != NULL && *cursor[2] != '\0')) {
+			int i;
 			line[0] = '\0';
-			for (int i = 0; i < 3; i++) {
+			for (i = 0; i < 3; i++) {
 				char *end = cursor[i] != NULL ?
 				    strchr(cursor[i], '\n') :
 				    NULL;
@@ -397,7 +408,8 @@ render_page3(struct ui_render_context *ctx, const struct phase4_stats *stats,
 		for (int i = 0; i < 3; i++)
 			free(panels[i].data);
 	} else {
-		for (int i = 0; i < 3; i++) {
+		int i;
+		for (i = 0; i < 3; i++) {
 			protocol_table_render(ctx, &tables[i], width,
 			    ctx->ui->ntp_detail_visible);
 			if (i < 2)
@@ -415,6 +427,7 @@ render_page3(struct ui_render_context *ctx, const struct phase4_stats *stats,
 	    "Pkts/addr = tracked packets / addresses using that version; an "
 	    "address can use several.");
 	if (ctx->ui->ntp_detail_visible) {
+		int v;
 		live_text(ctx, "");
 		live_text(ctx, "EXCLUSIVE OUTCOMES / ACCOUNTING");
 		ui_format_count(value, sizeof(value), stats->control);
@@ -433,7 +446,7 @@ render_page3(struct ui_render_context *ctx, const struct phase4_stats *stats,
 		live_text(ctx, "");
 		live_text(ctx,
 		    "VERSION POPULATION (retained addresses, not devices)");
-		for (int v = 1; v < NTP_VERSION_MAX; v++) {
+		for (v = 1; v < NTP_VERSION_MAX; v++) {
 			snprintf(line, sizeof(line), "Only NTPv%d addresses",
 			    v);
 			ui_format_count(value, sizeof(value),
@@ -464,16 +477,18 @@ render_live_ntp_page(struct ui_render_context *ctx,
     const struct phase4_stats *stats, uint64_t asof_ns, uint64_t start_ns,
     int sources_complete)
 {
-	(void)ctx;
 	uint64_t data[NTP_VERSION_MAX] = {0};
 	uint64_t mode_total = 0, strata_total = 0;
 	if (stats != NULL) {
-		for (int v = 1; v < NTP_VERSION_MAX; v++)
-			for (int m = 1; m <= 5; m++)
+		int v;
+		int m;
+		int s;
+		for (v = 1; v < NTP_VERSION_MAX; v++)
+			for (m = 1; m <= 5; m++)
 				data[v] += stats->cross.version_mode[v][m];
-		for (int m = 1; m < NTP_MODE_MAX; m++)
+		for (m = 1; m < NTP_MODE_MAX; m++)
 			mode_total += stats->header_modes[m];
-		for (int s = 0; s < 17; s++)
+		for (s = 0; s < 17; s++)
 			strata_total += stats->data_strata[s];
 	}
 	render_page3(ctx, stats, asof_ns, start_ns, data, mode_total,

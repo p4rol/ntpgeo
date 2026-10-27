@@ -8,12 +8,12 @@
 int
 main(void)
 {
+	size_t i;
 	static const char *const invalid[] = {"", "-1", "+1", " 1", "1 ", "1\n",
-	    "1x", "1.5", "0x10",
-	    "999999999999999999999999999999"};
+	    "1x", "1.5", "0x10", "999999999999999999999999999999"};
 	size_t value = 17;
 	assert(source_capacity_parse(NULL, &value) == -1 && value == 17);
-	for (size_t i = 0; i < sizeof(invalid) / sizeof(invalid[0]); i++)
+	for (i = 0; i < sizeof(invalid) / sizeof(invalid[0]); i++)
 		assert(source_capacity_parse(invalid[i], &value) == -1 &&
 		    value == 17);
 	errno = ERANGE;
@@ -24,7 +24,7 @@ main(void)
 	assert(
 	    source_capacity_parse(maximum, &value) == 0 && value == SIZE_MAX);
 	memcpy(overflow, maximum, strlen(maximum) + 1);
-	for (size_t i = strlen(overflow); i != 0; i--) {
+	for (i = strlen(overflow); i != 0; i--) {
 		if (overflow[i - 1] != '9') {
 			overflow[i - 1]++;
 			break;

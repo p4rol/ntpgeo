@@ -44,9 +44,11 @@ int
 shutdown_report_table(FILE *stream, const struct shutdown_report_row *rows,
     size_t count, enum shutdown_report_style style)
 {
+	int bold;
+	size_t i;
 	size_t field_width = 20, value_width = 20;
 	char formatted[64];
-	for (size_t i = 0; i < count; i++) {
+	for (i = 0; i < count; i++) {
 		const char *value = format_value(&rows[i], formatted);
 		if (value == NULL)
 			return -1;
@@ -59,12 +61,12 @@ shutdown_report_table(FILE *stream, const struct shutdown_report_row *rows,
 		errno = EOVERFLOW;
 		return -1;
 	}
-	int bold = style == SHUTDOWN_STYLE_BOLD;
+	bold = style == SHUTDOWN_STYLE_BOLD;
 	if (fprintf(stream, "%s    %-*s %-*s  %s%s\n", bold ? "\033[1m" : "",
 		(int)field_width, "Field", (int)value_width, "Value", "Meaning",
 		bold ? "\033[0m" : "") < 0)
 		return -1;
-	for (size_t i = 0; i < count; i++) {
+	for (i = 0; i < count; i++) {
 		const char *value = format_value(&rows[i], formatted);
 		if (value == NULL ||
 		    fprintf(stream, "    %-*s %-*s  %s\n", (int)field_width,

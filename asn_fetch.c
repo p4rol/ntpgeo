@@ -201,9 +201,10 @@ asn_fetch_spawn(const char *url, const struct asn_fetch_limits *limits,
 		return -1;
 	}
 	if (child == 0) {
+		int i;
 		int max = getdtablesize();
 		(void)close(p[0]);
-		for (int i = 3; i < max; i++)
+		for (i = 3; i < max; i++)
 			if (i != p[1])
 				(void)close(i);
 		_exit(fetch_main(url, limits, p[1]));

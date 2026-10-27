@@ -39,6 +39,7 @@ main(int argc, char **argv)
 		    fread(db, 1, (size_t)nb, b) != nb)
 			return 2;
 		if (na != nb || memcmp(da, db, (size_t)na) != 0) {
+			size_t i;
 			fprintf(stderr,
 			    "record %zu (view %zu mode %zu size %zu): lengths "
 			    "%" PRIu64 "/%" PRIu64 "\n",
@@ -50,7 +51,7 @@ main(int argc, char **argv)
 			fprintf(stderr,
 			    "first differing byte %zu, expected/actual hex:\n",
 			    first);
-			for (size_t i = first > 24 ? first - 24 : 0;
+			for (i = first > 24 ? first - 24 : 0;
 			    i < n && i < first + 40; i++)
 				fprintf(stderr, "%zu %02x %02x\n", i, da[i],
 				    db[i]);

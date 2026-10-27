@@ -3,6 +3,16 @@
 What changed for people who run ntpgeo. Each release adds an entry here;
 `make test` checks that the current version has one.
 
+## 3.22.0
+
+- Internal: declarations at the top of their block, as style(9) asks.
+  575 C99 loop declarations (`for (int i = ...`) and 223 declarations that
+  followed statements moved up; 41 `(void)` statements that silenced
+  warnings which could not occur are gone. The rest (203 loops, 132
+  declarations in the program) are arrays, constants, initialiser lists,
+  multi-name declarations or code inside `#if`, and are left as they are.
+  No change in behaviour.
+
 ## 3.21.0
 
 - Internal: every C file, sources and tests, is formatted in OpenBSD's KNF

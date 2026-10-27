@@ -128,17 +128,19 @@ visible_lines(const char *output)
 static void
 test_redraw_backpressure(void)
 {
+	unsigned int row;
+	int retry;
 	char frame[256] = "\033[2J\033[H";
 	size_t length = 7;
 	static const unsigned int shrinking[] = {19, 17, 15, 13, 11, 9, 7, 5, 3,
 	    1, 21};
-	for (unsigned int row = 1; row <= 20; row++)
+	for (row = 1; row <= 20; row++)
 		length += (size_t)snprintf(frame + length,
 		    sizeof(frame) - length, "ROW %02u\n", row);
 	memcpy(frame + length, "FOOTER\n", 7);
 	length += 7;
 	assert(length == 154);
-	for (int retry = 0; retry <= 1; retry++) {
+	for (retry = 0; retry <= 1; retry++) {
 		struct ui_output_state state;
 		struct pressure_writer writer = {0};
 		ui_output_init(&state);
@@ -163,8 +165,9 @@ test_redraw_backpressure(void)
 				    shrinking[tick]);
 		}
 		if (retry) {
+			size_t tick;
 			assert(writer.length == length * 20);
-			for (size_t tick = 0; tick < 20; tick++)
+			for (tick = 0; tick < 20; tick++)
 				assert(memcmp(writer.output + tick * length,
 					   frame, length) == 0);
 		}

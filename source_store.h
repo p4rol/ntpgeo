@@ -89,13 +89,14 @@ static inline SOURCE_STORE_VALUE *
 source_store_find(const struct source_store *store, uint64_t hash,
     const void *key, int (*equal)(const SOURCE_STORE_VALUE *, const void *))
 {
+	size_t i;
 	const struct source_index *indexes[2] = {store->current, store->old};
-	for (size_t i = 0; i < 2; i++) {
+	for (i = 0; i < 2; i++) {
+		struct source_node *node;
 		const struct source_index *index = indexes[i];
 		if (index == NULL)
 			continue;
-		struct source_node *node =
-		    index->buckets[(size_t)hash & (index->capacity - 1)];
+		node = index->buckets[(size_t)hash & (index->capacity - 1)];
 		for (; node != NULL; node = node->next[index->generation])
 			if (node->hash == hash && equal(&node->value, key))
 				return &node->value;
@@ -186,6 +187,7 @@ source_store_reserve(struct source_store *store)
 static inline SOURCE_STORE_VALUE *
 source_store_insert(struct source_store *store, uint64_t hash)
 {
+	size_t bucket;
 	struct source_node *node;
 	if (store->current == NULL) {
 		errno = ENOMEM;
@@ -205,7 +207,7 @@ source_store_insert(struct source_store *store, uint64_t hash)
 	}
 	node = &store->tail->nodes[store->tail->used++];
 	node->hash = hash;
-	size_t bucket = (size_t)hash & (store->capacity - 1);
+	bucket = (size_t)hash & (store->capacity - 1);
 	unsigned int generation = store->current->generation;
 	node->next[generation] = store->current->buckets[bucket];
 	store->current->buckets[bucket] = node;
@@ -229,10 +231,10 @@ source_store_step(struct source_store *store, size_t limit)
 		if (old->pending == NULL)
 			old->pending = old->buckets[old->cursor];
 		if (old->pending != NULL) {
+			size_t bucket;
 			struct source_node *node = old->pending;
 			old->pending = node->next[old->generation];
-			size_t bucket =
-			    (size_t)node->hash & (store->capacity - 1);
+			bucket = (size_t)node->hash & (store->capacity - 1);
 			unsigned int generation = store->current->generation;
 			node->next[generation] =
 			    store->current->buckets[bucket];
@@ -270,10 +272,11 @@ source_store_backlog(const struct source_store *store)
 static inline int
 source_store_release(struct source_store *store)
 {
+	size_t bytes;
 	struct source_index *index = store->retired;
 	if (index == NULL)
 		return 0;
-	size_t bytes = index->mapped_bytes - index->released;
+	bytes = index->mapped_bytes - index->released;
 	size_t limit = store->page_size * SOURCE_STORE_RELEASE_PAGES;
 	if (bytes > limit)
 		bytes = limit;
@@ -295,9 +298,11 @@ source_store_release(struct source_store *store)
 static inline void
 source_store_destroy(struct source_store *store)
 {
+	struct source_block *block;
+	size_t i;
 	struct source_index *indexes[3] = {store->current, store->old,
 	    store->retired};
-	for (size_t i = 0; i < 3; i++) {
+	for (i = 0; i < 3; i++) {
 		struct source_index *index = indexes[i];
 		while (index != NULL) {
 			struct source_index *next = index->next;
@@ -308,7 +313,7 @@ source_store_destroy(struct source_store *store)
 			index = next;
 		}
 	}
-	struct source_block *block = store->head;
+	block = store->head;
 	while (block != NULL) {
 		struct source_block *next = block->next;
 		free(block);

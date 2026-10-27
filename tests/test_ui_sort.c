@@ -29,8 +29,9 @@ draw(struct ui_context *ui, struct ui_view_input *view, char *out, size_t size)
 static void
 fixture(struct row rows[6], struct ui_view_input *view, int width)
 {
+	int i;
 	memset(rows, 0, 6 * sizeof(rows[0]));
-	for (int i = 0; i < 6; i++) {
+	for (i = 0; i < 6; i++) {
 		strlcpy(rows[i].country, countries[i], sizeof(rows[i].country));
 		/*
 		 * Packets fall with i; addresses rise; two rows tie on packets.
@@ -55,10 +56,12 @@ fixture(struct row rows[6], struct ui_view_input *view, int width)
 static const char *
 first_row(const char *frame, char *code)
 {
+	const char *line;
+	int i;
 	const char *header = strstr(frame, "Rank ");
 	assert(header != NULL);
-	const char *line = strchr(header, '\n') + 1;
-	for (int i = 0; i < 6; i++)
+	line = strchr(header, '\n') + 1;
+	for (i = 0; i < 6; i++)
 		if (strstr(line, countries[i]) != NULL &&
 		    strstr(line, countries[i]) < strchr(line, '\n')) {
 			strlcpy(code, countries[i], 3);
@@ -70,10 +73,11 @@ first_row(const char *frame, char *code)
 static void
 test_keys_visit_shown_columns(void)
 {
+	int table;
 	struct ui_context ui;
 	ui_context_init(&ui);
 	/* s walks every shown column after Rank and wraps; S walks back. */
-	for (int table = 0; table < UI_TABLES; table++) {
+	for (table = 0; table < UI_TABLES; table++) {
 		int columns = ui_table_columns(table),
 		    ranking = table == UI_TABLE_COUNTRY_VERSIONS ||
 		    table == UI_TABLE_NETWORK_VERSIONS;
@@ -91,12 +95,13 @@ test_keys_visit_shown_columns(void)
 		ui.sort_column[table] = ranking ? -1 : 1;
 		int visited = 0, start = ui.sort_column[table];
 		do {
+			int expected;
 			int before = ui.sort_column[table];
 			assert(ui_context_key(&ui, 's') & UI_ACTION_INVALIDATE);
-			int expected = before < 1 ? 1 :
-			    before + 1 < columns  ? before + 1 :
-			    ranking               ? -1 :
-						    1;
+			expected = before < 1    ? 1 :
+			    before + 1 < columns ? before + 1 :
+			    ranking              ? -1 :
+						   1;
 			assert(ui.sort_column[table] == expected);
 			visited++;
 		} while (ui.sort_column[table] != start);
@@ -205,11 +210,13 @@ test_narrow_keeps_sorted_column(void)
 static void
 test_ties_and_floor(void)
 {
+	int reverse;
 	struct ui_sort_entry e[4];
 	memset(e, 0, sizeof(e));
 	/* Equal keys keep packets-then-id order whether or not reversed. */
-	for (int reverse = 0; reverse < 2; reverse++) {
-		for (int i = 0; i < 4; i++) {
+	for (reverse = 0; reverse < 2; reverse++) {
+		int i;
+		for (i = 0; i < 4; i++) {
 			e[i] = (struct ui_sort_entry){.kind = UI_SORT_COUNT,
 			    .count = i < 2 ? 5 : 9,
 			    .packets = (uint64_t)(10 + i % 2),
@@ -219,7 +226,7 @@ test_ties_and_floor(void)
 		}
 		ui_sort_entries(e, 4);
 		size_t expected[2][4] = {{3, 2, 1, 0}, {1, 0, 3, 2}};
-		for (int i = 0; i < 4; i++)
+		for (i = 0; i < 4; i++)
 			assert(e[i].index == expected[reverse][i]);
 	}
 	/* Invalid%: 1 of 2 packets is 50%, but under the 100-packet floor. */
@@ -243,6 +250,8 @@ test_ties_and_floor(void)
 static void
 test_sources_budget(void)
 {
+	size_t i;
+	int column;
 	enum {
 		COUNT = 500000
 	};
@@ -251,7 +260,7 @@ test_sources_budget(void)
 	const struct live_source *const *order;
 	struct timespec start, end;
 	assert(sources != NULL);
-	for (size_t i = 0; i < COUNT; i++) {
+	for (i = 0; i < COUNT; i++) {
 		uint32_t address = (uint32_t)(i * 2654435761U);
 		sources[i].family = AF_INET;
 		memcpy(&sources[i].addr4, &address, sizeof(address));
@@ -269,14 +278,15 @@ test_sources_budget(void)
 	assert(
 	    ui_context_order_sources(&ui, 1, sources, COUNT, &order) == COUNT &&
 	    order[0] == &sources[0]);
-	for (int column = 1; column <= 8; column++) {
+	for (column = 1; column <= 8; column++) {
+		double ms;
 		ui.sort_column[UI_TABLE_SOURCES] = column;
 		ui.cache_generation++;
 		clock_gettime(CLOCK_PROCESS_CPUTIME_ID, &start);
 		assert(ui_context_order_sources(&ui, 1, sources, COUNT,
 			   &order) == COUNT);
 		clock_gettime(CLOCK_PROCESS_CPUTIME_ID, &end);
-		double ms = (double)(end.tv_sec - start.tv_sec) * 1000.0 +
+		ms = (double)(end.tv_sec - start.tv_sec) * 1000.0 +
 		    (double)(end.tv_nsec - start.tv_nsec) / 1e6;
 		/*
 		 * At most once per snapshot (a second). CPU time, so parallel

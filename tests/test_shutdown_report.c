@@ -15,8 +15,9 @@
 static char *
 contents(FILE *stream)
 {
+	long length;
 	assert(fflush(stream) == 0 && fseek(stream, 0, SEEK_END) == 0);
-	long length = ftell(stream);
+	length = ftell(stream);
 	assert(length >= 0 && fseek(stream, 0, SEEK_SET) == 0);
 	char *text = calloc((size_t)length + 1, 1);
 	assert(text != NULL &&
@@ -27,6 +28,8 @@ contents(FILE *stream)
 static void
 test_alignment(void)
 {
+	char *text;
+	size_t i;
 	struct shutdown_report_row rows[] = {shutdown_count("Zero", 0,
 						 "meaning-zero"),
 	    shutdown_count("Largest count", UINT64_MAX, "meaning-maximum"),
@@ -41,7 +44,7 @@ test_alignment(void)
 	assert(stream != NULL);
 	assert(shutdown_report_table(stream, rows, 5,
 		   shutdown_report_detect_style(stream, 0)) == 0);
-	char *text = contents(stream);
+	text = contents(stream);
 	assert(strchr(text, '\033') == NULL);
 	size_t field_width = strlen(rows[4].field),
 	       value_width = strlen(values[4]);
@@ -52,7 +55,7 @@ test_alignment(void)
 	assert(strncmp(text + meaning_column, "Meaning", 7) == 0);
 	char *line = strchr(text, '\n');
 	assert(line != NULL);
-	for (size_t i = 0; i < 5; i++) {
+	for (i = 0; i < 5; i++) {
 		line++;
 		assert(strncmp(line + 4, rows[i].field,
 			   strlen(rows[i].field)) == 0);
@@ -71,6 +74,7 @@ test_alignment(void)
 static void
 test_database_report(void)
 {
+	char *text;
 	struct shutdown_result result = {.final_flush_submitted = 1,
 	    .database_worker_stopped = 1,
 	    .database_drain_complete = 1,
@@ -83,7 +87,7 @@ test_database_report(void)
 	assert(stream != NULL &&
 	    shutdown_report_database(stream, &result, SHUTDOWN_STYLE_PLAIN) ==
 		0);
-	char *text = contents(stream);
+	text = contents(stream);
 	assert(memcmp(&result, &before, sizeof(result)) == 0 &&
 	    strchr(text, '\033') == NULL);
 	assert(strstr(text,
@@ -133,12 +137,13 @@ test_terminal_style(const char *term, int no_color, int plain, int bold,
 	size_t length = 0;
 	int lines = 0;
 	while (lines < 2) {
+		ssize_t n;
+		ssize_t i;
 		struct pollfd descriptor = {.fd = master, .events = POLLIN};
 		assert(poll(&descriptor, 1, 1000) == 1);
-		ssize_t n =
-		    read(master, output + length, sizeof(output) - length - 1);
+		n = read(master, output + length, sizeof(output) - length - 1);
 		assert(n > 0);
-		for (ssize_t i = 0; i < n; i++)
+		for (i = 0; i < n; i++)
 			if (output[length + (size_t)i] == '\n')
 				lines++;
 		length += (size_t)n;
@@ -175,6 +180,7 @@ test_write_failure(void)
 int
 main(void)
 {
+	pid_t child;
 	assert(setenv("TERM", "xterm", 1) == 0 && unsetenv("NO_COLOR") == 0);
 	test_alignment();
 	test_database_report();
@@ -184,7 +190,7 @@ main(void)
 	test_terminal_style("dumb", 0, 0, 0, 0);
 	test_terminal_style("", 0, 0, 0, 0);
 	test_terminal_style(NULL, 0, 0, 0, 0);
-	pid_t child = fork();
+	child = fork();
 	assert(child >= 0);
 	if (child == 0) {
 		alarm(10);

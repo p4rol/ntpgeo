@@ -294,6 +294,7 @@ static void
 reference_add(struct reference *ref, size_t id, const struct fixture *f,
     uint64_t mono)
 {
+	struct reference_source *src;
 	unsigned int group = (unsigned int)(id % GROUPS),
 		     country = group % COUNTRIES;
 	ref->seen++;
@@ -334,7 +335,7 @@ reference_add(struct reference *ref, size_t id, const struct fixture *f,
 	if (f->outcome != 0)
 		return;
 	assert(id < ref->capacity);
-	struct reference_source *src = &ref->sources[id];
+	src = &ref->sources[id];
 	uint64_t tick = mono / NS_SECOND;
 	ref->second_ticks[tick % 64] = tick;
 	ref->second_data[tick % 64]++;
@@ -396,12 +397,14 @@ reference_add(struct reference *ref, size_t id, const struct fixture *f,
 static void
 init_ranges(void)
 {
+	unsigned int family;
+	unsigned int group;
 	asn_table.count = GROUPS * 2;
 	asn_table.ranges = calloc(asn_table.count, sizeof(*asn_table.ranges));
 	assert(asn_table.ranges != NULL);
 	strlcpy(options.asn_mode, "offline-replay", sizeof(options.asn_mode));
-	for (unsigned int family = 0; family < 2; family++)
-		for (unsigned int group = 0; group < GROUPS; group++) {
+	for (family = 0; family < 2; family++)
+		for (group = 0; group < GROUPS; group++) {
 			struct asn_range *range =
 			    &asn_table.ranges[family * GROUPS + group];
 			range->family = family ? AF_INET6 : AF_INET;

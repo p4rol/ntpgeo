@@ -123,10 +123,11 @@ struct history_legacy_population_result {
 static inline unsigned int
 history_window_minutes(const char *window)
 {
+	unsigned int i;
 	static const char *const names[] = {"5m", "1h", "6h", "24h", "72h",
 	    "7d"};
 	static const unsigned int minutes[] = {5, 60, 360, 1440, 4320, 10080};
-	for (unsigned int i = 0; i < 6; i++)
+	for (i = 0; i < 6; i++)
 		if (strcmp(window, names[i]) == 0)
 			return minutes[i];
 	return 0;
@@ -248,8 +249,9 @@ static inline size_t
 history_hist_pack(const uint64_t hist[HIST_BINS],
     unsigned char out[HISTORY_HIST_PACKED_MAX])
 {
+	int i;
 	size_t used = 0;
-	for (int i = 0; i < HIST_BINS; i++) {
+	for (i = 0; i < HIST_BINS; i++) {
 		uint64_t value = hist[i];
 		if (value == 0)
 			continue;
@@ -298,10 +300,11 @@ history_hist_unpack(const unsigned char *in, size_t size,
 static inline int
 history_hist_parse_text(const char *text, uint64_t hist[HIST_BINS])
 {
+	int i;
 	const char *cursor = text;
 	if (cursor == NULL)
 		return -1;
-	for (int i = 0; i < HIST_BINS; i++) {
+	for (i = 0; i < HIST_BINS; i++) {
 		char *end;
 		unsigned long long value;
 		if (*cursor < '0' || *cursor > '9')

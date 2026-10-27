@@ -14,6 +14,7 @@
 static int
 unsafe_archive(const char *name, char type)
 {
+	size_t i;
 	unsigned char header[512] = {0}, zeros[1024] = {0};
 	unsigned sum = 0;
 	if (strlen(name) >= 100)
@@ -30,7 +31,7 @@ unsafe_archive(const char *name, char type)
 		memcpy(header + 157, "../escape", 9);
 	memcpy(header + 257, "ustar", 5);
 	memcpy(header + 263, "00", 2);
-	for (size_t i = 0; i < sizeof(header); i++)
+	for (i = 0; i < sizeof(header); i++)
 		sum += header[i];
 	(void)snprintf((char *)header + 148, 7, "%06o", sum);
 	header[155] = ' ';

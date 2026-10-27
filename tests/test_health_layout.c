@@ -74,6 +74,8 @@ check_layout(int height, int width)
 static void
 check_rates_view(void)
 {
+	const char *young;
+	int i;
 	struct analysis_result snapshot = {0};
 	struct live_frame frame = {0};
 	snapshot.start_ns = 1000000000ULL;
@@ -86,7 +88,7 @@ check_rates_view(void)
 	snapshot.rates[0].counts[2] = 2250000;
 	snapshot.rates[0].peak_minute = 180000;
 	snapshot.rates[0].peak_tick = 800;
-	for (int i = 0; i < OBS_WINDOWS; i++) {
+	for (i = 0; i < OBS_WINDOWS; i++) {
 		snapshot.active_windows[i] = 100;
 		snapshot.new_windows[i] = 10;
 	}
@@ -104,7 +106,7 @@ check_rates_view(void)
 	assert(strstr(frame.data, "Current (completed 1s) 2,500/s") != NULL);
 	assert(strstr(frame.data, "15m average 2.5K/s") != NULL);
 	assert(strstr(frame.data, "Peak 1m 3.0K/s | at + 13m19s") != NULL);
-	const char *young = strstr(frame.data, "60m");
+	young = strstr(frame.data, "60m");
 	assert(young != NULL);
 	const char *unavailable = strstr(young, "N/A"),
 		   *end_of_row = strchr(young, '\n');
@@ -152,6 +154,8 @@ render_page(int page, int detail)
 static void
 check_disk_and_sections(void)
 {
+	size_t previous;
+	int section;
 	char *data;
 	test_view.environment.width = 80;
 	test_view.environment.height = 24;
@@ -199,8 +203,8 @@ check_disk_and_sections(void)
 	assert(strstr(data, "Section 1 of 9: Packets") != NULL &&
 	    strstr(data, "PACKETS") != NULL);
 	free(data);
-	size_t previous = 0;
-	for (int section = 1; section < UI_HEALTH_SECTIONS; section++) {
+	previous = 0;
+	for (section = 1; section < UI_HEALTH_SECTIONS; section++) {
 		assert(ui_context_key(&ui_context, ']') == UI_ACTION_REDRAW);
 		assert(ui_context.health_row_offset > previous);
 		data = render_page(UI_PAGE_HEALTH, 1);
@@ -235,6 +239,7 @@ check_disk_and_sections(void)
 static void
 check_columns(void)
 {
+	const char *band;
 	char *data;
 	output_mode = OUTPUT_PLAIN;
 	test_health_values();
@@ -247,7 +252,7 @@ check_columns(void)
 	free(data);
 	test_view.environment.width = 120;
 	data = render_page(UI_PAGE_HEALTH, 1);
-	const char *band = strstr(data, "\nPACKETS ");
+	band = strstr(data, "\nPACKETS ");
 	assert(band != NULL &&
 	    strstr(band, " CHECKS\n") == strchr(band + 1, '\n') - 7);
 	assert(strstr(data, "Sections 1-2 of 9: Packets, Checks;") != NULL);
@@ -396,8 +401,9 @@ check_lookups(void)
 	int yellow = 0, shared = 0;
 	for (char *line = data, *end; (end = strchr(line, '\n')) != NULL;
 	    line = end + 1) {
+		char *span;
 		*end = '\0';
-		for (char *span = strstr(line, "\033[33m"); span != NULL;
+		for (span = strstr(line, "\033[33m"); span != NULL;
 		    span = strstr(span + 1, "\033[33m")) {
 			char *close = strstr(span, "\033[0m");
 			assert(close != NULL);

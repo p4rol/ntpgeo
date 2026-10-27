@@ -219,12 +219,13 @@ ignore_record(void *context, const struct capture_record *record)
 void
 capture_session_final_stats(struct capture_session *cs)
 {
+	int i;
 	struct pollfd pfd = {cs->channel.fd, POLLIN, 0};
 	unsigned int seen = cs->channel.stats_messages;
 	if (cs->channel.fd < 0 || !cs->channel.hello_received ||
 	    capture_channel_request_stats(&cs->channel) == -1)
 		return;
-	for (int i = 0; i < 30 && cs->channel.stats_messages == seen; i++) {
+	for (i = 0; i < 30 && cs->channel.stats_messages == seen; i++) {
 		if (poll(&pfd, 1, 10) <= 0)
 			continue;
 		if (capture_channel_dispatch(&cs->channel, ignore_record,
@@ -262,6 +263,7 @@ int
 capture_session_database_owner(const char *db_path, uid_t *uid, gid_t *gid,
     char *error, size_t size, char *warning, size_t warning_size)
 {
+	size_t i;
 	char dir[PATH_MAX], path[PATH_MAX + 8];
 	static const char *const suffixes[] = {"", "-wal", "-shm"};
 	struct stat directory, file;
@@ -293,7 +295,7 @@ capture_session_database_owner(const char *db_path, uid_t *uid, gid_t *gid,
 		    dir, dir, dir);
 		return -1;
 	}
-	for (size_t i = 0; i < sizeof(suffixes) / sizeof(suffixes[0]); i++) {
+	for (i = 0; i < sizeof(suffixes) / sizeof(suffixes[0]); i++) {
 		(void)snprintf(path, sizeof(path), "%s%s", db_path,
 		    suffixes[i]);
 		if (stat(path, &file) == 0 && file.st_uid != directory.st_uid) {

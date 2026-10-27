@@ -48,6 +48,7 @@ int
 db_writer_start(struct db_writer_queue *queue, void *(*worker)(void *),
     void *argument)
 {
+	int result;
 	if (queue->worker_started && queue->worker_exited) {
 		(void)pthread_join(queue->worker, NULL);
 		queue->worker_started = 0;
@@ -66,7 +67,7 @@ db_writer_start(struct db_writer_queue *queue, void *(*worker)(void *),
 	memset(&queue->result, 0, sizeof(queue->result));
 	atomic_store(&queue->stop_requested, 0);
 	atomic_store(&queue->cancel_requested, 0);
-	int result = pthread_create(&queue->worker, NULL, worker, argument);
+	result = pthread_create(&queue->worker, NULL, worker, argument);
 	if (result != 0) {
 		errno = result;
 		return -1;
@@ -112,6 +113,7 @@ db_writer_reset(struct db_writer_queue *queue)
 int
 db_writer_stop_and_reset(struct db_writer_queue *queue, unsigned int timeout_ms)
 {
+	int exited;
 	struct timespec now, deadline;
 	clock_gettime(CLOCK_MONOTONIC, &now);
 	deadline = now;
@@ -142,7 +144,7 @@ db_writer_stop_and_reset(struct db_writer_queue *queue, unsigned int timeout_ms)
 	    DB_WRITER_CANCEL_REQUESTED :
 	    DB_WRITER_STOP_REQUESTED;
 	pthread_cond_broadcast(&queue->condition);
-	int exited = queue->worker_exited;
+	exited = queue->worker_exited;
 	ts_mutex_unlock(&queue->lock);
 	while (!exited) {
 		clock_gettime(CLOCK_MONOTONIC, &now);
@@ -170,6 +172,7 @@ db_writer_worker(void *argument)
 	struct flush_job job;
 	context->lifecycle = DB_WRITER_RUNNING;
 	for (;;) {
+		int result;
 		ts_mutex_lock(&context->queue.lock);
 		if (atomic_load(&context->queue.cancel_requested)) {
 			while (context->queue.count != 0) {
@@ -230,7 +233,7 @@ db_writer_worker(void *argument)
 			continue;
 		}
 		ts_mutex_unlock(&context->queue.lock);
-		int result = context->process == NULL ?
+		result = context->process == NULL ?
 		    -1 :
 		    context->process(context->process_context, &job);
 		ts_mutex_lock(&context->queue.lock);

@@ -20,14 +20,15 @@ source_tracking_complete(uint64_t allocation_failures,
 static inline int
 source_capacity_parse(const char *text, size_t *limit)
 {
+	const unsigned char *p;
 	size_t value = 0;
 	if (text == NULL || *text == '\0')
 		return -1;
-	for (const unsigned char *p = (const unsigned char *)text; *p != '\0';
-	    p++) {
+	for (p = (const unsigned char *)text; *p != '\0'; p++) {
+		size_t digit;
 		if (*p < '0' || *p > '9')
 			return -1;
-		size_t digit = (size_t)(*p - '0');
+		digit = (size_t)(*p - '0');
 		if (value > (SIZE_MAX - digit) / 10)
 			return -1;
 		value = value * 10 + digit;

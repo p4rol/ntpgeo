@@ -67,9 +67,10 @@ ui_sort_compare(const struct ui_sort_entry *a, const struct ui_sort_entry *b)
 void
 ui_sort_number_bytes(struct ui_sort_entry *entry, uint64_t value)
 {
+	int i;
 	entry->kind = UI_SORT_BYTES;
 	memset(entry->bytes, 0, sizeof(entry->bytes));
-	for (int i = 0; i < 8; i++)
+	for (i = 0; i < 8; i++)
 		entry->bytes[7 - i] = (unsigned char)(value >> (8 * i));
 }
 
@@ -90,8 +91,9 @@ ui_sort_version_key(struct ui_sort_entry *entry,
 		entry->kind = UI_SORT_COUNT;
 		entry->count = stats->sources[column + 1];
 	} else if (column == 4) {
+		int v;
 		uint64_t old = 0;
-		for (int v = 1; v < NTP_VERSION_MAX - 1; v++)
+		for (v = 1; v < NTP_VERSION_MAX - 1; v++)
 			old += stats->packets[v];
 		ui_sort_ratio(entry, old, packets);
 	} else {
@@ -104,8 +106,9 @@ void
 ui_sort_validation_key(struct ui_sort_entry *entry,
     const struct validation_stats *stats, int column)
 {
+	int i;
 	uint64_t total = 0;
-	for (int i = 0; i < VALIDATION_OUTCOMES; i++)
+	for (i = 0; i < VALIDATION_OUTCOMES; i++)
 		total += stats->outcomes[i];
 	if (column == 0) {
 		entry->kind = UI_SORT_COUNT;

@@ -111,10 +111,11 @@ valid(const void *message, size_t length)
 static void
 test_round_trip(void)
 {
+	int family;
 	unsigned char b[256];
 	struct packet_parse in, out;
 	struct capture_record rec;
-	for (int family = 0; family < 2; family++) {
+	for (family = 0; family < 2; family++) {
 		size_t n =
 		    frame(b, sizeof(b), family ? AF_INET6 : AF_INET, 0xe3, 2);
 		assert(packet_parse(1, b, n, n, &in) == PACKET_DATA);
@@ -144,6 +145,7 @@ test_round_trip(void)
 static void
 test_validation(void)
 {
+	size_t i;
 	static unsigned char m[sizeof(struct capture_message_header) +
 	    (CAPTURE_CHANNEL_MAX_RECORDS + 1) * sizeof(struct capture_record)];
 	struct capture_record good = valid_record(), bad;
@@ -164,7 +166,7 @@ test_validation(void)
 	assert(!valid(m, n));
 	((struct capture_message_header *)m)->count = 0;
 	assert(!valid(m, sizeof(struct capture_message_header)));
-	for (size_t i = 0; i < CAPTURE_CHANNEL_MAX_RECORDS + 1; i++)
+	for (i = 0; i < CAPTURE_CHANNEL_MAX_RECORDS + 1; i++)
 		many[i] = good;
 	assert(valid(m, records_message(m, many, CAPTURE_CHANNEL_MAX_RECORDS)));
 	assert(!valid(m,
@@ -235,6 +237,8 @@ send_header(int fd, uint16_t type, const void *payload, size_t length)
 static void
 test_dispatch(void)
 {
+	int big;
+	size_t i;
 	static unsigned char m[sizeof(struct capture_message_header) +
 	    2 * CAPTURE_CHANNEL_MAX_RECORDS * sizeof(struct capture_record)];
 	struct capture_channel ch;
@@ -293,14 +297,14 @@ test_dispatch(void)
 	 * An oversized message is rejected, never truncated into a valid one.
 	 */
 	assert(socketpair(AF_UNIX, SOCK_SEQPACKET, 0, sv) == 0);
-	int big = 1 << 20;
+	big = 1 << 20;
 	(void)setsockopt(sv[1], SOL_SOCKET, SO_SNDBUF, &big, sizeof(big));
 	(void)setsockopt(sv[0], SOL_SOCKET, SO_RCVBUF, &big, sizeof(big));
 	capture_channel_init(&ch, sv[0]);
 	send_header(sv[1], CAPTURE_MSG_HELLO, &hello, sizeof(hello));
 	assert(capture_channel_dispatch(&ch, apply, NULL) == 0);
 	static struct capture_record overflow[CAPTURE_CHANNEL_MAX_RECORDS + 8];
-	for (size_t i = 0; i < sizeof(overflow) / sizeof(overflow[0]); i++)
+	for (i = 0; i < sizeof(overflow) / sizeof(overflow[0]); i++)
 		overflow[i] = good;
 	struct capture_message_header oh = {CAPTURE_MSG_RECORDS,
 	    CAPTURE_CHANNEL_VERSION, CAPTURE_CHANNEL_MAX_RECORDS};
@@ -320,6 +324,8 @@ test_dispatch(void)
 static void
 test_child_end_to_end(void)
 {
+	pcap_t *dead;
+	int scenario;
 	char path[] = "/tmp/ntpgeo-channel-test.XXXXXXXX";
 	unsigned char frames[4][256];
 	size_t lengths[4];
@@ -327,7 +333,7 @@ test_child_end_to_end(void)
 	int fd = mkstemp(path);
 	assert(fd >= 0);
 	close(fd);
-	pcap_t *dead = pcap_open_dead(1, 512);
+	dead = pcap_open_dead(1, 512);
 	pcap_dumper_t *dump = pcap_dump_open(dead, path);
 	assert(dead != NULL && dump != NULL);
 	/* v4 client data */
@@ -349,7 +355,8 @@ test_child_end_to_end(void)
 	pcap_dump_close(dump);
 	pcap_close(dead);
 
-	for (int scenario = 0; scenario < 2; scenario++) {
+	for (scenario = 0; scenario < 2; scenario++) {
+		int i;
 		struct capture_io io;
 		struct capture_io_config config = {.savefile = path};
 		struct capture_channel ch;
@@ -379,8 +386,9 @@ test_child_end_to_end(void)
 		assert(capture_child_start(channel) == 0);
 		applied = 0;
 		while (rc != CAPTURE_CHANNEL_END) {
+			size_t before;
 			assert(poll(&p, 1, 5000) == 1);
-			size_t before = applied;
+			before = applied;
 			rc = capture_channel_dispatch(&ch, apply, NULL);
 			assert(rc >= 0 || rc == CAPTURE_CHANNEL_END);
 			if (rc > 0)
@@ -388,7 +396,7 @@ test_child_end_to_end(void)
 				    applied <= 4);
 		}
 		assert(applied == 4);
-		for (int i = 0; i < 4; i++) {
+		for (i = 0; i < 4; i++) {
 			struct packet_parse got;
 			capture_record_to_parse(&kept[i], &got);
 			assert(got.outcome == expected[i].outcome &&
@@ -418,12 +426,13 @@ test_child_end_to_end(void)
 static int
 write_pcap(const char *path, int count)
 {
+	int i;
 	unsigned char b[256];
 	pcap_t *dead = pcap_open_dead(1, 512);
 	pcap_dumper_t *dump = dead != NULL ? pcap_dump_open(dead, path) : NULL;
 	if (dump == NULL)
 		return 1;
-	for (int i = 0; i < count + 3; i++) {
+	for (i = 0; i < count + 3; i++) {
 		size_t n = i < count ? frame(b, sizeof(b), AF_INET, 0xe3, 2) :
 		    i == count       ? frame(b, sizeof(b), AF_INET6, 0xe4, 1) :
 		    i == count + 1   ? frame(b, sizeof(b), AF_INET, 0xc3, 2) :

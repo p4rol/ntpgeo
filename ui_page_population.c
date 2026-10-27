@@ -4,8 +4,8 @@ static void
 population_warnings(struct ui_render_context *ctx,
     const struct analysis_result *snapshot)
 {
-	(void)ctx;
-	const struct poll_summary *summary = &snapshot->polling;
+	const struct poll_summary *summary;
+	summary = &snapshot->polling;
 	if (summary->pending || summary->rescan) {
 		char pending[32], overflow[32], line[160];
 		ui_format_count(pending, sizeof(pending), summary->pending);
@@ -40,8 +40,9 @@ static void
 population_window(struct ui_render_context *ctx, struct live_frame *parent,
     struct live_frame *body)
 {
-	(void)ctx;
-	int height = ctx->view->environment.height > 0 ?
+	int height;
+	size_t i;
+	height = ctx->view->environment.height > 0 ?
 	    ctx->view->environment.height :
 	    24;
 	int limit = height - 3 - ui_rows(ctx, parent),
@@ -59,7 +60,7 @@ population_window(struct ui_render_context *ctx, struct live_frame *parent,
 	if (offset > (size_t)(count > limit ? count - limit : 0))
 		offset = (size_t)(count > limit ? count - limit : 0);
 	ctx->ui->population_row_offset = offset;
-	for (size_t i = 0; i < offset && line != NULL; i++) {
+	for (i = 0; i < offset && line != NULL; i++) {
 		end = strchr(line, '\n');
 		line = end != NULL ? end + 1 : NULL;
 	}
@@ -85,7 +86,6 @@ population_window(struct ui_render_context *ctx, struct live_frame *parent,
 static void
 population_methods(struct ui_render_context *ctx)
 {
-	(void)ctx;
 	live_text(ctx, "");
 	live_text(ctx, "METHODOLOGY / LIMITS");
 	live_text(ctx,
@@ -116,8 +116,8 @@ static void
 population_poll_metadata(struct ui_render_context *ctx,
     const struct analysis_result *snapshot)
 {
-	(void)ctx;
-	const struct poll_summary *summary = &snapshot->polling;
+	const struct poll_summary *summary;
+	summary = &snapshot->polling;
 	ui_count_pair(ctx, "Addresses sending requests",
 	    summary->client_sources, "Observations", summary->observations);
 	ui_count_pair(ctx, "Accepted intervals", snapshot->intervals,
@@ -153,7 +153,6 @@ population_model(struct ui_render_context *ctx,
     const struct analysis_result *snapshot,
     const struct association_result *model)
 {
-	(void)ctx;
 	static const char *const labels[] = {"Lower P25", "Central P50",
 	    "Upper P90"};
 	live_text(ctx,
@@ -168,6 +167,7 @@ population_model(struct ui_render_context *ctx,
 	    model->requests);
 	ui_count_pair(ctx, "Qualified intervals", model->intervals, NULL, 0);
 	if (model->status == ASSOCIATION_READY) {
+		int i;
 		char qps[64], seconds[64], cells[3][8][64];
 		ui_format_rate(qps, sizeof(qps), model->qps, 1);
 		ui_format_duration(seconds, sizeof(seconds), model->seconds,
@@ -175,7 +175,7 @@ population_model(struct ui_render_context *ctx,
 		ui_pair(ctx, "Qualified QPS", qps, "Session exposure", seconds);
 		static const char *const headers[] = {"Scenario", "Poll range",
 		    "Traffic associations"};
-		for (int i = 0; i < 3; i++) {
+		for (i = 0; i < 3; i++) {
 			strlcpy(cells[i][0], labels[i], sizeof(cells[i][0]));
 			strlcpy(cells[i][1],
 			    poll_ranges[model->scenarios[i].bin],
@@ -222,7 +222,6 @@ population_buckets(struct ui_render_context *ctx,
     const struct analysis_result *snapshot, uint64_t eligible,
     uint64_t requests, uint64_t age)
 {
-	(void)ctx;
 	char cells[11][8][64];
 	static const char *const headers[] = {"Request bucket", "Addresses",
 	    "Addr share", "Requests", "Req share", "Packets", "Share"};
@@ -278,10 +277,11 @@ population_buckets(struct ui_render_context *ctx,
 	}
 	ui_table(ctx, lifetime, cells, OBS_LIFETIME_BUCKETS, 3, 6);
 	if (ctx->ui->population_detail_visible) {
+		int i;
 		live_text(ctx, "");
 		live_text(ctx,
 		    "RAW LIFETIME OBSERVATIONS (young cells remain N/A above)");
-		for (int i = 0; i < OBS_LIFETIME_BUCKETS; i++)
+		for (i = 0; i < OBS_LIFETIME_BUCKETS; i++)
 			ui_count_pair(ctx, obs_lifetime_labels[i],
 			    snapshot->lifetime[i], NULL, 0);
 		population_methods(ctx);
@@ -293,7 +293,6 @@ population_primary(struct ui_render_context *ctx,
     const struct analysis_result *snapshot, char activity[OBS_WINDOWS][8][64],
     char shares[6][64])
 {
-	(void)ctx;
 	static const char *const headers[] = {"Window", "Active", "New",
 	    "Returning", "Departed", "Churn"};
 	ui_count_pair(ctx,
@@ -339,7 +338,6 @@ void
 render_live_polling_page(struct ui_render_context *ctx,
     const struct analysis_result *snapshot)
 {
-	(void)ctx;
 	struct live_frame *parent = ctx->frame, body = {0};
 	live_page_begin(ctx,
 	    ctx->ui->population_poll_view == 1 ? "Observed request intervals" :
@@ -359,9 +357,10 @@ render_live_polling_page(struct ui_render_context *ctx,
 	    summary->client_sources, "Observations", summary->observations);
 	ui_count_pair(ctx, "Accepted intervals", snapshot->intervals, NULL, 0);
 	if (ctx->ui->population_poll_view == 1) {
+		int i;
 		char ranges[5][40];
 		static const unsigned int percent[] = {50, 75, 90, 95, 99};
-		for (int i = 0; i < 5; i++) {
+		for (i = 0; i < 5; i++) {
 			int bin = poll_quantile(snapshot->hist,
 			    snapshot->intervals, percent[i]);
 			strlcpy(ranges[i], bin < 0 ? "N/A" : poll_ranges[bin],
@@ -381,7 +380,7 @@ render_live_polling_page(struct ui_render_context *ctx,
 		    "<=24h.");
 		static const char *const headers[] = {"Accepted interval range",
 		    "Count", "Accepted%"};
-		for (int i = 0; i < HIST_BINS; i++) {
+		for (i = 0; i < HIST_BINS; i++) {
 			strlcpy(cells[i][0], poll_ranges[i],
 			    sizeof(cells[i][0]));
 			ui_format_count(cells[i][1], 64, snapshot->hist[i]);
@@ -396,6 +395,7 @@ render_live_polling_page(struct ui_render_context *ctx,
 		ui_pair(ctx, "P75", ranges[1], "P95", ranges[3]);
 		ui_pair(ctx, "P99", ranges[4], NULL, NULL);
 	} else {
+		int c;
 		double inference_age = summary->inferred_asof_ns &&
 			now >= summary->inferred_asof_ns ?
 		    (double)(now - summary->inferred_asof_ns) / 1000000000.0 :
@@ -413,12 +413,13 @@ render_live_polling_page(struct ui_render_context *ctx,
 		    ">=4 intervals.");
 		live_text(ctx,
 		    "Cohort Mean N/A: source-weighted mean is not retained.");
-		for (int c = 0; c < POLL_COHORTS; c++) {
+		for (c = 0; c < POLL_COHORTS; c++) {
+			int median;
+			int i;
 			uint64_t sources = 0;
-			for (int i = 0; i < POLL_BINS; i++)
+			for (i = 0; i < POLL_BINS; i++)
 				sources += summary->votes[c][i];
-			int median =
-			    poll_quantile(summary->votes[c], sources, 50);
+			median = poll_quantile(summary->votes[c], sources, 50);
 			int p90 = poll_quantile(summary->votes[c], sources, 90);
 			strlcpy(cells[c][0], poll_cohort_labels[c], 64);
 			ui_format_count(cells[c][1], 64, sources);
@@ -430,7 +431,7 @@ render_live_polling_page(struct ui_render_context *ctx,
 			strlcpy(cells[c][5], p90 < 0 ? "N/A" : poll_ranges[p90],
 			    64);
 			int leader = -1;
-			for (int i = 0; i < POLL_COMMON; i++)
+			for (i = 0; i < POLL_COMMON; i++)
 				if (summary->common[c][i] &&
 				    (leader < 0 ||
 					summary->common[c][i] >
@@ -478,7 +479,6 @@ void
 render_live_model_page(struct ui_render_context *ctx,
     const struct analysis_result *snapshot)
 {
-	(void)ctx;
 	struct live_frame *parent = ctx->frame, body = {0};
 	live_page_begin(ctx, "Experimental associations");
 	if (snapshot == NULL) {
@@ -507,7 +507,6 @@ void
 render_live_population_page(struct ui_render_context *ctx,
     const struct analysis_result *snapshot)
 {
-	(void)ctx;
 	if (ctx->ui->population_model_view) {
 		render_live_model_page(ctx, snapshot);
 		return;
@@ -534,13 +533,15 @@ render_live_population_page(struct ui_render_context *ctx,
 	population_warnings(ctx, snapshot);
 	ctx->frame = &body;
 	if (ctx->ui->population_bucket_view) {
+		int i;
 		uint64_t eligible = 0, requests = 0;
-		for (int i = 0; i < OBS_REQUEST_BUCKETS; i++) {
+		for (i = 0; i < OBS_REQUEST_BUCKETS; i++) {
 			eligible += snapshot->request_buckets[i];
 			requests += snapshot->bucket_requests[i];
 		}
 		population_buckets(ctx, snapshot, eligible, requests, age);
 	} else {
+		size_t k;
 		uint64_t full_start = snapshot->start_ns / 1000000000ULL +
 		    (snapshot->start_ns % 1000000000ULL != 0);
 		uint64_t coverage = tick >= full_start ? tick - full_start : 0;
@@ -568,7 +569,8 @@ render_live_population_page(struct ui_render_context *ctx,
 				    1);
 			if (age < obs_windows[i] &&
 			    !ctx->ui->population_detail_visible) {
-				for (int c = 1; c < 5; c++)
+				int c;
+				for (c = 1; c < 5; c++)
 					strlcpy(activity[i][c], "N/A(young)",
 					    64);
 			} else {
@@ -581,7 +583,7 @@ render_live_population_page(struct ui_render_context *ctx,
 				    snapshot->departed_windows[i]);
 			}
 		}
-		for (size_t k = 0; k < 6; k++) {
+		for (k = 0; k < 6; k++) {
 			if ((snapshot->source_concentration_mask & (1U << k)) !=
 				0 &&
 			    snapshot->requests != 0)
@@ -596,16 +598,18 @@ render_live_population_page(struct ui_render_context *ctx,
 		}
 		population_primary(ctx, snapshot, activity, shares);
 		if (ctx->ui->population_detail_visible) {
+			int lane;
 			live_text(ctx, "");
 			live_text(ctx,
 			    "RAW RATE WINDOWS (completed seconds; unchanged "
 			    "eligibility)");
-			for (int lane = 0; lane < 2; lane++) {
+			for (lane = 0; lane < 2; lane++) {
+				int i;
 				const struct obs_rate_view *rate =
 				    &snapshot->rates[lane];
 				char rates[3][64], count[64], seconds[64],
 				    label[64];
-				for (int i = 0; i < 3; i++) {
+				for (i = 0; i < 3; i++) {
 					if (coverage < obs_windows[i])
 						strlcpy(rates[i], "N/A(young)",
 						    sizeof(rates[i]));

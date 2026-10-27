@@ -75,7 +75,6 @@ owned_lock_acquire(struct owned_lock *l)
 		uint64_t began = owned_lock_clock_ns();
 		int rc = pthread_mutex_lock(&l->mutex);
 		assert(rc == 0);
-		(void)rc;
 		owned_lock_raise(&l->wait_max_ns,
 		    owned_lock_clock_ns() - began);
 		atomic_fetch_add_explicit(&l->contended, 1,
@@ -110,7 +109,6 @@ static inline void
 owned_lock_assert_held(struct owned_lock *l)
 {
 	assert(owned_lock_held(l));
-	(void)l;
 }
 
 static inline void

@@ -67,8 +67,9 @@ static inline uint64_t
 obs_bin_sum(const struct obs_bin *bins, size_t slots, uint64_t asof,
     uint64_t width)
 {
+	size_t i;
 	uint64_t total = 0;
-	for (size_t i = 0; i < slots; i++)
+	for (i = 0; i < slots; i++)
 		if (bins[i].tick <= asof && asof - bins[i].tick < width)
 			total += bins[i].count;
 	return total;
@@ -78,6 +79,7 @@ static inline void
 obs_rate_add(struct obs_rate *rate, uint64_t tick, uint64_t count)
 {
 	if (tick > rate->last_tick) {
+		uint64_t t;
 		if (rate->minute_count > rate->peak_minute) {
 			rate->peak_minute = rate->minute_count;
 			rate->peak_tick = rate->last_tick + 1;
@@ -85,11 +87,11 @@ obs_rate_add(struct obs_rate *rate, uint64_t tick, uint64_t count)
 		if (tick - rate->last_tick >= 60)
 			rate->minute_count = 0;
 		else
-			for (uint64_t t = rate->last_tick + 1; t <= tick; t++) {
+			for (t = rate->last_tick + 1; t <= tick; t++) {
+				const struct obs_bin *old;
 				if (t < 60)
 					continue;
-				const struct obs_bin *old =
-				    &rate->bins[(t - 60) % OBS_RATE_SLOTS];
+				old = &rate->bins[(t - 60) % OBS_RATE_SLOTS];
 				if (old->tick == t - 60)
 					rate->minute_count -= old->count;
 			}
@@ -103,9 +105,10 @@ obs_rate_add(struct obs_rate *rate, uint64_t tick, uint64_t count)
 static inline struct obs_rate_view
 obs_rate_read(const struct obs_rate *rate, uint64_t asof)
 {
+	int i;
 	struct obs_rate_view view = {0};
 	/* Rates use completed seconds only: [asof - width, asof). */
-	for (int i = 0; i < 3; i++)
+	for (i = 0; i < 3; i++)
 		if (asof != 0)
 			view.counts[i] = obs_bin_sum(rate->bins, OBS_RATE_SLOTS,
 			    asof - 1, obs_windows[i]);
@@ -137,7 +140,8 @@ obs_request_bucket(uint64_t count)
 static inline int
 obs_lifetime_bucket(uint64_t seconds)
 {
-	for (int i = OBS_LIFETIME_BUCKETS - 1; i > 0; i--)
+	int i;
+	for (i = OBS_LIFETIME_BUCKETS - 1; i > 0; i--)
 		if (seconds >= obs_lifetime_min[i])
 			return i;
 	return 0;

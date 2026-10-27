@@ -82,6 +82,8 @@ timer_ns(void)
 static void
 fixture_init(void)
 {
+	size_t j;
+	int kind;
 	static const char *const codes[BENCH_COUNTRIES] = {"US", "DE", "GB",
 	    "NO", "JP", "FR", "CA", "AU", "NL", "SE", "CH", "IN", "BR", "ZA",
 	    "SG", "??"};
@@ -106,6 +108,7 @@ fixture_init(void)
 		    "Fixture network %04zu transit and access organization", i);
 	}
 	for (size_t i = 0; i < BENCH_SOURCES; i++) {
+		int c;
 		struct live_source *src = &source_rows[i];
 		struct live_asn *asn = &asn_rows[i % BENCH_ASNS];
 		struct mem_country *country =
@@ -190,7 +193,7 @@ fixture_init(void)
 		fixture.phase4.cross.stratum_mode[s][4] += src->packets - req;
 		fixture.phase4.cross.stratum_version[s][v] += src->packets;
 		if (src->interval_count >= 4)
-			for (int c = 0; c < POLL_COHORTS; c++) {
+			for (c = 0; c < POLL_COHORTS; c++) {
 				fixture.polling.votes[c][bin]++;
 				fixture.polling
 				    .common[c][i % (POLL_COMMON + 1)]++;
@@ -214,8 +217,9 @@ fixture_init(void)
 	fixture.rates[0].total = fixture.mode3_requests;
 	fixture.rates[1].total = fixture.requests;
 	for (int r = 0; r < 2; r++) {
+		int w;
 		fixture.rates[r].current_count = (uint64_t)(r + 1) * 2500;
-		for (int w = 0; w < 3; w++)
+		for (w = 0; w < 3; w++)
 			fixture.rates[r].counts[w] =
 			    fixture.rates[r].current_count * obs_windows[w];
 		fixture.rates[r].peak_minute =
@@ -241,7 +245,7 @@ fixture_init(void)
 	struct mem_country countries[BENCH_COUNTRIES];
 	memcpy(countries, fixture.countries, sizeof(countries));
 	for (size_t i = 0; i < BENCH_COUNTRIES; i++)
-		for (size_t j = i + 1; j < BENCH_COUNTRIES; j++)
+		for (j = i + 1; j < BENCH_COUNTRIES; j++)
 			if (countries[j].total > countries[i].total) {
 				struct mem_country swap = countries[i];
 				countries[i] = countries[j];
@@ -271,7 +275,7 @@ fixture_init(void)
 	fixture.phase4.header_modes[6] = 123;
 	fixture.phase4.header_modes[7] = 77;
 	const uint64_t outcomes[] = {fixture.requests, 123, 77, 19, 11};
-	for (int kind = 0; kind < ATTR_KINDS; kind++)
+	for (kind = 0; kind < ATTR_KINDS; kind++)
 		memcpy(fixture.phase4.attributed[kind].outcomes, outcomes,
 		    sizeof(outcomes));
 	for (int i = 1; i < VALIDATION_OUTCOMES; i++) {
@@ -450,8 +454,9 @@ static struct samples primary_samples[UI_PAGE_COUNT];
 static void
 print_times(struct samples *samples)
 {
+	size_t p95;
 	qsort(samples->ns, samples->count, sizeof(samples->ns[0]), compare_ns);
-	size_t p95 = (samples->count * 95 + 99) / 100 - 1;
+	p95 = (samples->count * 95 + 99) / 100 - 1;
 	printf("%.3f,%.3f,%.3f",
 	    (double)samples->sum / (double)samples->count / 1000.0,
 	    (double)samples->ns[p95] / 1000.0,
@@ -461,6 +466,7 @@ print_times(struct samples *samples)
 static void
 bench_render(void)
 {
+	struct ui_view_input before;
 	struct live_frame frame = {0};
 	struct ui_view_input view = {0};
 	struct row rows[NCOUNTRY];
@@ -541,7 +547,7 @@ bench_render(void)
 	    .analysis_peak_ms = 7.25,
 	    .analysis_age_peak_s = 10,
 	    .protocol_reasons = {9, 10, 0, 11, 0, 0}};
-	struct ui_view_input before = view;
+	before = view;
 	struct ui_render_context ctx = {&frame, &ui_context, &view};
 	assert(ui_page_dispatch(&ctx) == 0);
 	live_frame_finish(&ctx, &frame);

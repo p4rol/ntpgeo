@@ -63,13 +63,14 @@ waiting_step(void *context)
 static void
 test_interruptible_stop(void)
 {
+	int round;
 	struct analysis_worker worker;
 	struct stop_fixture fixture = {PTHREAD_MUTEX_INITIALIZER,
 	    PTHREAD_COND_INITIALIZER, 0};
 	assert(analysis_worker_init_loop(&worker, waiting_step, &fixture,
 		   3600) == 0);
 	alarm(10);
-	for (int round = 0; round < 5; round++) {
+	for (round = 0; round < 5; round++) {
 		fixture.entered = 0;
 		assert(analysis_worker_start(&worker) == 0);
 		pthread_mutex_lock(&fixture.lock);
@@ -94,6 +95,7 @@ test_interruptible_stop(void)
 int
 main(void)
 {
+	struct analysis_worker worker;
 	struct fixture fixture = {0};
 	struct analysis_service service;
 	assert(analysis_service_init(&service, NULL, &fixture) != 0);
@@ -103,7 +105,6 @@ main(void)
 	assert(fixture.calls >= 3);
 	assert(analysis_service_result(&service) == 0);
 	analysis_service_destroy(&service);
-	struct analysis_worker worker;
 	assert(analysis_worker_init(&worker, thread_worker, NULL) == 0);
 	assert(analysis_worker_start(&worker) == 0);
 	assert(analysis_worker_stop(&worker) == 0);

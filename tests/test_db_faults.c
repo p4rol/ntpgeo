@@ -268,6 +268,7 @@ fixture_close(struct fixture *f)
 static void
 make_job(struct job_values *values, uint64_t minute)
 {
+	size_t i;
 	struct flush_job *job = &values->job;
 	memset(values, 0, sizeof(*values));
 	job->minute = minute;
@@ -294,7 +295,7 @@ make_job(struct job_values *values, uint64_t minute)
 	job->history.totals.hist[1] = 3;
 	job->history.totals.hist[2] = 4;
 	job->history.totals.interval_sum = 25.0;
-	for (size_t i = 0; i < 2; i++) {
+	for (i = 0; i < 2; i++) {
 		struct source_persist_row *row = &values->rows[i];
 		struct history_group *group = &values->groups[i];
 		uint64_t packets = i == 0 ? 3 : 4;
@@ -355,12 +356,13 @@ assert_failed(struct fixture *f, int code, int result)
 static void
 assert_rolled_back(struct fixture *f, int warm)
 {
+	size_t i;
 	static const char *const tables[] = {"traffic", "minute_stats",
 	    "source_rows", "capture_minute", "capture_dimension",
 	    "capture_interval"};
 	char query[160];
 	assert_inactive(f);
-	for (size_t i = 0; i < sizeof(tables) / sizeof(tables[0]); i++) {
+	for (i = 0; i < sizeof(tables) / sizeof(tables[0]); i++) {
 		assert(snprintf(query, sizeof(query),
 			   "SELECT count(*) FROM %s WHERE minute=10",
 			   tables[i]) > 0);
@@ -463,6 +465,7 @@ static const struct fault_class classes[] = {{"nomem", SQLITE_NOMEM,
 static void
 test_matrix(int warm)
 {
+	size_t c;
 	struct fixture f;
 	struct job_values values;
 	size_t counts[STAGES], expected = 0, tested = 0;
@@ -486,17 +489,19 @@ test_matrix(int warm)
 			assert(counts[stage] > 0);
 	}
 	fixture_close(&f);
-	for (size_t c = 0; c < sizeof(classes) / sizeof(classes[0]); c++) {
+	for (c = 0; c < sizeof(classes) / sizeof(classes[0]); c++) {
+		int stage;
 		size_t class_expected = 0, class_tested = 0;
-		for (int stage = 0; stage < STAGES; stage++)
+		for (stage = 0; stage < STAGES; stage++)
 			if (classes[c].stages & BIT(stage))
 				class_expected += counts[stage];
 		assert(class_expected > 0);
 		expected += class_expected;
-		for (int stage = 0; stage < STAGES; stage++) {
+		for (stage = 0; stage < STAGES; stage++) {
+			size_t nth;
 			if (!(classes[c].stages & BIT(stage)))
 				continue;
-			for (size_t nth = 1; nth <= counts[stage]; nth++) {
+			for (nth = 1; nth <= counts[stage]; nth++) {
 				/*
 				 * Recreate the identical cache state for every
 				 * measured position.
@@ -544,6 +549,7 @@ test_matrix(int warm)
 static void
 test_prepare_lifecycle(void)
 {
+	size_t nth;
 	struct fixture f;
 	size_t count;
 	fixture_open(&f, ":memory:");
@@ -556,7 +562,7 @@ test_prepare_lifecycle(void)
 	/* traffic and minute_stats; address rows prepare on first use. */
 	assert(count == 2);
 	fixture_close(&f);
-	for (size_t nth = 1; nth <= count; nth++) {
+	for (nth = 1; nth <= count; nth++) {
 		fixture_open(&f, ":memory:");
 		db_writer_sql_detach(&f.sql);
 		attach(&f);
@@ -576,9 +582,11 @@ test_prepare_lifecycle(void)
 static void
 test_rollback_failure(void)
 {
+	size_t i;
 	static const enum stage stages[] = {BIND_INT64, STEP, COMMIT};
-	for (size_t i = 0; i < sizeof(stages) / sizeof(stages[0]); i++) {
-		for (int process = 0; process < 2; process++) {
+	for (i = 0; i < sizeof(stages) / sizeof(stages[0]); i++) {
+		int process;
+		for (process = 0; process < 2; process++) {
 			struct fixture f;
 			struct job_values values;
 			fixture_open(&f, ":memory:");
@@ -627,9 +635,10 @@ test_rollback_failure(void)
 static void
 test_real_cached_errors(void)
 {
+	size_t i;
 	static const char *const tables[] = {"traffic", "minute_stats",
 	    "source_history"};
-	for (size_t i = 0; i < sizeof(tables) / sizeof(tables[0]); i++) {
+	for (i = 0; i < sizeof(tables) / sizeof(tables[0]); i++) {
 		struct fixture f;
 		struct job_values values;
 		char trigger[256];
@@ -745,7 +754,8 @@ cancel_at_step(unsigned int event, void *context, void *statement, void *text)
 static void
 test_cancellation(void)
 {
-	for (int progress = 0; progress < 2; progress++) {
+	int progress;
+	for (progress = 0; progress < 2; progress++) {
 		struct fixture f;
 		struct job_values values;
 		size_t before;

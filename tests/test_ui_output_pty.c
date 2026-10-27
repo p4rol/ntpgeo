@@ -59,6 +59,7 @@ static int
 make_frame(struct test_frame *frame, unsigned int page, unsigned short columns,
     unsigned short rows)
 {
+	size_t row;
 	size_t width = (size_t)columns;
 	/* Oversized bodies force backpressure even for the smallest window. */
 	size_t body_rows = (128U * 1024U) / width + 1;
@@ -75,7 +76,7 @@ make_frame(struct test_frame *frame, unsigned int page, unsigned short columns,
 	if (length < 0 || (size_t)length >= capacity)
 		return -1;
 	frame->length = (size_t)length;
-	for (size_t row = 0; row < body_rows; row++) {
+	for (row = 0; row < body_rows; row++) {
 		length = snprintf(frame->data + frame->length,
 		    capacity - frame->length, "page=%u row=%06zu ", page, row);
 		if (length < 0 || (size_t)length > width)
@@ -264,12 +265,14 @@ cleanup:
 int
 main(void)
 {
+	size_t index;
 	static const unsigned short dimensions[][2] = {{80, 24}, {120, 40},
 	    {237, 62}};
 
-	for (size_t index = 0;
-	    index < sizeof(dimensions) / sizeof(dimensions[0]); index++) {
-		for (int overlap = 0; overlap <= 1; overlap++) {
+	for (index = 0; index < sizeof(dimensions) / sizeof(dimensions[0]);
+	    index++) {
+		int overlap;
+		for (overlap = 0; overlap <= 1; overlap++) {
 			if (run_scenario(dimensions[index][0],
 				dimensions[index][1], overlap ? 1024U : 256U,
 				overlap) != 0)

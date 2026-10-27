@@ -407,6 +407,7 @@ int
 history_query_rows(struct history_query *query, int hours, struct row *rows,
     size_t capacity, size_t *count, uint64_t *total)
 {
+	size_t i;
 	sqlite3_stmt *statement = NULL;
 	uint64_t newest = 0, cutoff, end;
 	int rc;
@@ -460,7 +461,7 @@ history_query_rows(struct history_query *query, int hours, struct row *rows,
 	sqlite3_finalize(statement);
 	if (rc != SQLITE_DONE)
 		return -1;
-	for (size_t i = 0; i < *count; i++)
+	for (i = 0; i < *count; i++)
 		rows[i].pct = *total ?
 		    100.0 * (double)rows[i].count / (double)*total :
 		    0.0;
@@ -594,6 +595,8 @@ history_query_legacy_population(struct history_query *query, int hours,
     const char *country, int asn, int family, const char *session,
     struct history_legacy_population_result *result)
 {
+	int i;
+	uint64_t hour;
 	static const char cleanup[] =
 	    "DROP VIEW IF EXISTS temp.source_minute;DROP TABLE IF EXISTS "
 	    "temp.pop_source;"
@@ -661,7 +664,7 @@ history_query_legacy_population(struct history_query *query, int hours,
 		goto done;
 	if (sqlite3_step(statement) != SQLITE_ROW)
 		goto done;
-	for (int i = 0; i < HISTORY_LEGACY_PACKET_BUCKETS; i++) {
+	for (i = 0; i < HISTORY_LEGACY_PACKET_BUCKETS; i++) {
 		values.packet_sources[i] =
 		    (uint64_t)sqlite3_column_int64(statement, i * 2);
 		values.bucket_packets[i] =
@@ -696,7 +699,7 @@ history_query_legacy_population(struct history_query *query, int hours,
 		SQLITE_OK ||
 	    sqlite3_step(statement) != SQLITE_ROW)
 		goto done;
-	for (int i = 0; i < HISTORY_LEGACY_LIFETIME_BUCKETS; i++)
+	for (i = 0; i < HISTORY_LEGACY_LIFETIME_BUCKETS; i++)
 		values.lifetime[i] =
 		    (uint64_t)sqlite3_column_int64(statement, i);
 	rc = sqlite3_finalize(statement);
@@ -716,7 +719,7 @@ history_query_legacy_population(struct history_query *query, int hours,
 		goto done;
 	if (sqlite3_step(statement) != SQLITE_ROW)
 		goto done;
-	for (int i = 0; i < 4; i++)
+	for (i = 0; i < 4; i++)
 		values.top_packets[i] =
 		    (uint64_t)sqlite3_column_int64(statement, i);
 	rc = sqlite3_finalize(statement);
@@ -741,8 +744,7 @@ history_query_legacy_population(struct history_query *query, int hours,
 		"(SELECT COUNT(*) FROM allseen WHERE first_seen<?)",
 		-1, &statement, NULL) != SQLITE_OK)
 		goto done;
-	for (uint64_t hour = values.start / 60; hour <= (values.end - 1) / 60;
-	    hour++) {
+	for (hour = values.start / 60; hour <= (values.end - 1) / 60; hour++) {
 		struct history_legacy_hour *row;
 		if (values.hour_count == HISTORY_LEGACY_HOURS) {
 			history_query_set_error(query,
@@ -812,6 +814,7 @@ int
 history_query_rate(struct history_query *query, int hours,
     struct history_rate_result *result)
 {
+	size_t i;
 	sqlite3_stmt *statement = NULL;
 	static const uint64_t windows[] = {1, 5, 15, 60};
 	int rc;
@@ -894,7 +897,7 @@ history_query_rate(struct history_query *query, int hours,
 	sqlite3_finalize(statement);
 	if (rc != SQLITE_ROW && rc != SQLITE_DONE)
 		return -1;
-	for (size_t i = 0; i < 4; i++) {
+	for (i = 0; i < 4; i++) {
 		uint64_t window = windows[i], start = result->end - window;
 		if (window > (uint64_t)hours * 60)
 			continue;
@@ -927,6 +930,7 @@ int
 history_query_country(struct history_query *query, const char *country,
     struct history_country_result *result)
 {
+	size_t i;
 	sqlite3_stmt *statement = NULL;
 	int rc;
 	static const int hours[] = {1, 6, 12, 24, 48, 72};
@@ -948,7 +952,7 @@ history_query_country(struct history_query *query, const char *country,
 	if (result->end == 0)
 		return 0;
 	result->has_data = 1;
-	for (size_t i = 0; i < 6; i++) {
+	for (i = 0; i < 6; i++) {
 		uint64_t start = result->end > (uint64_t)hours[i] * 60 ?
 		    result->end - (uint64_t)hours[i] * 60 :
 		    0;
@@ -981,6 +985,8 @@ int
 history_query_countries(struct history_query *query,
     struct history_countries_result *result)
 {
+	uint64_t now;
+	size_t i;
 	sqlite3_stmt *statement = NULL;
 	static const int periods[] = {1, 6, 12, 24, 48, 72};
 	int rc;
@@ -1003,7 +1009,7 @@ history_query_countries(struct history_query *query,
 	sqlite3_finalize(statement);
 	if (rc != SQLITE_ROW && rc != SQLITE_DONE)
 		return -1;
-	uint64_t now = result->newest != 0 ? result->newest + 1 : 0;
+	now = result->newest != 0 ? result->newest + 1 : 0;
 	if (now == 0)
 		return 0;
 	if (sqlite3_prepare_v2(query->database,
@@ -1059,8 +1065,9 @@ history_query_countries(struct history_query *query,
 	sqlite3_finalize(statement);
 	if (rc != SQLITE_DONE && rc != SQLITE_ROW)
 		return -1;
-	for (size_t i = 0; i < result->row_count; i++) {
-		for (size_t j = 0; j < 6; j++) {
+	for (i = 0; i < result->row_count; i++) {
+		size_t j;
+		for (j = 0; j < 6; j++) {
 			uint64_t start = now > (uint64_t)periods[j] * 60 ?
 			    now - (uint64_t)periods[j] * 60 :
 			    0;
@@ -1086,9 +1093,10 @@ history_query_countries(struct history_query *query,
 		}
 	}
 	for (size_t j = 0; j < 6; j++) {
+		uint64_t start;
 		if (result->coverage[j] < (uint64_t)periods[j] * 60)
 			continue;
-		uint64_t start = now > (uint64_t)periods[j] * 60 ?
+		start = now > (uint64_t)periods[j] * 60 ?
 		    now - (uint64_t)periods[j] * 60 :
 		    0;
 		if (sqlite3_prepare_v2(query->database,
@@ -1113,6 +1121,7 @@ int
 history_query_historical(struct history_query *query, unsigned int window,
     const char *country, int asn, int family, struct historical_result *result)
 {
+	int bind;
 	sqlite3_stmt *statement = NULL;
 	char sql[2048];
 	int schema, rc;
@@ -1202,7 +1211,7 @@ history_query_historical(struct history_query *query, unsigned int window,
 	if (sqlite3_prepare_v2(query->database, sql, -1, &statement, NULL) !=
 	    SQLITE_OK)
 		return -1;
-	int bind = 1;
+	bind = 1;
 	sqlite3_bind_int64(statement, bind++,
 	    (sqlite3_int64)result->start_minute);
 	sqlite3_bind_int64(statement, bind++,
@@ -1216,15 +1225,16 @@ history_query_historical(struct history_query *query, unsigned int window,
 		sqlite3_bind_int(statement, bind++, family);
 	rc = sqlite3_step(statement);
 	if (rc == SQLITE_ROW) {
+		int i;
 		result->protocol.requests =
 		    (uint64_t)sqlite3_column_int64(statement, 0);
-		for (int i = 0; i < 5; i++)
+		for (i = 0; i < 5; i++)
 			result->protocol.outcomes[i] =
 			    (uint64_t)sqlite3_column_int64(statement, 1 + i);
-		for (int i = 1; i <= 4; i++)
+		for (i = 1; i <= 4; i++)
 			result->protocol.versions[i] =
 			    (uint64_t)sqlite3_column_int64(statement, 5 + i);
-		for (int i = 1; i <= 7; i++)
+		for (i = 1; i <= 7; i++)
 			result->protocol.modes[i] =
 			    (uint64_t)sqlite3_column_int64(statement, 9 + i);
 		result->countries =
@@ -1311,6 +1321,7 @@ history_query_source_population(struct history_query *query, uint64_t start,
     uint64_t end, const char *country, int asn, int family, const char *session,
     struct source_history_result *result)
 {
+	int bind;
 	sqlite3 *db;
 	sqlite3_stmt *statement = NULL, *update = NULL;
 	char sql[4096];
@@ -1335,7 +1346,7 @@ history_query_source_population(struct history_query *query, uint64_t start,
 		"");
 	if (sqlite3_prepare_v2(db, sql, -1, &statement, NULL) != SQLITE_OK)
 		return -1;
-	int bind = 1;
+	bind = 1;
 	sqlite3_bind_int64(statement, bind++, (sqlite3_int64)start);
 	sqlite3_bind_int64(statement, bind++, (sqlite3_int64)end);
 	if (country[0])
@@ -1386,6 +1397,8 @@ history_query_source_population(struct history_query *query, uint64_t start,
 		return -1;
 	}
 	while ((rc = sqlite3_step(statement)) == SQLITE_ROW) {
+		uint64_t requests;
+		int i;
 		uint64_t hist[HIST_BINS] = {0},
 			 count = (uint64_t)sqlite3_column_int64(statement, 4),
 			 tally = 0;
@@ -1393,13 +1406,12 @@ history_query_source_population(struct history_query *query, uint64_t start,
 		int incompatible =
 		    sqlite3_column_int(statement, 3) != POLL_FORMAT_VERSION ||
 		    source_hist_decode(statement, 6, hist) == -1;
-		for (int i = 0; i < HIST_BINS; i++) {
+		for (i = 0; i < HIST_BINS; i++) {
 			if (hist[i] > UINT64_MAX - tally)
 				incompatible = 1;
 			tally += hist[i];
 		}
-		uint64_t requests =
-		    (uint64_t)sqlite3_column_int64(statement, 9);
+		requests = (uint64_t)sqlite3_column_int64(statement, 9);
 		if (tally != count || sqlite3_column_int64(statement, 4) < 0 ||
 		    sqlite3_column_int64(statement, 9) < 0 ||
 		    count > requests ||
@@ -1448,7 +1460,7 @@ history_query_source_population(struct history_query *query, uint64_t start,
 		    sqlite3_column_int(statement, 7));
 		sqlite3_bind_int(update, bind++,
 		    sqlite3_column_int(statement, 8));
-		for (int i = 0; i < HIST_BINS; i++)
+		for (i = 0; i < HIST_BINS; i++)
 			sqlite3_bind_int64(update, bind++,
 			    (sqlite3_int64)hist[i]);
 		sqlite3_bind_value(update, bind++,
@@ -1465,7 +1477,7 @@ history_query_source_population(struct history_query *query, uint64_t start,
 		}
 		result->intervals += count;
 		result->interval_sum += sum;
-		for (int i = 0; i < HIST_BINS; i++)
+		for (i = 0; i < HIST_BINS; i++)
 			result->hist[i] += hist[i];
 	}
 	sqlite3_finalize(statement);
@@ -1574,6 +1586,9 @@ history_query_source_population(struct history_query *query, uint64_t start,
 		-1, &statement, NULL) != SQLITE_OK)
 		return -1;
 	while ((rc = sqlite3_step(statement)) == SQLITE_ROW) {
+		struct poll_vote vote;
+		int i;
+		int c;
 		struct poll_input input = {0};
 		double first = sqlite3_column_double(statement, 1),
 		       last = sqlite3_column_double(statement, 2);
@@ -1586,11 +1601,11 @@ history_query_source_population(struct history_query *query, uint64_t start,
 		input.first_tick = (uint64_t)first;
 		input.last_tick = (uint64_t)last;
 		input.flags = (unsigned char)sqlite3_column_int(statement, 4);
-		for (int i = 0; i < HIST_BINS; i++)
+		for (i = 0; i < HIST_BINS; i++)
 			input.hist[i] =
 			    (uint64_t)sqlite3_column_int64(statement, 5 + i);
-		struct poll_vote vote = poll_infer(&input);
-		for (int c = 0; c < POLL_COHORTS; c++)
+		vote = poll_infer(&input);
+		for (c = 0; c < POLL_COHORTS; c++)
 			if (vote.mask & (1U << c)) {
 				result->cohorts.votes[c][(int)vote.bin]++;
 				result->cohorts.requests[c] += input.requests;
@@ -1609,6 +1624,7 @@ int
 history_query_source_coverage(struct history_query *query, uint64_t start,
     uint64_t end, const char *session)
 {
+	uint64_t count;
 	sqlite3_stmt *statement = NULL;
 	const char *sql;
 	int rc;
@@ -1633,7 +1649,7 @@ history_query_source_coverage(struct history_query *query, uint64_t start,
 	if (session[0])
 		sqlite3_bind_text(statement, 3, session, -1, SQLITE_STATIC);
 	rc = sqlite3_step(statement);
-	uint64_t count =
+	count =
 	    rc == SQLITE_ROW ? (uint64_t)sqlite3_column_int64(statement, 0) : 0;
 	sqlite3_finalize(statement);
 	return rc == SQLITE_ROW ? (count == end - start) : -1;

@@ -53,10 +53,11 @@ printable(const char *s, size_t max)
 static int
 number(const char *s, uint32_t *value)
 {
+	const char *p;
 	uint64_t v = 0;
 	if (s[0] < '1' || s[0] > '9')
 		return -1;
-	for (const char *p = s; *p != '\0'; p++) {
+	for (p = s; *p != '\0'; p++) {
 		if (*p < '0' || *p > '9')
 			return -1;
 		v = v * 10 + (uint64_t)(*p - '0');
@@ -70,9 +71,10 @@ number(const char *s, uint32_t *value)
 static int
 category(const char *s, const char *const names[], int count)
 {
+	int i;
 	if (!printable(s, CATEGORY_MAX))
 		return -1;
-	for (int i = 0; i < count - 1; i++)
+	for (i = 0; i < count - 1; i++)
 		if (strcmp(s, names[i]) == 0)
 			return i;
 	return count - 1;
@@ -85,11 +87,12 @@ pool_add(struct peeringdb_table *t, const char *s, uint32_t *offset)
 	if (t->pool_used + length > UINT32_MAX)
 		return -1;
 	if (t->pool_used + length > t->pool_capacity) {
+		char *pool;
 		size_t capacity =
 		    t->pool_capacity ? t->pool_capacity * 2 : 65536;
 		while (capacity < t->pool_used + length)
 			capacity *= 2;
-		char *pool = realloc(t->pool, capacity);
+		pool = realloc(t->pool, capacity);
 		if (pool == NULL)
 			return -1;
 		t->pool = pool;
@@ -105,10 +108,11 @@ pool_add(struct peeringdb_table *t, const char *s, uint32_t *offset)
 static void
 fetched_date(struct peeringdb_table *t, const char *line)
 {
+	int i;
 	const char *date = line + strlen("# fetched ");
 	if (strncmp(line, "# fetched ", 10) != 0 || strlen(date) < 10)
 		return;
-	for (int i = 0; i < 10; i++) {
+	for (i = 0; i < 10; i++) {
 		int dash = i == 4 || i == 7;
 		if (dash ? date[i] != '-' : (date[i] < '0' || date[i] > '9'))
 			return;
@@ -121,10 +125,11 @@ static int
 add_entry(struct peeringdb_table *t, char *line, char *error, size_t size,
     size_t number_of_line)
 {
+	char *p;
 	char *fields[7];
 	int n = 0;
 	struct peeringdb_entry e = {0};
-	for (char *p = line; n < 7; n++) {
+	for (p = line; n < 7; n++) {
 		fields[n] = p;
 		p = strchr(p, '\t');
 		if (p == NULL) {

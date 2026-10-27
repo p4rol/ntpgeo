@@ -41,6 +41,7 @@ put16(unsigned char *p, size_t value)
 static size_t
 seed_frame(int dlt, int family, unsigned char *bytes, size_t capacity)
 {
+	size_t udp;
 	size_t ip, header = family == AF_INET ? 20 : 40, payload = 48;
 	uint16_t proto = family == AF_INET ? 0x0021 : 0x0057;
 	memset(bytes, 0, capacity);
@@ -73,7 +74,7 @@ seed_frame(int dlt, int family, unsigned char *bytes, size_t capacity)
 		bytes[ip + 9] = 0x01;
 		bytes[ip + 23] = (unsigned char)next();
 	}
-	size_t udp = ip + header;
+	udp = ip + header;
 	put16(bytes + udp, 49152);
 	put16(bytes + udp + 2, 123);
 	put16(bytes + udp + 4, 8 + payload);
@@ -87,11 +88,12 @@ seed_frame(int dlt, int family, unsigned char *bytes, size_t capacity)
 static void
 mutate(unsigned char *bytes, size_t *length, size_t capacity)
 {
+	unsigned int r;
 	static const unsigned char interesting[] = {0x00, 0x01, 0x05, 0x06,
 	    0x11, 0x2b, 0x2c, 0x33, 0x3c, 0x45, 0x46, 0x4f, 0x60, 0x7b, 0x7f,
 	    0x80, 0x86, 0xdd, 0xfe, 0xff, 0x26, 0x27, 0xe6, 0xe7, 0x23, 0x24};
 	unsigned int rounds = 1 + (unsigned int)(next() % 8);
-	for (unsigned int r = 0; r < rounds; r++) {
+	for (r = 0; r < rounds; r++) {
 		size_t at = *length ? (size_t)(next() % *length) : 0;
 		switch (next() % 7) {
 		case 0:
@@ -114,10 +116,11 @@ mutate(unsigned char *bytes, size_t *length, size_t capacity)
 			break;
 		case 4:
 			if (*length < capacity) {
+				size_t i;
 				size_t grow = 1 + (size_t)(next() % 64);
 				if (grow > capacity - *length)
 					grow = capacity - *length;
-				for (size_t i = 0; i < grow; i++)
+				for (i = 0; i < grow; i++)
 					bytes[*length + i] =
 					    (unsigned char)next();
 				*length += grow;
@@ -168,6 +171,9 @@ check(const struct packet_parse *r, enum packet_outcome outcome)
 int
 main(int argc, char **argv)
 {
+	uint64_t seed;
+	unsigned long i;
+	int o;
 	static const int dlts[] = {DLT_PPP_ETHER, DLT_PPP, DLT_LOOP, DLT_EN10MB,
 	    9999};
 	static unsigned char bytes[2048];
@@ -178,10 +184,12 @@ main(int argc, char **argv)
 	struct packet_counters totals = {0};
 	if (argc > 2)
 		state = strtoull(argv[2], NULL, 0) | 1;
-	uint64_t seed = state;
+	seed = state;
 	if (iterations == 0 || iterations > 100000000)
 		return 2;
-	for (unsigned long i = 0; i < iterations; i++) {
+	for (i = 0; i < iterations; i++) {
+		size_t wire;
+		size_t b;
 		int dlt = dlts[next() % 5],
 		    family = next() % 2 ? AF_INET : AF_INET6;
 		size_t length = seed_frame(dlt == 9999 ? DLT_EN10MB : dlt,
@@ -190,8 +198,7 @@ main(int argc, char **argv)
 		if (i % 8 != 0)
 			/* keep some valid seeds */
 			mutate(bytes, &length, sizeof(bytes));
-		size_t wire =
-		    next() % 8 ? length : length + (size_t)(next() % 4096);
+		wire = next() % 8 ? length : length + (size_t)(next() % 4096);
 		if (next() % 16 == 0 && wire > 0)
 			wire--; /* declared shorter than captured */
 		enum packet_outcome outcome =
@@ -212,7 +219,7 @@ main(int argc, char **argv)
 		 */
 		size_t cap = (size_t)(next() % 96),
 		       wirelen = next() % 2 ? cap : (size_t)(next() % 1024);
-		for (size_t b = 0; b < cap; b++)
+		for (b = 0; b < cap; b++)
 			bytes[b] = (unsigned char)next();
 		memset(&first, 0, sizeof(first));
 		outcome = packet_parse_ntp(bytes, cap, wirelen, &first);
@@ -237,7 +244,7 @@ main(int argc, char **argv)
 	 * Every outcome class must be reached, or the fuzzer is not exercising
 	 * the parser.
 	 */
-	for (int o = 0; o < 8; o++)
+	for (o = 0; o < 8; o++)
 		assert(counts[o] > 0);
 	printf("packet fuzz passed: iterations=%lu reject=%lu ignored=%lu "
 	       "data=%lu control=%lu private=%lu invalid=%lu truncated=%lu "

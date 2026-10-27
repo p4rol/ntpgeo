@@ -6,6 +6,7 @@
 int
 main(void)
 {
+	struct analysis_result *held;
 	struct ts_mutex lock = TS_MUTEX_INITIALIZER;
 	struct analysis_result *published = NULL;
 	struct analysis_publication publication = {&lock, &published, 0};
@@ -22,7 +23,7 @@ main(void)
 	assert(analysis_snapshot_generation(&publication) == 1);
 	assert(analysis_snapshot_publish(&publication, first) == 0);
 	assert(analysis_snapshot_generation(&publication) == 1);
-	struct analysis_result *held = analysis_snapshot_acquire(&publication);
+	held = analysis_snapshot_acquire(&publication);
 	assert(held == first && held->requests == 11);
 	assert(analysis_snapshot_publish(&publication, second) == 0);
 	assert(analysis_snapshot_generation(&publication) == 2);

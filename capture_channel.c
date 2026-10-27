@@ -146,6 +146,7 @@ capture_channel_validate(const void *message, size_t length, char *error,
 			   "capture message version %u unsupported", h.version),
 		       -1;
 	switch (h.type) {
+		uint32_t i;
 	case CAPTURE_MSG_HELLO:
 		if (h.count != 0 || payload != sizeof(struct capture_hello))
 			break;
@@ -169,7 +170,7 @@ capture_channel_validate(const void *message, size_t length, char *error,
 		if (h.count == 0 || h.count > CAPTURE_CHANNEL_MAX_RECORDS ||
 		    payload != (size_t)h.count * sizeof(struct capture_record))
 			break;
-		for (uint32_t i = 0; i < h.count; i++) {
+		for (i = 0; i < h.count; i++) {
 			struct capture_record r;
 			memcpy(&r, body + i * sizeof(r), sizeof(r));
 			if (validate_record(&r, error, size) == -1)
@@ -237,6 +238,7 @@ capture_channel_dispatch(struct capture_channel *ch, capture_record_fn apply,
 			   "capture message before HELLO"),
 		       -1;
 	switch (h.type) {
+		uint32_t i;
 	case CAPTURE_MSG_HELLO:
 		if (ch->hello_received)
 			return set_error(ch->error, sizeof(ch->error),
@@ -257,7 +259,7 @@ capture_channel_dispatch(struct capture_channel *ch, capture_record_fn apply,
 		    (const char *)message + sizeof(h));
 		return -1;
 	case CAPTURE_MSG_RECORDS:
-		for (uint32_t i = 0; i < h.count; i++) {
+		for (i = 0; i < h.count; i++) {
 			struct capture_record r;
 			memcpy(&r, message + sizeof(h) + i * sizeof(r),
 			    sizeof(r));

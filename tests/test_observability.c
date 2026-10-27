@@ -8,6 +8,7 @@
 static void
 test_rates(void)
 {
+	uint64_t t;
 	struct obs_rate rate = {0};
 	struct obs_rate_view view;
 	obs_rate_add(&rate, 100, 10);
@@ -40,7 +41,8 @@ test_rates(void)
 	 */
 	memset(&rate, 0, sizeof(rate));
 	uint64_t history[10000] = {0}, peak = 0, peak_tick = 0, total = 0;
-	for (uint64_t t = 0; t < 10000; t++) {
+	for (t = 0; t < 10000; t++) {
+		int w;
 		uint64_t count = t % 97 < 3 ? t % 13 + 1 : 0;
 		if (count)
 			obs_rate_add(&rate, t, count);
@@ -48,10 +50,10 @@ test_rates(void)
 		total += count;
 		view = obs_rate_read(&rate, t + 1);
 		assert(view.current_count == count);
-		for (int w = 0; w < 3; w++) {
+		for (w = 0; w < 3; w++) {
+			uint64_t s;
 			uint64_t sum = 0, width = obs_windows[w];
-			for (uint64_t s = t + 1 > width ? t + 1 - width : 0;
-			    s <= t; s++)
+			for (s = t + 1 > width ? t + 1 - width : 0; s <= t; s++)
 				sum += history[s];
 			assert(view.counts[w] == sum);
 			if (w == 0 && sum > peak) {
@@ -67,6 +69,7 @@ test_rates(void)
 static void
 test_activity(void)
 {
+	int w;
 	struct obs_bin bins[OBS_LAST_SLOTS] = {0};
 	uint64_t *last = calloc(100000, sizeof(*last));
 	assert(last != NULL);
@@ -83,16 +86,18 @@ test_activity(void)
 	}
 	assert(obs_bin_sum(bins, OBS_LAST_SLOTS, 400, 300) == 50000);
 	assert(obs_bin_sum(bins, OBS_LAST_SLOTS, 3700, 3600) == 50000);
-	for (int w = 0; w < OBS_WINDOWS; w++) {
+	for (w = 0; w < OBS_WINDOWS; w++) {
+		uint64_t measured;
+		size_t i;
 		uint64_t active = 0, departed = 0;
-		for (size_t i = 0; i < 100000; i++) {
+		for (i = 0; i < 100000; i++) {
 			uint64_t age = 400 - last[i];
 			if (age < obs_windows[w])
 				active++;
 			else if (age < (uint64_t)obs_windows[w] * 2)
 				departed++;
 		}
-		uint64_t measured =
+		measured =
 		    obs_bin_sum(bins, OBS_LAST_SLOTS, 400, obs_windows[w]);
 		assert(measured == active);
 		assert(obs_bin_sum(bins, OBS_LAST_SLOTS, 400,

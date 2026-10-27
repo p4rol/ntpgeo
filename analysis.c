@@ -86,11 +86,13 @@ analysis_observability_finish(struct analysis_result *r,
 	    source_prefix_capacity <= ANALYSIS_SOURCE_PREFIX_CAPACITY &&
 	    r->source_count <= source_prefix_capacity &&
 	    r->source_count <= r->source_total) {
+		size_t i;
+		size_t k;
 		uint64_t prefix[ANALYSIS_SOURCE_PREFIX_CAPACITY + 1] = {0};
-		for (size_t i = 0; i < r->source_count; i++)
+		for (i = 0; i < r->source_count; i++)
 			prefix[i + 1] = prefix[i] + r->sources[i].packets;
 		static const size_t limits[] = {10, 100, 1000, 10000};
-		for (size_t k = 0; k < 4; k++) {
+		for (k = 0; k < 4; k++) {
 			if (limits[k] >= r->source_total)
 				r->source_concentration[k] = r->requests;
 			else if (limits[k] <= r->source_count)
@@ -202,6 +204,7 @@ analysis_runtime_destroy(struct analysis_runtime *runtime)
 int
 analysis_runtime_iteration(void *argument)
 {
+	size_t i;
 	struct analysis_runtime *runtime = argument;
 	struct analysis_result *r = NULL;
 	struct analysis_status status = {0};
@@ -294,7 +297,7 @@ analysis_runtime_iteration(void *argument)
 		    ANALYSIS_ERROR_INPUT;
 		goto out;
 	}
-	for (size_t i = 0; i < r->asn_count; i++)
+	for (i = 0; i < r->asn_count; i++)
 		if (r->asns[i].activity != NULL) {
 			status.errors |= ANALYSIS_ERROR_INPUT;
 			goto out;

@@ -9,7 +9,6 @@ void
 traffic_source_cells(struct ui_render_context *ctx,
     const struct live_source *source, uint64_t total, char cells[6][128])
 {
-	(void)ctx;
 	ui_format_sanitize(cells[0], 128, source->text);
 	ui_format_sanitize(cells[1], 128,
 	    source->asn != 0 ?
@@ -78,6 +77,7 @@ source_detail(struct ui_render_context *ctx,
     const struct live_source *const *sources, int nsources, uint64_t total,
     int sources_complete)
 {
+	const struct live_source *source;
 	struct live_frame *parent = ctx->frame, body = {0};
 	char cells[6][128], index[32], count[32], number[32], seen[64];
 	live_page_begin(ctx, "Source address detail");
@@ -91,8 +91,7 @@ source_detail(struct ui_render_context *ctx,
 		goto done;
 	}
 	ctx->ui->source_detail_offset %= (size_t)nsources;
-	const struct live_source *source =
-	    sources[ctx->ui->source_detail_offset];
+	source = sources[ctx->ui->source_detail_offset];
 	ui_format_count(index, sizeof(index),
 	    ctx->ui->source_detail_offset + 1);
 	ui_format_count(count, sizeof(count), (uint64_t)nsources);
@@ -200,9 +199,10 @@ render_sources_page(struct ui_render_context *ctx,
 			sw[c] = (int)strlen(marked[c]);
 	}
 	for (int i = 0; i < nsources; i++) {
+		int c;
 		traffic_source_cells(ctx, sources[i], total, cells);
 		int fields[] = {1, 2, 3, 5, 6, 4};
-		for (int c = 0; c < 6; c++)
+		for (c = 0; c < 6; c++)
 			if (c != 1 && (int)strlen(cells[c]) > sw[fields[c]])
 				sw[fields[c]] = (int)strlen(cells[c]);
 		ui_format_count(requests, sizeof(requests),

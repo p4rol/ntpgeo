@@ -38,10 +38,12 @@ static atomic_ulong reads_total, reads_during_commit;
 static int
 slow_commit(void *context)
 {
+	unsigned long target;
+	int i;
 	struct timespec delay = {0, COMMIT_DELAY_NS};
 	(void)context;
 	atomic_fetch_add(&commit_generation, 1);
-	unsigned long target = atomic_load(&reads_during_commit) + 1;
+	target = atomic_load(&reads_during_commit) + 1;
 	atomic_store(&sleeping, 1);
 	while (nanosleep(&delay, &delay) == -1) {
 	}
@@ -51,7 +53,7 @@ slow_commit(void *context)
 	 * window. Readers that block on the writer never get there and the test
 	 * fails.
 	 */
-	for (int i = 0; i < 200 && atomic_load(&reads_during_commit) < target;
+	for (i = 0; i < 200 && atomic_load(&reads_during_commit) < target;
 	    i++) {
 		struct timespec wait = {0, 10000000L};
 		while (nanosleep(&wait, &wait) == -1) {
@@ -68,6 +70,7 @@ slow_commit(void *context)
 static struct flush_job
 make_job(unsigned int index)
 {
+	size_t i;
 	struct flush_job job = {0};
 	job.minute = FIRST_MINUTE + index;
 	job.packets = SOURCES;
@@ -96,7 +99,7 @@ make_job(unsigned int index)
 	job.groups[0].asn = 100;
 	strcpy(job.groups[0].country, "US");
 	job.groups[0].counts = job.history.protocol;
-	for (size_t i = 0; i < SOURCES; i++) {
+	for (i = 0; i < SOURCES; i++) {
 		struct source_persist_row *row = &job.persist_rows[i];
 		row->family = AF_INET;
 		row->addr4.s_addr = htonl((uint32_t)i + 1);
@@ -119,14 +122,14 @@ reader(void *context)
 	const char *path = context;
 	uint64_t previous = 0;
 	do {
+		int rc;
 		struct history_query query;
 		struct historical_result result;
 		unsigned int generation = atomic_load(&commit_generation);
 		unsigned int before = atomic_load(&committed_jobs);
 		unsigned int during = atomic_load(&sleeping);
 		assert(history_query_open(&query, path) == 0);
-		int rc =
-		    history_query_historical(&query, JOBS, "", -1, 0, &result);
+		rc = history_query_historical(&query, JOBS, "", -1, 0, &result);
 		history_query_close(&query);
 		if (rc == -1)
 			/* Before the first commit no summary exists yet. */

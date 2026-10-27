@@ -135,6 +135,9 @@ summary(size_t *queued)
 int
 main(void)
 {
+	struct poll_summary s;
+	uint32_t c;
+	int i;
 	struct poll_work *work = calloc(POLL_WORK_BATCH, sizeof(*work));
 	size_t queued;
 	assert(work != NULL);
@@ -147,11 +150,11 @@ main(void)
 	 * Two requests 64 s apart give each client one interval and queue it
 	 * once.
 	 */
-	for (uint32_t c = 0; c < 100; c++)
+	for (c = 0; c < 100; c++)
 		request(c, 1000.0);
-	for (uint32_t c = 0; c < 100; c++)
+	for (c = 0; c < 100; c++)
 		request(c, 1064.0);
-	struct poll_summary s = summary(&queued);
+	s = summary(&queued);
 	assert(queued == 100 && s.pending == 100 && s.client_sources == 100 &&
 	    !s.rescan);
 	owned_lock_acquire(&state_lock);
@@ -185,14 +188,14 @@ main(void)
 	 * rescans, which still analyse every source; no evidence is dropped.
 	 */
 	uint32_t clients = POLL_DIRTY_CAPACITY + 500;
-	for (uint32_t c = 1000; c < 1000 + clients; c++)
+	for (c = 1000; c < 1000 + clients; c++)
 		request(c, 2000.0);
-	for (uint32_t c = 1000; c < 1000 + clients; c++)
+	for (c = 1000; c < 1000 + clients; c++)
 		request(c, 2064.0);
 	s = summary(&queued);
 	assert(queued == POLL_DIRTY_CAPACITY && s.overflows == 500 &&
 	    s.rescan && s.pending == clients);
-	for (int i = 0; i < 1000 && summary(NULL).pending != 0; i++)
+	for (i = 0; i < 1000 && summary(NULL).pending != 0; i++)
 		poll_scheduler_analyze(&polls, &accounting, work);
 	s = summary(&queued);
 	assert(s.pending == 0 && !s.rescan &&

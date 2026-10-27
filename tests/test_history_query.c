@@ -8,11 +8,12 @@
 int
 main(void)
 {
+	sqlite3 *database;
 	struct history_query query;
 	assert(history_query_open(&query, "/no/such/ntpgeo-history.db") == -1);
 	assert(!query.readonly && history_query_database(&query) == NULL);
 	history_query_close(&query);
-	sqlite3 *database = NULL;
+	database = NULL;
 	assert(sqlite3_open(":memory:", &database) == SQLITE_OK);
 	assert(sqlite3_exec(database,
 		   "CREATE TABLE minute_stats(minute INTEGER);"

@@ -387,11 +387,12 @@ help_wrap(struct help_writer *w, const char *text, const char *first_prefix,
 		limit = sizeof(line) - 1;
 	used = base = strlcpy(line, first_prefix, sizeof(line));
 	while (*p != '\0') {
+		size_t n;
 		while (*p == ' ')
 			p++;
 		if (*p == '\0')
 			break;
-		size_t n = strcspn(p, " ");
+		n = strcspn(p, " ");
 		if (used > base && used + 1 + n > limit) {
 			help_line(w, line, used);
 			used = base = strlcpy(line, next_prefix, sizeof(line));
@@ -399,12 +400,13 @@ help_wrap(struct help_writer *w, const char *text, const char *first_prefix,
 		if (used > base)
 			line[used++] = ' ';
 		while (n > 0) { /* split only words longer than a whole line */
+			size_t take;
 			if (used >= limit) {
 				help_line(w, line, used);
 				used = base =
 				    strlcpy(line, next_prefix, sizeof(line));
 			}
-			size_t take = n < limit - used ? n : limit - used;
+			take = n < limit - used ? n : limit - used;
 			memcpy(line + used, p, take);
 			used += take;
 			p += take;
@@ -418,14 +420,16 @@ help_wrap(struct help_writer *w, const char *text, const char *first_prefix,
 static void
 help_section(struct help_writer *w, const char *const *entries)
 {
-	for (size_t i = 0; entries[i] != NULL; i++) {
+	size_t i;
+	for (i = 0; entries[i] != NULL; i++) {
 		const char *entry = entries[i];
 		if (entry[0] == '\0')
 			help_line(w, "", 0);
 		else if (entry[0] == '#' && entry[1] == ' ') {
+			size_t c;
 			char heading[128];
 			size_t n = strlcpy(heading, entry + 2, sizeof(heading));
-			for (size_t c = 0; c < n && c < sizeof(heading); c++)
+			for (c = 0; c < n && c < sizeof(heading); c++)
 				if (heading[c] >= 'a' && heading[c] <= 'z')
 					heading[c] =
 					    (char)(heading[c] - 'a' + 'A');

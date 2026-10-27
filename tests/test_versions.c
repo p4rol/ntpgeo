@@ -103,12 +103,13 @@ make_fixture(int family, uint32_t id, unsigned int version, unsigned int mode,
 		put16(f.bytes + 12, ETHERTYPE_IP);
 		f.udp = 34;
 	} else {
+		uint32_t last;
 		struct ip6_hdr ip6 = {0};
 		struct sockaddr_in6 *source = (struct sockaddr_in6 *)&f.source;
 		source->sin6_family = AF_INET6;
 		source->sin6_addr.s6_addr[0] = 0x20;
 		source->sin6_addr.s6_addr[1] = 1;
-		uint32_t last = htonl(id);
+		last = htonl(id);
 		memcpy(source->sin6_addr.s6_addr + 12, &last, 4);
 		ip6.ip6_vfc = 0x60;
 		ip6.ip6_plen = htons((uint16_t)(8 + payload));
@@ -133,6 +134,7 @@ make_fixture(int family, uint32_t id, unsigned int version, unsigned int mode,
 static void
 reconcile(void)
 {
+	int kind;
 	uint64_t gaps[8], extra[5];
 	accounting_discrepancies(&accounting, gaps);
 	accounting_phase4_discrepancies(&accounting, extra);
@@ -140,21 +142,24 @@ reconcile(void)
 		assert(gaps[i] == 0);
 	for (int i = 0; i < 5; i++)
 		assert(extra[i] == 0);
-	for (int kind = 0; kind < ATTR_KINDS; kind++) {
+	for (kind = 0; kind < ATTR_KINDS; kind++) {
+		size_t a;
+		int i;
+		int c;
 		uint64_t group_total[VALIDATION_OUTCOMES] = {0};
 		if (kind == ATTR_ASN)
-			for (size_t a = 0; a < accounting.live_asn_count; a++)
-				for (int i = 0; i < VALIDATION_OUTCOMES; i++)
+			for (a = 0; a < accounting.live_asn_count; a++)
+				for (i = 0; i < VALIDATION_OUTCOMES; i++)
 					group_total[i] +=
 					    accounting.live_asns[a]
 						.validation.outcomes[i];
 		else
-			for (int c = 0; c < NCOUNTRY; c++)
-				for (int i = 0; i < VALIDATION_OUTCOMES; i++)
+			for (c = 0; c < NCOUNTRY; c++)
+				for (i = 0; i < VALIDATION_OUTCOMES; i++)
 					group_total[i] +=
 					    accounting.live_country_stats[c]
 						.validation.outcomes[i];
-		for (int i = 0; i < VALIDATION_OUTCOMES; i++)
+		for (i = 0; i < VALIDATION_OUTCOMES; i++)
 			assert(group_total[i] ==
 			    accounting.live_phase4.attributed[kind]
 				.outcomes[i]);
@@ -204,6 +209,7 @@ emit(struct fixture *f, enum packet_outcome expected, int failure)
 static struct analysis_result *
 snapshot(void)
 {
+	size_t i;
 	struct analysis_result *r = calloc(1, sizeof(*r));
 	assert(r != NULL);
 	owned_lock_acquire(&state_lock);
@@ -219,7 +225,7 @@ snapshot(void)
 	r->asn_count = r->asn_total = accounting.live_asn_count;
 	r->asns = calloc(r->asn_count, sizeof(*r->asns));
 	assert(r->asns != NULL);
-	for (size_t i = 0; i < r->asn_count; i++) {
+	for (i = 0; i < r->asn_count; i++) {
 		r->asns[i] = accounting.live_asns[i];
 		r->asns[i].activity = NULL;
 		r->asns[i].active5 =
@@ -233,16 +239,21 @@ snapshot(void)
 static void
 check_layout(struct analysis_result *r)
 {
+	int page;
+	const char *p;
 	terminal.width = 80;
 	terminal.height = 24;
 	options.output_mode = OUTPUT_PLAIN;
 	/* page 3 here is Protocol; Sources has no alternate views. */
 	static const int shown[] = {0, UI_PAGE_COUNTRY, UI_PAGE_NETWORKS,
 	    UI_PAGE_PROTOCOL};
-	for (int page = 1; page <= 3; page++) {
+	for (page = 1; page <= 3; page++) {
+		int views;
+		int view;
 		ui_context.page = shown[page];
-		int views = page == 3 ? 4 : 3;
-		for (int view = page == 1 ? 1 : 0; view < views; view++) {
+		views = page == 3 ? 4 : 3;
+		for (view = page == 1 ? 1 : 0; view < views; view++) {
+			int lines;
 			struct live_frame frame = {0};
 			test_render.frame = &frame;
 			test_application_sync();
@@ -280,7 +291,7 @@ check_layout(struct analysis_result *r)
 			if (page == 3 && view == 0)
 				assert(strstr(frame.data, "Version") != NULL &&
 				    strstr(frame.data, "Pkts/addr") != NULL);
-			int lines = 0;
+			lines = 0;
 			for (const char *line = frame.data, *end;
 			    (end = strchr(line, '\n')) != NULL;
 			    line = end + 1) {
@@ -292,9 +303,10 @@ check_layout(struct analysis_result *r)
 		}
 	}
 	ui_context.country_view = ui_context.asn_view = ui_context.ntp_view = 0;
-	for (int page = 1; page <= 3; page++) {
+	for (page = 1; page <= 3; page++) {
+		int i;
 		ui_context.page = shown[page];
-		for (int i = 0; i < (page == 3 ? 4 : 3); i++)
+		for (i = 0; i < (page == 3 ? 4 : 3); i++)
 			live_terminal_key(&terminal, 'v');
 		assert(ui_context.country_view == 0 &&
 		    ui_context.asn_view == 0 && ui_context.ntp_view == 0);
@@ -332,7 +344,7 @@ check_layout(struct analysis_result *r)
 	assert(
 	    !frame.failed && strstr(frame.data, "Network shares N/A") != NULL);
 	unsigned int unavailable = 0;
-	for (const char *p = frame.data; (p = strstr(p, "N/A")) != NULL; p += 3)
+	for (p = frame.data; (p = strstr(p, "N/A")) != NULL; p += 3)
 		unavailable++;
 	assert(unavailable >= 3);
 	assert(strstr(frame.data, "Validation only") != NULL);
@@ -342,6 +354,8 @@ check_layout(struct analysis_result *r)
 int
 main(void)
 {
+	int group;
+	size_t a;
 	coordinator_clock.gettime = versions_test_clock;
 	capture_state.io.handle = pcap_open_dead(DLT_EN10MB, 512);
 	assert(capture_state.io.handle != NULL);
@@ -372,7 +386,7 @@ main(void)
 	memset(asn_table.ranges[4].end + 2, 255, 14);
 	strlcpy(asn_table.ranges[4].country, "CA", CODELEN);
 	struct fixture f;
-	for (int group = 0; group < 3; group++)
+	for (group = 0; group < 3; group++)
 		for (unsigned int v = 1; v <= 4; v++)
 			for (unsigned int m = 1; m <= 5; m++)
 				for (unsigned int s = 0; s <= 16; s++) {
@@ -391,11 +405,13 @@ main(void)
 			    accounting.live_phase4.cross.version_mode[v][m] ==
 			    (uint64_t)(v && m >= 1 && m <= 5 ? 51 : 0));
 	for (int s = 0; s < 17; s++) {
-		for (int m = 0; m < NTP_MODE_MAX; m++)
+		int m;
+		int v;
+		for (m = 0; m < NTP_MODE_MAX; m++)
 			assert(
 			    accounting.live_phase4.cross.stratum_mode[s][m] ==
 			    (uint64_t)(m >= 1 && m <= 5 ? 12 : 0));
-		for (int v = 0; v < NTP_VERSION_MAX; v++)
+		for (v = 0; v < NTP_VERSION_MAX; v++)
 			assert(accounting.live_phase4.cross
 				   .stratum_version[s][v] ==
 			    (uint64_t)(v ? 15 : 0));
@@ -406,14 +422,17 @@ main(void)
 		assert(accounting.live_phase4.population.tracked_packets[v] ==
 		    255);
 	}
-	for (int group = 0; group < 3; group++) {
+	for (group = 0; group < 3; group++) {
+		struct live_asn *asn;
+		int bad;
+		int v;
 		int family = group == 2 ? AF_INET6 : AF_INET;
 		uint32_t id = group == 1 ? 32769 : 1;
 		f = make_fixture(family, id, 4, 6, 255, 12);
 		emit(&f, PACKET_CONTROL, 0);
 		f = make_fixture(family, id, 4, 7, 255, 8);
 		emit(&f, PACKET_PRIVATE, 0);
-		for (int bad = 0; bad < 5; bad++) {
+		for (bad = 0; bad < 5; bad++) {
 			f = make_fixture(family, id, bad == 0 ? 0 : 4,
 			    bad == 1 ? 0 : 3, bad == 2 ? 17 : 1,
 			    bad == 3 ? 47 : 48);
@@ -424,12 +443,11 @@ main(void)
 		f = make_fixture(family, id, 4, 3, 1, 64);
 		f.h.caplen = (bpf_u_int32)(f.ntp + 2);
 		emit(&f, PACKET_TRUNCATED, 0);
-		struct live_asn *asn =
-		    accounting_asn(&accounting, (uint32_t)(group + 1) * 100);
+		asn = accounting_asn(&accounting, (uint32_t)(group + 1) * 100);
 		assert(asn != NULL &&
 		    validation_total(&test_render, &asn->validation) == 348 &&
 		    asn->validation.outcomes[3] == 5);
-		for (int v = 1; v <= 4; v++)
+		for (v = 1; v <= 4; v++)
 			assert(asn->versions.packets[v] == 85 &&
 			    asn->versions.sources[v] == 1);
 	}
@@ -500,7 +518,7 @@ main(void)
 	    accounting.live_country_index[accounting_country_key("US")];
 	assert(r->country_stats[us - 1].versions.sources[2] == 2);
 	assert(accounting.live_country_stats[us - 1].versions.sources[2] == 3);
-	for (size_t a = 0; a < r->asn_count; a++)
+	for (a = 0; a < r->asn_count; a++)
 		if (r->asns[a].asn == 100)
 			assert(r->asns[a].versions.sources[2] == 2);
 	assert(accounting_asn(&accounting, 100)->versions.sources[2] == 3);

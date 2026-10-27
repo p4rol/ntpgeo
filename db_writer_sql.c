@@ -514,6 +514,9 @@ db_writer_sql_write_history(struct db_writer_sql *sql,
 	    "excluded.m4,m5=m5+excluded.m5,m6=m6+excluded.m6,m7=m7+excluded.m7";
 	SQL_TRY(sqlite3_prepare_v2(sql->database, statement, -1, &st, NULL));
 	for (size_t i = 0; i < job->group_count; i++) {
+		int k;
+		int v;
+		int m;
 		const struct history_group *g = &job->groups[i];
 		SQL_TRY(sqlite3_reset(st));
 		SQL_TRY(sqlite3_clear_bindings(st));
@@ -526,13 +529,13 @@ db_writer_sql_write_history(struct db_writer_sql *sql,
 		SQL_TRY(sqlite3_bind_int(st, b++, g->family));
 		SQL_TRY(sqlite3_bind_int64(st, b++,
 		    (sqlite3_int64)g->counts.requests));
-		for (int k = 0; k < 5; k++)
+		for (k = 0; k < 5; k++)
 			SQL_TRY(sqlite3_bind_int64(st, b++,
 			    (sqlite3_int64)g->counts.outcomes[k]));
-		for (int v = 1; v <= 4; v++)
+		for (v = 1; v <= 4; v++)
 			SQL_TRY(sqlite3_bind_int64(st, b++,
 			    (sqlite3_int64)g->counts.versions[v]));
-		for (int m = 1; m <= 7; m++)
+		for (m = 1; m <= 7; m++)
 			SQL_TRY(sqlite3_bind_int64(st, b++,
 			    (sqlite3_int64)g->counts.modes[m]));
 		rc = sqlite3_step(st);
@@ -593,7 +596,8 @@ db_writer_sql_write_job(struct db_writer_sql *sql, const struct flush_job *job)
 	}
 	/* Address rows exist only with a session: they are keyed by its run. */
 	if (job->persist_sources && job->history.session[0]) {
-		for (size_t i = 0; i < job->source_count; i++) {
+		size_t i;
+		for (i = 0; i < job->source_count; i++) {
 			struct source_persist_row projected;
 			const struct source_persist_row *src;
 			if (job->persist_rows != NULL)
@@ -733,6 +737,7 @@ db_writer_sql_purge_legacy(struct db_writer_sql *sql, uint64_t cutoff)
 int
 db_writer_sql_purge(struct db_writer_sql *sql, uint64_t cutoff)
 {
+	size_t i;
 	char statement[512];
 	int deleted = 0, markers;
 	static const char *const history_tables[] = {"capture_dimension",
@@ -763,8 +768,8 @@ db_writer_sql_purge(struct db_writer_sql *sql, uint64_t cutoff)
 	    db_writer_sql_purge_result(sql,
 		db_writer_sql_exec(sql, statement)) == -1)
 		goto rollback;
-	for (size_t i = 0;
-	    i < sizeof(history_tables) / sizeof(history_tables[0]); i++) {
+	for (i = 0; i < sizeof(history_tables) / sizeof(history_tables[0]);
+	    i++) {
 		if (snprintf(statement, sizeof(statement),
 			"DELETE FROM %s WHERE minute < %llu", history_tables[i],
 			(unsigned long long)cutoff) >= (int)sizeof(statement) ||

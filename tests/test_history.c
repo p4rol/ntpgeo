@@ -72,6 +72,7 @@ reset_db(void)
 static struct flush_job
 job_at(const char *session, uint64_t minute, int complete)
 {
+	int i;
 	struct flush_job job = {0};
 	job.minute = minute;
 	job.persist_sources = 1;
@@ -104,7 +105,8 @@ job_at(const char *session, uint64_t minute, int complete)
 	job.groups = calloc(2, sizeof(*job.groups));
 	job.sources = calloc(2, sizeof(*job.sources));
 	assert(job.groups != NULL && job.sources != NULL);
-	for (int i = 0; i < 2; i++) {
+	for (i = 0; i < 2; i++) {
+		struct live_source *src;
 		struct history_group *g = &job.groups[i];
 		g->family = i ? AF_INET6 : AF_INET;
 		g->asn = i ? 200 : 100;
@@ -116,7 +118,7 @@ job_at(const char *session, uint64_t minute, int complete)
 		g->counts.modes[3] = (uint64_t)(i + 2);
 		if (!i)
 			g->counts.outcomes[3] = 1;
-		struct live_source *src = &job.sources[i];
+		src = &job.sources[i];
 		src->used = 1;
 		src->family = g->family;
 		src->asn = g->asn;
@@ -222,9 +224,12 @@ test_migrations(void)
 static void
 test_live_deltas(void)
 {
+	struct flush_job final;
+	int step;
 	reset_db();
 	session_flush_begin(&history_session, realtime_us(), monotonic_ns());
-	for (int step = 0; step < 2; step++) {
+	for (step = 0; step < 2; step++) {
+		struct flush_job job;
 		strlcpy(accounting.mem[0].code, "US", CODELEN);
 		accounting.mem[0].total = accounting.mem[0].v4 = 1;
 		accounting.packet_counts.seen++;
@@ -236,7 +241,6 @@ test_live_deltas(void)
 		assert(session_flush_enqueue(&history_session, 0) == 0 &&
 		    accounting.mem[0].total == 0 &&
 		    history_session.session_history.group_count == 0);
-		struct flush_job job;
 		assert(db_writer_queue_take(&history_session.db_writer_context
 						.queue,
 			   &job) == 0);
@@ -260,7 +264,6 @@ test_live_deltas(void)
 	history_session.db_writer_context.queue.count = 0;
 	history_session.session_history.shutdown = 1;
 	assert(session_flush_enqueue(&history_session, 1) == 0);
-	struct flush_job final;
 	assert(db_writer_queue_take(&history_session.db_writer_context.queue,
 		   &final) == 0);
 	assert(final.history.errors != 0 && final.history.closed &&
@@ -276,9 +279,11 @@ test_live_deltas(void)
 static void
 test_windows_filters_and_restart(void)
 {
+	uint64_t m;
+	size_t i;
 	reset_db();
 	const uint64_t first = 30000;
-	for (uint64_t m = first; m < first + 5; m++) {
+	for (m = first; m < first + 5; m++) {
 		struct flush_job job = job_at("run-a", m, 1);
 		assert(db_write_job(&job) == 0);
 		release_job(&job);
@@ -311,7 +316,7 @@ test_windows_filters_and_restart(void)
 	assert(scalar("SELECT SUM(count) FROM capture_interval") == 15);
 	static const char *const windows[] = {"5m", "1h", "6h", "24h", "72h",
 	    "7d"};
-	for (size_t i = 0; i < 6; i++) {
+	for (i = 0; i < 6; i++) {
 		unsigned int minutes = history_window_minutes(windows[i]);
 		assert(minutes > 0);
 		assert(report_historical(history_session.database_state.handle,
@@ -366,8 +371,9 @@ test_windows_filters_and_restart(void)
 static void
 test_transactions_retention_readonly(void)
 {
+	struct flush_job job;
 	reset_db();
-	struct flush_job job = job_at("reject", 200, 1);
+	job = job_at("reject", 200, 1);
 	assert(db_exec("CREATE TRIGGER reject_history BEFORE INSERT ON "
 		       "capture_dimension BEGIN SELECT RAISE(ABORT,'fixture "
 		       "rejection'); END;") == 0);
@@ -439,6 +445,8 @@ test_transactions_retention_readonly(void)
 static void
 test_population_filters(void)
 {
+	FILE *output;
+	uint64_t m;
 	char path[] = "/tmp/ntpgeo-history-population.XXXXXX";
 	int fd = mkstemp(path);
 	assert(fd >= 0);
@@ -446,7 +454,7 @@ test_population_filters(void)
 	db_close();
 	strlcpy(options.db_path, path, sizeof(options.db_path));
 	assert(db_open() == 0);
-	for (uint64_t m = 30000; m < 30002; m++) {
+	for (m = 30000; m < 30002; m++) {
 		struct flush_job job = job_at("pop", m, 1);
 		assert(db_write_job(&job) == 0);
 		release_job(&job);
@@ -455,7 +463,7 @@ test_population_filters(void)
 	strlcpy(options.population_country, "US", CODELEN);
 	options.population_asn = 100;
 	options.population_family = AF_INET;
-	FILE *output = tmpfile();
+	output = tmpfile();
 	assert(output != NULL);
 	fflush(stdout);
 	int saved = dup(STDOUT_FILENO);
@@ -523,7 +531,11 @@ push_job(struct flush_job job)
 static void
 test_source_tracking_taint(void)
 {
-	for (int allocation_loss = 0; allocation_loss < 2; allocation_loss++) {
+	int allocation_loss;
+	for (allocation_loss = 0; allocation_loss < 2; allocation_loss++) {
+		struct flush_job clean;
+		int periodic;
+		size_t i;
 		reset_db();
 		session_flush_begin(&history_session, realtime_us(),
 		    monotonic_ns());
@@ -531,10 +543,10 @@ test_source_tracking_taint(void)
 			accounting.source_tracking_alloc_failures = 1;
 		else
 			accounting.source_capacity.limit_rejections = 1;
-		for (int periodic = 0; periodic < 2; periodic++) {
+		for (periodic = 0; periodic < 2; periodic++) {
+			struct flush_job job;
 			assert(session_flush_enqueue(&history_session,
 				   periodic) == 0);
-			struct flush_job job;
 			assert(
 			    db_writer_queue_take(&history_session
 						     .db_writer_context.queue,
@@ -549,10 +561,10 @@ test_source_tracking_taint(void)
 			 */
 			history_session.session_history.errors = 0;
 		}
-		struct flush_job clean = job_at("tracking-coverage", 1500, 1);
+		clean = job_at("tracking-coverage", 1500, 1);
 		struct flush_job tainted = job_at("tracking-coverage", 1501, 1);
 		tainted.history.errors = HISTORY_ERROR_SOURCE_TRACKING;
-		for (size_t i = 0; i < 2; i++) {
+		for (i = 0; i < 2; i++) {
 			clean.sources[i].minute_client_requests =
 			    (uint64_t)i + 2;
 			tainted.sources[i].minute_client_requests =
@@ -574,6 +586,8 @@ test_source_tracking_taint(void)
 static void
 test_queue_and_shutdown(void)
 {
+	uint64_t started;
+	uint64_t i;
 	reset_db();
 	accounting.mem_minute = now_minute();
 	strlcpy(accounting.mem[0].code, "US", CODELEN);
@@ -597,7 +611,7 @@ test_queue_and_shutdown(void)
 	    history_session.db_writer_context.queue.count == 0 &&
 	    scalar("SELECT SUM(packets) FROM traffic") == 9);
 	reset_db();
-	for (uint64_t i = 0; i < 3; i++)
+	for (i = 0; i < 3; i++)
 		push_job(job_at("normal-final", 900 + i, 1));
 	start_worker();
 	assert(db_shutdown(1000) == 0);
@@ -620,9 +634,9 @@ test_queue_and_shutdown(void)
 		       "capture_session BEGIN SELECT sum(x) FROM (WITH "
 		       "RECURSIVE n(x) AS(VALUES(1) UNION ALL SELECT x+1 FROM "
 		       "n WHERE x<1000000000) SELECT x FROM n); END;") == 0);
-	for (uint64_t i = 0; i < 3; i++)
+	for (i = 0; i < 3; i++)
 		push_job(job_at("cancelled", 1100 + i, 1));
-	uint64_t started = monotonic_ns();
+	started = monotonic_ns();
 	start_worker();
 	assert(
 	    db_shutdown(20) == -1 && monotonic_ns() - started < 2000000000ULL);

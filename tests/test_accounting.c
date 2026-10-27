@@ -27,8 +27,9 @@ static const struct asn_range network = {.family = AF_INET,
 static int
 country(void *c, const struct sockaddr *sa, char code[CODELEN])
 {
+	const struct sockaddr_in *sin;
 	(void)c;
-	const struct sockaddr_in *sin = (const struct sockaddr_in *)sa;
+	sin = (const struct sockaddr_in *)sa;
 	int known = sa->sa_family == AF_INET &&
 	    (ntohl(sin->sin_addr.s_addr) >> 8) == 0xc00002;
 	strlcpy(code, known ? "US" : "??", CODELEN);
@@ -134,18 +135,20 @@ apply(const char *address, enum packet_outcome outcome, unsigned int mode)
 static void
 assert_reconciled(uint64_t untracked)
 {
+	int i;
 	uint64_t gaps[8], extra[5];
 	accounting_discrepancies(&accounting, gaps);
 	accounting_phase4_discrepancies(&accounting, extra);
-	for (int i = 0; i < 8; i++)
+	for (i = 0; i < 8; i++)
 		assert(gaps[i] == (i == 5 ? untracked : 0));
-	for (int i = 0; i < 5; i++)
+	for (i = 0; i < 5; i++)
 		assert(extra[i] == 0);
 }
 
 int
 main(void)
 {
+	int us;
 	owned_lock_acquire(&state_lock);
 	accounting.mem_minute = (uint64_t)now / 60;
 	owned_lock_release(&state_lock);
@@ -158,7 +161,7 @@ main(void)
 	owned_lock_acquire(&state_lock);
 	assert(
 	    accounting.packets_accounted == 1 && accounting.packets_ipv4 == 1);
-	int us = accounting.live_country_index[accounting_country_key("US")];
+	us = accounting.live_country_index[accounting_country_key("US")];
 	assert(us != 0 && accounting.live_mem[us - 1].total == 1);
 	struct sockaddr_in sin = {.sin_family = AF_INET};
 	assert(inet_pton(AF_INET, "192.0.2.10", &sin.sin_addr) == 1);

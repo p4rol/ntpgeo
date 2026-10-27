@@ -90,9 +90,10 @@ input_unlock(struct backend *backend, uint64_t acquired)
 static int
 process_job(void *context, struct flush_job *job)
 {
+	size_t index;
 	struct backend *backend = context;
 	await_start(backend);
-	size_t index = (size_t)(job->minute - FIRST_MINUTE);
+	index = (size_t)(job->minute - FIRST_MINUTE);
 	assert(index < JOBS);
 	uint64_t age = nanoseconds() - backend->submitted[index];
 	if (age > backend->queue_age_ns)
@@ -122,9 +123,11 @@ static int
 copy_input(void *context, struct analysis_result *result,
     struct obs_observation *observation, size_t sources, size_t asns)
 {
+	uint64_t acquired;
+	size_t i;
 	struct backend *backend = context;
 	assert(sources == SOURCES && asns == 1);
-	uint64_t acquired = input_lock(backend);
+	acquired = input_lock(backend);
 	result->asof_ns = nanoseconds();
 	result->start_ns = result->asof_ns > 3600000000000ULL ?
 	    result->asof_ns - 3600000000000ULL :
@@ -144,7 +147,7 @@ copy_input(void *context, struct analysis_result *result,
 	result->countries[0].total = result->countries[0].v4 = backend->total;
 	result->country_stats[0].sources = SOURCES;
 	memcpy(result->sources, backend->sources, sizeof(backend->sources));
-	for (size_t i = 0; i < SOURCES; i++) {
+	for (i = 0; i < SOURCES; i++) {
 		result->sources[i].packets =
 		    backend->total / SOURCES + (i < backend->total % SOURCES);
 		result->sources[i].requests_mode3 = result->sources[i].packets;
@@ -187,9 +190,10 @@ runtime_status(void *context, const struct analysis_status *event)
 static void *
 analyze(void *context)
 {
+	unsigned int i;
 	struct backend *backend = context;
 	await_start(backend);
-	for (unsigned int i = 0; i < ITERATIONS; i++)
+	for (i = 0; i < ITERATIONS; i++)
 		assert(analysis_runtime_iteration(&backend->analysis) == 0);
 	return NULL;
 }
@@ -216,6 +220,7 @@ read_history(void *context)
 static struct flush_job
 make_job(unsigned int index)
 {
+	size_t i;
 	struct flush_job job = {0};
 	job.minute = FIRST_MINUTE + index;
 	job.packets = SOURCES;
@@ -246,7 +251,7 @@ make_job(unsigned int index)
 	job.groups[0].asn = 100;
 	strcpy(job.groups[0].country, "US");
 	job.groups[0].counts = job.history.protocol;
-	for (size_t i = 0; i < SOURCES; i++) {
+	for (i = 0; i < SOURCES; i++) {
 		struct source_persist_row *row = &job.persist_rows[i];
 		row->family = AF_INET;
 		row->addr4.s_addr = htonl((uint32_t)i + 1);
