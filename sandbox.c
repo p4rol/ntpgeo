@@ -8,7 +8,7 @@
 #include "log.h"
 
 int
-sandbox_apply(const struct sandbox_paths *paths, int capture,
+sandbox_apply(const struct sandbox_paths *paths, enum sandbox_mode mode,
     int terminal_needed)
 {
 	char dbdir[PATH_MAX];
@@ -22,25 +22,31 @@ sandbox_apply(const struct sandbox_paths *paths, int capture,
 		*slash = '\0';
 	else
 		strlcpy(dbdir, ".", sizeof(dbdir));
-	if ((capture &&
+	if ((mode == SANDBOX_CAPTURE &&
 		(unveil(paths->geoip, "r") == -1 ||
 		    (strcmp(paths->asn, "off") != 0 &&
 			unveil(paths->asn, "r") == -1))) ||
-	    unveil(dbdir, capture ? "rwc" : "r") == -1 ||
+	    unveil(dbdir, mode == SANDBOX_WRITER ? "rwc" : "r") == -1 ||
 	    unveil(NULL, NULL) == -1) {
 		warn("unveil");
 		return -1;
 	}
-	if (capture && terminal_needed)
-		promises = "stdio rpath wpath cpath fattr flock tty";
-	else if (capture)
+	switch (mode) {
+	case SANDBOX_WRITER:
 		promises = "stdio rpath wpath cpath fattr flock";
-	else
+		break;
+	case SANDBOX_CAPTURE:
+		promises = terminal_needed ? "stdio rpath tty" : "stdio rpath";
+		break;
+	default:
 		promises = "stdio rpath flock";
+		break;
+	}
 	if (pledge(promises, NULL) == -1) {
 		warn("pledge");
 		return -1;
 	}
-	log_info("sandbox active mode=%s", capture ? "capture" : "report");
+	log_info("sandbox active mode=%s", mode == SANDBOX_WRITER ? "writer" :
+	    mode == SANDBOX_CAPTURE ? "capture" : "report");
 	return 0;
 }

@@ -16,7 +16,7 @@ COORDINATOR_TEST_CFLAGS=	-Wno-thread-safety-analysis
 # Tests that fake MaxMind replace geoip.o's calls at link time.
 GEOIP_WRAPS= -Wl,--wrap=MMDB_lookup_sockaddr -Wl,--wrap=MMDB_get_value
 
-LDADD+=		-L/usr/local/lib -lpcap -lmaxminddb -lsqlite3 -lcurl -lz -pthread
+LDADD+=		-L/usr/local/lib -lpcap -lmaxminddb -lsqlite3 -lcurl -lz -lutil -pthread
 
 MAN=		ntpgeo.1
 
@@ -27,11 +27,11 @@ UI_OBJECTS= ui_page_dispatch.o ui_page_country.o ui_page_sources.o ui_page_netwo
 UI_HEADERS= peeringdb.h ui_view_input.h ui_context.h ui_frame.h ui_help.h ui_render.h ui_row.h ui_format.h ui_presentation.h ui_catalog.h analysis_snapshot.h analysis_types.h db_value_types.h observability_stats.h polling_stats.h association_model.h
 STANDALONE_HEADERS= capture_schedule.h observability_stats.h polling_stats.h association_model.h historical_stats.h source_capacity.h analysis_types.h analysis_snapshot.h snapshot_store.h analysis_service.h analysis_worker.h db_writer_sql.h ui_view_input.h shutdown_result.h shutdown_report.h history_query.h ui_format.h ui_presentation.h ui_catalog.h
 
-SRCS+= database.c analysis.c packet_parse.c capture_channel.c capture_child.c asn_table.c asn_fetch.c packet_counters.c owned_lock.c options.c sandbox.c reports.c live_terminal.c live_view.c accounting.c state_lock.c geoip.c poll_scheduler.c session_flush.c asn_source.c capture_session.c analysis_bridge.c
-APPLICATION_HEADERS+= log.h peeringdb.h database.h source_persist_types.h analysis.h packet_parse.h capture_channel.h capture_child.h asn_table.h asn_fetch.h owned_lock.h thread_safety.h packet_counters.h options.h sandbox.h reports.h live_terminal.h live_view.h accounting.h state_lock.h geoip.h poll_scheduler.h session_flush.h asn_source.h capture_session.h analysis_bridge.h coordinator.h
+SRCS+= database.c analysis.c packet_parse.c capture_channel.c capture_child.c asn_table.c asn_fetch.c packet_counters.c owned_lock.c options.c sandbox.c reports.c live_terminal.c live_view.c accounting.c state_lock.c geoip.c poll_scheduler.c session_flush.c asn_source.c capture_session.c analysis_bridge.c db_proc.c
+APPLICATION_HEADERS+= db_proc.h log.h peeringdb.h database.h source_persist_types.h analysis.h packet_parse.h capture_channel.h capture_child.h asn_table.h asn_fetch.h owned_lock.h thread_safety.h packet_counters.h options.h sandbox.h reports.h live_terminal.h live_view.h accounting.h state_lock.h geoip.h poll_scheduler.h session_flush.h asn_source.h capture_session.h analysis_bridge.h coordinator.h
 APPLICATION_HEADERS+= tests/ui_application_fixture.h tests/source_store_faults.h
-APPLICATION_OBJECTS+= database.o analysis.o packet_parse.o capture_channel.o capture_child.o asn_table.o asn_fetch.o packet_counters.o owned_lock.o options.o sandbox.o reports.o live_terminal.o live_view.o accounting.o state_lock.o geoip.o poll_scheduler.o session_flush.o asn_source.o capture_session.o analysis_bridge.o
-STANDALONE_HEADERS+= log.h peeringdb.h database.h source_persist_types.h analysis.h packet_parse.h capture_channel.h capture_child.h asn_table.h asn_fetch.h owned_lock.h thread_safety.h packet_counters.h options.h sandbox.h reports.h live_terminal.h live_view.h accounting.h state_lock.h geoip.h poll_scheduler.h session_flush.h asn_source.h capture_session.h analysis_bridge.h
+APPLICATION_OBJECTS+= database.o analysis.o packet_parse.o capture_channel.o capture_child.o asn_table.o asn_fetch.o packet_counters.o owned_lock.o options.o sandbox.o reports.o live_terminal.o live_view.o accounting.o state_lock.o geoip.o poll_scheduler.o session_flush.o asn_source.o capture_session.o analysis_bridge.o db_proc.o
+STANDALONE_HEADERS+= db_proc.h log.h peeringdb.h database.h source_persist_types.h analysis.h packet_parse.h capture_channel.h capture_child.h asn_table.h asn_fetch.h owned_lock.h thread_safety.h packet_counters.h options.h sandbox.h reports.h live_terminal.h live_view.h accounting.h state_lock.h geoip.h poll_scheduler.h session_flush.h asn_source.h capture_session.h analysis_bridge.h
 
 ntpgeo.o ${APPLICATION_TESTS}: ${APPLICATION_HEADERS}
 # The coordinator's own tests link ntpgeo.c built with main renamed.
@@ -471,7 +471,7 @@ test: test-fuzz-drivers
 # Fast feedback: build, guards and unit-level tests in well under a minute.
 # The full suite takes about a minute with `make -j4 test` (it is parallel
 # safe) and under three sequentially; validation adds golden replay and stress.
-QUICK_TESTS= test-man test-ownership test-thread-safety test-lock-map test-headers test-ui-contracts test-ui-pages test-ui-layout test-ui-page-link test-capture-channel test-asn-fetch test-packet-parse test-history-query test-history-status test-history-stats test-history-rank test-history-legacy test-db-sql-context test-db-writer-sql test-analysis-runtime test-snapshot-store test-parser test-cli test-reports test-accounting test-poll-scheduler test-session-flush test-live-terminal test-sandbox test-capture-e2e
+QUICK_TESTS= test-man test-ownership test-thread-safety test-lock-map test-headers test-ui-contracts test-ui-pages test-ui-layout test-ui-page-link test-capture-channel test-asn-fetch test-packet-parse test-history-query test-history-status test-history-stats test-history-rank test-history-legacy test-db-sql-context test-db-writer-sql test-analysis-runtime test-snapshot-store test-parser test-cli test-reports test-accounting test-poll-scheduler test-session-flush test-db-proc test-live-terminal test-sandbox test-capture-e2e
 test-quick: ${PROG} ${QUICK_TESTS}
 	@echo "quick tests passed"
 
@@ -691,9 +691,9 @@ test-poll-scheduler: tests/test_poll_scheduler
 	@./tests/test_poll_scheduler
 
 # Session history and persistence on their own, with a real database and writer.
-SESSION_FLUSH_OBJECTS= session_flush.o accounting.o poll_scheduler.o packet_counters.o state_lock.o owned_lock.o database.o db_writer.o db_writer_sql.o db_sql_context.o history_query.o diagnostics.o log.o
+SESSION_FLUSH_OBJECTS= session_flush.o accounting.o poll_scheduler.o packet_counters.o state_lock.o owned_lock.o database.o db_writer.o db_writer_sql.o db_sql_context.o history_query.o diagnostics.o log.o db_proc.o sandbox.o
 tests/test_session_flush: tests/test_session_flush.c ${SESSION_FLUSH_OBJECTS} session_flush.h
-	${CC} ${CFLAGS} ${CPPFLAGS} -o ${.TARGET} tests/test_session_flush.c ${SESSION_FLUSH_OBJECTS} -L/usr/local/lib -lsqlite3 -pthread
+	${CC} ${CFLAGS} ${CPPFLAGS} -o ${.TARGET} tests/test_session_flush.c ${SESSION_FLUSH_OBJECTS} -L/usr/local/lib -lsqlite3 -lutil -pthread
 
 test-session-flush: tests/test_session_flush
 	@./tests/test_session_flush
@@ -701,6 +701,18 @@ test-session-flush: tests/test_session_flush
 CLEANFILES+= tests/test_session_flush
 test: test-session-flush
 .PHONY: test-session-flush
+
+# The database writer process on its own, with a scratch database.
+DB_PROC_OBJECTS= db_proc.o database.o db_writer_sql.o db_sql_context.o sandbox.o log.o
+tests/test_db_proc: tests/test_db_proc.c ${DB_PROC_OBJECTS} db_proc.h
+	${CC} ${CFLAGS} ${CPPFLAGS} -o ${.TARGET} tests/test_db_proc.c ${DB_PROC_OBJECTS} -L/usr/local/lib -lsqlite3 -lutil -pthread
+
+test-db-proc: tests/test_db_proc
+	@./tests/test_db_proc
+
+CLEANFILES+= tests/test_db_proc
+test: test-db-proc
+.PHONY: test-db-proc
 
 CLEANFILES+= tests/test_poll_scheduler
 test: test-poll-scheduler

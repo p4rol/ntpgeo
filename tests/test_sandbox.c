@@ -1,9 +1,12 @@
 /*
- * The capture sandbox leaves a writable SQLite database: the database module
+ * The writer sandbox leaves a writable SQLite database: the database module
  * opens (and creates) it, sandbox_apply() pledges and unveils, and a write
  * plus the attribute changes SQLite makes on its sidecars still succeed.
- * Links sandbox.o and database.o only.
+ * The capture sandbox (the main process) cannot write there at all, and the
+ * report sandbox reads the database directory only. Links sandbox.o and
+ * database.o only.
  */
+#include <signal.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
 
@@ -19,7 +22,7 @@
 #include "../sandbox.h"
 
 static void
-check_writable_database(int terminal_needed)
+check_writable_database(void)
 {
 	int fd;
 	char directory[] = "/tmp/ntpgeo-sandbox.XXXXXXXX";
@@ -39,7 +42,7 @@ check_writable_database(int terminal_needed)
 		assert(database_open(&database) == 0);
 		database_fd = open(path, O_RDONLY);
 		assert(database_fd >= 0);
-		assert(sandbox_apply(&paths, 1, terminal_needed) == 0);
+		assert(sandbox_apply(&paths, SANDBOX_WRITER, 0) == 0);
 		/* SQLite can set sidecar attributes after the final sandbox. */
 		assert(fchown(database_fd, (uid_t)-1, (gid_t)-1) == 0);
 		assert(fchmod(database_fd, 0600) == 0);
@@ -83,7 +86,7 @@ check_report_mode(void)
 	if (child == 0) {
 		const struct sandbox_paths paths = {path, "/nonexistent",
 		    "off"};
-		assert(sandbox_apply(&paths, 0, 0) == 0);
+		assert(sandbox_apply(&paths, SANDBOX_REPORT, 0) == 0);
 		assert(open("/etc/passwd", O_RDONLY) == -1);
 		_exit(0);
 	}
@@ -93,13 +96,49 @@ check_report_mode(void)
 	assert(rmdir(directory) == 0);
 }
 
+/*
+ * The capture main process may read the lookup files and the database
+ * directory; creating a file there violates its pledge and kills it.
+ */
+static void
+check_capture_mode(int terminal_needed)
+{
+	char directory[] = "/tmp/ntpgeo-sandbox.XXXXXXXX";
+	char path[PATH_MAX], geo[PATH_MAX], other[PATH_MAX];
+	int fd, status;
+	pid_t child;
+
+	assert(mkdtemp(directory) != NULL);
+	assert(snprintf(path, sizeof(path), "%s/database.db", directory) > 0);
+	assert(snprintf(geo, sizeof(geo), "%s/country.mmdb", directory) > 0);
+	assert(snprintf(other, sizeof(other), "%s/new-file", directory) > 0);
+	fd = open(geo, O_CREAT | O_EXCL | O_WRONLY, 0600);
+	assert(fd >= 0 && close(fd) == 0);
+	child = fork();
+	assert(child >= 0);
+	if (child == 0) {
+		const struct sandbox_paths paths = {path, geo, "off"};
+		assert(sandbox_apply(&paths, SANDBOX_CAPTURE,
+		    terminal_needed) == 0);
+		fd = open(geo, O_RDONLY);
+		assert(fd >= 0 && close(fd) == 0);
+		(void)open(other, O_CREAT | O_WRONLY, 0600);
+		_exit(0); /* not reached: pledge kills the process */
+	}
+	assert(waitpid(child, &status, 0) == child);
+	assert(WIFSIGNALED(status) && WTERMSIG(status) == SIGABRT);
+	(void)unlink(other);
+	assert(unlink(geo) == 0 && rmdir(directory) == 0);
+}
+
 int
 main(void)
 {
-	check_writable_database(0);
-	check_writable_database(1);
+	check_writable_database();
+	check_capture_mode(0);
+	check_capture_mode(1);
 	check_report_mode();
-	puts("ntpgeo SQLite sandbox tests passed (capture/live writable with "
-	     "sidecar attributes, report read-only)");
+	puts("ntpgeo SQLite sandbox tests passed (writer writable with "
+	     "sidecar attributes, capture and report cannot write)");
 	return 0;
 }

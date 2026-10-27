@@ -645,7 +645,8 @@ module.
 | `geoip.c`, `asn_table.c`, `asn_source.c`, `asn_fetch.c` | Country lookup; the ASN table, its loading and daily refresh through the download child |
 | `poll_scheduler.c` | Client polling evidence: recording, the dirty queue, rescans, the worker's batches |
 | `session_flush.c` | Session history for the open minute, flushing minutes to the writer, the database and writer lifecycle |
-| `database.c`, `db_writer.c`, `db_writer_sql.c`, `history_query.c` | Schema, the writer thread and its SQL, historical queries |
+| `database.c`, `db_writer.c`, `db_writer_sql.c`, `history_query.c` | Schema, the writer queue and thread, the SQL, historical queries |
+| `db_proc.c` | The database writer process and the main process's side of its imsg(3) channel |
 | `analysis.c`, `analysis_bridge.c`, `analysis_worker.c` | Analysis on a worker thread over copies of live state, and the published snapshot |
 | `live_terminal.c`, `live_view.c`, `ui_*.c` | The live display: terminal and keys, frame composition, pages |
 | `reports.c` | The report commands, read-only from the database |
@@ -657,7 +658,10 @@ test includes a `.c` file.
 ## Locking
 
 Three threads share state: the capture thread (owner of all live accounting),
-the analysis worker, and the SQLite writer.
+the analysis worker, and the writer thread. Since 3.26.0 the writer thread
+does not touch SQLite during capture: it hands each minute to the database
+writer process (`db_proc.c`) and waits for the result. That process is
+single-threaded and shares no memory with the main process.
 
 | Lock | Type | Guards |
 |---|---|---|

@@ -117,6 +117,7 @@
 #include "capture_child.h"
 #include "capture_io.h"
 #include "database.h"
+#include "db_proc.h"
 #include "db_sql_context.h"
 #include "db_writer.h"
 #include "db_writer_sql.h"

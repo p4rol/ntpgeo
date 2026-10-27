@@ -2,6 +2,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "db_proc.h"
 #include "session_flush.h"
 #include "source_persist.h"
 #include "log.h"
@@ -78,10 +79,17 @@ session_flush_process(void *context, struct flush_job *job)
 {
 	struct timespec start, end;
 	struct session_flush *s = context;
+	struct db_writer_sql_losses losses;
+	int result;
 	clock_gettime(CLOCK_MONOTONIC, &start);
-	int result = session_flush_prepare(s) == -1 ?
-	    -1 :
-	    db_writer_sql_process(&s->db_writer_sql_state, job);
+	if (s->proc != NULL) {
+		session_loss_snapshot(s, &losses);
+		result = db_proc_process(s->proc, job, &losses,
+		    atomic_load(&s->db_history_tainted));
+	} else
+		result = session_flush_prepare(s) == -1 ?
+		    -1 :
+		    db_writer_sql_process(&s->db_writer_sql_state, job);
 	clock_gettime(CLOCK_MONOTONIC, &end);
 	ts_mutex_lock(&s->db_writer_context.queue.lock);
 	s->db_last_flush_ms = (uint64_t)((end.tv_sec - start.tv_sec) * 1000 +
@@ -203,7 +211,7 @@ session_flush_begin(struct session_flush *s, uint64_t real_us, uint64_t mono_ns)
 {
 	int i;
 	unsigned char random[16];
-	sqlite3_randomness(sizeof(random), random);
+	arc4random_buf(random, sizeof(random));
 	memset(&s->session_history.current, 0,
 	    sizeof(s->session_history.current));
 	for (i = 0; i < 16; i++)
@@ -224,6 +232,19 @@ session_flush_begin(struct session_flush *s, uint64_t real_us, uint64_t mono_ns)
 	s->accounting->mem_minute = s->session_history.current.minute;
 }
 
+/* Waits, holding lock (the queue's), until the writer exits or deadline. */
+static void
+session_flush_wait_worker(struct session_flush *s, struct ts_mutex *lock,
+    uint64_t deadline) REQUIRES(lock)
+{
+	while (!s->db_writer_context.queue.worker_exited &&
+	    s->monotonic_ns() < deadline) {
+		ts_mutex_unlock(lock);
+		sqlite3_sleep(5);
+		ts_mutex_lock(lock);
+	}
+}
+
 int
 session_flush_shutdown(struct session_flush *s, unsigned int timeout_ms,
     struct db_writer_result *result)
@@ -238,12 +259,8 @@ session_flush_shutdown(struct session_flush *s, unsigned int timeout_ms,
 	}
 	deadline = s->monotonic_ns() + (uint64_t)timeout_ms * 1000000ULL;
 	ts_mutex_lock(&s->db_writer_context.queue.lock);
-	while (!s->db_writer_context.queue.worker_exited &&
-	    s->monotonic_ns() < deadline) {
-		ts_mutex_unlock(&s->db_writer_context.queue.lock);
-		sqlite3_sleep(5);
-		ts_mutex_lock(&s->db_writer_context.queue.lock);
-	}
+	session_flush_wait_worker(s, &s->db_writer_context.queue.lock,
+	    deadline);
 	int cancelled = !s->db_writer_context.queue.worker_exited;
 	if (cancelled) {
 		s->db_writer_context.queue.cancel_requested = 1;
@@ -254,15 +271,25 @@ session_flush_shutdown(struct session_flush *s, unsigned int timeout_ms,
 		    "  Database drain | queued jobs=%zu | active job=%s\n",
 		    s->db_writer_context.queue.count,
 		    s->db_writer_context.queue.worker_busy ? "yes" : "no");
-		(void)db_writer_sql_interrupt(&s->db_writer_sql_state);
+		if (s->proc != NULL)
+			db_proc_cancel(s->proc);
+		else
+			(void)db_writer_sql_interrupt(&s->db_writer_sql_state);
 		pthread_cond_broadcast(&s->db_writer_context.queue.condition);
-		deadline = s->monotonic_ns() +
-		    (uint64_t)DB_CANCEL_TIMEOUT_MS * 1000000ULL;
-		while (!s->db_writer_context.queue.worker_exited &&
-		    s->monotonic_ns() < deadline) {
-			ts_mutex_unlock(&s->db_writer_context.queue.lock);
-			sqlite3_sleep(5);
-			ts_mutex_lock(&s->db_writer_context.queue.lock);
+		session_flush_wait_worker(s, &s->db_writer_context.queue.lock,
+		    s->monotonic_ns() +
+			(uint64_t)DB_CANCEL_TIMEOUT_MS * 1000000ULL);
+		if (!s->db_writer_context.queue.worker_exited &&
+		    s->proc != NULL) {
+			/*
+			 * The writer process is stuck in I/O: stop waiting for
+			 * it; it exits by itself when the I/O returns.
+			 */
+			db_proc_abandon(s->proc);
+			session_flush_wait_worker(s,
+			    &s->db_writer_context.queue.lock,
+			    s->monotonic_ns() +
+				(uint64_t)DB_CANCEL_TIMEOUT_MS * 1000000ULL);
 		}
 		if (!s->db_writer_context.queue.worker_exited) {
 			log_warnx(

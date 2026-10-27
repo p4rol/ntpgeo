@@ -25,6 +25,12 @@ struct db_writer_sql_runtime {
 	int (*source_row)(void *, const struct flush_job *, size_t,
 	    struct source_persist_row *);
 	void *source_context;
+	/*
+	 * Optional: polled with cancel_requested while SQLite works; non-zero
+	 * interrupts the job (the writer process checks its socket).
+	 */
+	int (*cancel_poll)(void *);
+	void *cancel_context;
 };
 
 struct db_writer_sql {

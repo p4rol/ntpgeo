@@ -383,8 +383,13 @@ int
 db_writer_sql_cancel_progress(void *context)
 {
 	struct db_writer_sql *sql = context;
-	return sql != NULL && sql->runtime.cancel_requested != NULL &&
-	    atomic_load(sql->runtime.cancel_requested) != 0;
+	if (sql == NULL)
+		return 0;
+	if (sql->runtime.cancel_requested != NULL &&
+	    atomic_load(sql->runtime.cancel_requested) != 0)
+		return 1;
+	return sql->runtime.cancel_poll != NULL &&
+	    sql->runtime.cancel_poll(sql->runtime.cancel_context);
 }
 
 /* The session row comes first: its run keys everything else in the job. */

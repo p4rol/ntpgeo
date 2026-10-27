@@ -33,6 +33,8 @@ struct history_state {
 	int active, closing, shutdown;
 };
 
+struct db_proc;
+
 struct session_flush {
 	/* Wiring */
 	struct accounting *accounting;
@@ -47,6 +49,11 @@ struct session_flush {
 	uint64_t flush_attempts GUARDED_BY(state_lock);
 	uint64_t last_flush; /* capture thread only */
 	/* Database and writer thread */
+	/*
+	 * The database writer process in capture: jobs go there and this
+	 * process has no database handle. NULL (tests): written here.
+	 */
+	struct db_proc *proc;
 	struct database database_state;
 	struct db_writer_context db_writer_context;
 	struct db_writer_sql db_writer_sql_state;

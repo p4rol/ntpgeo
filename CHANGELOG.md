@@ -3,6 +3,20 @@
 What changed for people who run ntpgeo. Each release adds an entry here;
 `make test` checks that the current version has one.
 
+## 3.26.0
+
+- **The database has its own process.** During capture a separate database
+  writer process opens the database and writes each minute; it can see only
+  the database directory. The main process, which handles everything the
+  capture process sends and the live display, no longer opens the database
+  and cannot write anywhere: it promises only `stdio rpath` (plus `tty` for
+  `live`) and sees the database directory read-only.
+- Minutes reach the writer over imsg(3). Stopping drains it as before; a
+  writer stuck in I/O is cancelled and the loss is reported, as with the
+  writer thread.
+- `ps` shows it as `ntpgeo: database writer`.
+- The analysis worker is still a thread in the main process.
+
 ## 3.25.0
 
 - **The database option is now `-D`.** `-d` means what it means for

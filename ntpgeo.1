@@ -846,11 +846,13 @@ and can do nothing but read packets; without that user capture does not
 start.
 The main process never parses packets; it changes to the owner of the
 database directory, and refuses to start if that owner is root.
+Only a separate database writer process opens the database and can write
+to its directory; the main process can then write no files at all.
 The daily IPtoASN download also runs in a separate, restricted process,
 over HTTPS only.
-All three processes limit themselves with
+All four processes limit themselves with
 .Xr pledge 2 ,
-and the main and download processes with
+and all but the capture process with
 .Xr unveil 2 .
 .Pp
 Files are created readable by their owner only.

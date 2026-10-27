@@ -1,8 +1,34 @@
 # Privilege Separation Design
 
-Status: the capture/parse split (1.1.0) and the ASN download child (1.2.0)
-are implemented. A separate writer process was considered and rejected; see
-"Process boundaries".
+Status: the capture/parse split (1.1.0), the ASN download child (1.2.0)
+and the database writer process (3.26.0) are implemented. Analysis still
+runs on a thread in the main process; see "Process boundaries".
+
+## Implemented in 3.26.0
+
+- `db_proc.c`: during capture the main process forks a database writer
+  before any thread starts. The writer keeps only its socket, ignores stop
+  signals, opens and prepares the database itself (SQLite handles must not
+  cross `fork(2)`), then unveils only the database directory (`rwc`) and
+  promises `stdio rpath wpath cpath fattr flock`.
+- The main process never opens the database during capture. It unveils the
+  GeoIP and ASN files and the database directory read-only and promises
+  `stdio rpath` (`tty` for an interactive live view): no `wpath`, `cpath`,
+  `fattr` or `flock`. A compromise of the code that handles capture records
+  can no longer write the database or create files.
+- The writer thread in the main process stays as the queue: it sends each
+  minute to the writer process over imsg(3) (`DB_PROC_JOB`, then the
+  groups and persist rows as `DB_PROC_DATA` pieces) and waits for
+  `DB_PROC_DONE`. The writer checks counts against the existing limits and
+  the received length against the announced one; anything else is a
+  protocol error and it stops.
+- Cancel without signals: the main process shuts down its sending side; the
+  writer's SQLite progress handler sees the socket readable and interrupts
+  the job. If the writer is stuck in kernel I/O, the main process stops
+  waiting for it and reports the loss; the writer exits on its own when the
+  I/O returns.
+- `make test-db-proc` covers a start failure, a job larger than one imsg,
+  cancel and a malformed message.
 
 ## Implemented in 3.14.0
 
@@ -103,7 +129,7 @@ installation change that needs operator agreement before release.
 | Parent (monitor) | Child PIDs, signal handling, exit status | `stdio proc` | none |
 | Capture/parse | BPF descriptor only; runs `packet_parse` | `stdio bpf` | none |
 | Accounting/analysis | GeoIP and ASN tables, counters, snapshots, live UI | `stdio` (`tty` for live) | none; files opened before fork |
-| Writer | Database handle | `stdio rpath wpath cpath fattr flock` | database directory `rwc` |
+| Writer (3.26.0) | Database handle | `stdio rpath wpath cpath fattr flock` | database directory `rwc` |
 
 - The capture child gets no files and no network. A parser compromise can read
   packets and nothing else.

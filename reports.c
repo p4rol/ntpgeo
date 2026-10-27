@@ -28,7 +28,7 @@ report_sandbox(const struct report_context *ctx)
 {
 	const struct sandbox_paths paths = {ctx->db_path, ctx->geoip_path,
 	    ctx->asn_mode};
-	return sandbox_apply(&paths, 0, 0);
+	return sandbox_apply(&paths, SANDBOX_REPORT, 0);
 }
 
 static int

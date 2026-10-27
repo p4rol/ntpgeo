@@ -10,7 +10,7 @@
 #include "coordinator.h"
 #include "log.h"
 
-#define VERSION "3.25.0"
+#define VERSION "3.26.0"
 
 struct coordinator_clock coordinator_clock = {clock_gettime, time};
 const char coordinator_version[] = VERSION;
@@ -148,10 +148,34 @@ db_open(void)
 	return session_flush_open(&history_session);
 }
 
+/*
+ * Capture: the database writer process opens the database; this process
+ * never does.
+ */
+static struct db_proc db_writer_process;
+
+static int
+db_open_writer(void)
+{
+	char error[256];
+
+	if (db_proc_start(&db_writer_process, options.db_path, error,
+		sizeof(error)) == -1) {
+		log_warnx("%s", error);
+		return -1;
+	}
+	history_session.proc = &db_writer_process;
+	return 0;
+}
+
 void
 db_close(void)
 {
 	session_flush_close(&history_session);
+	if (history_session.proc != NULL) {
+		(void)db_proc_stop(history_session.proc);
+		history_session.proc = NULL;
+	}
 }
 
 int
@@ -163,7 +187,7 @@ db_shutdown_with_result(unsigned int timeout_ms,
 }
 
 static int
-apply_sandbox(int capture, int terminal_needed)
+apply_sandbox(enum sandbox_mode capture, int terminal_needed)
 {
 	const struct sandbox_paths paths = {options.db_path, options.geoip_path,
 	    options.asn_mode};
@@ -664,8 +688,8 @@ run_capture(int live)
 		capture_close();
 		return 1;
 	}
-	log_info("opening SQLite database");
-	if (db_open() == -1) {
+	log_info("starting database writer");
+	if (db_open_writer() == -1) {
 		capture_close();
 		return 1;
 	}
@@ -697,7 +721,7 @@ run_capture(int live)
 	accounting.mem_minute = now_minute();
 	owned_lock_release(&state_lock);
 	log_info("applying sandbox");
-	if (apply_sandbox(1,
+	if (apply_sandbox(SANDBOX_CAPTURE,
 		live && (terminal.stdin_tty || terminal.stdout_tty)) == -1) {
 		capture_close();
 		geoip_close(&geoip);
@@ -710,7 +734,8 @@ run_capture(int live)
 	ui_context.peeringdb =
 	    peeringdb_table.count != 0 ? &peeringdb_table : NULL;
 	diagnostic_init(&diagnostic_events);
-	if (session_flush_prepare(&history_session) == -1) {
+	if (history_session.proc == NULL &&
+	    session_flush_prepare(&history_session) == -1) {
 		ui_output_destroy(&terminal.output);
 		diagnostic_destroy(&diagnostic_events);
 		capture_close();
