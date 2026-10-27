@@ -113,6 +113,7 @@ static const char *const networks_help[] = {
 	"- A network is an organisation, not a person or a device. One cloud provider's network can carry traffic from thousands of unrelated customers.",
 	"- Names come from a few built-in aliases, then PeeringDB (names chosen by the network operators, when its file is installed), then the IPtoASN registry. They are shown as plain text: unusual or unsafe characters are replaced by ?, and n shows the IPtoASN name instead.",
 	"- Detail (d) shows what PeeringDB says about the network: its name, also-known-as, type, scope and page, or that it is not listed.",
+	"- Registry name: on a wide terminal, the IPtoASN name gets its own column next to the name shown, where the two differ. It appears only when every column and both names fit in full.",
 	"",
 	"# Keys on this page",
 	"- s, S and r: sort the table on the next column to the right (s) or to the left (S), or reverse the order (r). The sorted column is marked * in its natural order (largest numbers, A to Z, newest first) and ^ when reversed. Each table remembers its own sort.",

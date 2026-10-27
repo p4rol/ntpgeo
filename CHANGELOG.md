@@ -3,6 +3,14 @@
 What changed for people who run ntpgeo. Each release adds an entry here;
 `make test` checks that the current version has one.
 
+## 3.17.0
+
+- On a wide terminal, the Networks table shows both names: the name shown
+  (alias or PeeringDB) and, in a Registry name column beside it, the IPtoASN
+  name where the two differ. The column appears only when every other column
+  and both names fit in full, and not when `n` shows the IPtoASN names
+  anyway. Sorting is unchanged: `s` and `S` step over it.
+
 ## 3.16.0
 
 - Networks and Sources show PeeringDB names, chosen by the networks

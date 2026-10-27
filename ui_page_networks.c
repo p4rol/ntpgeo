@@ -1,6 +1,11 @@
 #include "ui_render.h"
 
 /* The Networks table's columns, in order; s, S and r sort on them. */
+enum {
+	NETWORKS_NAME_MAX = 60,
+	/* Rank and ASN, then everything after Registry name, right-aligned. */
+	NETWORKS_ROW_NUMERIC = 0x3 | (0x1ffU << 5)
+};
 static const char *const network_labels[] = {"Rank", "ASN", "CC", "Network", "Addresses", "Packets 5m", "Packets",
     "NTPv1", "NTPv2", "NTPv3", "NTPv4", "Pkts/addr", "Share"};
 
@@ -207,6 +212,17 @@ networks_alternate(struct ui_render_context *ctx, const struct analysis_result *
 	ui_validation_table(ctx, &layout, (size_t)ctx->view->networks.count, &ctx->ui->asn_row_offset);
 }
 
+/* The registry (IPtoASN) text of a row, or "" when it is the name shown. */
+static void
+networks_registry(struct ui_render_context *ctx, const struct live_asn *asn, char *out, size_t size)
+{
+	char registry[128];
+	ui_format_sanitize(registry, sizeof(registry), asn->org[0] ? asn->org : "unknown");
+	ui_format_sanitize(out, size, ui_context_network_name(ctx->ui, asn->asn, asn->org));
+	if (strcmp(out, registry) == 0) out[0] = '\0';
+	else strlcpy(out, registry, size);
+}
+
 static void
 networks_primary(struct ui_render_context *ctx, const struct analysis_result *snapshot, uint64_t total, uint64_t unknown, uint64_t failures)
 {
@@ -216,7 +232,8 @@ networks_primary(struct ui_render_context *ctx, const struct analysis_result *sn
 	static const int cell[] = {0, 1, 2, 3, 4, 5, 6, 9, 10, 11, 12, 7, 8};
 	static const int drop[] = {12, 11, 5, 2, 7, 8, 9, 10, 4, 6};
 	int widths[] = {4, 3, 2, 8, 7, 7, 4, 5, 5, 5, 5, 7, 5};
-	int sort = ctx->ui->sort_column[UI_TABLE_NETWORKS], omitted = 0;
+	int sort = ctx->ui->sort_column[UI_TABLE_NETWORKS], omitted = 0, name_natural = 0, registry_natural = 0, registry = 0;
+	char registry_cell[128];
 	int width = ctx->view->environment.width > 0 ? ctx->view->environment.width : 80, height = ctx->view->environment.height > 0 ? ctx->view->environment.height : 24;
 	char cells[NETWORKS_CELLS][128], line[1024], headers[13][32], count[32], concentration[3][32];
 	const char *header_values[13];
@@ -252,7 +269,12 @@ networks_primary(struct ui_render_context *ctx, const struct analysis_result *sn
 	for (int i = 0; i < ctx->view->networks.count; i++) {
 		networks_cells(ctx, &ctx->view->networks.rows[i], (size_t)i, total, cells);
 		for (int c = 0; c < 13; c++) if (c != 3 && (int)strlen(cells[cell[c]]) > widths[c]) widths[c] = (int)strlen(cells[cell[c]]);
+		if ((int)strlen(cells[3]) > name_natural) name_natural = (int)strlen(cells[3]);
+		networks_registry(ctx, &ctx->view->networks.rows[i], registry_cell, sizeof(registry_cell));
+		if ((int)strlen(registry_cell) > registry_natural) registry_natural = (int)strlen(registry_cell);
 	}
+	if (name_natural > NETWORKS_NAME_MAX) name_natural = NETWORKS_NAME_MAX;
+	if (registry_natural > NETWORKS_NAME_MAX) registry_natural = NETWORKS_NAME_MAX;
 	for (size_t i = 0; i < sizeof(drop) / sizeof(drop[0]) && ui_columns_width(ctx, widths, 13) > width; i++) {
 		if (drop[i] == sort) continue;
 		widths[drop[i]] = 0; omitted = 1;
@@ -265,16 +287,33 @@ networks_primary(struct ui_render_context *ctx, const struct analysis_result *sn
 		return;
 	}
 	int space = width - ui_columns_width(ctx, widths, 13);
+	/* Wide enough for every column and both names in full: the registry
+	 * text gets its own column after the name shown (tidy names only). */
+	if (!omitted && widths[3] != 0 && ctx->ui->aliases_enabled && registry_natural != 0) {
+		int name = name_natural > widths[3] ? name_natural : widths[3];
+		int column = registry_natural > 13 ? registry_natural : 13; /* "Registry name" */
+		if (space >= name - widths[3] + 1 + column) { space -= name - widths[3] + 1 + column; widths[3] = name; registry = column; }
+	}
 	if (widths[3] != 0 && space > 0) { int network = widths[3] + space; widths[3] = network > 80 ? 80 : network; }
-	space = width - ui_columns_width(ctx, widths, 13);
+	space = width - ui_columns_width(ctx, widths, 13) - (registry ? registry + 1 : 0);
 	if (widths[2] != 0 && space > 0) { int cc = widths[2] + space; widths[2] = cc > 20 ? 20 : cc; }
 	if (widths[2] >= 7) {
 		ui_sort_header(ctx, UI_TABLE_NETWORKS, 2, "Country", headers[2], sizeof(headers[2]));
 		header_values[2] = headers[2];
 	}
 	if (omitted) live_text(ctx, "Optional columns omitted for width; d complete values/original organization.");
-	ui_sort_mark(ctx, UI_TABLE_NETWORKS, header_values, widths, 13, 8179);
-	ui_table_row(ctx, line, sizeof(line), header_values, widths, 13, 8179);
+	/* Sorting knows 13 columns; the registry column is display only, so the
+	 * marker sees it as part of Network. Rows have 14 cells when it is shown. */
+	int sort_widths[13], row_widths[14];
+	const char *row_headers[14];
+	memcpy(sort_widths, widths, sizeof(sort_widths));
+	if (registry) sort_widths[3] += registry + 1;
+	for (int c = 0, r = 0; c < 13; c++) {
+		row_widths[r] = widths[c]; row_headers[r++] = header_values[c];
+		if (c == 3) { row_widths[r] = registry; row_headers[r++] = "Registry name"; }
+	}
+	ui_sort_mark(ctx, UI_TABLE_NETWORKS, header_values, sort_widths, 13, 8179);
+	ui_table_row(ctx, line, sizeof(line), row_headers, row_widths, 14, NETWORKS_ROW_NUMERIC);
 	live_text(ctx, line);
 	if (ctx->view->networks.count != 0) ctx->ui->asn_row_offset %= (size_t)ctx->view->networks.count;
 	else ctx->ui->asn_row_offset = 0;
@@ -285,9 +324,11 @@ networks_primary(struct ui_render_context *ctx, const struct analysis_result *sn
 	for (size_t i = ctx->ui->asn_row_offset; i < (size_t)ctx->view->networks.count && shown < available; i++, shown++) {
 		networks_cells(ctx, &ctx->view->networks.rows[i], i, total, cells);
 		const char *name = ui_country_name(cells[2]);
+		if (registry) networks_registry(ctx, &ctx->view->networks.rows[i], registry_cell, sizeof(registry_cell));
+		else registry_cell[0] = '\0';
 		const char *values[] = {cells[0], cells[1], widths[2] >= 7 && strlen(name) <= (size_t)widths[2] ? name : cells[2],
-		    cells[3], cells[4], cells[5], cells[6], cells[9], cells[10], cells[11], cells[12], cells[7], cells[8]};
-		ui_table_row(ctx, line, sizeof(line), values, widths, 13, 8179); live_text(ctx, line);
+		    cells[3], registry_cell, cells[4], cells[5], cells[6], cells[9], cells[10], cells[11], cells[12], cells[7], cells[8]};
+		ui_table_row(ctx, line, sizeof(line), values, row_widths, 14, NETWORKS_ROW_NUMERIC); live_text(ctx, line);
 	}
 	if (ctx->view->networks.count == 0) live_text(ctx, snapshot == NULL ? "Networks unavailable." : ui_context_search(ctx->ui, UI_PAGE_NETWORKS) != NULL ? "No networks match the search." : "No networks yet.");
 	ui_format_count(cells[0], 128, shown ? ctx->ui->asn_row_offset + 1 : 0);

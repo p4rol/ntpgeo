@@ -63,10 +63,35 @@ check_networks(void)
 	assert(strstr(data, "Zeta Online") != NULL && strstr(data, "China Telecom") != NULL);
 	assert(strstr(data, "CMNET-V4SHANDONG-AS-AP Shandong Mobile") != NULL && strstr(data, "PRIVATE-EXAMPLE") != NULL);
 	free(data);
-	/* n: registry text everywhere. */
+	/* Wide enough for both names in full (here 160 is one column short): the
+	 * registry text in its own column, on the same row, blank where it is the
+	 * name shown. */
+	data = render(&snapshot, UI_PAGE_NETWORKS);
+	assert(strstr(data, "Registry name") == NULL);
+	free(data);
+	test_view.environment.width = 180;
+	data = render(&snapshot, UI_PAGE_NETWORKS);
+	const char *line = strstr(data, "China Telecom"), *end = line != NULL ? strchr(line, '\n') : NULL;
+	assert(strstr(data, " Registry name ") != NULL);
+	assert(end != NULL && strstr(line, "CHINANET-BACKBONE") != NULL && strstr(line, "CHINANET-BACKBONE") < end);
+	line = strstr(data, "Zeta Online"); end = strchr(line, '\n');
+	assert(strstr(line, "ZETA-EX") != NULL && strstr(line, "ZETA-EX") < end);
+	line = strstr(data, "PRIVATE-EXAMPLE"); end = strchr(line, '\n');
+	assert(strstr(line + 1, "PRIVATE-EXAMPLE") == NULL || strstr(line + 1, "PRIVATE-EXAMPLE") > end);
+	for (const char *p = data, *e; (e = strchr(p, '\n')) != NULL; p = e + 1) assert(e - p <= 180);
+	free(data);
+	/* Narrow: one name column, as before. */
+	test_view.environment.width = 100;
+	data = render(&snapshot, UI_PAGE_NETWORKS);
+	assert(strstr(data, "Registry name") == NULL && strstr(data, "China Telecom") != NULL);
+	free(data);
+	test_view.environment.width = 160;
+	data = render(&snapshot, UI_PAGE_NETWORKS);
+	/* n: registry text everywhere, and no second column. */
 	ui_context.aliases_enabled = 0;
 	data = render(&snapshot, UI_PAGE_NETWORKS);
 	assert(strstr(data, "ZETA-EX") != NULL && strstr(data, "CHINANET-BACKBONE") != NULL && strstr(data, "China Telecom") == NULL);
+	assert(strstr(data, "Registry name") == NULL);
 	free(data);
 	ui_context.aliases_enabled = 1;
 	/* Search finds the PeeringDB name and aka. */
