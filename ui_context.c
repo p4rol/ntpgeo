@@ -644,6 +644,244 @@ sort_key(struct ui_context *c, int table, unsigned char key)
 	return UI_ACTION_REDRAW | UI_ACTION_INVALIDATE;
 }
 
+/* Keys of the Country page. */
+static int
+country_key(struct ui_context *cxt, unsigned char c)
+{
+	int result = 0;
+
+	if (c == 'd') {
+		/*
+		 * Detail follows the order of the table it opens from, and d
+		 * returns to it.
+		 */
+		cxt->traffic_detail_view = !cxt->traffic_detail_view;
+		/* Detail opens on the focused (top) row of the table. */
+		cxt->traffic_detail_offset = cxt->traffic_row_offset;
+		cxt->traffic_detail_scroll = 0;
+		result |= UI_ACTION_REDRAW;
+	} else if ((c == '[' || c == ']') && cxt->traffic_detail_view == 0 &&
+	    cxt->country_view != 0) {
+		/* The version and validation tables move one row at a time. */
+		if (c == ']' &&
+		    cxt->traffic_row_offset + 1 < cxt->traffic_row_count)
+			cxt->traffic_row_offset++;
+		else if (c == '[' && cxt->traffic_row_offset != 0)
+			cxt->traffic_row_offset--;
+		result |= UI_ACTION_REDRAW;
+	} else if ((c == '[' || c == ']') && cxt->traffic_detail_view != 0) {
+		if (c == ']' && cxt->traffic_detail_offset < SIZE_MAX)
+			cxt->traffic_detail_offset++;
+		else if (c == '[' && cxt->traffic_detail_offset != 0)
+			cxt->traffic_detail_offset--;
+		cxt->traffic_detail_scroll = 0;
+		result |= UI_ACTION_REDRAW;
+	} else if (cxt->traffic_detail_view != 0 && (c == '{' || c == '}')) {
+		if (c == '}' && cxt->traffic_detail_scroll < SIZE_MAX)
+			cxt->traffic_detail_scroll++;
+		else if (c == '{' && cxt->traffic_detail_scroll != 0)
+			cxt->traffic_detail_scroll--;
+		result |= UI_ACTION_REDRAW;
+	}
+	return result;
+}
+
+/* Keys of the Networks page. */
+static int
+networks_key(struct ui_context *cxt, unsigned char c)
+{
+	int result = 0;
+
+	if (c == 'n') {
+		cxt->aliases_enabled = !cxt->aliases_enabled;
+		result |= UI_ACTION_REDRAW;
+	} else if (c == 'd') {
+		cxt->asn_detail_visible = !cxt->asn_detail_visible;
+		cxt->asn_detail_scroll = 0;
+		result |= UI_ACTION_REDRAW;
+	} else if ((c == '[' || c == ']')) {
+		if (c == ']' && cxt->asn_row_offset < SIZE_MAX)
+			cxt->asn_row_offset++;
+		else if (c == '[' && cxt->asn_row_offset != 0)
+			cxt->asn_row_offset--;
+		cxt->asn_detail_scroll = 0;
+		result |= UI_ACTION_REDRAW;
+	} else if ((cxt->asn_detail_visible || cxt->asn_view != 0) &&
+	    (c == '{' || c == '}')) {
+		if (c == '}' && cxt->asn_detail_scroll < SIZE_MAX)
+			cxt->asn_detail_scroll++;
+		else if (c == '{' && cxt->asn_detail_scroll != 0)
+			cxt->asn_detail_scroll--;
+		result |= UI_ACTION_REDRAW;
+	}
+	return result;
+}
+
+/* Keys of the Protocol page. */
+static int
+protocol_key(struct ui_context *cxt, unsigned char c)
+{
+	int result = 0;
+
+	if (c == 'd') {
+		cxt->ntp_detail_visible = !cxt->ntp_detail_visible;
+		cxt->ntp_row_offset = 0;
+		result |= UI_ACTION_REDRAW;
+	} else if ((c == '[' || c == ']')) {
+		size_t *offset =
+		    cxt->ntp_view != 0 && !cxt->ntp_detail_visible ?
+		    &cxt->ntp_col_offset :
+		    &cxt->ntp_row_offset;
+		if (c == ']' && *offset < SIZE_MAX)
+			(*offset)++;
+		else if (c == '[' && *offset != 0)
+			(*offset)--;
+		result |= UI_ACTION_REDRAW;
+	} else if (cxt->ntp_view != 0 && !cxt->ntp_detail_visible &&
+	    (c == '{' || c == '}')) {
+		if (c == '}' && cxt->ntp_row_offset < SIZE_MAX)
+			cxt->ntp_row_offset++;
+		else if (c == '{' && cxt->ntp_row_offset != 0)
+			cxt->ntp_row_offset--;
+		result |= UI_ACTION_REDRAW;
+	}
+	return result;
+}
+
+/* Keys of the Sources page. */
+static int
+sources_key(struct ui_context *cxt, unsigned char c)
+{
+	int result = 0;
+
+	if (c == 'd') {
+		cxt->source_detail_visible = !cxt->source_detail_visible;
+		cxt->source_detail_offset = cxt->source_row_offset;
+		cxt->source_detail_scroll = 0;
+		result |= UI_ACTION_REDRAW;
+	} else if (cxt->source_detail_visible && (c == '[' || c == ']')) {
+		if (c == ']' && cxt->source_detail_offset < SIZE_MAX)
+			cxt->source_detail_offset++;
+		else if (c == '[' && cxt->source_detail_offset != 0)
+			cxt->source_detail_offset--;
+		cxt->source_detail_scroll = 0;
+		result |= UI_ACTION_REDRAW;
+	} else if (cxt->source_detail_visible && (c == '{' || c == '}')) {
+		if (c == '}' && cxt->source_detail_scroll < SIZE_MAX)
+			cxt->source_detail_scroll++;
+		else if (c == '{' && cxt->source_detail_scroll != 0)
+			cxt->source_detail_scroll--;
+		result |= UI_ACTION_REDRAW;
+	}
+	return result;
+}
+
+/* Keys of the Health page. */
+static int
+health_key(struct ui_context *cxt, unsigned char c)
+{
+	int result = 0;
+
+	if (c == 'r') {
+		cxt->rates_view = !cxt->rates_view;
+		cxt->rates_offset = 0;
+		cxt->health_detail_visible = 0;
+		cxt->health_row_offset = 0;
+		result |= UI_ACTION_REDRAW;
+	} else if (cxt->rates_view && (c == '[' || c == ']')) {
+		if (c == ']' && cxt->rates_offset < SIZE_MAX)
+			cxt->rates_offset++;
+		else if (c == '[' && cxt->rates_offset != 0)
+			cxt->rates_offset--;
+		result |= UI_ACTION_REDRAW;
+	} else if (c == 'd') {
+		cxt->rates_view = 0;
+		cxt->health_detail_visible = !cxt->health_detail_visible;
+		cxt->health_view_auto = 0;
+		cxt->health_row_offset = 0;
+		result |= UI_ACTION_REDRAW;
+	} else if (cxt->health_detail_visible && (c == '[' || c == ']')) {
+		int i;
+		/*
+		 * Jump to the previous or next section heading the last frame
+		 * drew.
+		 */
+		size_t target = cxt->health_row_offset;
+		for (i = 0; i < UI_HEALTH_SECTIONS; i++) {
+			size_t line = cxt->health_sections[i];
+			if (c == ']' && line > cxt->health_row_offset) {
+				target = line;
+				break;
+			}
+			if (c == '[' && line < cxt->health_row_offset)
+				target = line;
+		}
+		if (c == '[' && target == cxt->health_row_offset)
+			target = 0;
+		cxt->health_row_offset = target;
+		result |= UI_ACTION_REDRAW;
+	} else if ((c == '[' || c == ']')) {
+		if (c == ']' && cxt->health_row_offset < SIZE_MAX)
+			cxt->health_row_offset++;
+		else if (c == '[' && cxt->health_row_offset != 0)
+			cxt->health_row_offset--;
+		result |= UI_ACTION_REDRAW;
+	}
+	return result;
+}
+
+/* Keys of the Population page. */
+static int
+population_key(struct ui_context *cxt, unsigned char c)
+{
+	int result = 0;
+
+	if (c == 'b') {
+		cxt->population_detail_visible = 0;
+		cxt->population_row_offset = 0;
+		cxt->population_model_view = 0;
+		cxt->population_poll_view = 0;
+		cxt->population_bucket_view = !cxt->population_bucket_view;
+		result |= UI_ACTION_REDRAW;
+	} else if (c == 'p') {
+		cxt->population_detail_visible = 0;
+		cxt->population_row_offset = 0;
+		cxt->population_model_view = 0;
+		cxt->population_bucket_view = 0;
+		cxt->population_poll_view = (cxt->population_poll_view + 1) % 3;
+		result |= UI_ACTION_REDRAW;
+	} else if (c == 'm') {
+		cxt->population_detail_visible = 0;
+		cxt->population_row_offset = 0;
+		cxt->population_poll_view = cxt->population_bucket_view = 0;
+		cxt->population_model_view = !cxt->population_model_view;
+		result |= UI_ACTION_REDRAW;
+	} else if (c == 'd') {
+		cxt->population_detail_visible =
+		    !cxt->population_detail_visible;
+		cxt->population_row_offset = 0;
+		result |= UI_ACTION_REDRAW;
+	} else if ((c == '[' || c == ']')) {
+		if (c == ']' && cxt->population_row_offset < SIZE_MAX)
+			cxt->population_row_offset++;
+		else if (c == '[' && cxt->population_row_offset != 0)
+			cxt->population_row_offset--;
+		result |= UI_ACTION_REDRAW;
+	}
+	return result;
+}
+
+/* Page keys, checked after the keys every page shares. */
+static int (*const page_keys[UI_PAGE_COUNT + 1])(struct ui_context *,
+    unsigned char) = {
+    [UI_PAGE_COUNTRY] = country_key,
+    [UI_PAGE_NETWORKS] = networks_key,
+    [UI_PAGE_PROTOCOL] = protocol_key,
+    [UI_PAGE_SOURCES] = sources_key,
+    [UI_PAGE_HEALTH] = health_key,
+    [UI_PAGE_POPULATION] = population_key,
+};
+
 int
 ui_context_key(struct ui_context *cxt, unsigned char c)
 {
@@ -726,180 +964,8 @@ ui_context_key(struct ui_context *cxt, unsigned char c)
 	} else if ((c == 's' || c == 'S' || c == 'r') &&
 	    ui_context_table(cxt) >= 0)
 		result |= sort_key(cxt, ui_context_table(cxt), c);
-	else if (cxt->page == UI_PAGE_COUNTRY && c == 'd') {
-		/*
-		 * Detail follows the order of the table it opens from, and d
-		 * returns to it.
-		 */
-		cxt->traffic_detail_view = !cxt->traffic_detail_view;
-		/* Detail opens on the focused (top) row of the table. */
-		cxt->traffic_detail_offset = cxt->traffic_row_offset;
-		cxt->traffic_detail_scroll = 0;
-		result |= UI_ACTION_REDRAW;
-	} else if (cxt->page == UI_PAGE_COUNTRY && (c == '[' || c == ']') &&
-	    cxt->traffic_detail_view == 0 && cxt->country_view != 0) {
-		/* The version and validation tables move one row at a time. */
-		if (c == ']' &&
-		    cxt->traffic_row_offset + 1 < cxt->traffic_row_count)
-			cxt->traffic_row_offset++;
-		else if (c == '[' && cxt->traffic_row_offset != 0)
-			cxt->traffic_row_offset--;
-		result |= UI_ACTION_REDRAW;
-	} else if (cxt->page == UI_PAGE_COUNTRY && (c == '[' || c == ']') &&
-	    cxt->traffic_detail_view != 0) {
-		if (c == ']' && cxt->traffic_detail_offset < SIZE_MAX)
-			cxt->traffic_detail_offset++;
-		else if (c == '[' && cxt->traffic_detail_offset != 0)
-			cxt->traffic_detail_offset--;
-		cxt->traffic_detail_scroll = 0;
-		result |= UI_ACTION_REDRAW;
-	} else if (cxt->page == UI_PAGE_COUNTRY &&
-	    cxt->traffic_detail_view != 0 && (c == '{' || c == '}')) {
-		if (c == '}' && cxt->traffic_detail_scroll < SIZE_MAX)
-			cxt->traffic_detail_scroll++;
-		else if (c == '{' && cxt->traffic_detail_scroll != 0)
-			cxt->traffic_detail_scroll--;
-		result |= UI_ACTION_REDRAW;
-	} else if (cxt->page == UI_PAGE_NETWORKS && c == 'n') {
-		cxt->aliases_enabled = !cxt->aliases_enabled;
-		result |= UI_ACTION_REDRAW;
-	} else if (cxt->page == UI_PAGE_NETWORKS && c == 'd') {
-		cxt->asn_detail_visible = !cxt->asn_detail_visible;
-		cxt->asn_detail_scroll = 0;
-		result |= UI_ACTION_REDRAW;
-	} else if (cxt->page == UI_PAGE_NETWORKS && (c == '[' || c == ']')) {
-		if (c == ']' && cxt->asn_row_offset < SIZE_MAX)
-			cxt->asn_row_offset++;
-		else if (c == '[' && cxt->asn_row_offset != 0)
-			cxt->asn_row_offset--;
-		cxt->asn_detail_scroll = 0;
-		result |= UI_ACTION_REDRAW;
-	} else if (cxt->page == UI_PAGE_NETWORKS &&
-	    (cxt->asn_detail_visible || cxt->asn_view != 0) &&
-	    (c == '{' || c == '}')) {
-		if (c == '}' && cxt->asn_detail_scroll < SIZE_MAX)
-			cxt->asn_detail_scroll++;
-		else if (c == '{' && cxt->asn_detail_scroll != 0)
-			cxt->asn_detail_scroll--;
-		result |= UI_ACTION_REDRAW;
-	} else if (cxt->page == UI_PAGE_PROTOCOL && c == 'd') {
-		cxt->ntp_detail_visible = !cxt->ntp_detail_visible;
-		cxt->ntp_row_offset = 0;
-		result |= UI_ACTION_REDRAW;
-	} else if (cxt->page == UI_PAGE_PROTOCOL && (c == '[' || c == ']')) {
-		size_t *offset =
-		    cxt->ntp_view != 0 && !cxt->ntp_detail_visible ?
-		    &cxt->ntp_col_offset :
-		    &cxt->ntp_row_offset;
-		if (c == ']' && *offset < SIZE_MAX)
-			(*offset)++;
-		else if (c == '[' && *offset != 0)
-			(*offset)--;
-		result |= UI_ACTION_REDRAW;
-	} else if (cxt->page == UI_PAGE_PROTOCOL && cxt->ntp_view != 0 &&
-	    !cxt->ntp_detail_visible && (c == '{' || c == '}')) {
-		if (c == '}' && cxt->ntp_row_offset < SIZE_MAX)
-			cxt->ntp_row_offset++;
-		else if (c == '{' && cxt->ntp_row_offset != 0)
-			cxt->ntp_row_offset--;
-		result |= UI_ACTION_REDRAW;
-	} else if (cxt->page == UI_PAGE_SOURCES && c == 'd') {
-		cxt->source_detail_visible = !cxt->source_detail_visible;
-		cxt->source_detail_offset = cxt->source_row_offset;
-		cxt->source_detail_scroll = 0;
-		result |= UI_ACTION_REDRAW;
-	} else if (cxt->page == UI_PAGE_SOURCES && cxt->source_detail_visible &&
-	    (c == '[' || c == ']')) {
-		if (c == ']' && cxt->source_detail_offset < SIZE_MAX)
-			cxt->source_detail_offset++;
-		else if (c == '[' && cxt->source_detail_offset != 0)
-			cxt->source_detail_offset--;
-		cxt->source_detail_scroll = 0;
-		result |= UI_ACTION_REDRAW;
-	} else if (cxt->page == UI_PAGE_SOURCES && cxt->source_detail_visible &&
-	    (c == '{' || c == '}')) {
-		if (c == '}' && cxt->source_detail_scroll < SIZE_MAX)
-			cxt->source_detail_scroll++;
-		else if (c == '{' && cxt->source_detail_scroll != 0)
-			cxt->source_detail_scroll--;
-		result |= UI_ACTION_REDRAW;
-	} else if (cxt->page == UI_PAGE_HEALTH && c == 'r') {
-		cxt->rates_view = !cxt->rates_view;
-		cxt->rates_offset = 0;
-		cxt->health_detail_visible = 0;
-		cxt->health_row_offset = 0;
-		result |= UI_ACTION_REDRAW;
-	} else if (cxt->page == UI_PAGE_HEALTH && cxt->rates_view &&
-	    (c == '[' || c == ']')) {
-		if (c == ']' && cxt->rates_offset < SIZE_MAX)
-			cxt->rates_offset++;
-		else if (c == '[' && cxt->rates_offset != 0)
-			cxt->rates_offset--;
-		result |= UI_ACTION_REDRAW;
-	} else if (cxt->page == UI_PAGE_HEALTH && c == 'd') {
-		cxt->rates_view = 0;
-		cxt->health_detail_visible = !cxt->health_detail_visible;
-		cxt->health_view_auto = 0;
-		cxt->health_row_offset = 0;
-		result |= UI_ACTION_REDRAW;
-	} else if (cxt->page == UI_PAGE_HEALTH && cxt->health_detail_visible &&
-	    (c == '[' || c == ']')) {
-		int i;
-		/*
-		 * Jump to the previous or next section heading the last frame
-		 * drew.
-		 */
-		size_t target = cxt->health_row_offset;
-		for (i = 0; i < UI_HEALTH_SECTIONS; i++) {
-			size_t line = cxt->health_sections[i];
-			if (c == ']' && line > cxt->health_row_offset) {
-				target = line;
-				break;
-			}
-			if (c == '[' && line < cxt->health_row_offset)
-				target = line;
-		}
-		if (c == '[' && target == cxt->health_row_offset)
-			target = 0;
-		cxt->health_row_offset = target;
-		result |= UI_ACTION_REDRAW;
-	} else if (cxt->page == UI_PAGE_HEALTH && (c == '[' || c == ']')) {
-		if (c == ']' && cxt->health_row_offset < SIZE_MAX)
-			cxt->health_row_offset++;
-		else if (c == '[' && cxt->health_row_offset != 0)
-			cxt->health_row_offset--;
-		result |= UI_ACTION_REDRAW;
-	} else if (cxt->page == UI_PAGE_POPULATION && c == 'b') {
-		cxt->population_detail_visible = 0;
-		cxt->population_row_offset = 0;
-		cxt->population_model_view = 0;
-		cxt->population_poll_view = 0;
-		cxt->population_bucket_view = !cxt->population_bucket_view;
-		result |= UI_ACTION_REDRAW;
-	} else if (cxt->page == UI_PAGE_POPULATION && c == 'p') {
-		cxt->population_detail_visible = 0;
-		cxt->population_row_offset = 0;
-		cxt->population_model_view = 0;
-		cxt->population_bucket_view = 0;
-		cxt->population_poll_view = (cxt->population_poll_view + 1) % 3;
-		result |= UI_ACTION_REDRAW;
-	} else if (cxt->page == UI_PAGE_POPULATION && c == 'm') {
-		cxt->population_detail_visible = 0;
-		cxt->population_row_offset = 0;
-		cxt->population_poll_view = cxt->population_bucket_view = 0;
-		cxt->population_model_view = !cxt->population_model_view;
-		result |= UI_ACTION_REDRAW;
-	} else if (cxt->page == UI_PAGE_POPULATION && c == 'd') {
-		cxt->population_detail_visible =
-		    !cxt->population_detail_visible;
-		cxt->population_row_offset = 0;
-		result |= UI_ACTION_REDRAW;
-	} else if (cxt->page == UI_PAGE_POPULATION && (c == '[' || c == ']')) {
-		if (c == ']' && cxt->population_row_offset < SIZE_MAX)
-			cxt->population_row_offset++;
-		else if (c == '[' && cxt->population_row_offset != 0)
-			cxt->population_row_offset--;
-		result |= UI_ACTION_REDRAW;
-	}
+	else if (cxt->page >= 1 && cxt->page <= UI_PAGE_COUNT &&
+	    page_keys[cxt->page] != NULL)
+		result |= page_keys[cxt->page](cxt, c);
 	return result;
 }

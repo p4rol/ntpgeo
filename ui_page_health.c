@@ -436,324 +436,381 @@ static const char *const parser_notes[] = {"unsupported or bad framing",
     "bad header or payload length", "bad extension bounds",
     "bad fragment; whole fragments ignored", "bad UDP header or length"};
 
+static const char *const count_headers[] = {"Stage", "Packets", "Share",
+    "Meaning"};
+static const char *const value_headers[] = {"Measure", "Value", "Meaning"};
+
+/* Packets seen by stage and UDP 123 packets by outcome. */
+static void
+health_section_packets(struct ui_render_context *ctx,
+    const struct ui_health_view *view)
+{
+	char cells[16][8][64];
+	int n;
+
+	n = 0;
+	health_count_row(cells[n++], "Seen", view->seen, view->seen,
+	    "callbacks from the packet filter");
+	health_count_row(cells[n++], "Rejected before NTP",
+	    view->rejected_parse, view->seen, "could not be decoded");
+	health_count_row(cells[n++], "Capture truncated",
+	    view->capture_truncated, view->seen,
+	    "cut short by the capture length");
+	health_count_row(cells[n++], "Ignored", view->ignored, view->seen,
+	    "not for port 123");
+	health_count_row(cells[n++], "UDP 123", view->recognized, view->seen,
+	    "packets to the NTP port");
+	health_table(ctx, count_headers, cells, n, 4);
+	n = 0;
+	health_count_row(cells[n++], "Valid", view->valid, view->recognized,
+	    "data, control or private");
+	health_count_row(cells[n++], "Data", view->data, view->recognized,
+	    "time packets");
+	health_count_row(cells[n++], "Control", view->control, view->recognized,
+	    "mode 6 management");
+	health_count_row(cells[n++], "Private", view->private_packets,
+	    view->recognized, "mode 7 management");
+	health_count_row(cells[n++], "Invalid", view->invalid, view->recognized,
+	    "broken NTP header");
+	health_count_row(cells[n++], "Truncated", view->truncated,
+	    view->recognized, "incomplete UDP payload");
+	health_count_row(cells[n++], "Requests", view->requests,
+	    view->recognized, "client time requests (mode 3)");
+	health_count_row(cells[n++], "Accounted", view->accounted,
+	    view->recognized, "counted on the other pages");
+	health_count_row(cells[n++], "Accounting failures",
+	    view->accounting_failed, view->recognized, "could not be counted");
+	health_note(ctx,
+	    "Shares: first table of packets seen, second of UDP 123.");
+	health_table(ctx, count_headers, cells, n, 4);
+}
+
+/* Every reconciliation and snapshot gap. */
+static void
+health_section_checks(struct ui_render_context *ctx,
+    const struct ui_health_view *view)
+{
+	char cells[16][8][64], value[64];
+	int n;
+
+	int i;
+	static const char *const gap_names[] = {"Seen", "UDP 123", "Data",
+	    "Country", "Family", "Kept address", "Mode/version table",
+	    "Data-strata table"};
+	static const char *const snapshot_names[] = {"Snapshot tables",
+	    "Snapshot population", "Snapshot tracked", "Snapshot country",
+	    "Snapshot network"};
+	n = 0;
+	for (i = 0; i < 8; i++) {
+		ui_format_count(value, sizeof(value), view->gaps[i]);
+		health_value_row(cells[n++], gap_names[i], value, NULL);
+	}
+	for (i = 0; i < 5; i++) {
+		ui_format_count(value, sizeof(value), view->phase4_gaps[i]);
+		health_value_row(cells[n++], snapshot_names[i], value, NULL);
+	}
+	static const char *const check_headers[] = {"Check", "Gap"};
+	health_table(ctx, check_headers, cells, n, 2);
+}
+
+/* The database file, disk space and writes. */
+static void
+health_section_database(struct ui_render_context *ctx,
+    const struct ui_health_view *view)
+{
+	char cells[16][8][64], value[64], other[64];
+	int n;
+
+	n = 0;
+	ui_format_bytes(value, sizeof(value), view->db_file_bytes);
+	health_value_row(cells[n++], "File", view->db_known ? value : "N/A",
+	    "the database file");
+	ui_format_bytes(value, sizeof(value), view->db_wal_bytes);
+	health_value_row(cells[n++], "WAL", view->db_known ? value : "N/A",
+	    "writes not yet in the file");
+	ui_format_bytes(value, sizeof(value), view->disk_free_bytes);
+	health_value_row(cells[n++], "Disk free",
+	    view->disk_known ? value : "N/A", "on the database's file system");
+	ui_format_bytes(value, sizeof(value), view->disk_total_bytes);
+	health_value_row(cells[n++], "Disk size",
+	    view->disk_known ? value : "N/A", NULL);
+	ui_format_count(value, sizeof(value), view->commits_ok);
+	health_value_row(cells[n++], "Writes OK", value, "minutes saved");
+	ui_format_count(value, sizeof(value), view->commits_failed);
+	health_value_row(cells[n++], "Writes failed", value,
+	    "minutes not saved");
+	ui_format_count(value, sizeof(value), view->backlog);
+	ui_format_count(other, sizeof(other), view->queue_peak);
+	strlcat(value, " (peak ", sizeof(value));
+	strlcat(value, other, sizeof(value));
+	strlcat(value, ")", sizeof(value));
+	health_value_row(cells[n++], "Backlog", value,
+	    "minutes waiting to be written");
+	ui_format_count(value, sizeof(value), view->dropped);
+	health_value_row(cells[n++], "Jobs dropped", value, "minutes given up");
+	ui_format_count(value, sizeof(value), view->lost_packets);
+	health_value_row(cells[n++], "Packets lost", value,
+	    "packets in those minutes");
+	ui_format_count(value, sizeof(value), view->rejected);
+	health_value_row(cells[n++], "Enqueue rejections", value, "queue full");
+	health_table(ctx, value_headers, cells, n, 3);
+}
+
+/* The packet filter and the capture loop. */
+static void
+health_section_capture(struct ui_render_context *ctx,
+    const struct ui_health_view *view)
+{
+	char cells[16][8][64], value[64], other[64];
+	int n;
+
+	n = 0;
+	if (view->bpf_available) {
+		ui_format_count(value, sizeof(value), view->bpf_drop);
+		health_value_row(cells[n++], "BPF drops", value,
+		    "lost before ntpgeo saw them");
+		ui_format_count(value, sizeof(value), view->bpf_recv);
+		health_value_row(cells[n++], "BPF received", value, NULL);
+		ui_format_count(value, sizeof(value), view->bpf_delta);
+		health_value_row(cells[n++], "Drops since start", value, NULL);
+	} else
+		health_value_row(cells[n++], "BPF drops", "N/A",
+		    "statistics unavailable");
+	health_value_row(cells[n++], "Filter", view->filter, NULL);
+	health_value_row(cells[n++], "Direction",
+	    view->bpf_locked ? "inbound" : "all",
+	    view->bpf_locked ? NULL : "not limited");
+	health_value_row(cells[n++], "Descriptor",
+	    view->bpf_locked ? "locked" : "not locked",
+	    view->bpf_locked ? "writes blocked, filter fixed" :
+			       "filter could change");
+	health_value_row(cells[n++], "IPv6 decoder", view->ipv6, NULL);
+	snprintf(value, sizeof(value), "%d", view->dlt);
+	health_value_row(cells[n++], "Link type (DLT)", value, NULL);
+	snprintf(value, sizeof(value), "%s, %d ms", view->wait_mode,
+	    view->wait_ms);
+	health_value_row(cells[n++], "Wait", value, NULL);
+	ui_format_bytes(value, sizeof(value), view->buffer_req);
+	ui_format_bytes(other, sizeof(other), view->buffer_eff);
+	strlcat(value, " / ", sizeof(value));
+	strlcat(value, other, sizeof(value));
+	health_value_row(cells[n++], "BPF buffer", value,
+	    "requested / effective");
+	ui_format_count(value, sizeof(value), view->dispatches);
+	health_value_row(cells[n++], "Dispatches", value, NULL);
+	ui_format_count(value, sizeof(value), view->full_batches);
+	health_value_row(cells[n++], "Full batches", value, NULL);
+	ui_format_duration(value, sizeof(value), (double)view->gap_max_ns,
+	    UI_TIME_NS, 1);
+	health_value_row(cells[n++], "Dispatch gap peak", value, NULL);
+	ui_format_count(value, sizeof(value), view->lock_acquisitions);
+	ui_format_count(other, sizeof(other), view->lock_contended);
+	strlcat(value, " / ", sizeof(value));
+	strlcat(value, other, sizeof(value));
+	health_value_row(cells[n++], "State lock", value, "taken / contended");
+	ui_format_duration(value, sizeof(value), (double)view->lock_wait_max_ns,
+	    UI_TIME_NS, 1);
+	ui_format_duration(other, sizeof(other), (double)view->lock_hold_max_ns,
+	    UI_TIME_NS, 1);
+	strlcat(value, " / ", sizeof(value));
+	strlcat(value, other, sizeof(value));
+	health_value_row(cells[n++], "Lock wait / hold peak", value, NULL);
+	health_table(ctx, value_headers, cells, n, 3);
+}
+
+/* Address storage. */
+static void
+health_section_memory(struct ui_render_context *ctx,
+    const struct ui_health_view *view)
+{
+	char cells[16][8][64], value[64], other[64];
+	int n;
+
+	n = 0;
+	ui_format_count(value, sizeof(value), view->retained_sources);
+	health_value_row(cells[n++], "Addresses kept", value, NULL);
+	if (view->source_limit != 0) {
+		ui_format_count(value, sizeof(value), view->source_limit);
+		health_value_row(cells[n++], "Address limit", value, NULL);
+		ui_format_count(value, sizeof(value), view->source_rejections);
+		health_value_row(cells[n++], "Rejected", value,
+		    "addresses over the limit");
+	}
+	ui_format_bytes(value, sizeof(value), health_address_memory(view));
+	health_value_row(cells[n++], "Address memory", value,
+	    "address storage, not total memory");
+	ui_format_count(value, sizeof(value), view->blocks);
+	health_value_row(cells[n++], "Blocks", value, "32 addresses each");
+	ui_format_bytes(value, sizeof(value), view->index_bytes);
+	health_value_row(cells[n++], "Index", value, NULL);
+	ui_format_bytes(value, sizeof(value), view->retired_bytes);
+	health_value_row(cells[n++], "Retired", value,
+	    "old index being released");
+	ui_format_count(value, sizeof(value), view->growth_backlog);
+	health_value_row(cells[n++], "Growth backlog", value, NULL);
+	ui_format_duration(value, sizeof(value), (double)view->growth_last_ns,
+	    UI_TIME_NS, 1);
+	ui_format_duration(other, sizeof(other), (double)view->growth_max_ns,
+	    UI_TIME_NS, 1);
+	strlcat(value, " / ", sizeof(value));
+	strlcat(value, other, sizeof(value));
+	health_value_row(cells[n++], "Growth step", value, "current / peak");
+	ui_format_duration(value, sizeof(value), (double)view->release_last_ns,
+	    UI_TIME_NS, 1);
+	ui_format_duration(other, sizeof(other), (double)view->release_max_ns,
+	    UI_TIME_NS, 1);
+	strlcat(value, " / ", sizeof(value));
+	strlcat(value, other, sizeof(value));
+	health_value_row(cells[n++], "Release step", value, "current / peak");
+	ui_format_count(value, sizeof(value), view->index_failures);
+	ui_format_count(other, sizeof(other), view->release_failures);
+	strlcat(value, " / ", sizeof(value));
+	strlcat(value, other, sizeof(value));
+	health_value_row(cells[n++], "Failures", value, "allocation / release");
+	health_table(ctx, value_headers, cells, n, 3);
+}
+
+/* Why UDP 123 packets were invalid. */
+static void
+health_section_validation(struct ui_render_context *ctx,
+    const struct ui_health_view *view)
+{
+	char cells[16][8][64];
+	int n;
+
+	static const char *const protocol[] = {"Version invalid",
+	    "Mode invalid", "Stratum invalid", "Short wire header",
+	    "Format invalid", "Capture short"};
+	static const char *const notes[] = {"versions outside 1-4",
+	    "reserved mode 0", "data modes only; above 16",
+	    "data <48, control <12, private <8",
+	    "control or private item bounds",
+	    "share of seen; may be a harmless tail"};
+	static const char *const reason_headers[] = {"Reason", "Packets",
+	    "Share", "Meaning"};
+	for (n = 0; n < 6; n++)
+		health_count_row(cells[n], protocol[n],
+		    view->protocol_reasons[n],
+		    n == 5 ? view->seen : view->recognized, notes[n]);
+	health_note(ctx,
+	    "Share of UDP 123; one packet can have several reasons.");
+	health_table(ctx, reason_headers, cells, 6, 4);
+}
+
+/* Packets each parser stage rejected. */
+static void
+health_section_parser(struct ui_render_context *ctx,
+    const struct ui_health_view *view)
+{
+	char cells[16][8][64];
+	int n;
+
+	static const char *const parser[] = {"DLT/link", "IPv4 header",
+	    "IPv4 length", "IPv4 non-UDP", "IPv4 UDP", "IPv6 header",
+	    "IPv6 extension", "IPv6 fragment", "IPv6 UDP"};
+	for (n = 0; n < 9; n++)
+		health_count_row(cells[n], parser[n], view->parser_reasons[n],
+		    view->seen, parser_notes[n]);
+	health_note(ctx, "Share of packets seen, including ignored traffic.");
+	health_table(ctx, count_headers, cells, 9, 4);
+}
+
+/* Lookups and the data they use. */
+static void
+health_section_lookups(struct ui_render_context *ctx,
+    const struct ui_health_view *view)
+{
+	char cells[16][8][64], value[64], other[64];
+	int n;
+
+	static const char *const lookup_headers[] = {"Lookup", "Count",
+	    "Meaning"};
+	n = 0;
+	ui_format_count(value, sizeof(value),
+	    ctx->view->traffic.diagnostics[0]);
+	health_value_row(cells[n++], "IPv4 data", value,
+	    "counted IPv4 packets");
+	ui_format_count(value, sizeof(value),
+	    ctx->view->traffic.diagnostics[1]);
+	health_value_row(cells[n++], "IPv6 data", value,
+	    "counted IPv6 packets");
+	ui_format_count(value, sizeof(value),
+	    ctx->view->traffic.diagnostics[2]);
+	health_value_row(cells[n++], "Unknown country", value,
+	    "lookups, not addresses");
+	ui_format_count(value, sizeof(value), view->asn_unknown);
+	health_value_row(cells[n++], "No network", value,
+	    "no matching network range");
+	ui_format_count(value, sizeof(value), view->asn_failures);
+	health_value_row(cells[n++], "Network allocation", value,
+	    "network totals could not grow");
+	ui_format_count(value, sizeof(value), view->asn_malformed);
+	health_value_row(cells[n++], "Malformed rows", value,
+	    "network database rows skipped");
+	ui_format_count(value, sizeof(value), view->asn_unrouted);
+	health_value_row(cells[n++], "Unrouted rows", value,
+	    "valid ASN 0 ranges");
+	ui_format_count(value, sizeof(value), ctx->view->health.ipv6_data);
+	health_value_row(cells[n++], "Observed IPv6", value, NULL);
+	health_value_row(cells[n++], "MaxMind database",
+	    view->geoip_type != NULL ? view->geoip_type : "not loaded",
+	    "country lookups");
+	health_age(ctx, (time_t)view->geoip_built, GEOIP_STALE_DAYS, other,
+	    sizeof(other));
+	health_value_row(cells[n++], "MaxMind built",
+	    view->geoip_type != NULL ? other : "N/A",
+	    "update with geoipupdate");
+	if (view->asn_off)
+		health_value_row(cells[n++], "IPtoASN ranges", "off",
+		    "no network lookups");
+	else {
+		ui_format_count(value, sizeof(value), view->asn_ranges);
+		health_age(ctx, view->asn_file_time, DAILY_STALE_DAYS, other,
+		    sizeof(other));
+		health_value_row(cells[n++], "IPtoASN ranges", value, other);
+	}
+	if (ctx->ui->peeringdb != NULL) {
+		ui_format_count(other, sizeof(other),
+		    ctx->ui->peeringdb->count);
+		snprintf(value, sizeof(value), "%s networks", other);
+		snprintf(other, sizeof(other), "fetched %s",
+		    ctx->ui->peeringdb->fetched[0] ?
+			ctx->ui->peeringdb->fetched :
+			"date unknown");
+		health_value_row(cells[n++], "PeeringDB names", value, other);
+		health_age(ctx, view->peeringdb_file_time, DAILY_STALE_DAYS,
+		    other, sizeof(other));
+		health_value_row(cells[n++], "PeeringDB file", other,
+		    "refreshed daily at 04:17");
+	} else
+		health_value_row(cells[n++], "PeeringDB names",
+		    view->peeringdb != NULL ? view->peeringdb : "off",
+		    "names from IPtoASN only");
+	health_table(ctx, lookup_headers, cells, n, 3);
+}
+
+/* Technical view sections, in health_section_names order. */
+static void (*const
+	health_section_render[UI_HEALTH_SECTIONS])(struct ui_render_context *,
+    const struct ui_health_view *) = {
+    health_section_packets,
+    health_section_checks,
+    health_performance,
+    health_section_database,
+    health_section_capture,
+    health_section_memory,
+    health_section_validation,
+    health_section_parser,
+    health_section_lookups,
+};
+
 /* One technical section, its heading and tables, at the current width. */
 static void
 health_technical_section(struct ui_render_context *ctx,
     const struct ui_health_view *view, int section)
 {
-	static const char *const count_headers[] = {"Stage", "Packets", "Share",
-	    "Meaning"};
-	static const char *const value_headers[] = {"Measure", "Value",
-	    "Meaning"};
-	char cells[16][8][64], value[64], other[64];
-	int n;
-
 	health_section(ctx, section);
-	if (section == 0) {
-		n = 0;
-		health_count_row(cells[n++], "Seen", view->seen, view->seen,
-		    "callbacks from the packet filter");
-		health_count_row(cells[n++], "Rejected before NTP",
-		    view->rejected_parse, view->seen, "could not be decoded");
-		health_count_row(cells[n++], "Capture truncated",
-		    view->capture_truncated, view->seen,
-		    "cut short by the capture length");
-		health_count_row(cells[n++], "Ignored", view->ignored,
-		    view->seen, "not for port 123");
-		health_count_row(cells[n++], "UDP 123", view->recognized,
-		    view->seen, "packets to the NTP port");
-		health_table(ctx, count_headers, cells, n, 4);
-		n = 0;
-		health_count_row(cells[n++], "Valid", view->valid,
-		    view->recognized, "data, control or private");
-		health_count_row(cells[n++], "Data", view->data,
-		    view->recognized, "time packets");
-		health_count_row(cells[n++], "Control", view->control,
-		    view->recognized, "mode 6 management");
-		health_count_row(cells[n++], "Private", view->private_packets,
-		    view->recognized, "mode 7 management");
-		health_count_row(cells[n++], "Invalid", view->invalid,
-		    view->recognized, "broken NTP header");
-		health_count_row(cells[n++], "Truncated", view->truncated,
-		    view->recognized, "incomplete UDP payload");
-		health_count_row(cells[n++], "Requests", view->requests,
-		    view->recognized, "client time requests (mode 3)");
-		health_count_row(cells[n++], "Accounted", view->accounted,
-		    view->recognized, "counted on the other pages");
-		health_count_row(cells[n++], "Accounting failures",
-		    view->accounting_failed, view->recognized,
-		    "could not be counted");
-		health_note(ctx,
-		    "Shares: first table of packets seen, second of UDP 123.");
-		health_table(ctx, count_headers, cells, n, 4);
-	} else if (section == 1) {
-		int i;
-		static const char *const gap_names[] = {"Seen", "UDP 123",
-		    "Data", "Country", "Family", "Kept address",
-		    "Mode/version table", "Data-strata table"};
-		static const char *const snapshot_names[] = {"Snapshot tables",
-		    "Snapshot population", "Snapshot tracked",
-		    "Snapshot country", "Snapshot network"};
-		n = 0;
-		for (i = 0; i < 8; i++) {
-			ui_format_count(value, sizeof(value), view->gaps[i]);
-			health_value_row(cells[n++], gap_names[i], value, NULL);
-		}
-		for (i = 0; i < 5; i++) {
-			ui_format_count(value, sizeof(value),
-			    view->phase4_gaps[i]);
-			health_value_row(cells[n++], snapshot_names[i], value,
-			    NULL);
-		}
-		static const char *const check_headers[] = {"Check", "Gap"};
-		health_table(ctx, check_headers, cells, n, 2);
-	} else if (section == 2) {
-		health_performance(ctx, view);
-	} else if (section == 3) {
-		n = 0;
-		ui_format_bytes(value, sizeof(value), view->db_file_bytes);
-		health_value_row(cells[n++], "File",
-		    view->db_known ? value : "N/A", "the database file");
-		ui_format_bytes(value, sizeof(value), view->db_wal_bytes);
-		health_value_row(cells[n++], "WAL",
-		    view->db_known ? value : "N/A",
-		    "writes not yet in the file");
-		ui_format_bytes(value, sizeof(value), view->disk_free_bytes);
-		health_value_row(cells[n++], "Disk free",
-		    view->disk_known ? value : "N/A",
-		    "on the database's file system");
-		ui_format_bytes(value, sizeof(value), view->disk_total_bytes);
-		health_value_row(cells[n++], "Disk size",
-		    view->disk_known ? value : "N/A", NULL);
-		ui_format_count(value, sizeof(value), view->commits_ok);
-		health_value_row(cells[n++], "Writes OK", value,
-		    "minutes saved");
-		ui_format_count(value, sizeof(value), view->commits_failed);
-		health_value_row(cells[n++], "Writes failed", value,
-		    "minutes not saved");
-		ui_format_count(value, sizeof(value), view->backlog);
-		ui_format_count(other, sizeof(other), view->queue_peak);
-		strlcat(value, " (peak ", sizeof(value));
-		strlcat(value, other, sizeof(value));
-		strlcat(value, ")", sizeof(value));
-		health_value_row(cells[n++], "Backlog", value,
-		    "minutes waiting to be written");
-		ui_format_count(value, sizeof(value), view->dropped);
-		health_value_row(cells[n++], "Jobs dropped", value,
-		    "minutes given up");
-		ui_format_count(value, sizeof(value), view->lost_packets);
-		health_value_row(cells[n++], "Packets lost", value,
-		    "packets in those minutes");
-		ui_format_count(value, sizeof(value), view->rejected);
-		health_value_row(cells[n++], "Enqueue rejections", value,
-		    "queue full");
-		health_table(ctx, value_headers, cells, n, 3);
-	} else if (section == 4) {
-		n = 0;
-		if (view->bpf_available) {
-			ui_format_count(value, sizeof(value), view->bpf_drop);
-			health_value_row(cells[n++], "BPF drops", value,
-			    "lost before ntpgeo saw them");
-			ui_format_count(value, sizeof(value), view->bpf_recv);
-			health_value_row(cells[n++], "BPF received", value,
-			    NULL);
-			ui_format_count(value, sizeof(value), view->bpf_delta);
-			health_value_row(cells[n++], "Drops since start", value,
-			    NULL);
-		} else
-			health_value_row(cells[n++], "BPF drops", "N/A",
-			    "statistics unavailable");
-		health_value_row(cells[n++], "Filter", view->filter, NULL);
-		health_value_row(cells[n++], "Direction",
-		    view->bpf_locked ? "inbound" : "all",
-		    view->bpf_locked ? NULL : "not limited");
-		health_value_row(cells[n++], "Descriptor",
-		    view->bpf_locked ? "locked" : "not locked",
-		    view->bpf_locked ? "writes blocked, filter fixed" :
-				       "filter could change");
-		health_value_row(cells[n++], "IPv6 decoder", view->ipv6, NULL);
-		snprintf(value, sizeof(value), "%d", view->dlt);
-		health_value_row(cells[n++], "Link type (DLT)", value, NULL);
-		snprintf(value, sizeof(value), "%s, %d ms", view->wait_mode,
-		    view->wait_ms);
-		health_value_row(cells[n++], "Wait", value, NULL);
-		ui_format_bytes(value, sizeof(value), view->buffer_req);
-		ui_format_bytes(other, sizeof(other), view->buffer_eff);
-		strlcat(value, " / ", sizeof(value));
-		strlcat(value, other, sizeof(value));
-		health_value_row(cells[n++], "BPF buffer", value,
-		    "requested / effective");
-		ui_format_count(value, sizeof(value), view->dispatches);
-		health_value_row(cells[n++], "Dispatches", value, NULL);
-		ui_format_count(value, sizeof(value), view->full_batches);
-		health_value_row(cells[n++], "Full batches", value, NULL);
-		ui_format_duration(value, sizeof(value),
-		    (double)view->gap_max_ns, UI_TIME_NS, 1);
-		health_value_row(cells[n++], "Dispatch gap peak", value, NULL);
-		ui_format_count(value, sizeof(value), view->lock_acquisitions);
-		ui_format_count(other, sizeof(other), view->lock_contended);
-		strlcat(value, " / ", sizeof(value));
-		strlcat(value, other, sizeof(value));
-		health_value_row(cells[n++], "State lock", value,
-		    "taken / contended");
-		ui_format_duration(value, sizeof(value),
-		    (double)view->lock_wait_max_ns, UI_TIME_NS, 1);
-		ui_format_duration(other, sizeof(other),
-		    (double)view->lock_hold_max_ns, UI_TIME_NS, 1);
-		strlcat(value, " / ", sizeof(value));
-		strlcat(value, other, sizeof(value));
-		health_value_row(cells[n++], "Lock wait / hold peak", value,
-		    NULL);
-		health_table(ctx, value_headers, cells, n, 3);
-	} else if (section == 5) {
-		n = 0;
-		ui_format_count(value, sizeof(value), view->retained_sources);
-		health_value_row(cells[n++], "Addresses kept", value, NULL);
-		if (view->source_limit != 0) {
-			ui_format_count(value, sizeof(value),
-			    view->source_limit);
-			health_value_row(cells[n++], "Address limit", value,
-			    NULL);
-			ui_format_count(value, sizeof(value),
-			    view->source_rejections);
-			health_value_row(cells[n++], "Rejected", value,
-			    "addresses over the limit");
-		}
-		ui_format_bytes(value, sizeof(value),
-		    health_address_memory(view));
-		health_value_row(cells[n++], "Address memory", value,
-		    "address storage, not total memory");
-		ui_format_count(value, sizeof(value), view->blocks);
-		health_value_row(cells[n++], "Blocks", value,
-		    "32 addresses each");
-		ui_format_bytes(value, sizeof(value), view->index_bytes);
-		health_value_row(cells[n++], "Index", value, NULL);
-		ui_format_bytes(value, sizeof(value), view->retired_bytes);
-		health_value_row(cells[n++], "Retired", value,
-		    "old index being released");
-		ui_format_count(value, sizeof(value), view->growth_backlog);
-		health_value_row(cells[n++], "Growth backlog", value, NULL);
-		ui_format_duration(value, sizeof(value),
-		    (double)view->growth_last_ns, UI_TIME_NS, 1);
-		ui_format_duration(other, sizeof(other),
-		    (double)view->growth_max_ns, UI_TIME_NS, 1);
-		strlcat(value, " / ", sizeof(value));
-		strlcat(value, other, sizeof(value));
-		health_value_row(cells[n++], "Growth step", value,
-		    "current / peak");
-		ui_format_duration(value, sizeof(value),
-		    (double)view->release_last_ns, UI_TIME_NS, 1);
-		ui_format_duration(other, sizeof(other),
-		    (double)view->release_max_ns, UI_TIME_NS, 1);
-		strlcat(value, " / ", sizeof(value));
-		strlcat(value, other, sizeof(value));
-		health_value_row(cells[n++], "Release step", value,
-		    "current / peak");
-		ui_format_count(value, sizeof(value), view->index_failures);
-		ui_format_count(other, sizeof(other), view->release_failures);
-		strlcat(value, " / ", sizeof(value));
-		strlcat(value, other, sizeof(value));
-		health_value_row(cells[n++], "Failures", value,
-		    "allocation / release");
-		health_table(ctx, value_headers, cells, n, 3);
-	} else if (section == 6) {
-		static const char *const protocol[] = {"Version invalid",
-		    "Mode invalid", "Stratum invalid", "Short wire header",
-		    "Format invalid", "Capture short"};
-		static const char *const notes[] = {"versions outside 1-4",
-		    "reserved mode 0", "data modes only; above 16",
-		    "data <48, control <12, private <8",
-		    "control or private item bounds",
-		    "share of seen; may be a harmless tail"};
-		static const char *const reason_headers[] = {"Reason",
-		    "Packets", "Share", "Meaning"};
-		for (n = 0; n < 6; n++)
-			health_count_row(cells[n], protocol[n],
-			    view->protocol_reasons[n],
-			    n == 5 ? view->seen : view->recognized, notes[n]);
-		health_note(ctx,
-		    "Share of UDP 123; one packet can have several reasons.");
-		health_table(ctx, reason_headers, cells, 6, 4);
-	} else if (section == 7) {
-		static const char *const parser[] = {"DLT/link", "IPv4 header",
-		    "IPv4 length", "IPv4 non-UDP", "IPv4 UDP", "IPv6 header",
-		    "IPv6 extension", "IPv6 fragment", "IPv6 UDP"};
-		for (n = 0; n < 9; n++)
-			health_count_row(cells[n], parser[n],
-			    view->parser_reasons[n], view->seen,
-			    parser_notes[n]);
-		health_note(ctx,
-		    "Share of packets seen, including ignored traffic.");
-		health_table(ctx, count_headers, cells, 9, 4);
-	} else if (section == 8) {
-		static const char *const lookup_headers[] = {"Lookup", "Count",
-		    "Meaning"};
-		n = 0;
-		ui_format_count(value, sizeof(value),
-		    ctx->view->traffic.diagnostics[0]);
-		health_value_row(cells[n++], "IPv4 data", value,
-		    "counted IPv4 packets");
-		ui_format_count(value, sizeof(value),
-		    ctx->view->traffic.diagnostics[1]);
-		health_value_row(cells[n++], "IPv6 data", value,
-		    "counted IPv6 packets");
-		ui_format_count(value, sizeof(value),
-		    ctx->view->traffic.diagnostics[2]);
-		health_value_row(cells[n++], "Unknown country", value,
-		    "lookups, not addresses");
-		ui_format_count(value, sizeof(value), view->asn_unknown);
-		health_value_row(cells[n++], "No network", value,
-		    "no matching network range");
-		ui_format_count(value, sizeof(value), view->asn_failures);
-		health_value_row(cells[n++], "Network allocation", value,
-		    "network totals could not grow");
-		ui_format_count(value, sizeof(value), view->asn_malformed);
-		health_value_row(cells[n++], "Malformed rows", value,
-		    "network database rows skipped");
-		ui_format_count(value, sizeof(value), view->asn_unrouted);
-		health_value_row(cells[n++], "Unrouted rows", value,
-		    "valid ASN 0 ranges");
-		ui_format_count(value, sizeof(value),
-		    ctx->view->health.ipv6_data);
-		health_value_row(cells[n++], "Observed IPv6", value, NULL);
-		health_value_row(cells[n++], "MaxMind database",
-		    view->geoip_type != NULL ? view->geoip_type : "not loaded",
-		    "country lookups");
-		health_age(ctx, (time_t)view->geoip_built, GEOIP_STALE_DAYS,
-		    other, sizeof(other));
-		health_value_row(cells[n++], "MaxMind built",
-		    view->geoip_type != NULL ? other : "N/A",
-		    "update with geoipupdate");
-		if (view->asn_off)
-			health_value_row(cells[n++], "IPtoASN ranges", "off",
-			    "no network lookups");
-		else {
-			ui_format_count(value, sizeof(value), view->asn_ranges);
-			health_age(ctx, view->asn_file_time, DAILY_STALE_DAYS,
-			    other, sizeof(other));
-			health_value_row(cells[n++], "IPtoASN ranges", value,
-			    other);
-		}
-		if (ctx->ui->peeringdb != NULL) {
-			ui_format_count(other, sizeof(other),
-			    ctx->ui->peeringdb->count);
-			snprintf(value, sizeof(value), "%s networks", other);
-			snprintf(other, sizeof(other), "fetched %s",
-			    ctx->ui->peeringdb->fetched[0] ?
-				ctx->ui->peeringdb->fetched :
-				"date unknown");
-			health_value_row(cells[n++], "PeeringDB names", value,
-			    other);
-			health_age(ctx, view->peeringdb_file_time,
-			    DAILY_STALE_DAYS, other, sizeof(other));
-			health_value_row(cells[n++], "PeeringDB file", other,
-			    "refreshed daily at 04:17");
-		} else
-			health_value_row(cells[n++], "PeeringDB names",
-			    view->peeringdb != NULL ? view->peeringdb : "off",
-			    "names from IPtoASN only");
-		health_table(ctx, lookup_headers, cells, n, 3);
-	}
+	health_section_render[section](ctx, view);
 }
 
 enum {

@@ -3,6 +3,14 @@
 What changed for people who run ntpgeo. Each release adds an entry here;
 `make test` checks that the current version has one.
 
+## 3.23.0
+
+- Internal: the two longest functions are split along their natural lines.
+  Health's technical view has one function per section and a table that
+  picks the section; the live key handler keeps the keys every page shares
+  and hands the rest to one handler per page. `run_capture` is split when
+  3.26 restructures it into processes. No change in behaviour.
+
 ## 3.22.0
 
 - Internal: declarations at the top of their block, as style(9) asks.

@@ -91,7 +91,7 @@ longfunc	tests/test_ui_peeringdb.c	1
 longfunc	tests/test_versions.c	2
 longfunc	ui_context.c	1
 longfunc	ui_page_country.c	1
-longfunc	ui_page_health.c	4
+longfunc	ui_page_health.c	3
 longfunc	ui_page_networks.c	1
 longfunc	ui_page_population.c	2
 longfunc	ui_page_protocol.c	2
