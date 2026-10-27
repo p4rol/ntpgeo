@@ -2,6 +2,7 @@
 #define NTPGEO_CAPTURE_SESSION_H
 
 #include <sys/types.h>
+
 #include <stdint.h>
 #include <time.h>
 

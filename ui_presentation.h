@@ -1,8 +1,8 @@
 #ifndef UI_PRESENTATION_H
 #define UI_PRESENTATION_H
 
-#include "ui_format.h"
 #include "ui_context.h"
+#include "ui_format.h"
 
 /* Capabilities use cached tty status. NO_COLOR presence includes an empty value;
  * monochrome never overrides the environment, and neither changes the locale.

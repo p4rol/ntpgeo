@@ -1,17 +1,18 @@
 /* The report commands link and run without the coordinator: reports.o reads
  * a fixture database inside the report sandbox and formats each report.
  * Links reports.o, sandbox.o, history_query.o and the database module only. */
-#include "../reports.h"
-#include "../database.h"
+#include <sys/wait.h>
 
 #include <assert.h>
 #include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
+
+#include "../database.h"
+#include "../reports.h"
 
 static char directory[] = "/tmp/ntpgeo-reports.XXXXXXXX";
 static char path[PATH_MAX];

@@ -7,39 +7,42 @@
  * which link ntpgeo.c built as tests/coordinator.o (main renamed) instead of
  * including it. Everything else goes through the subsystems' own modules. */
 
-#include <arpa/inet.h>
-#include <ctype.h>
-#include <errno.h>
-#include <fcntl.h>
-#include <getopt.h>
-#include <limits.h>
-#include <inttypes.h>
+#include <sys/types.h>
+#include <sys/file.h>
+#include <sys/ioctl.h>
+#include <sys/socket.h>
+#include <sys/stat.h>
+
 #include <net/if.h>
 #include <netinet/in.h>
 #include <netinet/ip.h>
 #include <netinet/ip6.h>
 #include <netinet/udp.h>
+#include <arpa/inet.h>
+
+#include <ctype.h>
+#include <errno.h>
+#include <fcntl.h>
+#include <getopt.h>
+#include <inttypes.h>
+#include <limits.h>
 #include <pcap.h>
+#include <poll.h>
+#include <pthread.h>
 #include <signal.h>
 #include <stdarg.h>
-#include <stdint.h>
 #include <stdatomic.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <sys/stat.h>
-#include <sys/types.h>
-#include <sys/socket.h>
-#include <sys/ioctl.h>
-#include <poll.h>
 #include <termios.h>
 #include <time.h>
 #include <unistd.h>
-#include <pthread.h>
-#include <sys/file.h>
 #ifdef __OpenBSD__
-#include <err.h>
 #include <net/bpf.h>
+
+#include <err.h>
 #endif
 
 #ifdef __OpenBSD__
@@ -49,25 +52,26 @@
 #endif
 
 #include <sqlite3.h>
-#include "capture_schedule.h"
-#include "observability_stats.h"
-#include "polling_stats.h"
+
+#include "accounting.h"
+#include "analysis_bridge.h"
+#include "asn_source.h"
 #include "association_model.h"
+#include "capture_schedule.h"
+#include "capture_session.h"
+#include "geoip.h"
 #include "historical_stats.h"
-#include "packet_parse.h"
-#include "options.h"
-#include "sandbox.h"
-#include "reports.h"
 #include "live_terminal.h"
 #include "live_view.h"
-#include "accounting.h"
-#include "geoip.h"
-#include "poll_scheduler.h"
-#include "session_flush.h"
-#include "asn_source.h"
+#include "observability_stats.h"
+#include "options.h"
+#include "packet_parse.h"
 #include "peeringdb.h"
-#include "capture_session.h"
-#include "analysis_bridge.h"
+#include "poll_scheduler.h"
+#include "polling_stats.h"
+#include "reports.h"
+#include "sandbox.h"
+#include "session_flush.h"
 
 #ifndef ETHERTYPE_IP
 #define ETHERTYPE_IP 0x0800
@@ -108,34 +112,32 @@
 #define SOURCE_STORE_VALUE struct live_source
 #include "source_store.h"
 #undef SOURCE_STORE_VALUE
-#include "source_persist.h"
-#include "shutdown_report.h"
-#include "source_capacity.h"
-#include "ui_output.h"
-#include "diagnostics.h"
-#include "capture_io.h"
-#include "capture_channel.h"
-#include "capture_child.h"
-#include "asn_table.h"
-#include "asn_fetch.h"
-#include "owned_lock.h"
-#include "packet_counters.h"
-#include "ui_context.h"
-#include "db_writer.h"
-#include "db_sql_context.h"
-#include "database.h"
-#include "db_writer_sql.h"
-#include "history_query.h"
-
-
-#include "analysis_snapshot.h"
 #include "analysis.h"
 #include "analysis_service.h"
+#include "analysis_snapshot.h"
 #include "analysis_worker.h"
+#include "asn_fetch.h"
+#include "asn_table.h"
+#include "capture_channel.h"
+#include "capture_child.h"
+#include "capture_io.h"
+#include "database.h"
+#include "db_sql_context.h"
+#include "db_writer.h"
+#include "db_writer_sql.h"
+#include "diagnostics.h"
+#include "history_query.h"
+#include "owned_lock.h"
+#include "packet_counters.h"
+#include "shutdown_report.h"
 #include "snapshot_store.h"
-#include "ui_presentation.h"
+#include "source_capacity.h"
+#include "source_persist.h"
+#include "ui_context.h"
 #include "ui_frame.h"
 #include "ui_help.h"
+#include "ui_output.h"
+#include "ui_presentation.h"
 #include "ui_render.h"
 
 /* The coordinator's clocks; tests may replace them before starting. */

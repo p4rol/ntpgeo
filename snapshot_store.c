@@ -1,6 +1,6 @@
-#include "snapshot_store.h"
-
 #include <stdlib.h>
+
+#include "snapshot_store.h"
 
 static void
 snapshot_free(struct analysis_result *snapshot)

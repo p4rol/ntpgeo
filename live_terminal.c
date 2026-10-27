@@ -1,10 +1,11 @@
-#include "live_terminal.h"
+#include <sys/ioctl.h>
 
 #include <fcntl.h>
 #include <stdlib.h>
 #include <string.h>
-#include <sys/ioctl.h>
 #include <unistd.h>
+
+#include "live_terminal.h"
 
 void
 live_terminal_attach(struct live_terminal *t, struct ui_context *ui,

@@ -1,11 +1,11 @@
-#include "shutdown_report.h"
-
 #include <errno.h>
 #include <inttypes.h>
 #include <limits.h>
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
+
+#include "shutdown_report.h"
 
 static const char *
 format_value(const struct shutdown_report_row *row, char value[64])

@@ -1,10 +1,10 @@
-#include "history_query.h"
-
 #include <errno.h>
 #include <limits.h>
 #include <stdio.h>
-#include <string.h>
 #include <stdlib.h>
+#include <string.h>
+
+#include "history_query.h"
 
 static void
 history_query_set_error(struct history_query *query, const char *message)

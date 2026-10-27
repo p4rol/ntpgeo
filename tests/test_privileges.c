@@ -1,5 +1,4 @@
-#include "../capture_child.h"
-#include "../capture_session.h"
+#include <sys/stat.h>
 
 #include <assert.h>
 #include <pwd.h>
@@ -7,7 +6,9 @@
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
-#include <sys/stat.h>
+
+#include "../capture_child.h"
+#include "../capture_session.h"
 
 /* Who the main process becomes when started as root, checked without root:
  * root-owned directories and missing ones are refused with a fix, a private

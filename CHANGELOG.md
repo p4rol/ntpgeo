@@ -3,6 +3,13 @@
 What changed for people who run ntpgeo. Each release adds an entry here;
 `make test` checks that the current version has one.
 
+## 3.20.0
+
+- Internal: the first step towards OpenBSD's style(9). Include files are in
+  the usual order, arrays grow with reallocarray(3), and numbers are read
+  with strtonum(3). `make test` now counts every style rule still being
+  worked on and fails if any count goes up. No change in behaviour.
+
 ## 3.19.0
 
 - Health's technical view colours each section's part of a line on its

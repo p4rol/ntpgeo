@@ -1,9 +1,10 @@
 #ifndef NTPGEO_CAPTURE_IO_H
 #define NTPGEO_CAPTURE_IO_H
 
+#include <sys/types.h>
+
 #include <pcap.h>
 #include <stdint.h>
-#include <sys/types.h>
 
 struct capture_io_config {
 	const char *interface_name;

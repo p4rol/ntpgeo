@@ -1,12 +1,14 @@
-#include "capture_io.h"
+#include <sys/ioctl.h>
+
+#include <net/if.h>
 
 #include <errno.h>
 #include <fcntl.h>
-#include <net/if.h>
 #include <stdio.h>
 #include <string.h>
-#include <sys/ioctl.h>
 #include <unistd.h>
+
+#include "capture_io.h"
 #ifdef __OpenBSD__
 #include <net/bpf.h>
 #endif

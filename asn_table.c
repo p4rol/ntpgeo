@@ -1,11 +1,12 @@
-#include "asn_table.h"
-
 #include <netinet/in.h>
 #include <arpa/inet.h>
+
 #include <ctype.h>
 #include <errno.h>
 #include <stdlib.h>
 #include <string.h>
+
+#include "asn_table.h"
 
 #define ASN_TABLE_INITIAL_CAPACITY 4096
 
@@ -35,8 +36,7 @@ append(struct asn_table *t, const struct asn_range *r)
 		if (t->capacity == 0) capacity = ASN_TABLE_INITIAL_CAPACITY;
 		else if (t->capacity > SIZE_MAX / 2) return -1;
 		else capacity = t->capacity * 2;
-		if (capacity > SIZE_MAX / sizeof(*t->ranges)) return -1;
-		v = realloc(t->ranges, capacity * sizeof(*t->ranges));
+		v = reallocarray(t->ranges, capacity, sizeof(*t->ranges));
 		if (v == NULL) return -1;
 		t->ranges = v;
 		t->capacity = capacity;
@@ -52,11 +52,12 @@ asn_table_parse(struct asn_table *t, FILE *f)
 	asn_table_clear(t);
 	t->malformed = t->unrouted = 0;
 	while (fgets(line, sizeof(line), f) != NULL) {
-		char *a, *n, *cc, *org, *save;
+		char *a, *n, *cc, *org;
 		char *fields[6];
 		int nf = 0, family;
 		unsigned char start[16], end[16];
 		unsigned long number;
+		const char *errstr;
 		struct asn_range r;
 		if (strchr(line, '\n') == NULL && !feof(f)) {
 			/* Overlong row: count it once and skip to its end. */
@@ -76,9 +77,8 @@ asn_table_parse(struct asn_table *t, FILE *f)
 		    memcmp(start, end, family == AF_INET ? 4 : 16) > 0) {
 			t->malformed++; continue;
 		}
-		save = NULL;
-		errno = 0; number = strtoul(n, &save, 10);
-		if (errno == ERANGE || save == n || *save != '\0' || number > UINT32_MAX ||
+		number = (unsigned long)strtonum(n, 0, UINT32_MAX, &errstr);
+		if (errstr != NULL ||
 		    strlen(org) >= ASN_ORG_LEN ||
 		    (number != 0 && strlen(cc) != 2) ||
 		    (number == 0 && strcmp(cc, "None") != 0 && strlen(cc) != 2)) {

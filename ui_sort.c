@@ -1,10 +1,9 @@
-#include "ui_sort.h"
-
 #include <stdlib.h>
 #include <string.h>
 #include <strings.h>
 
 #include "analysis_types.h"
+#include "ui_sort.h"
 
 static int
 text_compare(const char *a, const char *b)

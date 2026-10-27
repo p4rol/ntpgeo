@@ -2,9 +2,9 @@
 #define NTPGEO_DB_WRITER_SQL_H
 
 #include <sqlite3.h>
+#include <stdatomic.h>
 #include <stddef.h>
 #include <stdint.h>
-#include <stdatomic.h>
 
 #include "db_sql_context.h"
 

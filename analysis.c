@@ -1,9 +1,9 @@
-#include "analysis.h"
-#include "snapshot_store.h"
-
 #include <errno.h>
 #include <stdlib.h>
 #include <string.h>
+
+#include "analysis.h"
+#include "snapshot_store.h"
 
 struct analysis_country_row {
 	char country[CODELEN];

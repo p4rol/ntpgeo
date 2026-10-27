@@ -1,8 +1,9 @@
-#include "../coordinator.h"
-#include "coordinator_fixture.h"
+#include <sys/wait.h>
 
 #include <assert.h>
-#include <sys/wait.h>
+
+#include "../coordinator.h"
+#include "coordinator_fixture.h"
 
 enum shutdown_case {
 	NORMAL, WRITE_FAILURE, HANDOFF_REJECTED, CANCELLED, CAPTURE_FAILURE,

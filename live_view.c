@@ -1,8 +1,7 @@
-#include "live_view.h"
-
 #include <stdlib.h>
 #include <string.h>
 
+#include "live_view.h"
 #include "ui_render.h"
 
 void

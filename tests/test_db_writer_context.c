@@ -1,7 +1,7 @@
-#include "../db_writer.h"
-
 #include <assert.h>
 #include <stdio.h>
+
+#include "../db_writer.h"
 
 static int process_job(void *context, struct flush_job *job)
 {

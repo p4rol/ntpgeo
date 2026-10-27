@@ -1,18 +1,18 @@
-#include "../database.h"
 #include <sys/socket.h>
-#include "../db_writer_sql.h"
-#include "../db_writer.h"
-#include "../source_persist_types.h"
 
 #include <assert.h>
+#include <fcntl.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <fcntl.h>
 #include <unistd.h>
 
 #include "../analysis_types.h"
+#include "../database.h"
+#include "../db_writer.h"
+#include "../db_writer_sql.h"
 #include "../source_persist.h"
+#include "../source_persist_types.h"
 
 struct fixture {
 	struct database database;

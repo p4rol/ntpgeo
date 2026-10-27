@@ -1,10 +1,11 @@
-#include <assert.h>
 #include <sys/mman.h>
+
+#include <assert.h>
+#include <pthread.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <time.h>
-#include <pthread.h>
 
 #include "source_store_faults.h"
 #define SOURCE_STORE_CALLOC growth_calloc

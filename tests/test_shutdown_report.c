@@ -1,4 +1,4 @@
-#include "../shutdown_report.h"
+#include <sys/wait.h>
 
 #include <assert.h>
 #include <errno.h>
@@ -9,7 +9,8 @@
 #include <termios.h>
 #include <unistd.h>
 #include <util.h>
-#include <sys/wait.h>
+
+#include "../shutdown_report.h"
 
 static char *
 contents(FILE *stream)

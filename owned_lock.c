@@ -1,6 +1,6 @@
-#include "owned_lock.h"
-
 #include <time.h>
+
+#include "owned_lock.h"
 
 uint64_t
 owned_lock_clock_ns(void)

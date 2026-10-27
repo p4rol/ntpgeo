@@ -1,8 +1,8 @@
-#include "geoip.h"
-
 #include <ctype.h>
 #include <stdio.h>
 #include <string.h>
+
+#include "geoip.h"
 
 int
 geoip_open(struct geoip *g, const char *path)

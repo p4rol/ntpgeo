@@ -1,10 +1,10 @@
-#include "../analysis_service.h"
-#include "../analysis_worker.h"
-
 #include <assert.h>
 #include <sched.h>
 #include <time.h>
 #include <unistd.h>
+
+#include "../analysis_service.h"
+#include "../analysis_worker.h"
 
 struct fixture { unsigned calls; };
 

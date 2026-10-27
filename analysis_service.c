@@ -1,7 +1,7 @@
-#include "analysis_service.h"
-
 #include <errno.h>
 #include <string.h>
+
+#include "analysis_service.h"
 
 static void *
 analysis_service_main(void *argument)

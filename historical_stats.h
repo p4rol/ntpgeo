@@ -1,13 +1,14 @@
 #ifndef HISTORICAL_STATS_H
 #define HISTORICAL_STATS_H
 
-#include <stdint.h>
-#include <stddef.h>
 #include <errno.h>
+#include <stddef.h>
+#include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
-#include "polling_stats.h"
+
 #include "observability_stats.h"
+#include "polling_stats.h"
 
 #define HISTORY_SCHEMA_VERSION 4
 #define HISTORY_SOURCE_FORMAT 1

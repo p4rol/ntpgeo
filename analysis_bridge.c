@@ -1,6 +1,6 @@
-#include "analysis_bridge.h"
-
 #include <string.h>
+
+#include "analysis_bridge.h"
 
 struct analysis_result *
 analysis_bridge_acquire(struct analysis_bridge *b)

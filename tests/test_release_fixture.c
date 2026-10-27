@@ -1,10 +1,11 @@
 /* Synthetic native workflow fixture, NOT an ntpgeo correctness test. */
 #include <sys/types.h>
-#include <unistd.h>
+
 #include <sqlite3.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 
 #ifndef CANDIDATE
 #define CANDIDATE 0

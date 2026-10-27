@@ -1,11 +1,7 @@
-#include "../database.h"
-#include "../db_writer.h"
-#include "../db_writer_sql.h"
-#include "../history_query.h"
-#include "../source_persist_types.h"
-
 #include <sys/socket.h>
+
 #include <arpa/inet.h>
+
 #include <assert.h>
 #include <pthread.h>
 #include <stdatomic.h>
@@ -14,6 +10,12 @@
 #include <string.h>
 #include <time.h>
 #include <unistd.h>
+
+#include "../database.h"
+#include "../db_writer.h"
+#include "../db_writer_sql.h"
+#include "../history_query.h"
+#include "../source_persist_types.h"
 
 /* Historical readers run while every writer commit is deliberately slowed in
  * SQLite's commit hook. Readers must neither block on the writer nor observe

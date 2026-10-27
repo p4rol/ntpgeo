@@ -1,9 +1,9 @@
-#include "db_writer.h"
-
+#include <errno.h>
 #include <stdlib.h>
 #include <string.h>
-#include <errno.h>
 #include <time.h>
+
+#include "db_writer.h"
 
 void
 db_writer_context_init(struct db_writer_context *context)

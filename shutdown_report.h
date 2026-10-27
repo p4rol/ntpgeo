@@ -2,6 +2,7 @@
 #define NTPGEO_SHUTDOWN_REPORT_H
 
 #include <stdio.h>
+
 #include "shutdown_result.h"
 
 enum shutdown_value_kind { SHUTDOWN_TEXT, SHUTDOWN_COUNT, SHUTDOWN_MILLISECONDS };

@@ -1,11 +1,12 @@
-#include "../asn_table.h"
-
 #include <netinet/in.h>
 #include <arpa/inet.h>
+
 #include <assert.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+
+#include "../asn_table.h"
 
 /* Deterministic mutation fuzzing of the standalone ASN table parser: random
  * TSV files with boundary values, long rows and broken fields. Links only
@@ -45,7 +46,7 @@ random_field(char *out, size_t size)
 int
 main(int argc, char **argv)
 {
-	unsigned long iterations = argc > 1 ? strtoul(argv[1], NULL, 10) : 4000;
+	unsigned long iterations = argc > 1 ? (unsigned long)strtonum(argv[1], 0, 10000000, NULL) : 4000;
 	unsigned long loaded = 0, empty = 0;
 	char field[512];
 	struct asn_table table = {0};

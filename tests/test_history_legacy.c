@@ -1,14 +1,15 @@
-#include "../history_query.h"
-
 #include <sys/types.h>
-#include <sys/stat.h>
 #include <sys/socket.h>
+#include <sys/stat.h>
+
 #include <assert.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
+
+#include "../history_query.h"
 
 static void
 sql(sqlite3 *db, const char *text)

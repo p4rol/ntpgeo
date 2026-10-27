@@ -1,10 +1,10 @@
-#include "../ui_output.h"
-
 #include <assert.h>
 #include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+
+#include "../ui_output.h"
 
 struct scripted_writer {
 	char output[128];

@@ -1,4 +1,5 @@
 #include <assert.h>
+
 #include "../coordinator.h"
 #include "coordinator_fixture.h"
 #include "history_v2_schema.h"

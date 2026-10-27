@@ -1,9 +1,9 @@
 #ifndef NTPGEO_DIAGNOSTICS_H
 #define NTPGEO_DIAGNOSTICS_H
 
-#include <stdio.h>
-#include <stdint.h>
 #include <stdatomic.h>
+#include <stdint.h>
+#include <stdio.h>
 
 #include "thread_safety.h"
 

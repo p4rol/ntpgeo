@@ -1,9 +1,9 @@
-#include "../history_query.h"
-
 #include <assert.h>
-#include <stdio.h>
 #include <sqlite3.h>
+#include <stdio.h>
 #include <string.h>
+
+#include "../history_query.h"
 
 int
 main(void)

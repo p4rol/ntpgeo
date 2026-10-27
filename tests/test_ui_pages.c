@@ -1,6 +1,6 @@
-#include "../ui_render.h"
-
 #include <assert.h>
+
+#include "../ui_render.h"
 
 static void
 render(struct ui_context *ui, const struct ui_view_input *view, struct live_frame *frame)

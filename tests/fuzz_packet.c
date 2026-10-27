@@ -1,13 +1,15 @@
-#include "../packet_parse.h"
-#include "../packet_counters.h"
-
 #include <sys/types.h>
-#include <arpa/inet.h>
+
 #include <net/bpf.h>
+#include <arpa/inet.h>
+
 #include <assert.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+
+#include "../packet_counters.h"
+#include "../packet_parse.h"
 
 /* Deterministic mutation fuzzing of the standalone packet parser. Links only
  * packet_parse.c; built with UBSan in trap mode and run with guard-page malloc. */
@@ -111,7 +113,7 @@ main(int argc, char **argv)
 {
 	static const int dlts[] = {DLT_PPP_ETHER, DLT_PPP, DLT_LOOP, DLT_EN10MB, 9999};
 	static unsigned char bytes[2048];
-	unsigned long iterations = argc > 1 ? strtoul(argv[1], NULL, 10) : 200000;
+	unsigned long iterations = argc > 1 ? (unsigned long)strtonum(argv[1], 0, 10000000, NULL) : 200000;
 	unsigned long counts[8] = {0};
 	struct packet_counters totals = {0};
 	if (argc > 2) state = strtoull(argv[2], NULL, 0) | 1;

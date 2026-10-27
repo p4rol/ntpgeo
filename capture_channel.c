@@ -1,13 +1,15 @@
-#include "capture_channel.h"
-
 #include <sys/types.h>
 #include <sys/socket.h>
+
 #include <netinet/in.h>
+
 #include <errno.h>
 #include <stdarg.h>
 #include <stdio.h>
 #include <string.h>
 #include <unistd.h>
+
+#include "capture_channel.h"
 
 _Static_assert(sizeof(struct capture_record) == 64, "capture record layout changed");
 _Static_assert(sizeof(struct capture_message_header) == 8, "capture header layout changed");

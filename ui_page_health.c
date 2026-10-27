@@ -1,5 +1,5 @@
-#include "ui_render.h"
 #include "peeringdb.h"
+#include "ui_render.h"
 
 /* Page 6, Health: a one-screen summary (status, capture, database, memory,
  * checks, performance) and a technical view of sections, one value a line.

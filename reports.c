@@ -1,4 +1,5 @@
-#include "reports.h"
+#include <sys/socket.h>
+#include <sys/stat.h>
 
 #include <ctype.h>
 #include <errno.h>
@@ -6,15 +7,14 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <sys/socket.h>
-#include <sys/stat.h>
 #include <time.h>
 
+#include "association_model.h"
 #include "database.h"
 #include "history_query.h"
 #include "observability_stats.h"
 #include "polling_stats.h"
-#include "association_model.h"
+#include "reports.h"
 #include "sandbox.h"
 
 /* Report commands: each opens the database read-only, enters the report

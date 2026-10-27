@@ -1,12 +1,12 @@
-#include "database.h"
-
 #include <sys/stat.h>
 #include <sys/statvfs.h>
+
 #include <errno.h>
 #include <limits.h>
 #include <stdio.h>
 #include <string.h>
 
+#include "database.h"
 #include "historical_stats.h"
 
 static int

@@ -79,8 +79,8 @@ unset NTPGEO_SOURCE_LIMIT
 	printf 'CC=%s\nCFLAGS=%s\nCPPFLAGS=%s\nLDADD=%s\nTZ=%s\nLC_ALL=%s\n' "$CC" "$CFLAGS" "$CPPFLAGS" "$LDADD" "$TZ" "$LC_ALL"
 	uname -sr
 	"$CC" --version
-	# ntpgeo's own package changes with every deploy; it is not build input.
-	pkg_info -a | grep -v '^ntpgeo-'
+	# Only the packages ntpgeo builds against; other tools come and go.
+	pkg_info -a | grep -E '^(curl|libmaxminddb|sqlite3)-'
 } >"$work/environment.txt"
 test -s "$work/environment.txt"
 {

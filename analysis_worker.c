@@ -1,8 +1,8 @@
-#include "analysis_worker.h"
-
 #include <errno.h>
 #include <string.h>
 #include <time.h>
+
+#include "analysis_worker.h"
 
 static void *
 analysis_worker_loop(void *argument)

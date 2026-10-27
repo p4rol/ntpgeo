@@ -1,9 +1,8 @@
-#include "session_flush.h"
-
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
+#include "session_flush.h"
 #include "source_persist.h"
 
 static void session_status_sync(struct session_flush *);

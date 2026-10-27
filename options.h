@@ -1,8 +1,9 @@
 #ifndef NTPGEO_OPTIONS_H
 #define NTPGEO_OPTIONS_H
 
-#include <limits.h>
 #include <net/if.h>
+
+#include <limits.h>
 #include <stdint.h>
 #include <stdio.h>
 

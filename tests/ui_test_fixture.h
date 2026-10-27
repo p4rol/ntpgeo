@@ -4,10 +4,11 @@
 #include <assert.h>
 #include <errno.h>
 #include <limits.h>
-#include "../ui_render.h"
-#include "../capture_schedule.h"
 
-#define VERSION "3.19.0"
+#include "../capture_schedule.h"
+#include "../ui_render.h"
+
+#define VERSION "3.20.0"
 enum output_mode { OUTPUT_AUTO, OUTPUT_FULL, OUTPUT_COMPACT, OUTPUT_PLAIN };
 static enum output_mode output_mode;
 static int live_stdout_tty;

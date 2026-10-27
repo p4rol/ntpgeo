@@ -1,7 +1,5 @@
-#include "asn_fetch.h"
-#include "capture_child.h"
-
 #include <sys/types.h>
+
 #include <curl/curl.h>
 #include <errno.h>
 #include <grp.h>
@@ -11,6 +9,9 @@
 #include <string.h>
 #include <unistd.h>
 #include <zlib.h>
+
+#include "asn_fetch.h"
+#include "capture_child.h"
 
 struct fetch_state {
 	int out, failed, finished;

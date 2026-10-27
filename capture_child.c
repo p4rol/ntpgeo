@@ -1,21 +1,22 @@
-#include "capture_child.h"
-#include "capture_channel.h"
-
 #include <sys/types.h>
 #include <sys/socket.h>
 #include <sys/wait.h>
+
 #include <errno.h>
-#include <stddef.h>
 #include <fcntl.h>
 #include <grp.h>
 #include <poll.h>
 #include <pwd.h>
 #include <signal.h>
+#include <stddef.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
 #include <unistd.h>
+
+#include "capture_channel.h"
+#include "capture_child.h"
 
 struct child_message {
 	struct capture_message_header header;

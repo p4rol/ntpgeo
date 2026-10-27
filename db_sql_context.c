@@ -1,6 +1,6 @@
-#include "db_sql_context.h"
-
 #include <string.h>
+
+#include "db_sql_context.h"
 
 void
 db_sql_context_init(struct db_sql_context *context, sqlite3 *database,

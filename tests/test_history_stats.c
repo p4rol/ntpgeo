@@ -1,6 +1,7 @@
-#include "../history_query.h"
 #include <assert.h>
 #include <stdio.h>
+
+#include "../history_query.h"
 
 int main(void)
 {

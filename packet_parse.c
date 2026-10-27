@@ -1,7 +1,8 @@
-#include "packet_parse.h"
-
 #include <sys/types.h>
+
 #include <arpa/inet.h>
+
+#include "packet_parse.h"
 #if defined(__OpenBSD__)
 #include <net/bpf.h>
 #else
@@ -10,6 +11,7 @@
 #include <netinet/ip.h>
 #include <netinet/ip6.h>
 #include <netinet/udp.h>
+
 #include <string.h>
 
 #define PACKET_ETHERTYPE_IPV4 0x0800

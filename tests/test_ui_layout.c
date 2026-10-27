@@ -1,4 +1,5 @@
 #include <assert.h>
+
 #include "ui_test_fixture.h"
 
 static int

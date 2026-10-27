@@ -2,6 +2,7 @@
 #define NTPGEO_ASN_FETCH_H
 
 #include <sys/types.h>
+
 #include <stdint.h>
 
 /* ASN database download in a short-lived unprivileged process, the

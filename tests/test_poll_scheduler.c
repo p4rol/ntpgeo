@@ -3,6 +3,7 @@
  * recovery by rescan, draining, and re-queueing evidence that arrives while a
  * source is being analysed. */
 #include <arpa/inet.h>
+
 #include <assert.h>
 #include <stdio.h>
 #include <stdlib.h>

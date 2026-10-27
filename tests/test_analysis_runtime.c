@@ -1,10 +1,10 @@
 /* Standalone: link only analysis.c and snapshot_store.c, never ntpgeo.c. */
-#include "../analysis.h"
-#include "../snapshot_store.h"
-
 #include <assert.h>
 #include <stdlib.h>
 #include <string.h>
+
+#include "../analysis.h"
+#include "../snapshot_store.h"
 
 #define TEST_ROWS 12
 #define TEST_SCRATCH 128

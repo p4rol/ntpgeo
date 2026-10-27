@@ -2,8 +2,9 @@
 #define NTPGEO_ANALYSIS_TYPES_H
 
 #include <netinet/in.h>
-#include <stdint.h>
+
 #include <stddef.h>
+#include <stdint.h>
 #include <time.h>
 
 #ifndef CODELEN

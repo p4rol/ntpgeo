@@ -1,8 +1,8 @@
-#include "diagnostics.h"
-
 #include <stdarg.h>
 #include <stdio.h>
 #include <string.h>
+
+#include "diagnostics.h"
 
 void
 diagnostic_init(struct diagnostic_sink *sink)

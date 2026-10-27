@@ -1,10 +1,12 @@
-#include <assert.h>
-#include <sys/resource.h>
 #include <sys/mman.h>
+#include <sys/resource.h>
+
+#include <assert.h>
 #include <stdatomic.h>
 #include <time.h>
 #ifdef __OpenBSD__
 #include <sys/sysctl.h>
+
 #include <uvm/uvmexp.h>
 #endif
 
@@ -653,9 +655,9 @@ cpu_seconds(const struct timeval *tv)
 static uint64_t
 number(const char *text)
 {
-	char *end;
-	errno = 0; unsigned long long value = strtoull(text, &end, 10);
-	if (errno || !*text || *end || *text == '-') { fprintf(stderr, "invalid number: %s\n", text); exit(2); }
+	const char *errstr;
+	long long value = strtonum(text, 0, LLONG_MAX, &errstr);
+	if (errstr != NULL) { fprintf(stderr, "invalid number: %s\n", text); exit(2); }
 	return (uint64_t)value;
 }
 

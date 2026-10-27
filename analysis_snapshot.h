@@ -1,10 +1,11 @@
 #ifndef NTPGEO_ANALYSIS_SNAPSHOT_H
 #define NTPGEO_ANALYSIS_SNAPSHOT_H
 
-#include "source_capacity.h"
-#include "analysis_types.h"
 #include <pthread.h>
 #include <stdatomic.h>
+
+#include "analysis_types.h"
+#include "source_capacity.h"
 #include "thread_safety.h"
 
 struct analysis_result {

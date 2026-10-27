@@ -1,12 +1,13 @@
-#include "../ui_render.h"
-
 #include <assert.h>
+
+#include "../ui_render.h"
 
 void *__real_malloc(size_t);
 void *__real_realloc(void *, size_t);
 void __real_free(void *);
 void *__wrap_malloc(size_t);
 void *__wrap_realloc(void *, size_t);
+void *__wrap_reallocarray(void *, size_t, size_t);
 void __wrap_free(void *);
 
 static size_t calls, fail_at, outstanding;
@@ -47,6 +48,14 @@ __wrap_realloc(void *pointer, size_t size)
 		owned[index] = result;
 	}
 	return result;
+}
+
+/* reallocarray(3) is realloc after an overflow check: tracked the same way. */
+void *
+__wrap_reallocarray(void *pointer, size_t count, size_t size)
+{
+	if (size != 0 && count > SIZE_MAX / size) return NULL;
+	return __wrap_realloc(pointer, count * size);
 }
 
 void

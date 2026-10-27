@@ -1,9 +1,9 @@
-#include "../peeringdb.h"
-
 #include <assert.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+
+#include "../peeringdb.h"
 
 /* The PeeringDB names file: strict parsing, every rejection, lookups, and an
  * empty table after any error. */

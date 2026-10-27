@@ -1,12 +1,13 @@
 #ifndef SOURCE_STORE_H
 #define SOURCE_STORE_H
 
+#include <sys/mman.h>
+
 #include <errno.h>
 #include <stddef.h>
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
-#include <sys/mman.h>
 #include <unistd.h>
 
 /* Instantiate once after declaring the record type. Records never move;

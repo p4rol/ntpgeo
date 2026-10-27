@@ -1,9 +1,9 @@
-#include "../peeringdb.h"
-
 #include <assert.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+
+#include "../peeringdb.h"
 
 /* Deterministic mutation fuzzing of the PeeringDB names parser: random files
  * mixing valid rows with broken fields, bytes and lengths. Links only
@@ -42,7 +42,7 @@ random_field(char *out, size_t size)
 int
 main(int argc, char **argv)
 {
-	unsigned long iterations = argc > 1 ? strtoul(argv[1], NULL, 10) : 4000;
+	unsigned long iterations = argc > 1 ? (unsigned long)strtonum(argv[1], 0, 10000000, NULL) : 4000;
 	unsigned long loaded = 0, rejected = 0;
 	char field[512], error[256];
 	struct peeringdb_table table;

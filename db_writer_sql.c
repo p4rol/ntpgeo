@@ -1,11 +1,11 @@
-#include "db_writer_sql.h"
-
 #include <sys/socket.h>
+
 #include <stdio.h>
 #include <string.h>
 
-#include "source_persist_types.h"
 #include "db_writer.h"
+#include "db_writer_sql.h"
+#include "source_persist_types.h"
 
 static int
 db_writer_sql_error(struct db_writer_sql *sql, int rc)

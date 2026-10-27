@@ -1,13 +1,14 @@
 #ifndef NTPGEO_DB_WRITER_H
 #define NTPGEO_DB_WRITER_H
 
-#include <stddef.h>
-#include <stdint.h>
 #include <pthread.h>
 #include <stdatomic.h>
-#include "thread_safety.h"
-#include "historical_stats.h"
+#include <stddef.h>
+#include <stdint.h>
+
 #include "db_value_types.h"
+#include "historical_stats.h"
+#include "thread_safety.h"
 
 #define DB_QUEUE_CAPACITY 32
 #define DB_WRITER_PAYLOAD_LIMIT (256U * 1024U * 1024U)

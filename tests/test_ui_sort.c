@@ -1,8 +1,9 @@
-#include "../ui_render.h"
-
 #include <sys/socket.h>
+
 #include <assert.h>
 #include <time.h>
+
+#include "../ui_render.h"
 
 /* Sorting the ranked tables: s, S and r visit the shown columns, the
  * sorted header and status line say what happened, narrow terminals never

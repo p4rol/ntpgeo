@@ -1,5 +1,5 @@
-#include "ui_test_fixture.h"
 #include "../peeringdb.h"
+#include "ui_test_fixture.h"
 
 /* PeeringDB names on screen: the Networks table and its search and sort,
  * network detail (listed, not listed, off), the Sources column and detail,

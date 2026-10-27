@@ -1,8 +1,6 @@
 /* The live terminal module on its own: keys, raw-mode setup and restore,
  * non-blocking frame output and disconnects. Terminal system calls are
  * replaced at link time (-Wl,--wrap) so nothing touches the real tty. */
-#include "../live_terminal.h"
-
 #include <assert.h>
 #include <errno.h>
 #include <fcntl.h>
@@ -11,6 +9,8 @@
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
+
+#include "../live_terminal.h"
 
 ssize_t __wrap_read(int, void *, size_t);
 ssize_t __wrap_write(int, const void *, size_t);

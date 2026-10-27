@@ -1,8 +1,8 @@
-#include "../diagnostics.h"
-
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
+
+#include "../diagnostics.h"
 
 int
 main(void)

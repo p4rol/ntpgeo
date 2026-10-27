@@ -4,12 +4,13 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include "ui_view_input.h"
-#include "ui_format.h"
-#include "ui_presentation.h"
-#include "ui_catalog.h"
-#include "ui_help.h"
+
 #include "association_model.h"
+#include "ui_catalog.h"
+#include "ui_format.h"
+#include "ui_help.h"
+#include "ui_presentation.h"
+#include "ui_view_input.h"
 
 const char *ui_protocol_mode_label(int);
 const char *ui_protocol_stratum_label(int);

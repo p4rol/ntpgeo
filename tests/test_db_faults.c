@@ -2,17 +2,18 @@
  * Link with --wrap for prepare_v2, bind_{int,int64,double,text,blob}, step,
  * and exec (all names prefixed sqlite3_). No reset/finalize fault hooks.
  */
-#include "../database.h"
 #include <sys/socket.h>
-#include "../db_writer_sql.h"
-#include "../db_writer.h"
-#include "../source_persist_types.h"
 
 #include <assert.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
+
+#include "../database.h"
+#include "../db_writer.h"
+#include "../db_writer_sql.h"
+#include "../source_persist_types.h"
 
 #ifdef NDEBUG
 #error "test_db_faults requires assertions"

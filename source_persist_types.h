@@ -2,6 +2,7 @@
 #define NTPGEO_SOURCE_PERSIST_TYPES_H
 
 #include <netinet/in.h>
+
 #include <stdint.h>
 
 #include "db_value_types.h"

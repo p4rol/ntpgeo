@@ -2,6 +2,7 @@
  * Checks the hook contract (country, ASN, tracking, history, rollover, poll
  * evidence) and that every counter reconciles. */
 #include <arpa/inet.h>
+
 #include <assert.h>
 #include <stdio.h>
 #include <stdlib.h>

@@ -243,7 +243,7 @@ fuzz_source_limit(unsigned long iterations)
 int
 main(int argc, char **argv)
 {
-	unsigned long iterations = argc > 1 ? strtoul(argv[1], NULL, 10) : 200000;
+	unsigned long iterations = argc > 1 ? (unsigned long)strtonum(argv[1], 0, 10000000, NULL) : 200000;
 	if (argc > 2) state = strtoull(argv[2], NULL, 0) | 1;
 	uint64_t seed = state;
 	if (iterations == 0 || iterations > 100000000) return 2;

@@ -1,11 +1,10 @@
-#include "../asn_fetch.h"
-#include "../capture_child.h"
-
 #include <sys/types.h>
 #include <sys/socket.h>
 #include <sys/wait.h>
+
 #include <netinet/in.h>
 #include <arpa/inet.h>
+
 #include <assert.h>
 #include <errno.h>
 #include <stdio.h>
@@ -13,6 +12,9 @@
 #include <string.h>
 #include <unistd.h>
 #include <zlib.h>
+
+#include "../asn_fetch.h"
+#include "../capture_child.h"
 
 /* The ASN download child against a local one-shot HTTP server: a complete
  * gzip body arrives byte-exact; HTTP errors, corrupt or truncated gzip and

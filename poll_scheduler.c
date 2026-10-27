@@ -1,6 +1,6 @@
-#include "poll_scheduler.h"
-
 #include <string.h>
+
+#include "poll_scheduler.h"
 
 static void poll_enqueue_source(struct poll_scheduler *, struct live_source *) REQUIRES(state_lock);
 static struct live_source *poll_find(struct accounting *, const struct poll_key *) REQUIRES(state_lock);

@@ -1,12 +1,13 @@
-#include "../history_query.h"
-#include "history_v2_schema.h"
-
 #include <sys/socket.h>
+
 #include <assert.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+
+#include "../history_query.h"
+#include "history_v2_schema.h"
 
 /* Deterministic database-row decoder fuzzing: every history table receives
  * rows whose columns carry random SQLite storage classes and boundary values,
@@ -132,7 +133,7 @@ main(int argc, char **argv)
 	static const char *const tables[] = {"schema_version", "capture_session", "capture_minute",
 	    "capture_source", "capture_run", "source_history", "capture_dimension", "capture_interval",
 	    "traffic", "minute_stats", "source_minute"};
-	unsigned long iterations = argc > 1 ? strtoul(argv[1], NULL, 10) : 300;
+	unsigned long iterations = argc > 1 ? (unsigned long)strtonum(argv[1], 0, 10000000, NULL) : 300;
 	if (argc > 2) state = strtoull(argv[2], NULL, 0) | 1;
 	uint64_t seed = state;
 	if (iterations == 0 || iterations > 1000000) return 2;

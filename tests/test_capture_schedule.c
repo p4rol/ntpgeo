@@ -1,6 +1,7 @@
 #include <assert.h>
 #include <math.h>
 #include <stdio.h>
+
 #include "../capture_schedule.h"
 
 #define MS 1000000ULL

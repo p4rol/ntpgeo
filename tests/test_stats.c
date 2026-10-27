@@ -8,9 +8,9 @@
 /* geoip.o is linked, not included: these replace its MaxMind calls (--wrap). */
 MMDB_lookup_result_s __wrap_MMDB_lookup_sockaddr(const MMDB_s *, const struct sockaddr *, int *);
 int __wrap_MMDB_get_value(MMDB_entry_s *, MMDB_entry_data_s *, ...);
-#include "ui_application_fixture.h"
-
 #include <sys/wait.h>
+
+#include "ui_application_fixture.h"
 
 static uint64_t test_mono_ns = 100500000000ULL;
 static const char *test_country;

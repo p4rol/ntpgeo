@@ -1,7 +1,7 @@
-#include "ui_help.h"
-#include "ui_context.h"
-
 #include <string.h>
+
+#include "ui_context.h"
+#include "ui_help.h"
 
 /* Help is written for a reader new to NTP and network measurement. Entries:
  * "# Title" is a heading, "- text" a list item, "" a blank line, anything

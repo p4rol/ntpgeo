@@ -2,7 +2,6 @@
 
 /* Exercise the real renderer without opening capture, databases, or workers. */
 #include "../coordinator.h"
-
 #include "ui_application_fixture.h"
 /* A frame line starting with label (after leading spaces) that also
  * contains both values: table spacing varies with the numbers. */

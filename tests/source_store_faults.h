@@ -3,8 +3,9 @@
 
 /* Allocator hooks some tests give the source store. Those tests compile
  * accounting.c themselves with -DSOURCE_STORE_*=hook and -include this. */
-#include <stddef.h>
 #include <sys/types.h>
+
+#include <stddef.h>
 
 void *growth_calloc(size_t, size_t);
 void *growth_mmap(void *, size_t, int, int, int, off_t);

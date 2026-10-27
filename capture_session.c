@@ -1,6 +1,5 @@
-#include "capture_session.h"
-
 #include <sys/stat.h>
+
 #include <errno.h>
 #include <grp.h>
 #include <limits.h>
@@ -12,6 +11,7 @@
 
 #include "capture_child.h"
 #include "capture_schedule.h"
+#include "capture_session.h"
 #include "polling_stats.h"
 
 /* Shared per-packet bookkeeping around the outcome; delivered and captured

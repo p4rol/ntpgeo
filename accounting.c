@@ -1,10 +1,11 @@
-#include "accounting.h"
-
 #include <arpa/inet.h>
+
 #include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+
+#include "accounting.h"
 
 struct source_address_key {
 	int family;
@@ -277,11 +278,7 @@ live_asn_get_or_add(struct accounting *a, uint32_t asn, const char *country, con
 			}
 			cap = a->live_asn_capacity * 2;
 		}
-		if (cap > SIZE_MAX / sizeof(*v)) {
-			errno = ENOMEM;
-			return NULL;
-		}
-		v = realloc(a->live_asns, cap * sizeof(*v));
+		v = reallocarray(a->live_asns, cap, sizeof(*v));
 		if (v == NULL)
 			return NULL;
 		a->live_asns = v;
@@ -478,7 +475,7 @@ active_minute_touch(struct accounting *a, struct live_source *src)
 {
 	if (a->active_minute_count == a->active_minute_capacity) {
 		size_t capacity = a->active_minute_capacity ? a->active_minute_capacity * 2 : 256;
-		struct live_source **next = realloc(a->active_minute_sources, capacity * sizeof(*next));
+		struct live_source **next = reallocarray(a->active_minute_sources, capacity, sizeof(*next));
 		if (next == NULL) {
 			a->active_minute_tracking_failed = 1;
 			return -1;

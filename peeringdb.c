@@ -1,8 +1,8 @@
-#include "peeringdb.h"
-
 #include <errno.h>
 #include <stdlib.h>
 #include <string.h>
+
+#include "peeringdb.h"
 
 /* PeeringDB's info_type and info_scope values; anything else is "other". */
 static const char *const type_names[PEERINGDB_TYPES] = {

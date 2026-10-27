@@ -1,5 +1,5 @@
-#include "ui_test_fixture.h"
 #include "../peeringdb.h"
+#include "ui_test_fixture.h"
 
 static void
 test_health_values(void)

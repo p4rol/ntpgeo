@@ -2,8 +2,8 @@
  * opens (and creates) it, sandbox_apply() pledges and unveils, and a write
  * plus the attribute changes SQLite makes on its sidecars still succeed.
  * Links sandbox.o and database.o only. */
-#include "../sandbox.h"
-#include "../database.h"
+#include <sys/stat.h>
+#include <sys/wait.h>
 
 #include <assert.h>
 #include <fcntl.h>
@@ -11,9 +11,10 @@
 #include <sqlite3.h>
 #include <stdio.h>
 #include <string.h>
-#include <sys/stat.h>
-#include <sys/wait.h>
 #include <unistd.h>
+
+#include "../database.h"
+#include "../sandbox.h"
 
 static void
 check_writable_database(int terminal_needed)

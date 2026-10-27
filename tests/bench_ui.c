@@ -1,5 +1,7 @@
 #include <sys/socket.h>
+
 #include <arpa/inet.h>
+
 #include "ui_test_fixture.h"
 
 #define BENCH_VARIANT "candidate"
@@ -407,18 +409,18 @@ main(int argc, char **argv)
 		else if (strcmp(argv[i], "--extended") == 0) extended = 1;
 		else if (strcmp(argv[i], "--preview") == 0 && i + 3 < argc) {
 			for (size_t j = 0; j < 3; j++) {
-				char *end;
-				errno = 0;
-				preview[j] = strtoul(argv[++i], &end, 10);
-				if (errno != 0 || *end != '\0') return 2;
+				const char *errstr;
+				preview[j] = (unsigned long)strtonum(argv[++i], 0, 512, &errstr);
+				if (errstr != NULL) return 2;
 			}
 			if (preview[0] < 1 || preview[0] > UI_PAGE_COUNT || preview[1] < 20 ||
 			    preview[1] > 512 || preview[2] < 12 || preview[2] > 128) return 2;
 		}
 		else if (strcmp(argv[i], "--keys") == 0 && i + 1 < argc) keys = argv[++i];
 		else if (strcmp(argv[i], "--iterations") == 0 && i + 1 < argc) {
-			char *end; unsigned long value = strtoul(argv[++i], &end, 10);
-			if (*end != '\0' || value == 0 || value > BENCH_FRAMES) return 2;
+			const char *errstr;
+			unsigned long value = (unsigned long)strtonum(argv[++i], 1, BENCH_FRAMES, &errstr);
+			if (errstr != NULL) return 2;
 			iterations = (size_t)value;
 		} else {
 			fprintf(stderr, "usage: %s [--self-test | --extended] [--iterations N] [--preview PAGE COLS ROWS [--keys KEYS]]\n", argv[0]);

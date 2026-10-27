@@ -1,3 +1,15 @@
+#include <sys/resource.h>
+#include <sys/socket.h>
+
+#include <arpa/inet.h>
+
+#include <assert.h>
+#include <errno.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <unistd.h>
+
 #include "../analysis.h"
 #include "../database.h"
 #include "../db_writer.h"
@@ -5,16 +17,6 @@
 #include "../history_query.h"
 #include "../source_persist_types.h"
 #include "../ui_output.h"
-
-#include <sys/resource.h>
-#include <sys/socket.h>
-#include <arpa/inet.h>
-#include <assert.h>
-#include <errno.h>
-#include <stdio.h>
-#include <stdlib.h>
-#include <string.h>
-#include <unistd.h>
 
 #define JOBS 16U
 #define SOURCES 64U

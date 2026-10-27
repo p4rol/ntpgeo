@@ -1,9 +1,9 @@
-#include "ui_frame.h"
-
-#include <stdio.h>
 #include <stdint.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+
+#include "ui_frame.h"
 
 int
 ui_frame_reserve(struct live_frame *frame, size_t extra)

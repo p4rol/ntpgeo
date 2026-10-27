@@ -1,7 +1,6 @@
-#include "asn_source.h"
-
 #include <sys/file.h>
 #include <sys/stat.h>
+
 #include <errno.h>
 #include <fcntl.h>
 #include <limits.h>
@@ -11,6 +10,7 @@
 #include <unistd.h>
 
 #include "asn_fetch.h"
+#include "asn_source.h"
 #include "capture_child.h"
 
 int

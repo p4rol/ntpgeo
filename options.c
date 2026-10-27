@@ -1,11 +1,12 @@
-#include "options.h"
+#include <sys/socket.h>
 
 #include <ctype.h>
 #include <errno.h>
 #include <getopt.h>
 #include <stdlib.h>
 #include <string.h>
-#include <sys/socket.h>
+
+#include "options.h"
 
 void
 options_init(struct options *o)
@@ -60,15 +61,13 @@ options_usage(FILE *f)
 static int
 parse_positive(const char *s, int *value, const char *what)
 {
-	char *end;
-	long n;
+	const char *errstr;
+	long long n;
 
 	if (s == NULL || *s == '\0' || s[0] == '-')
 		goto invalid;
-	errno = 0;
-	n = strtol(s, &end, 10);
-	if (errno == ERANGE || end == s || *end != '\0' ||
-	    n < 1 || n > INT_MAX)
+	n = strtonum(s, 1, INT_MAX, &errstr);
+	if (errstr != NULL)
 		goto invalid;
 	*value = (int)n;
 	return 0;
@@ -94,25 +93,27 @@ validate_path(const char *path, const char *what)
 static int
 parse_bpf_size(const char *s, uint32_t *size)
 {
-	char *end;
-	unsigned long long value, multiplier = 1;
+	char number[32];
+	const char *errstr;
+	long long value, multiplier = 1;
+	size_t length;
 	if (s == NULL || *s == '\0' || s[0] == '-')
 		goto invalid;
-	errno = 0;
-	value = strtoull(s, &end, 10);
-	if (errno == ERANGE || end == s)
+	/* A single K, M or G suffix multiplies the number before it. */
+	length = strlen(s);
+	if (length >= sizeof(number))
 		goto invalid;
-	if (*end != '\0') {
-		if (end[1] != '\0')
-			goto invalid;
-		switch (tolower((unsigned char)*end)) {
-		case 'k': multiplier = 1024ULL; break;
-		case 'm': multiplier = 1024ULL * 1024ULL; break;
-		case 'g': multiplier = 1024ULL * 1024ULL * 1024ULL; break;
-		default: goto invalid;
-		}
+	memcpy(number, s, length + 1);
+	switch (tolower((unsigned char)number[length - 1])) {
+	case 'k': multiplier = 1024LL; break;
+	case 'm': multiplier = 1024LL * 1024LL; break;
+	case 'g': multiplier = 1024LL * 1024LL * 1024LL; break;
+	default: break;
 	}
-	if (value == 0 || value > (unsigned long long)INT_MAX / multiplier)
+	if (multiplier != 1)
+		number[length - 1] = '\0';
+	value = strtonum(number, 1, INT_MAX / multiplier, &errstr);
+	if (errstr != NULL)
 		goto invalid;
 	*size = (uint32_t)(value * multiplier);
 	return 0;

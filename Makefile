@@ -241,6 +241,16 @@ package-check: package
 
 .PHONY: package package-check
 
+# style(9) ratchet: counts per file may only go down (tests/style-baseline).
+test-style:
+	@sh tests/test_style.sh
+
+style-baseline:
+	@sh tests/test_style.sh baseline
+
+test: test-style
+.PHONY: test-style style-baseline
+
 tests/test_shutdown: tests/test_shutdown.c
 	${CC} ${CFLAGS} ${COORDINATOR_TEST_CFLAGS} -o ${.TARGET} tests/test_shutdown.c tests/coordinator.o ${APPLICATION_OBJECTS} ${LDADD}
 
@@ -556,7 +566,7 @@ test: test-ui-integration
 .PHONY: test-ui-integration
 
 tests/test_ui_alloc: tests/test_ui_alloc.c ${UI_OBJECTS} ${UI_HEADERS}
-	${CC} ${CFLAGS} ${CPPFLAGS} -o ${.TARGET} tests/test_ui_alloc.c ${UI_OBJECTS} -Wl,--wrap=malloc -Wl,--wrap=realloc -Wl,--wrap=free
+	${CC} ${CFLAGS} ${CPPFLAGS} -o ${.TARGET} tests/test_ui_alloc.c ${UI_OBJECTS} -Wl,--wrap=malloc -Wl,--wrap=realloc -Wl,--wrap=reallocarray -Wl,--wrap=free
 
 tests/ui_byte_compare: tests/ui_byte_compare.c
 	${CC} ${CFLAGS} ${CPPFLAGS} -o ${.TARGET} tests/ui_byte_compare.c

@@ -1,7 +1,7 @@
-#include "../ui_render.h"
-
 #include <assert.h>
 #include <stdio.h>
+
+#include "../ui_render.h"
 
 /* Built once per page with only that page object and the shared renderer
  * objects: no dispatcher, sibling page, or application object is linked. */

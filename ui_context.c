@@ -1,14 +1,15 @@
-#include "ui_context.h"
-#include "analysis_snapshot.h"
-#include "ui_catalog.h"
-#include "peeringdb.h"
-#include "ui_row.h"
-
 #include <sys/socket.h>
+
 #include <ctype.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+
+#include "analysis_snapshot.h"
+#include "peeringdb.h"
+#include "ui_catalog.h"
+#include "ui_context.h"
+#include "ui_row.h"
 
 /* Headers per ranked table, Rank included, and each table's default sort:
  * Packets where it is a column, the packet ranking (-1) in the version
@@ -105,8 +106,7 @@ static int
 reserve_entries(struct ui_context *c, size_t count)
 {
 	if (count <= c->sort_entries_capacity) return 0;
-	if (count > SIZE_MAX / sizeof(*c->sort_entries)) return -1;
-	struct ui_sort_entry *entries = realloc(c->sort_entries, count * sizeof(*entries));
+	struct ui_sort_entry *entries = reallocarray(c->sort_entries, count, sizeof(*entries));
 	if (entries == NULL) return -1;
 	c->sort_entries = entries;
 	c->sort_entries_capacity = count;
@@ -136,11 +136,10 @@ ui_context_prepare_networks(struct ui_context *c, const struct analysis_result *
 			if (capacity > SIZE_MAX / 2) { capacity = count; break; }
 			capacity *= 2;
 		}
-		if (capacity > SIZE_MAX / sizeof(*c->sort_cache)) { c->sort_cache_count = 0; return; }
-		struct live_asn *rows = realloc(c->sort_cache, capacity * sizeof(*rows));
+		struct live_asn *rows = reallocarray(c->sort_cache, capacity, sizeof(*rows));
 		if (rows == NULL) { c->sort_cache_count = 0; return; }
 		c->sort_cache = rows;
-		rows = realloc(c->sort_scratch, capacity * sizeof(*rows));
+		rows = reallocarray(c->sort_scratch, capacity, sizeof(*rows));
 		if (rows == NULL) { c->sort_cache_count = 0; return; }
 		c->sort_scratch = rows;
 		c->sort_cache_capacity = capacity;
@@ -275,8 +274,7 @@ ui_context_order_sources(struct ui_context *c, uint64_t stamp, const struct live
 	}
 	c->source_order_valid = 0;
 	if (n > c->source_order_capacity) {
-		if (n > SIZE_MAX / sizeof(*c->source_order)) return -1;
-		const struct live_source **order = realloc(c->source_order, n * sizeof(*order));
+		const struct live_source **order = reallocarray(c->source_order, n, sizeof(*order));
 		if (order == NULL) return -1;
 		c->source_order = order;
 		c->source_order_capacity = n;

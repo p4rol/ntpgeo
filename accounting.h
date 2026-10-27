@@ -1,9 +1,10 @@
 #ifndef NTPGEO_ACCOUNTING_H
 #define NTPGEO_ACCOUNTING_H
 
+#include <sys/socket.h>
+
 #include <stddef.h>
 #include <stdint.h>
-#include <sys/socket.h>
 #include <time.h>
 
 #include "analysis_types.h"
@@ -16,10 +17,10 @@
 #undef SOURCE_STORE_VALUE
 #undef ACCOUNTING_DEFINED_SOURCE_STORE_VALUE
 #endif
-#include "source_capacity.h"
 #include "asn_table.h"
 #include "packet_counters.h"
 #include "packet_parse.h"
+#include "source_capacity.h"
 #include "state_lock.h"
 
 /* Live accounting: per-packet counters, country and network attribution,
