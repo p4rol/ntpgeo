@@ -12,6 +12,7 @@
 #include "asn_fetch.h"
 #include "asn_source.h"
 #include "capture_child.h"
+#include "log.h"
 
 int
 asn_source_load(struct asn_table *t, const char *path, int report)
@@ -19,27 +20,25 @@ asn_source_load(struct asn_table *t, const char *path, int report)
 	FILE *f = fopen(path, "r");
 	int rc;
 	if (f == NULL) {
-		fprintf(stderr, "ntpgeo: unable to open ASN database %s: %s\n",
-		    path, strerror(errno));
+		log_warnx("unable to open ASN database %s: %s", path,
+		    strerror(errno));
 		return -1;
 	}
 	rc = asn_table_parse(t, f);
 	fclose(f);
 	if (rc == ASN_TABLE_NO_MEMORY) {
-		fprintf(stderr, "ntpgeo: unable to allocate ASN database\n");
+		log_warnx("unable to allocate ASN database");
 		return -1;
 	}
 	if (rc == ASN_TABLE_EMPTY) {
-		fprintf(stderr,
-		    "ntpgeo: ASN database %s contains no valid ranges "
-		    "(empty or malformed-only)\n",
+		log_warnx("ASN database %s contains no valid ranges "
+			  "(empty or malformed-only)",
 		    path);
 		return -1;
 	}
 	if (report)
-		fprintf(stderr,
-		    "ntpgeo: loaded ASN database %s ranges=%llu unrouted=%llu "
-		    "malformed=%llu\n",
+		log_info("loaded ASN database %s ranges=%llu unrouted=%llu "
+			 "malformed=%llu",
 		    path, (unsigned long long)t->count,
 		    (unsigned long long)t->unrouted,
 		    (unsigned long long)t->malformed);
@@ -136,9 +135,8 @@ done:
 		close(out);
 	if (rc != 0) {
 		unlink(tmppath);
-		fprintf(stderr,
-		    "ntpgeo: ASN update failed; using existing database if "
-		    "available\n");
+		log_warnx("ASN update failed; using existing database if "
+			  "available");
 	}
 	if (lockfd != -1) {
 		flock(lockfd, LOCK_UN);

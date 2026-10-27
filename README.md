@@ -66,7 +66,7 @@ under GETTING STARTED.
 
 ```sh
 doas ntpgeo live -i em0            # watch the traffic now
-ntpgeo live -F trace.pcap -d /tmp/t.db   # try it on a recorded file, no root
+ntpgeo live -F trace.pcap -D /tmp/t.db   # try it on a recorded file, no root
 doas ntpgeo capture -i em0         # collect into the database
 doas ntpgeo top -s 24 -n 10        # the ten busiest countries today
 doas ntpgeo status                 # check that collection is working

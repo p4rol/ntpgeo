@@ -37,7 +37,7 @@ requests=1000
 "$helper" --write-pcap "$work/input.pcap" "$requests"
 printf '# ntpgeo-peeringdb 1\n# fetched 2026-10-27T04:17:00Z networks 2\n64500\tExample One\t\tNSP\tGlobal\t1\n64501\tExample Two\t\tContent\tEurope\t2\n' >"$work/peeringdb.tsv"
 # A permissive umask here: ntpgeo itself must create owner-only files.
-if ! (umask 022; exec "$prog" capture -F "$work/input.pcap" -d "$work/capture.db" -g "$geoip" -a off -p "$work/peeringdb.tsv") \
+if ! (umask 022; exec "$prog" capture -F "$work/input.pcap" -D "$work/capture.db" -g "$geoip" -a off -p "$work/peeringdb.tsv") \
     >"$work/capture.stdout" 2>"$work/capture.stderr"; then
 	echo "capture from file failed" >&2
 	tail -20 "$work/capture.stderr" >&2
@@ -48,7 +48,7 @@ grep -F 'PeeringDB names: 2 networks, fetched 2026-10-27' "$work/capture.stderr"
 	echo "PeeringDB names not loaded" >&2; exit 1; }
 # A names file given with -p must load; a broken one stops capture before it starts.
 printf '# ntpgeo-peeringdb 1\nbroken\n' >"$work/broken.tsv"
-if "$prog" capture -F "$work/input.pcap" -d "$work/broken.db" -g "$geoip" -a off -p "$work/broken.tsv" \
+if "$prog" capture -F "$work/input.pcap" -D "$work/broken.db" -g "$geoip" -a off -p "$work/broken.tsv" \
     >/dev/null 2>"$work/broken.stderr"; then
 	echo "broken PeeringDB names file accepted" >&2; exit 1
 fi
@@ -64,7 +64,7 @@ if grep -F 'capture process exited with status' "$work/capture.stderr" >/dev/nul
 	echo "capture process did not exit cleanly" >&2
 	exit 1
 fi
-"$prog" stats 1h -d "$work/capture.db" >"$work/stats.stdout" 2>"$work/stats.stderr"
+"$prog" stats 1h -D "$work/capture.db" >"$work/stats.stdout" 2>"$work/stats.stderr"
 grep -F "Observed mode3 requests: $requests" "$work/stats.stdout" >/dev/null || {
 	echo "stats did not report $requests mode3 requests" >&2; cat "$work/stats.stdout" >&2; exit 1; }
 grep -F "Recognized UDP123: data=$((requests + 1)) control=1 private=0 invalid=1 truncated=0" "$work/stats.stdout" >/dev/null || {
@@ -83,7 +83,7 @@ run_report()
 {
 	name=$1
 	shift
-	"$prog" "$@" -d "$work/capture.db" >"$work/$name.stdout" 2>"$work/$name.stderr" || {
+	"$prog" "$@" -D "$work/capture.db" >"$work/$name.stdout" 2>"$work/$name.stderr" || {
 		printf '%s failed\n' "$name" >&2; cat "$work/$name.stderr" >&2; exit 1; }
 }
 # Every report reads the database written through the separated pipeline.
@@ -108,7 +108,7 @@ expect countries 'Recorded minutes:           1'
 
 # A second capture session into the same database: same addresses, two runs.
 "$helper" --write-pcap "$work/second.pcap" "$requests"
-"$prog" capture -F "$work/second.pcap" -d "$work/capture.db" -g "$geoip" -a off -p off \
+"$prog" capture -F "$work/second.pcap" -D "$work/capture.db" -g "$geoip" -a off -p off \
     >"$work/second.stdout" 2>"$work/second.stderr" || {
 	echo "second capture failed" >&2; tail -20 "$work/second.stderr" >&2; exit 1; }
 run_report population2 population -s 1

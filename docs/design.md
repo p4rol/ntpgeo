@@ -430,9 +430,9 @@ guessing missing traffic. New completeness is separate from legacy
 `minute_stats`, whose old semantics are unchanged.
 
 ```sh
-./ntpgeo stats 5m -d /path/to/collector.sqlite
-./ntpgeo stats 1h -c US -A 64500 -f 4 -d /path/to/collector.sqlite
-./ntpgeo stats 7d -d /path/to/collector.sqlite
+./ntpgeo stats 5m -D /path/to/collector.sqlite
+./ntpgeo stats 1h -c US -A 64500 -f 4 -D /path/to/collector.sqlite
+./ntpgeo stats 7d -D /path/to/collector.sqlite
 ```
 
 `stats WINDOW` accepts **5m, 1h, 6h, 24h, 72h, 7d**. All sections share a read

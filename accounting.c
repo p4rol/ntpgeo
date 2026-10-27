@@ -6,6 +6,7 @@
 #include <string.h>
 
 #include "accounting.h"
+#include "log.h"
 
 struct source_address_key {
 	int family;
@@ -170,8 +171,7 @@ accounting_service_sources(struct accounting *a)
 		uint64_t began = a->hooks.monotonic_ns(a->hooks.context);
 		if (source_store_release(&a->live_source_store) == -1 &&
 		    a->live_source_store.release_failures == 1)
-			fprintf(stderr,
-			    "ntpgeo: source index retirement deferred: %s\n",
+			log_warnx("source index retirement deferred: %s",
 			    strerror(errno));
 		a->source_release_last_ns =
 		    a->hooks.monotonic_ns(a->hooks.context) - began;
@@ -202,9 +202,8 @@ live_source_ensure_capacity(struct accounting *a)
 	if (source_store_reserve(&a->live_source_store) == 0)
 		return 0;
 	if (a->live_source_store.allocation_failures == 1)
-		fprintf(stderr,
-		    "ntpgeo: source index growth deferred: %s; existing "
-		    "records retained\n",
+		log_warnx("source index growth deferred: %s; existing "
+			  "records retained",
 		    strerror(errno));
 	/*
 	 * Chains can keep all new records even when index growth is

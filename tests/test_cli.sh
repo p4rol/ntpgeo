@@ -14,7 +14,7 @@ db=$(mktemp "${TMPDIR:-/tmp}/ntpgeo-test.XXXXXX")
 asn=$(mktemp "${TMPDIR:-/tmp}/ntpgeo-asn.XXXXXX")
 trap 'rm -f "$db" "$db-wal" "$db-shm" "$asn"' EXIT HUP INT TERM
 
-test "$("$prog" -V 2>/dev/null)" = "ntpgeo 3.24.0"
+test "$("$prog" -V 2>/dev/null)" = "ntpgeo 3.25.0"
 # Usage names every command once, in the man page's order, with no tabs, and
 # lists the capture-only options on the capture lines.
 usage=$("$prog" -h 2>&1 || true)
@@ -36,8 +36,23 @@ if grep -nE 'DataPkts|Data pkts|Pkt/src|Pkts/src|M3/src|Data%|Src%|ACTIVE5|SOURC
 fi
 # The rc.d script backgrounds the foreground capture and never sends SIGHUP.
 ksh -n ntpgeo.rc
-grep -qx 'rc_bg=YES' ntpgeo.rc && grep -qx 'rc_reload=NO' ntpgeo.rc ||
-    { echo "ntpgeo.rc must set rc_bg=YES and rc_reload=NO" >&2; exit 1; }
+! grep -qE 'rc_bg|daemon_logger' ntpgeo.rc && grep -qx 'rc_reload=NO' ntpgeo.rc ||
+    { echo "ntpgeo.rc must set rc_reload=NO and leave detaching to ntpgeo (no rc_bg)" >&2; exit 1; }
+# -d is debug (stay in the foreground); the database moved to -D, and the
+# old spelling says so instead of failing with the usage text.
+if "$prog" top -d /tmp/ntpgeo-old-spelling.db >/dev/null 2>"$asn.err" ||
+    ! grep -qF -- '-d no longer takes the database: use -D /tmp/ntpgeo-old-spelling.db' "$asn.err"; then
+	echo "old -d database spelling not explained" >&2; cat "$asn.err" >&2; rm -f "$asn.err"; exit 1
+fi
+if "$prog" status -d >/dev/null 2>"$asn.err" || ! grep -qF -- '-d applies only to capture and live' "$asn.err"; then
+	echo "-d accepted for a report" >&2; rm -f "$asn.err"; exit 1
+fi
+# capture checks what it can before detaching, so this fails on the terminal.
+if "$prog" capture -i ntpgeo-no-such0 >/dev/null 2>"$asn.err" ||
+    ! grep -qF 'interface ntpgeo-no-such0 not found' "$asn.err"; then
+	echo "capture did not report a missing interface before detaching" >&2; cat "$asn.err" >&2; rm -f "$asn.err"; exit 1
+fi
+rm -f "$asn.err"
 if "$prog" rate -s nope >/dev/null 2>&1; then
 	echo "invalid hours accepted" >&2
 	exit 1
@@ -58,7 +73,7 @@ if "$prog" top -o plain >/dev/null 2>&1; then
 	echo "output option accepted for report mode" >&2
 	exit 1
 fi
-if "$prog" live -d "$db" -a /no/such/ip2asn.tsv >/dev/null 2>&1; then
+if "$prog" live -D "$db" -a /no/such/ip2asn.tsv >/dev/null 2>&1; then
 	echo "invalid ASN database path accepted" >&2
 	exit 1
 fi
@@ -70,7 +85,7 @@ if "$prog" top -U >/dev/null 2>&1; then
 	echo "ASN update option accepted for report mode" >&2
 	exit 1
 fi
-if "$prog" capture -u http://example.invalid/ip2asn.tsv.gz -d /nonexistent/ntpgeo.db >/dev/null 2>"$asn.err" ||
+if "$prog" capture -u http://example.invalid/ip2asn.tsv.gz -D /nonexistent/ntpgeo.db >/dev/null 2>"$asn.err" ||
     ! grep -qF 'must start with https://' "$asn.err"; then
 	echo "plain http ASN URL accepted" >&2
 	rm -f "$asn.err"
@@ -88,7 +103,7 @@ if "$prog" top -u https://example.invalid/ip2asn.tsv.gz >/dev/null 2>&1; then
 fi
 printf '192.0.2.0\t192.0.2.255\t64500\tZZ\tTest ASN\n' >"$asn"
 # Never activate capture or open the production database in this smoke test.
-if "$prog" live -d "$db" -g /no/such/ntpgeo-test.mmdb -a "$asn" >/dev/null 2>&1; then
+if "$prog" live -D "$db" -g /no/such/ntpgeo-test.mmdb -a "$asn" >/dev/null 2>&1; then
 	echo "unavailable capture accepted" >&2
 	exit 1
 fi
@@ -97,7 +112,7 @@ if [ -s "$db" ]; then
 	echo "failed capture start wrote the database" >&2
 	exit 1
 fi
-if "$prog" capture -F /no/such/capture.pcap -d "$db" -g /no/such/ntpgeo-test.mmdb -a off >/dev/null 2>&1; then
+if "$prog" capture -F /no/such/capture.pcap -D "$db" -g /no/such/ntpgeo-test.mmdb -a off >/dev/null 2>&1; then
 	echo "missing capture file accepted" >&2
 	exit 1
 fi
@@ -117,7 +132,7 @@ fixture_dir=$(mktemp -d "${TMPDIR:-/tmp}/ntpgeo-cli-fixture.XXXXXX")
 (cd "$fixture_dir" && "$fixture" empty >/dev/null)
 cp "$fixture_dir/fixture.db" "$db"
 rm -rf "$fixture_dir"
-if "$prog" status -d '' >/dev/null 2>&1; then
+if "$prog" status -D '' >/dev/null 2>&1; then
 	echo "empty database path accepted" >&2
 	exit 1
 fi
@@ -126,8 +141,8 @@ if "$prog" country US extra >/dev/null 2>&1; then
 	exit 1
 fi
 # The code may come before or after the options, as the synopsis shows.
-"$prog" country US -s 24 -d "$db" >/dev/null 2>&1 || { echo "country CODE -s rejected" >&2; exit 1; }
-"$prog" country -s 24 -d "$db" US >/dev/null 2>&1 || { echo "country -s CODE rejected" >&2; exit 1; }
+"$prog" country US -s 24 -D "$db" >/dev/null 2>&1 || { echo "country CODE -s rejected" >&2; exit 1; }
+"$prog" country -s 24 -D "$db" US >/dev/null 2>&1 || { echo "country -s CODE rejected" >&2; exit 1; }
 if "$prog" country -s 24 >/dev/null 2>&1; then
 	echo "country without a code accepted" >&2
 	exit 1
@@ -136,41 +151,41 @@ fi
 ro_dir=$(mktemp -d "${TMPDIR:-/tmp}/ntpgeo-cli-ro.XXXXXX")
 cp "$db" "$ro_dir/ro.db"
 chmod 555 "$ro_dir"
-if ! ro_out=$("$prog" status -d "$ro_dir/ro.db" 2>&1); then
+if ! ro_out=$("$prog" status -D "$ro_dir/ro.db" 2>&1); then
 	printf '%s\n' "$ro_out" | grep -F "ntpgeo: cannot read database" >/dev/null ||
 	    { chmod 755 "$ro_dir"; rm -rf "$ro_dir"; echo "status failed without saying why" >&2; exit 1; }
 fi
 chmod 755 "$ro_dir"
 rm -rf "$ro_dir"
-status=$($prog status -d "$db")
+status=$($prog status -D "$db")
 printf '%s\n' "$status" | grep -F "database: $db" >/dev/null
 printf '%s\n' "$status" | grep -E '^size: +([0-9]+ bytes|[0-9]+\.[0-9] (KiB|MiB|GiB|TiB) \([0-9]+ bytes\))$' >/dev/null
 for value in '' -1 +1 ' 1' 1x 18446744073709551616; do
-	status=$(NTPGEO_SOURCE_LIMIT="$value" "$prog" status -d "$db" 2>&1)
+	status=$(NTPGEO_SOURCE_LIMIT="$value" "$prog" status -D "$db" 2>&1)
 	printf '%s\n' "$status" | grep -F 'ignoring invalid NTPGEO_SOURCE_LIMIT=' >/dev/null
 done
 for value in 0 0002; do
-	status=$(NTPGEO_SOURCE_LIMIT="$value" "$prog" status -d "$db" 2>&1)
+	status=$(NTPGEO_SOURCE_LIMIT="$value" "$prog" status -D "$db" 2>&1)
 	if printf '%s\n' "$status" | grep -q 'ignoring invalid NTPGEO_SOURCE_LIMIT'; then
 		echo 'valid source limit rejected' >&2
 		exit 1
 	fi
 done
 # oldest/newest only appear when rows > 0; not checking for empty database
-"$prog" rate -s 1 -d "$db" >/dev/null
-"$prog" top -s 1 -d "$db" >/dev/null
-"$prog" countries -d "$db" >/dev/null
-"$prog" country -d "$db" US >/dev/null
-"$prog" population -s 1 -d "$db" >/dev/null
-"$prog" population -s 1 -d "$db" -c US -A 64500 -f 4 -n 5 >/dev/null
+"$prog" rate -s 1 -D "$db" >/dev/null
+"$prog" top -s 1 -D "$db" >/dev/null
+"$prog" countries -D "$db" >/dev/null
+"$prog" country -D "$db" US >/dev/null
+"$prog" population -s 1 -D "$db" >/dev/null
+"$prog" population -s 1 -D "$db" -c US -A 64500 -f 4 -n 5 >/dev/null
 for window in 5m 1h 6h 24h 72h 7d; do
-	"$prog" stats "$window" -d "$db" -c US -A 64500 -f 4 | grep -F 'Request QPS: N/A' >/dev/null
+	"$prog" stats "$window" -D "$db" -c US -A 64500 -f 4 | grep -F 'Request QPS: N/A' >/dev/null
 done
-if "$prog" stats 15m -d "$db" >/dev/null 2>&1; then
+if "$prog" stats 15m -D "$db" >/dev/null 2>&1; then
 	echo "unsupported historical window accepted" >&2
 	exit 1
 fi
-if "$prog" population -s 1 -f 5 -d "$db" >/dev/null 2>&1; then
+if "$prog" population -s 1 -f 5 -D "$db" >/dev/null 2>&1; then
 	echo "invalid population family accepted" >&2
 	exit 1
 fi

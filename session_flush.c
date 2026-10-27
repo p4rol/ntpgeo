@@ -4,6 +4,7 @@
 
 #include "session_flush.h"
 #include "source_persist.h"
+#include "log.h"
 
 static void session_status_sync(struct session_flush *);
 static void session_totals(struct session_flush *, struct history_totals *)
@@ -247,9 +248,8 @@ session_flush_shutdown(struct session_flush *s, unsigned int timeout_ms,
 	if (cancelled) {
 		s->db_writer_context.queue.cancel_requested = 1;
 		s->db_history_tainted = 1;
-		fprintf(stderr,
-		    "ntpgeo: database shutdown timed out; interrupting "
-		    "SQLite\n");
+		log_warnx("database shutdown timed out; interrupting "
+			  "SQLite");
 		fprintf(stderr,
 		    "  Database drain | queued jobs=%zu | active job=%s\n",
 		    s->db_writer_context.queue.count,
@@ -265,10 +265,10 @@ session_flush_shutdown(struct session_flush *s, unsigned int timeout_ms,
 			ts_mutex_lock(&s->db_writer_context.queue.lock);
 		}
 		if (!s->db_writer_context.queue.worker_exited) {
-			fprintf(stderr,
-			    "ntpgeo: SQLite did not exit after cancellation "
+			log_warnx(
+			    "SQLite did not exit after cancellation "
 			    "(possible kernel I/O stall); terminating without "
-			    "unsafe cleanup\n");
+			    "unsafe cleanup");
 			_exit(1);
 		}
 	}
@@ -456,9 +456,8 @@ session_flush_enqueue(struct session_flush *s, int persist_sources)
 		s->session_history.errors |= 16;
 		ts_mutex_unlock(&s->db_writer_context.queue.lock);
 		db_writer_job_destroy(&job);
-		fprintf(stderr,
-		    "ntpgeo: enqueue rejected minute=%llu packets=%llu; "
-		    "counters retained\n",
+		log_warnx("enqueue rejected minute=%llu packets=%llu; "
+			  "counters retained",
 		    (unsigned long long)s->accounting->mem_minute,
 		    (unsigned long long)packets);
 		return -1;
@@ -511,9 +510,8 @@ session_flush_discard(struct session_flush *s)
 	s->db_packets_lost += packets;
 	ts_mutex_unlock(&s->db_writer_context.queue.lock);
 	s->session_history.errors |= 16;
-	fprintf(stderr,
-	    "ntpgeo: LOST minute=%llu unsaved accounted packets=%llu; no "
-	    "complete marker\n",
+	log_warnx("LOST minute=%llu unsaved accounted packets=%llu; no "
+		  "complete marker",
 	    (unsigned long long)s->accounting->mem_minute,
 	    (unsigned long long)packets);
 	memset(s->accounting->mem, 0, sizeof(s->accounting->mem));

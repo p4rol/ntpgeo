@@ -75,7 +75,7 @@ main(int argc, char **argv)
 		return sqlite3_close(database) == SQLITE_OK ? 0 : 5;
 	}
 	if (argc != 4 || strcmp(argv[1], "status") != 0 ||
-	    strcmp(argv[2], "-d") != 0)
+	    strcmp(argv[2], "-D") != 0)
 		return 2;
 	if (CANDIDATE && failure != NULL && strcmp(failure, "smoke") == 0) {
 		fputs("synthetic candidate smoke failure\n", stderr);

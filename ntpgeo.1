@@ -7,9 +7,9 @@
 .Sh SYNOPSIS
 .Nm
 .Cm capture
-.Op Fl v
+.Op Fl dv
 .Op Fl i Ar interface Oo Fl b Ar size Oc | Fl F Ar file
-.Op Fl d Ar database
+.Op Fl D Ar database
 .Op Fl g Ar geoip
 .Op Fl a Ar tsv | Cm off
 .Op Fl U
@@ -21,7 +21,7 @@
 .Op Fl i Ar interface Oo Fl b Ar size Oc | Fl F Ar file
 .Op Fl o Ar mode
 .Op Fl r Ar seconds
-.Op Fl d Ar database
+.Op Fl D Ar database
 .Op Fl g Ar geoip
 .Op Fl a Ar tsv | Cm off
 .Op Fl U
@@ -31,27 +31,27 @@
 .Cm top
 .Op Fl s Ar hours
 .Op Fl n Ar count
-.Op Fl d Ar database
+.Op Fl D Ar database
 .Nm
 .Cm countries
 .Op Fl s Ar hours
-.Op Fl d Ar database
+.Op Fl D Ar database
 .Nm
 .Cm country
 .Ar code
 .Op Fl s Ar hours
-.Op Fl d Ar database
+.Op Fl D Ar database
 .Nm
 .Cm rate
 .Op Fl s Ar hours
-.Op Fl d Ar database
+.Op Fl D Ar database
 .Nm
 .Cm stats
 .Ar window
 .Op Fl c Ar country
 .Op Fl A Ar asn
 .Op Fl f Cm 4 | 6
-.Op Fl d Ar database
+.Op Fl D Ar database
 .Nm
 .Cm population
 .Op Fl s Ar hours
@@ -60,10 +60,10 @@
 .Op Fl f Cm 4 | 6
 .Op Fl R Ar session-id
 .Op Fl n Ar count
-.Op Fl d Ar database
+.Op Fl D Ar database
 .Nm
 .Cm status
-.Op Fl d Ar database
+.Op Fl D Ar database
 .Nm
 .Fl V
 .Sh DESCRIPTION
@@ -442,10 +442,26 @@ For
 .Cm stats
 and
 .Cm population .
-.It Fl d Ar database
+.It Fl D Ar database
 The SQLite database; the default is
 .Pa /var/db/ntpgeo/ntpgeo.db .
 Reports only read it and never change it.
+Before 3.25.0 this was
+.Fl d .
+.It Fl d
+Do not detach:
+.Cm capture
+stays in the foreground and writes its messages to standard error.
+Without it,
+.Cm capture
+from an interface checks that it can start, then detaches and logs to
+.Xr syslog 3
+(facility daemon).
+.Cm capture
+.Fl F
+and
+.Cm live
+always stay in the foreground.
 .It Fl F Ar file
 Read packets from a pcap
 .Ar file
@@ -642,7 +658,7 @@ Watch the traffic on em0:
 .Pp
 Replay a recorded file without root, into a scratch database:
 .Pp
-.Dl $ ntpgeo live -F trace.pcap -d /tmp/test.db
+.Dl $ ntpgeo live -F trace.pcap -D /tmp/test.db
 .Pp
 Collect on em0 from boot:
 .Pp
@@ -683,8 +699,16 @@ Log the live display as plain text:
 .Sh DIAGNOSTICS
 Messages start with
 .Dq ntpgeo:
-and go to standard error, or to syslog under
-.Xr rcctl 8 .
+and go to standard error; once
+.Cm capture
+has detached they go to syslog
+.Pq Pa /var/log/daemon ,
+including the report written when it stops.
+Run
+.Cm capture
+with
+.Fl d
+to see them on the terminal.
 Common ones:
 .Bl -tag -width Ds
 .It No complete reporting windows available yet

@@ -58,7 +58,7 @@ Promotion is never automated. With authorization for the target host:
 3. Keep the current binary as `ntpgeo.previous` next to the install.
 4. Install the new binary with `install -m 555 ntpgeo <install path>`, then
    confirm `ntpgeo -V` prints the expected version.
-5. Start capture, and within a minute confirm `ntpgeo status -d <database>`
+5. Start capture, and within a minute confirm `ntpgeo status -D <database>`
    shows new rows and the live Health page shows no capture drops.
 
 ## 3. Roll back

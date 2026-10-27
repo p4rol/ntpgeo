@@ -55,6 +55,7 @@ struct options {
 	enum output_mode output_mode;
 	int update_interval;
 	int verbose;
+	int debug; /* -d: capture stays in the foreground */
 	int asn_force_update;
 	/* Reports */
 	enum options_command command;

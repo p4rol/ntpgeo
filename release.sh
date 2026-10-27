@@ -210,7 +210,7 @@ smoke()
 	wanted=$2
 	[ "$(sha256 -q "$work/disposable-install/ntpgeo")" = "$wanted" ] || fail "$label install checksum mismatch"
 	run "$label-version" "$fixture" --exec "$work/disposable-install/ntpgeo" -V
-	run "$label-status" "$fixture" --exec "$work/disposable-install/ntpgeo" status -d fixture.db
+	run "$label-status" "$fixture" --exec "$work/disposable-install/ntpgeo" status -D fixture.db
 	[ -s "$work/logs/$label-version.stdout" ] && [ -s "$work/logs/$label-status.stdout" ] || fail "$label empty smoke output"
 	[ "$(sha256 -q fixture.db)" = "$database_hash" ] || fail "$label mutated disposable database"
 	# A read-only reader of a WAL database may leave SQLite's shared-memory

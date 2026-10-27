@@ -5,6 +5,7 @@
 #include <unistd.h>
 
 #include "sandbox.h"
+#include "log.h"
 
 int
 sandbox_apply(const struct sandbox_paths *paths, int capture,
@@ -40,7 +41,6 @@ sandbox_apply(const struct sandbox_paths *paths, int capture,
 		warn("pledge");
 		return -1;
 	}
-	fprintf(stderr, "ntpgeo: sandbox active mode=%s\n",
-	    capture ? "capture" : "report");
+	log_info("sandbox active mode=%s", capture ? "capture" : "report");
 	return 0;
 }

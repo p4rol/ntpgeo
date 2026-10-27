@@ -13,6 +13,7 @@
 #include "capture_schedule.h"
 #include "capture_session.h"
 #include "polling_stats.h"
+#include "log.h"
 
 /*
  * Shared per-packet bookkeeping around the outcome; delivered and captured
@@ -34,8 +35,8 @@ static void
 report_section(const char *label, const struct shutdown_report_row *rows,
     size_t count, enum shutdown_report_style style)
 {
-	fprintf(stderr, "  %s\n", label);
-	(void)shutdown_report_table(stderr, rows, count, style);
+	fprintf(log_stream(), "  %s\n", label);
+	(void)shutdown_report_table(log_stream(), rows, count, style);
 }
 
 void
@@ -51,7 +52,7 @@ capture_session_report(struct capture_session *cs, const char *reason,
 
 	if (!capture_io_is_open(&cs->io))
 		return;
-	fprintf(stderr, "\nntpgeo: %s report\n", reason);
+	fprintf(log_stream(), "\nntpgeo: %s report\n", reason);
 	counts = report->counts;
 	accounted = report->accounted;
 	failed = report->failed;
@@ -180,13 +181,12 @@ capture_session_separate(struct capture_session *cs, int offline,
 		if (r == -1 && errno == EINTR)
 			continue;
 		if (r <= 0) {
-			fprintf(stderr,
-			    "ntpgeo: capture process did not start\n");
+			log_warnx("capture process did not start");
 			return -1;
 		}
 		if (capture_channel_dispatch(&cs->channel, record, context) <
 		    0) {
-			fprintf(stderr, "ntpgeo: %s\n", cs->channel.error);
+			log_warnx("%s", cs->channel.error);
 			return -1;
 		}
 	}
@@ -245,12 +245,10 @@ capture_session_end_child(struct capture_session *cs)
 	/* Closing the channel is the shutdown signal; no kill(2) is needed. */
 	status = capture_child_reap(cs->child_pid, 2000);
 	if (status == -2)
-		fprintf(stderr,
-		    "ntpgeo: warning: capture process %ld did not exit\n",
+		log_warnx("warning: capture process %ld did not exit",
 		    (long)cs->child_pid);
 	else if (status != 0)
-		fprintf(stderr,
-		    "ntpgeo: capture process exited with status %d\n", status);
+		log_warnx("capture process exited with status %d", status);
 	cs->child_pid = -1;
 }
 
@@ -334,20 +332,18 @@ capture_session_drop_privileges(const char *db_path)
 		return 0;
 	if (capture_session_database_owner(db_path, &uid, &gid, error,
 		sizeof(error), warning, sizeof(warning)) == -1) {
-		fprintf(stderr, "ntpgeo: %s\n", error);
+		log_warnx("%s", error);
 		return -1;
 	}
 	if (warning[0] != '\0')
-		fprintf(stderr, "ntpgeo: warning: %s\n", warning);
+		log_warnx("warning: %s", warning);
 	if (setgroups(1, &gid) == -1 || setresgid(gid, gid, gid) == -1 ||
 	    setresuid(uid, uid, uid) == -1) {
-		fprintf(stderr, "ntpgeo: cannot drop privileges: %s\n",
-		    strerror(errno));
+		log_warnx("cannot drop privileges: %s", strerror(errno));
 		return -1;
 	}
-	fprintf(stderr,
-	    "ntpgeo: main process dropped privileges to uid=%u gid=%u "
-	    "(database directory owner)\n",
+	log_info("main process dropped privileges to uid=%u gid=%u "
+		 "(database directory owner)",
 	    (unsigned int)uid, (unsigned int)gid);
 	return 0;
 }

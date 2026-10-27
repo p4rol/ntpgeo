@@ -3,6 +3,20 @@
 What changed for people who run ntpgeo. Each release adds an entry here;
 `make test` checks that the current version has one.
 
+## 3.25.0
+
+- **The database option is now `-D`.** `-d` means what it means for
+  OpenBSD's daemons: stay in the foreground and write messages to the
+  terminal. A command still using `-d path` stops with "use -D path".
+- `ntpgeo capture` on an interface is a daemon: it checks what it can
+  (interface, country database, users, database owner), then detaches and
+  logs to syslog (`/var/log/daemon`), including the report it writes when it
+  stops. `capture -d`, `capture -F file` and `live` stay in the foreground.
+- All messages go through one logger, as in OpenBSD's daemons; on the
+  terminal they read exactly as before.
+- The rc.d script no longer needs `rc_bg` or `daemon_logger`.
+- The usage text names the program as it was run.
+
 ## 3.24.0
 
 - ntpgeo is OpenBSD only, as it in practice always was: the `__OpenBSD__`

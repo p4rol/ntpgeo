@@ -11,6 +11,7 @@
 #include <unistd.h>
 
 #include "capture_io.h"
+#include "log.h"
 
 #define CAPTURE_READ_TIMEOUT_MS 100
 
@@ -32,24 +33,22 @@ capture_io_open_file(struct capture_io *io, const char *path)
 	struct bpf_program filter;
 	io->handle = pcap_open_offline(path, errbuf);
 	if (io->handle == NULL) {
-		fprintf(stderr, "ntpgeo: cannot read capture file %s: %s\n",
-		    path, errbuf);
+		log_warnx("cannot read capture file %s: %s", path, errbuf);
 		return -1;
 	}
 	io->dlt = pcap_datalink(io->handle);
 	if (pcap_compile(io->handle, &filter, "udp dst port 123", 1,
 		PCAP_NETMASK_UNKNOWN) == -1 ||
 	    pcap_setfilter(io->handle, &filter) == -1) {
-		fprintf(stderr, "ntpgeo: capture file filter: %s\n",
-		    pcap_geterr(io->handle));
+		log_warnx("capture file filter: %s", pcap_geterr(io->handle));
 		capture_io_close(io);
 		return -1;
 	}
 	pcap_freecode(&filter);
 	io->filter_installed = 1;
 	active_capture = io;
-	fprintf(stderr, "ntpgeo: reading capture file %s, DLT=%d (%s)\n", path,
-	    io->dlt, pcap_datalink_val_to_name(io->dlt));
+	log_info("reading capture file %s, DLT=%d (%s)", path, io->dlt,
+	    pcap_datalink_val_to_name(io->dlt));
 	return 0;
 }
 
@@ -67,19 +66,19 @@ capture_io_lock(struct capture_io *io)
 	u_int direction = BPF_DIRECTION_OUT;
 	int fd = pcap_fileno(io->handle);
 	if (ioctl(fd, BIOCSDIRFILT, &direction) == -1) {
-		fprintf(stderr, "ntpgeo: BIOCSDIRFILT: %s\n", strerror(errno));
+		log_warnx("BIOCSDIRFILT: %s", strerror(errno));
 		return -1;
 	}
 	if (ioctl(fd, BIOCSETWF, &none) == -1) {
-		fprintf(stderr, "ntpgeo: BIOCSETWF: %s\n", strerror(errno));
+		log_warnx("BIOCSETWF: %s", strerror(errno));
 		return -1;
 	}
 	if (ioctl(fd, BIOCLOCK) == -1) {
-		fprintf(stderr, "ntpgeo: BIOCLOCK: %s\n", strerror(errno));
+		log_warnx("BIOCLOCK: %s", strerror(errno));
 		return -1;
 	}
 	io->locked = 1;
-	fprintf(stderr, "ntpgeo: bpf: inbound only, writes blocked, locked\n");
+	log_info("bpf: inbound only, writes blocked, locked");
 	return 0;
 }
 
@@ -93,50 +92,45 @@ capture_io_open(struct capture_io *io, const struct capture_io_config *config)
 	if (config->savefile != NULL)
 		return capture_io_open_file(io, config->savefile);
 	if (if_nametoindex(config->interface_name) == 0) {
-		fprintf(stderr, "ntpgeo: interface %s not found\n",
-		    config->interface_name);
+		log_warnx("interface %s not found", config->interface_name);
 		return -1;
 	}
 	io->handle = pcap_create(config->interface_name, errbuf);
 	if (io->handle == NULL) {
-		fprintf(stderr, "ntpgeo: pcap_create: %s\n", errbuf);
+		log_warnx("pcap_create: %s", errbuf);
 		return -1;
 	}
 	if (pcap_set_snaplen(io->handle, 512) != 0 ||
 	    pcap_set_promisc(io->handle, 0) != 0 ||
 	    pcap_set_timeout(io->handle, CAPTURE_READ_TIMEOUT_MS) != 0) {
-		fprintf(stderr, "ntpgeo: pcap configuration failed\n");
+		log_warnx("pcap configuration failed");
 		capture_io_close(io);
 		return -1;
 	}
 	if (pcap_set_buffer_size(io->handle, (int)config->buffer_size) != 0) {
 		if (config->buffer_option_seen) {
-			fprintf(stderr, "ntpgeo: pcap_set_buffer_size: %s\n",
+			log_warnx("pcap_set_buffer_size: %s",
 			    pcap_geterr(io->handle));
 			capture_io_close(io);
 			return -1;
 		}
-		fprintf(stderr,
-		    "ntpgeo: warning: pcap_set_buffer_size failed for default "
-		    "16M buffer: %s; using system default\n",
+		log_warnx("warning: pcap_set_buffer_size failed for default "
+			  "16M buffer: %s; using system default",
 		    pcap_geterr(io->handle));
 	}
 	if (pcap_activate(io->handle) != 0) {
-		fprintf(stderr, "ntpgeo: pcap_activate: %s\n",
-		    pcap_geterr(io->handle));
+		log_warnx("pcap_activate: %s", pcap_geterr(io->handle));
 		capture_io_close(io);
 		return -1;
 	}
 	if (pcap_setnonblock(io->handle, 1, errbuf) == -1) {
-		fprintf(stderr,
-		    "ntpgeo: cannot enable nonblocking capture: %s\n", errbuf);
+		log_warnx("cannot enable nonblocking capture: %s", errbuf);
 		capture_io_close(io);
 		return -1;
 	}
 	nonblock = pcap_getnonblock(io->handle, errbuf);
 	if (nonblock != 1) {
-		fprintf(stderr,
-		    "ntpgeo: cannot verify nonblocking capture: %s\n",
+		log_warnx("cannot verify nonblocking capture: %s",
 		    nonblock == -1 ? errbuf :
 				     "libpcap still reports blocking mode");
 		capture_io_close(io);
@@ -146,48 +140,41 @@ capture_io_open(struct capture_io *io, const struct capture_io_config *config)
 		struct timeval timeout = {0, 100000};
 		int fd = pcap_fileno(io->handle);
 		if (ioctl(fd, BIOCSWTIMEOUT, &timeout) == -1)
-			fprintf(stderr, "ntpgeo: warning: BIOCSWTIMEOUT: %s\n",
+			log_warnx("warning: BIOCSWTIMEOUT: %s",
 			    strerror(errno));
 		if (ioctl(fd, BIOCGWTIMEOUT, &timeout) == 0)
 			io->wait_timeout_ms = (int)(timeout.tv_sec * 1000 +
 			    timeout.tv_usec / 1000);
 		else
-			fprintf(stderr, "ntpgeo: warning: BIOCGWTIMEOUT: %s\n",
+			log_warnx("warning: BIOCGWTIMEOUT: %s",
 			    strerror(errno));
 		if (ioctl(fd, BIOCGBLEN, &io->effective_buffer) == -1)
-			fprintf(stderr, "ntpgeo: warning: BIOCGBLEN: %s\n",
-			    strerror(errno));
+			log_warnx("warning: BIOCGBLEN: %s", strerror(errno));
 	}
 	io->selectable_fd = pcap_get_selectable_fd(io->handle);
 	if (io->selectable_fd == -1)
-		fprintf(stderr,
-		    "ntpgeo: pcap has no selectable fd; using 50ms service "
-		    "timer\n");
-	fprintf(stderr,
-	    "ntpgeo: capture mode=nonblocking/%s service_ms=50 "
-	    "buffer_requested=%u buffer_effective=%u waittimeout_ms=%d\n",
+		log_warnx("pcap has no selectable fd; using 50ms service "
+			  "timer");
+	log_info("capture mode=nonblocking/%s service_ms=50 "
+		 "buffer_requested=%u buffer_effective=%u waittimeout_ms=%d",
 	    io->selectable_fd == -1 ? "timer" : "poll+timer",
 	    config->buffer_size, io->effective_buffer, io->wait_timeout_ms);
 	io->dlt = pcap_datalink(io->handle);
 	if (io->dlt < 0) {
-		fprintf(stderr, "ntpgeo: pcap_datalink: %s\n",
-		    pcap_geterr(io->handle));
+		log_warnx("pcap_datalink: %s", pcap_geterr(io->handle));
 		capture_io_close(io);
 		return -1;
 	}
-	fprintf(stderr, "ntpgeo: capturing NTP on %s, DLT=%d (%s)\n",
-	    config->interface_name, io->dlt,
-	    pcap_datalink_val_to_name(io->dlt));
+	log_info("capturing NTP on %s, DLT=%d (%s)", config->interface_name,
+	    io->dlt, pcap_datalink_val_to_name(io->dlt));
 	if (pcap_compile(io->handle, &filter, "udp dst port 123", 1,
 		PCAP_NETMASK_UNKNOWN) == -1) {
-		fprintf(stderr, "ntpgeo: pcap_compile: %s\n",
-		    pcap_geterr(io->handle));
+		log_warnx("pcap_compile: %s", pcap_geterr(io->handle));
 		capture_io_close(io);
 		return -1;
 	}
 	if (pcap_setfilter(io->handle, &filter) == -1) {
-		fprintf(stderr, "ntpgeo: pcap_setfilter: %s\n",
-		    pcap_geterr(io->handle));
+		log_warnx("pcap_setfilter: %s", pcap_geterr(io->handle));
 		pcap_freecode(&filter);
 		capture_io_close(io);
 		return -1;

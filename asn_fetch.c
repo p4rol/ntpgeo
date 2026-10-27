@@ -12,6 +12,7 @@
 
 #include "asn_fetch.h"
 #include "capture_child.h"
+#include "log.h"
 
 struct fetch_state {
 	int out, failed, finished;
@@ -51,7 +52,7 @@ fetch_write(char *ptr, size_t size, size_t nmemb, void *arg)
 	} /* data after the gzip end */
 	if (s->downloaded > s->limits->max_download ||
 	    n > s->limits->max_download - s->downloaded) {
-		fprintf(stderr, "ntpgeo: ASN download exceeds %llu bytes\n",
+		log_warnx("ASN download exceeds %llu bytes",
 		    (unsigned long long)s->limits->max_download);
 		s->failed = 1;
 		return 0;
@@ -66,16 +67,14 @@ fetch_write(char *ptr, size_t size, size_t nmemb, void *arg)
 		s->z.avail_out = sizeof(out);
 		rc = inflate(&s->z, Z_NO_FLUSH);
 		if (rc != Z_OK && rc != Z_STREAM_END) {
-			fprintf(stderr,
-			    "ntpgeo: ASN download is not valid gzip data\n");
+			log_warnx("ASN download is not valid gzip data");
 			s->failed = 1;
 			return 0;
 		}
 		produced = sizeof(out) - s->z.avail_out;
 		if (s->written > s->limits->max_output ||
 		    produced > s->limits->max_output - s->written) {
-			fprintf(stderr,
-			    "ntpgeo: ASN database exceeds %llu bytes\n",
+			log_warnx("ASN database exceeds %llu bytes",
 			    (unsigned long long)s->limits->max_output);
 			s->failed = 1;
 			return 0;
@@ -133,8 +132,7 @@ fetch_main(const char *url, const struct asn_fetch_limits *limits, int out)
 	int status = 1;
 	(void)signal(SIGPIPE, SIG_IGN);
 	if (restrict_fetch() == -1) {
-		fprintf(stderr,
-		    "ntpgeo: cannot restrict ASN download process: %s\n",
+		log_warnx("cannot restrict ASN download process: %s",
 		    strerror(errno));
 		return 1;
 	}
@@ -166,15 +164,12 @@ fetch_main(const char *url, const struct asn_fetch_limits *limits, int out)
 	    response >= 200 && response < 300 && !s.failed && s.finished)
 		status = 0;
 	else if (rc != CURLE_OK && !s.failed)
-		fprintf(stderr, "ntpgeo: ASN download failed: %s\n",
-		    curl_easy_strerror(rc));
+		log_warnx("ASN download failed: %s", curl_easy_strerror(rc));
 	else if (response != 0 && (response < 200 || response >= 300))
-		fprintf(stderr, "ntpgeo: ASN download failed: HTTP %ld\n",
-		    response);
+		log_warnx("ASN download failed: HTTP %ld", response);
 	else if (!s.finished && !s.failed)
-		fprintf(stderr,
-		    "ntpgeo: ASN download ended before the end of the gzip "
-		    "stream\n");
+		log_warnx("ASN download ended before the end of the gzip "
+			  "stream");
 	curl_easy_cleanup(curl);
 	inflateEnd(&s.z);
 	return status;
@@ -187,13 +182,13 @@ asn_fetch_spawn(const char *url, const struct asn_fetch_limits *limits,
 	int p[2];
 	pid_t child;
 	if (pipe(p) == -1) {
-		fprintf(stderr, "ntpgeo: pipe: %s\n", strerror(errno));
+		log_warnx("pipe: %s", strerror(errno));
 		return -1;
 	}
 	fflush(stdout);
 	fflush(stderr);
 	if ((child = fork()) == -1) {
-		fprintf(stderr, "ntpgeo: fork: %s\n", strerror(errno));
+		log_warnx("fork: %s", strerror(errno));
 		(void)close(p[0]);
 		(void)close(p[1]);
 		return -1;

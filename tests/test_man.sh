@@ -70,7 +70,7 @@ examples=$(section EXAMPLES | sed -nE 's/^\.Dl # ntpgeo ((top|countries|country|
 [ -n "$examples" ] || problem "no report examples found"
 printf '%s\n' "$examples" | while read -r example; do
 	# shellcheck disable=SC2086
-	if ! "$prog" $example -d "$work/fixture.db" >"$work/out" 2>&1; then
+	if ! "$prog" $example -D "$work/fixture.db" >"$work/out" 2>&1; then
 		printf 'man page check failed: example "ntpgeo %s" exited non-zero:\n' "$example" >&2
 		cat "$work/out" >&2
 		exit 1

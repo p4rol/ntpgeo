@@ -8,6 +8,7 @@
 
 #include "database.h"
 #include "historical_stats.h"
+#include "log.h"
 
 static int
 database_error(struct database *database, int rc)
@@ -98,7 +99,7 @@ database_exec(struct database *database, const char *sql)
 		return -1;
 	rc = sqlite3_exec(database->handle, sql, NULL, NULL, &error);
 	if (rc != SQLITE_OK) {
-		fprintf(stderr, "ntpgeo: sqlite: %s\n",
+		log_warnx("sqlite: %s",
 		    error ? error : sqlite3_errmsg(database->handle));
 		database_error(database, rc);
 		sqlite3_free(error);
@@ -143,9 +144,8 @@ database_schema_version(struct database *database, int *version)
 	}
 	raw_version = sqlite3_column_int64(st, 1);
 	if (raw_version < 1 || raw_version > HISTORY_SCHEMA_VERSION) {
-		fprintf(stderr,
-		    "ntpgeo: unsupported schema_version %lld; refusing "
-		    "database\n",
+		log_warnx("unsupported schema_version %lld; refusing "
+			  "database",
 		    (long long)raw_version);
 		sqlite3_finalize(st);
 		return database_error(database, SQLITE_CORRUPT);
@@ -154,9 +154,8 @@ database_schema_version(struct database *database, int *version)
 	rc = sqlite3_step(st);
 	sqlite3_finalize(st);
 	if (rc != SQLITE_DONE) {
-		fprintf(stderr,
-		    "ntpgeo: unsupported/corrupt schema_version %d; refusing "
-		    "database\n",
+		log_warnx("unsupported/corrupt schema_version %d; refusing "
+			  "database",
 		    *version);
 		return database_error(database,
 		    rc == SQLITE_ROW ? SQLITE_CORRUPT : rc);
@@ -412,8 +411,7 @@ database_upgrade_run(struct database *database, const char *session,
 fail:
 	if (rc != SQLITE_OK && rc != SQLITE_DONE)
 		database_error(database, rc);
-	fprintf(stderr, "ntpgeo: database upgrade: %s\n",
-	    sqlite3_errmsg(database->handle));
+	log_warnx("database upgrade: %s", sqlite3_errmsg(database->handle));
 	sqlite3_finalize(copy);
 	sqlite3_finalize(drop);
 	database_rollback_if_active(database);
@@ -436,10 +434,9 @@ database_upgrade_sources(struct database *database)
 	    NULL, NULL);
 	if (rc != SQLITE_OK)
 		return database_error(database, rc);
-	fprintf(stderr,
-	    "ntpgeo: upgrading database to schema 4: moving address history to "
-	    "the smaller layout; "
-	    "a large database can take several minutes\n");
+	log_info("upgrading database to schema 4: moving address history to "
+		 "the smaller layout; "
+		 "a large database can take several minutes");
 	/*
 	 * The legacy copy is never read once session history exists; free its
 	 * pages and the old secondary indexes before moving anything.
@@ -465,9 +462,8 @@ database_upgrade_sources(struct database *database)
 	    database_exec(database, "COMMIT;") == -1)
 		goto fail;
 	if (history && legacy)
-		fprintf(stderr,
-		    "ntpgeo: database upgrade: removed the duplicate legacy "
-		    "address rows\n");
+		log_info("database upgrade: removed the duplicate legacy "
+			 "address rows");
 	for (;;) {
 		sqlite3_stmt *st = NULL;
 		rc = sqlite3_prepare_v2(database->handle,
@@ -493,17 +489,15 @@ database_upgrade_sources(struct database *database)
 		if (database_upgrade_run(database, session, &moved) == -1)
 			return -1;
 		runs++;
-		fprintf(stderr,
-		    "ntpgeo: database upgrade: %lld runs, %llu address rows "
-		    "moved\n",
+		log_info("database upgrade: %lld runs, %llu address rows "
+			 "moved",
 		    (long long)runs, (unsigned long long)moved);
 	}
 	if (database_exec(database, "DROP TABLE capture_source;") == -1)
 		goto fail;
 	(void)database_exec(database, "PRAGMA wal_checkpoint(TRUNCATE);");
-	fprintf(stderr,
-	    "ntpgeo: database upgrade complete; VACUUM returns the freed space "
-	    "to the disk\n");
+	log_info("database upgrade complete; VACUUM returns the freed space "
+		 "to the disk");
 	return 0;
 fail:
 	database_rollback_if_active(database);
@@ -536,8 +530,7 @@ database_upgrade_runs(struct database *database)
 {
 	char sql[2048];
 	int runs, minutes, dimensions, intervals, format, coverage, found;
-	fprintf(stderr,
-	    "ntpgeo: upgrading database to schema 4 (one run table)\n");
+	log_info("upgrading database to schema 4 (one run table)");
 	if (database_table_exists(database, "capture_run", &runs) == -1 ||
 	    database_rename_if_exists(database, "capture_session",
 		"old_session", &found) == -1 ||
@@ -643,14 +636,14 @@ database_open(struct database *database)
 		return -1;
 	database->readonly = 0;
 	if (database_mkdir_parent(database->path) == -1) {
-		perror("ntpgeo: mkdir");
+		log_warn("mkdir");
 		return database_error(database, SQLITE_CANTOPEN);
 	}
 	rc = sqlite3_open(database->path, &database->handle);
 	db_sql_context_init(&database->status, database->handle, database->path,
 	    0);
 	if (rc != SQLITE_OK) {
-		fprintf(stderr, "ntpgeo: sqlite open %s: %s\n", database->path,
+		log_warnx("sqlite open %s: %s", database->path,
 		    database->handle ? sqlite3_errmsg(database->handle) :
 				       "allocation failed");
 		database_error(database, rc);
@@ -658,7 +651,7 @@ database_open(struct database *database)
 	}
 	rc = sqlite3_busy_timeout(database->handle, 5000);
 	if (rc != SQLITE_OK) {
-		fprintf(stderr, "ntpgeo: sqlite busy timeout: %s\n",
+		log_warnx("sqlite busy timeout: %s",
 		    sqlite3_errmsg(database->handle));
 		database_error(database, rc);
 		goto fail;
@@ -693,9 +686,8 @@ database_open(struct database *database)
 	    database_exec(database, history_source_schema_sql) == -1)
 		goto fail;
 	if (!current && database_upgrade_runs(database) == -1) {
-		fprintf(stderr,
-		    "ntpgeo: database upgrade to schema 4 failed; the database "
-		    "is unchanged\n");
+		log_warnx("database upgrade to schema 4 failed; the database "
+			  "is unchanged");
 		goto fail;
 	}
 	/*
@@ -721,9 +713,8 @@ database_open(struct database *database)
 	 */
 	if (move && database_upgrade_sources(database) == -1) {
 		database_rollback_if_active(database);
-		fprintf(stderr,
-		    "ntpgeo: database upgrade stopped; it resumes at the next "
-		    "start\n");
+		log_warnx("database upgrade stopped; it resumes at the next "
+			  "start");
 	}
 	return 0;
 fail:
@@ -744,7 +735,7 @@ database_open_readonly(struct database *database)
 	db_sql_context_init(&database->status, database->handle, database->path,
 	    1);
 	if (rc != SQLITE_OK) {
-		fprintf(stderr, "ntpgeo: read-only SQLite open: %s\n",
+		log_warnx("read-only SQLite open: %s",
 		    database->handle ? sqlite3_errmsg(database->handle) :
 				       "allocation failed");
 		database_error(database, rc);
@@ -768,14 +759,13 @@ database_open_readonly(struct database *database)
 		 * database.
 		 */
 		rc = sqlite3_errcode(database->handle);
-		fprintf(stderr, "ntpgeo: cannot read database %s: %s\n",
-		    database->path, sqlite3_errmsg(database->handle));
+		log_warnx("cannot read database %s: %s", database->path,
+		    sqlite3_errmsg(database->handle));
 		if (rc == SQLITE_CANTOPEN || rc == SQLITE_READONLY)
-			fprintf(stderr,
-			    "ntpgeo: reading a WAL database needs its -wal and "
-			    "-shm files, "
-			    "or write access to its directory to create "
-			    "them\n");
+			log_warnx("reading a WAL database needs its -wal and "
+				  "-shm files, "
+				  "or write access to its directory to create "
+				  "them");
 		goto fail;
 	}
 	return 0;

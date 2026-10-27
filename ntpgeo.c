@@ -8,8 +8,9 @@
  */
 
 #include "coordinator.h"
+#include "log.h"
 
-#define VERSION "3.24.0"
+#define VERSION "3.25.0"
 
 struct coordinator_clock coordinator_clock = {clock_gettime, time};
 const char coordinator_version[] = VERSION;
@@ -127,8 +128,7 @@ monotonic_ns(void)
 {
 	struct timespec ts;
 	if (coordinator_clock.gettime(CLOCK_MONOTONIC, &ts) == -1) {
-		fprintf(stderr, "ntpgeo: CLOCK_MONOTONIC: %s\n",
-		    strerror(errno));
+		log_warnx("CLOCK_MONOTONIC: %s", strerror(errno));
 		exit(1);
 	}
 	return (uint64_t)ts.tv_sec * 1000000000ULL + (uint64_t)ts.tv_nsec;
@@ -271,7 +271,7 @@ peeringdb_provision(void)
 	}
 	if (peeringdb_load(&peeringdb_table, options.peeringdb_path, error,
 		sizeof(error)) == -1) {
-		fprintf(stderr, "ntpgeo: %sPeeringDB names %s: %s\n",
+		log_warnx("%sPeeringDB names %s: %s",
 		    explicit_path ? "" : "warning: ", options.peeringdb_path,
 		    error);
 		peeringdb_status = "unreadable";
@@ -279,8 +279,7 @@ peeringdb_provision(void)
 	}
 	peeringdb_status = "loaded";
 	peeringdb_file_time = file_time(options.peeringdb_path);
-	fprintf(stderr, "ntpgeo: PeeringDB names: %zu networks%s%s\n",
-	    peeringdb_table.count,
+	log_info("PeeringDB names: %zu networks%s%s", peeringdb_table.count,
 	    peeringdb_table.fetched[0] ? ", fetched " : "",
 	    peeringdb_table.fetched);
 	return 0;
@@ -518,7 +517,7 @@ capture_poll_ready(int live)
 	if (result == -1) {
 		nfds_t i;
 		if (errno != EINTR) {
-			fprintf(stderr, "ntpgeo: poll: %s\n", strerror(errno));
+			log_warnx("poll: %s", strerror(errno));
 			return -1;
 		}
 		/*
@@ -529,7 +528,7 @@ capture_poll_ready(int live)
 			pollfds[i].revents = 0;
 	}
 	if (stdin_index != -1 && (pollfds[stdin_index].revents & POLLNVAL)) {
-		fprintf(stderr, "ntpgeo: poll: invalid stdin descriptor\n");
+		log_warnx("poll: invalid stdin descriptor");
 		return -1;
 	}
 	if (stdin_index != -1 &&
@@ -537,8 +536,7 @@ capture_poll_ready(int live)
 		live_terminal_keyboard_poll(&terminal, monotonic_ns());
 	if (stdin_index != -1 &&
 	    (pollfds[stdin_index].revents & (POLLHUP | POLLERR))) {
-		fprintf(stderr,
-		    "ntpgeo: live input disconnected; disabling keyboard\n");
+		log_warnx("live input disconnected; disabling keyboard");
 		terminal.tty_enabled = 0;
 	}
 	if (stop_requested)
@@ -549,9 +547,8 @@ capture_poll_ready(int live)
 	if (pcap_index != -1) {
 		if (pollfds[pcap_index].revents &
 		    (POLLERR | POLLHUP | POLLNVAL)) {
-			fprintf(stderr,
-			    "ntpgeo: capture poll descriptor error: "
-			    "revents=0x%x\n",
+			log_warnx("capture poll descriptor error: "
+				  "revents=0x%x",
 			    (unsigned int)pollfds[pcap_index].revents);
 			return -1;
 		}
@@ -590,7 +587,7 @@ finish_capture_state(int capture_failed, unsigned int timeout_ms)
 		final_flush = session_flush_counters(&history_session, 1);
 		if (final_flush == -1) {
 			session_flush_discard(&history_session);
-			fprintf(stderr, "ntpgeo: unsaved final minute\n");
+			log_warnx("unsaved final minute");
 		}
 		owned_lock_release(&state_lock);
 	}
@@ -658,7 +655,7 @@ run_capture(int live)
 	terminal.stdin_tty = isatty(STDIN_FILENO);
 	terminal.stdout_tty = isatty(STDOUT_FILENO);
 	terminal.plain = options.output_mode == OUTPUT_PLAIN;
-	fprintf(stderr, "ntpgeo: opening packet capture\n");
+	log_info("opening packet capture");
 	if (capture_open() == -1)
 		return 1;
 	if (capture_session_separate(&capture_state,
@@ -667,20 +664,20 @@ run_capture(int live)
 		capture_close();
 		return 1;
 	}
-	fprintf(stderr, "ntpgeo: opening SQLite database\n");
+	log_info("opening SQLite database");
 	if (db_open() == -1) {
 		capture_close();
 		return 1;
 	}
-	fprintf(stderr, "ntpgeo: opening GeoIP database\n");
+	log_info("opening GeoIP database");
 	if (geoip_open(&geoip, options.geoip_path) == -1) {
 		capture_close();
 		db_close();
 		return 1;
 	}
-	fprintf(stderr, "ntpgeo: checking/updating ASN database\n");
+	log_info("checking/updating ASN database");
 	(void)asn_provision();
-	fprintf(stderr, "ntpgeo: loading ASN ranges\n");
+	log_info("loading ASN ranges");
 	if (asn_load() == -1) {
 		capture_close();
 		geoip_close(&geoip);
@@ -699,7 +696,7 @@ run_capture(int live)
 	owned_lock_acquire(&state_lock);
 	accounting.mem_minute = now_minute();
 	owned_lock_release(&state_lock);
-	fprintf(stderr, "ntpgeo: applying sandbox\n");
+	log_info("applying sandbox");
 	if (apply_sandbox(1,
 		live && (terminal.stdin_tty || terminal.stdout_tty)) == -1) {
 		capture_close();
@@ -727,7 +724,7 @@ run_capture(int live)
 		ui_output_destroy(&terminal.output);
 		diagnostic_destroy(&diagnostic_events);
 		db_writer_context_destroy(&history_session.db_writer_context);
-		fprintf(stderr, "ntpgeo: cannot configure live terminal: %s\n",
+		log_warnx("cannot configure live terminal: %s",
 		    strerror(errno));
 		capture_close();
 		geoip_close(&geoip);
@@ -736,7 +733,7 @@ run_capture(int live)
 	}
 	if (db_writer_start(&history_session.db_writer_context.queue,
 		db_writer_worker, &history_session.db_writer_context) != 0) {
-		fprintf(stderr, "ntpgeo: unable to start database worker\n");
+		log_warnx("unable to start database worker");
 		live_terminal_restore(&terminal);
 		capture_close();
 		geoip_close(&geoip);
@@ -756,7 +753,7 @@ run_capture(int live)
 		analysis_start = analysis_worker_start(
 		    &analysis_state.analysis_worker_state);
 	if (analysis_start != 0) {
-		fprintf(stderr, "ntpgeo: unable to start analysis worker\n");
+		log_warnx("unable to start analysis worker");
 		if (analysis_state.analysis_worker_state.service.initialized)
 			analysis_worker_destroy(
 			    &analysis_state.analysis_worker_state);
@@ -769,8 +766,7 @@ run_capture(int live)
 		db_close();
 		return 1;
 	}
-	fprintf(stderr,
-	    "ntpgeo: startup complete; starting capture in 1 second\n");
+	log_info("startup complete; starting capture in 1 second");
 	sleep(1);
 	owned_lock_acquire(&state_lock);
 	capture_schedule_init(&capture_schedule, monotonic_ns(),
@@ -779,7 +775,7 @@ run_capture(int live)
 	session_flush_begin(&history_session, realtime_us(), capture_start_ns);
 	owned_lock_release(&state_lock);
 	if (capture_child_start(capture_state.channel.fd) == -1) {
-		fprintf(stderr, "ntpgeo: cannot start capture process\n");
+		log_warnx("cannot start capture process");
 		fatal = 1;
 		stop_requested = 1;
 	}
@@ -826,8 +822,7 @@ run_capture(int live)
 					 * A capture file was read to the end:
 					 * shut down normally.
 					 */
-					fprintf(stderr,
-					    "ntpgeo: capture file complete\n");
+					log_info("capture file complete");
 					stop_requested = 1;
 					break;
 				}
@@ -844,7 +839,7 @@ run_capture(int live)
 					capture_state.full_batches++;
 				capture_schedule_result(&capture_schedule, rc);
 				if (rc < 0) {
-					fprintf(stderr, "ntpgeo: %s\n",
+					log_warnx("%s",
 					    capture_state.channel.error);
 					owned_lock_acquire(&state_lock);
 					polls.live_polling.gap_epoch++;
@@ -853,9 +848,8 @@ run_capture(int live)
 					break;
 				}
 				if (options.verbose)
-					fprintf(stderr,
-					    "ntpgeo: capture batch of %d "
-					    "records\n",
+					log_info("capture batch of %d "
+						 "records",
 					    rc);
 			} while (!stop_requested &&
 			    capture_schedule_continue(&capture_schedule,
@@ -906,9 +900,8 @@ run_capture(int live)
 				fatal = 1;
 				break;
 			}
-			fprintf(stderr,
-			    "ntpgeo: idle minute advance old_minute=%llu "
-			    "new_minute=%llu\n",
+			log_info("idle minute advance old_minute=%llu "
+				 "new_minute=%llu",
 			    (unsigned long long)old_minute,
 			    (unsigned long long)now_minute());
 		}
@@ -917,9 +910,8 @@ run_capture(int live)
 		    FLUSH_INTERVAL) {
 			owned_lock_acquire(&state_lock);
 			if (session_flush_counters(&history_session, 0) == -1)
-				fprintf(stderr,
-				    "ntpgeo: periodic counters retained for "
-				    "retry\n");
+				log_info("periodic counters retained for "
+					 "retry");
 			owned_lock_release(&state_lock);
 			history_session.last_flush = (uint64_t)now;
 		}
@@ -937,12 +929,12 @@ run_capture(int live)
 	struct shutdown_result final_shutdown =
 	    finish_capture_state(fatal, DB_DRAIN_TIMEOUT_MS);
 	int report_failed =
-	    shutdown_report_database(stderr, &final_shutdown,
+	    shutdown_report_database(log_stream(), &final_shutdown,
 		options.output_mode == OUTPUT_PLAIN || ui_context.monochrome ?
 		    SHUTDOWN_STYLE_PLAIN :
 		    capture_report_style) == -1;
 	ui_output_destroy(&terminal.output);
-	diagnostic_flush(&diagnostic_events, stderr);
+	diagnostic_flush(&diagnostic_events, log_stream());
 	diagnostic_destroy(&diagnostic_events);
 	db_writer_context_destroy(&history_session.db_writer_context);
 	capture_close();
@@ -1229,6 +1221,48 @@ report_context_from_options(void)
 		options.population_family, options.population_session}};
 }
 
+__dead static void
+usage(void)
+{
+	options_usage(stderr);
+	exit(1);
+}
+
+/*
+ * Before capture detaches: the checks that need no packet filter, so their
+ * errors still reach the terminal and rcctl(8).
+ */
+static int
+capture_preflight(void)
+{
+	struct capture_child_identity id;
+	char error[PATH_MAX * 3 + 160], warning[PATH_MAX + 80];
+	uid_t uid;
+	gid_t gid;
+
+	if (if_nametoindex(options.iface_name) == 0) {
+		log_warnx("interface %s not found", options.iface_name);
+		return -1;
+	}
+	if (access(options.geoip_path, R_OK) == -1) {
+		log_warn("cannot open GeoIP database %s", options.geoip_path);
+		return -1;
+	}
+	if (geteuid() != 0)
+		return 0;
+	if (capture_child_identity(&id) == -1) {
+		log_warnx("user %s does not exist; install the ntpgeo package",
+		    CAPTURE_CHILD_USER);
+		return -1;
+	}
+	if (capture_session_database_owner(options.db_path, &uid, &gid, error,
+		sizeof(error), warning, sizeof(warning)) == -1) {
+		log_warnx("%s", error);
+		return -1;
+	}
+	return 0;
+}
+
 int
 main(int argc, char **argv)
 {
@@ -1241,10 +1275,8 @@ main(int argc, char **argv)
 	 */
 	(void)umask(077);
 	options_init(&options);
-	if (argc < 2) {
-		options_usage(stderr);
-		return 1;
-	}
+	if (argc < 2)
+		usage();
 	if (argc == 2 && strcmp(argv[1], "-V") == 0) {
 		printf("ntpgeo %s\n", VERSION);
 		return 0;
@@ -1253,8 +1285,7 @@ main(int argc, char **argv)
 	if (source_limit_env != NULL) {
 		if (source_capacity_parse(source_limit_env,
 			&accounting.source_capacity.record_limit) == -1)
-			fprintf(stderr,
-			    "ntpgeo: ignoring invalid NTPGEO_SOURCE_LIMIT=%s\n",
+			log_warnx("ignoring invalid NTPGEO_SOURCE_LIMIT=%s",
 			    source_limit_env);
 	}
 	if (options_parse(&options, argc, argv, VERSION, &status) == -1)
@@ -1265,6 +1296,20 @@ main(int argc, char **argv)
 	case COMMAND_CAPTURE:
 	case COMMAND_LIVE:
 		capture_signals_setup();
+		/*
+		 * capture on an interface is a daemon: it detaches and logs to
+		 * syslog, unless -d keeps it in the foreground. live and
+		 * replays of a capture file always stay.
+		 */
+		if (options.command == COMMAND_CAPTURE && !options.debug &&
+		    options.capture_file[0] == '\0') {
+			if (capture_preflight() == -1)
+				return 1;
+			log_init(0, LOG_DAEMON);
+			if (daemon(1, 0) == -1)
+				fatal("daemon");
+		}
+		log_setverbose(options.verbose);
 		return run_capture(options.command == COMMAND_LIVE);
 	case COMMAND_POPULATION:
 		return report_population(&reports, options.hours);

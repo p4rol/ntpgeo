@@ -16,6 +16,7 @@
 #include "polling_stats.h"
 #include "reports.h"
 #include "sandbox.h"
+#include "log.h"
 
 /*
  * Report commands: each opens the database read-only, enters the report
@@ -64,8 +65,7 @@ report_top(const struct report_context *ctx, int hours, int limit)
 	uint64_t total;
 
 	if (!valid_hours(hours)) {
-		fprintf(stderr,
-		    "ntpgeo: hours must be one of 1,6,12,24,48,72\n");
+		log_warnx("hours must be one of 1,6,12,24,48,72");
 		return 1;
 	}
 	if ((database_init(&database, ctx->db_path),
@@ -117,8 +117,7 @@ report_countries(const struct report_context *ctx)
 	history_query_attach(&query, database.handle);
 	if (report_sandbox(ctx) == -1 ||
 	    history_query_countries(&query, &result) == -1) {
-		fprintf(stderr, "ntpgeo: countries query: %s\n",
-		    history_query_error(&query));
+		log_warnx("countries query: %s", history_query_error(&query));
 		history_query_close(&query);
 		(void)database_close(&database);
 		return 1;
@@ -219,8 +218,7 @@ report_country(const struct report_context *ctx, const char *code)
 	static const int hours[] = {1, 6, 12, 24, 48, 72};
 	if (strlen(code) != 2 || !isalpha((unsigned char)code[0]) ||
 	    !isalpha((unsigned char)code[1])) {
-		fprintf(stderr,
-		    "ntpgeo: country code must be ISO-3166 alpha-2\n");
+		log_warnx("country code must be ISO-3166 alpha-2");
 		return 1;
 	}
 	cc[0] = (char)toupper((unsigned char)code[0]);
@@ -236,8 +234,7 @@ report_country(const struct report_context *ctx, const char *code)
 		return 1;
 	}
 	if (history_query_country(&query, cc, &result) == -1) {
-		fprintf(stderr, "ntpgeo: country query: %s\n",
-		    history_query_error(&query));
+		log_warnx("country query: %s", history_query_error(&query));
 		history_query_close(&query);
 		(void)database_close(&database);
 		return 1;
@@ -269,8 +266,7 @@ report_rate(const struct report_context *ctx, int hours)
 	static const char *const names[] = {"1 minute", "5 minutes",
 	    "15 minutes", "1 hour"};
 	if (!valid_hours(hours)) {
-		fprintf(stderr,
-		    "ntpgeo: hours must be one of 1,6,12,24,48,72\n");
+		log_warnx("hours must be one of 1,6,12,24,48,72");
 		return 1;
 	}
 	if ((database_init(&database, ctx->db_path),
@@ -283,8 +279,7 @@ report_rate(const struct report_context *ctx, int hours)
 		return 1;
 	}
 	if (history_query_rate(&query, hours, &result) == -1) {
-		fprintf(stderr, "ntpgeo: rate query: %s\n",
-		    history_query_error(&query));
+		log_warnx("rate query: %s", history_query_error(&query));
 		history_query_close(&query);
 		(void)database_close(&database);
 		return 1;
@@ -378,15 +373,14 @@ report_status(const struct report_context *ctx)
 		return 1;
 	}
 	if (stat(ctx->db_path, &db_stat) == -1) {
-		fprintf(stderr, "ntpgeo: cannot stat database %s: %s\n",
-		    ctx->db_path, strerror(errno));
+		log_warnx("cannot stat database %s: %s", ctx->db_path,
+		    strerror(errno));
 		history_query_close(&query);
 		(void)database_close(&database);
 		return 1;
 	}
 	if (history_query_status(&query, &status) == -1) {
-		fprintf(stderr, "ntpgeo: history status: %s\n",
-		    history_query_error(&query));
+		log_warnx("history status: %s", history_query_error(&query));
 		history_query_close(&query);
 		(void)database_close(&database);
 		return 1;
@@ -592,7 +586,7 @@ report_source_population(const struct report_context *ctx, sqlite3 *db,
 cleanup:
 	/* A report never fails silently (see the legacy path below). */
 	if (status && history_attached)
-		fprintf(stderr, "ntpgeo: population query: %s\n",
+		log_warnx("population query: %s",
 		    history_query_error(&history));
 	if (history_attached)
 		history_query_close(&history);
@@ -727,7 +721,7 @@ report_population(const struct report_context *ctx, int hours)
 		 * Never let a malformed legacy table read as an empty or zero
 		 * report.
 		 */
-		fprintf(stderr, "ntpgeo: population query: %s\n",
+		log_warnx("population query: %s",
 		    history_query_error(&history));
 		history_query_close(&history);
 		(void)database_close(&database);
@@ -761,8 +755,7 @@ report_stats(const struct report_context *ctx, const char *window)
 	struct database database;
 	unsigned int minutes = history_window_minutes(window);
 	if (!minutes) {
-		fprintf(stderr,
-		    "ntpgeo: stats WINDOW must be 5m,1h,6h,24h,72h,7d\n");
+		log_warnx("stats WINDOW must be 5m,1h,6h,24h,72h,7d");
 		return 1;
 	}
 	if ((database_init(&database, ctx->db_path),
@@ -774,8 +767,7 @@ report_stats(const struct report_context *ctx, const char *window)
 	}
 	if (report_historical(database.handle, minutes, ctx->filters.country,
 		ctx->filters.asn, ctx->filters.family, &result) == -1) {
-		fprintf(stderr, "ntpgeo: stats query: %s\n",
-		    sqlite3_errmsg(database.handle));
+		log_warnx("stats query: %s", sqlite3_errmsg(database.handle));
 		(void)database_close(&database);
 		return 1;
 	}

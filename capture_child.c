@@ -17,6 +17,7 @@
 
 #include "capture_channel.h"
 #include "capture_child.h"
+#include "log.h"
 
 struct child_message {
 	struct capture_message_header header;
@@ -279,17 +280,17 @@ capture_child_spawn(struct capture_io *io, int offline, pid_t *pid, int *fd)
 	int sv[2], size = 1 << 20;
 	pid_t child;
 	if (geteuid() == 0 && capture_child_identity(&id) == -1) {
-		fprintf(stderr,
-		    "ntpgeo: user %s does not exist; install the ntpgeo "
-		    "package or create it: "
-		    "useradd -u 990 -g =uid -c \"ntpgeo capture\" -L daemon -d "
-		    "/var/empty -s /sbin/nologin %s\n",
+		log_warnx("user %s does not exist; install the ntpgeo "
+			  "package or create it: "
+			  "useradd -u 990 -g =uid -c \"ntpgeo capture\" -L "
+			  "daemon -d "
+			  "/var/empty -s /sbin/nologin %s",
 		    CAPTURE_CHILD_USER, CAPTURE_CHILD_USER);
 		return -1;
 	} else if (geteuid() != 0)
 		memset(&id, 0, sizeof(id));
 	if (socketpair(AF_UNIX, SOCK_SEQPACKET, 0, sv) == -1) {
-		fprintf(stderr, "ntpgeo: socketpair: %s\n", strerror(errno));
+		log_warnx("socketpair: %s", strerror(errno));
 		return -1;
 	}
 	(void)setsockopt(sv[0], SOL_SOCKET, SO_RCVBUF, &size, sizeof(size));
@@ -297,7 +298,7 @@ capture_child_spawn(struct capture_io *io, int offline, pid_t *pid, int *fd)
 	fflush(stdout);
 	fflush(stderr);
 	if ((child = fork()) == -1) {
-		fprintf(stderr, "ntpgeo: fork: %s\n", strerror(errno));
+		log_warnx("fork: %s", strerror(errno));
 		(void)close(sv[0]);
 		(void)close(sv[1]);
 		return -1;
@@ -308,13 +309,11 @@ capture_child_spawn(struct capture_io *io, int offline, pid_t *pid, int *fd)
 	}
 	(void)close(sv[1]);
 	if (geteuid() == 0)
-		fprintf(stderr,
-		    "ntpgeo: capture process pid=%ld chroot=%s user=%s\n",
+		log_info("capture process pid=%ld chroot=%s user=%s",
 		    (long)child, CAPTURE_CHILD_ROOT, id.name);
 	else
-		fprintf(stderr,
-		    "ntpgeo: capture process pid=%ld (not root: no chroot or "
-		    "user change)\n",
+		log_warnx("capture process pid=%ld (not root: no chroot or "
+			  "user change)",
 		    (long)child);
 	*pid = child;
 	*fd = sv[0];

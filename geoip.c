@@ -3,14 +3,15 @@
 #include <string.h>
 
 #include "geoip.h"
+#include "log.h"
 
 int
 geoip_open(struct geoip *g, const char *path)
 {
 	int status = MMDB_open(path, MMDB_MODE_MMAP, &g->mmdb);
 	if (status != MMDB_SUCCESS) {
-		fprintf(stderr, "ntpgeo: cannot open GeoIP database %s: %s\n",
-		    path, MMDB_strerror(status));
+		log_warnx("cannot open GeoIP database %s: %s", path,
+		    MMDB_strerror(status));
 		return -1;
 	}
 	g->opened = 1;

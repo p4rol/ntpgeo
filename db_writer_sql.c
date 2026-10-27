@@ -6,6 +6,7 @@
 #include "db_writer.h"
 #include "db_writer_sql.h"
 #include "source_persist_types.h"
+#include "log.h"
 
 static int
 db_writer_sql_error(struct db_writer_sql *sql, int rc)
@@ -103,8 +104,7 @@ db_writer_sql_prepare(struct db_writer_sql *sql)
 	}
 	return 0;
 fail:
-	fprintf(stderr, "ntpgeo: sqlite prepare%s: %s\n", label,
-	    sqlite3_errmsg(sql->database));
+	log_warnx("sqlite prepare%s: %s", label, sqlite3_errmsg(sql->database));
 	db_writer_sql_error(sql, rc);
 	db_writer_sql_finalize(sql);
 	return -1;
@@ -207,14 +207,12 @@ db_writer_sql_upsert(struct db_writer_sql *sql, uint64_t minute,
 	SQL_TRY(sqlite3_bind_int64(st, 4, (sqlite3_int64)packets));
 	rc = sqlite3_step(st);
 	if (rc != SQLITE_DONE) {
-		fprintf(stderr, "ntpgeo: sqlite insert: %s\n",
-		    sqlite3_errmsg(sql->database));
+		log_warnx("sqlite insert: %s", sqlite3_errmsg(sql->database));
 		return db_writer_sql_error(sql, rc);
 	}
 	return 0;
 fail:
-	fprintf(stderr, "ntpgeo: sqlite bind: %s\n",
-	    sqlite3_errmsg(sql->database));
+	log_warnx("sqlite bind: %s", sqlite3_errmsg(sql->database));
 	return db_writer_sql_error(sql, rc);
 }
 
@@ -234,13 +232,13 @@ db_writer_sql_mark_minute(struct db_writer_sql *sql, uint64_t minute,
 	SQL_TRY(sqlite3_bind_int64(st, 2, (sqlite3_int64)packets));
 	rc = sqlite3_step(st);
 	if (rc != SQLITE_DONE) {
-		fprintf(stderr, "ntpgeo: sqlite minute_stats: %s\n",
+		log_warnx("sqlite minute_stats: %s",
 		    sqlite3_errmsg(sql->database));
 		return db_writer_sql_error(sql, rc);
 	}
 	return 0;
 fail:
-	fprintf(stderr, "ntpgeo: sqlite minute_stats bind: %s\n",
+	log_warnx("sqlite minute_stats bind: %s",
 	    sqlite3_errmsg(sql->database));
 	return db_writer_sql_error(sql, rc);
 }
@@ -695,8 +693,7 @@ static int
 db_writer_sql_purge_result(struct db_writer_sql *sql, int result)
 {
 	if (result == -1)
-		fprintf(stderr, "ntpgeo: sqlite: %s\n",
-		    sqlite3_errmsg(sql->database));
+		log_warnx("sqlite: %s", sqlite3_errmsg(sql->database));
 	return result;
 }
 
@@ -753,7 +750,7 @@ db_writer_sql_purge(struct db_writer_sql *sql, uint64_t cutoff)
 		goto rollback;
 	if (db_writer_sql_purge_result(sql,
 		db_writer_sql_exec(sql, statement)) == -1) {
-		fprintf(stderr, "ntpgeo: purge failed cutoff=%llu\n",
+		log_warnx("purge failed cutoff=%llu",
 		    (unsigned long long)cutoff);
 		goto rollback;
 	}
@@ -790,7 +787,7 @@ db_writer_sql_purge(struct db_writer_sql *sql, uint64_t cutoff)
 	markers = sqlite3_changes(sql->database);
 	if (db_writer_sql_purge_result(sql, db_writer_sql_commit(sql)) == -1)
 		goto rollback;
-	fprintf(stderr, "ntpgeo: purge cutoff=%llu deleted=%d markers=%d\n",
+	log_info("purge cutoff=%llu deleted=%d markers=%d",
 	    (unsigned long long)cutoff, deleted, markers);
 	return 0;
 rollback:
