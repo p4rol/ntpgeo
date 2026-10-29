@@ -63,6 +63,9 @@ struct session_flush {
 	size_t db_payload_highwater;
 	uint64_t db_payload_rejections, db_write_failures;
 	atomic_int db_history_tainted;
+	/* From the writer after each minute, for Health. */
+	_Atomic uint64_t db_oldest_minute;
+	atomic_int db_purge_behind;
 	_Atomic uint64_t flush_successes, flush_failures;
 };
 

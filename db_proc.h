@@ -29,14 +29,24 @@ struct db_proc {
 	int fd;
 	struct imsgbuf ibuf;
 	int running;
+	/* From the last reply: oldest minute kept, deletion left over. */
+	uint64_t oldest_minute;
+	int purge_behind;
+};
+
+/* The writer's answer to a job. */
+struct db_proc_done {
+	int result;
+	int purge_behind;
+	uint64_t oldest_minute;
 };
 
 enum db_proc_message {
-	DB_PROC_READY = 1,	/* writer: database open and prepared */
-	DB_PROC_FAILED,		/* writer: could not start; text follows */
-	DB_PROC_JOB,		/* main: struct db_proc_job */
-	DB_PROC_DATA,		/* main: groups, then persist rows, in pieces */
-	DB_PROC_DONE		/* writer: int result of the job */
+	DB_PROC_READY = 1, /* writer: database open and prepared */
+	DB_PROC_FAILED, /* writer: could not start; text follows */
+	DB_PROC_JOB, /* main: struct db_proc_job */
+	DB_PROC_DATA, /* main: groups, then persist rows, in pieces */
+	DB_PROC_DONE /* writer: int result of the job */
 };
 
 /* A job's fixed part; its arrays follow as DB_PROC_DATA. */

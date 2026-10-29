@@ -85,6 +85,9 @@ struct ui_health_view {
 	 */
 	double disk_rate;
 	int64_t disk_window;
+	/* Minutes since the oldest kept; deletion of old data behind. */
+	uint64_t oldest_age_minutes;
+	int oldest_known, purge_behind;
 	/*
 	 * The capture descriptor takes inbound packets only, rejects writes and
 	 * is locked against changes.

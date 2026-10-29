@@ -45,6 +45,9 @@ struct db_writer_sql {
 	char run_session[33];
 	int run_valid;
 	struct db_writer_sql_runtime runtime;
+	/* After each job: the oldest minute kept, and deletion left over. */
+	uint64_t oldest_minute;
+	int purge_behind;
 };
 
 /* Attach initializes fresh/detached storage and borrows both arguments. */
@@ -78,6 +81,8 @@ int db_writer_sql_cancel_progress(void *);
 #define DB_WRITER_PURGE_MS 1000
 /* Everything older than cutoff (a minute), in batches. */
 int db_writer_sql_purge(struct db_writer_sql *, uint64_t cutoff);
+/* Sets oldest_minute from the database, after a job. */
+void db_writer_sql_oldest(struct db_writer_sql *);
 int db_writer_sql_purge_step(struct db_writer_sql *, uint64_t cutoff,
     size_t limit);
 

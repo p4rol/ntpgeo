@@ -3,6 +3,19 @@
 What changed for people who run ntpgeo. Each release adds an entry here;
 `make test` checks that the current version has one.
 
+## 3.30.0
+
+- **Every row on Health says what it means.** The Checks and Performance
+  tables have a meaning column, the rows that had none have one, and when a
+  table is too wide for its pane its meanings are shortened at a word
+  instead of disappearing.
+- **Old data on Health:** how old the oldest kept minute is, and whether
+  deleting data older than seven days is keeping up.
+- **A pause in the capture loop is reported.** Any step that holds the loop
+  for a second or more is logged with its name (in `live`, in the report at
+  the end), to find the cause of the 6-second dispatch gap seen once.
+- `NTPGEO_SOURCE_LIMIT` is deprecated in favour of `-M`; using it warns.
+
 ## 3.29.0
 
 - **Distinct address counts cover the last 24 hours, exactly.** A small

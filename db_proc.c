@@ -128,8 +128,8 @@ db_proc_process(struct db_proc *p, const struct flush_job *job,
     const struct db_writer_sql_losses *losses, int history_tainted)
 {
 	struct db_proc_job header;
+	struct db_proc_done done;
 	struct imsg imsg;
-	int result;
 
 	if (p == NULL || !p->running)
 		return -1;
@@ -155,10 +155,14 @@ db_proc_process(struct db_proc *p, const struct flush_job *job,
 	if (db_proc_wait(p, &imsg) == -1)
 		return -1;
 	if (imsg_get_type(&imsg) != DB_PROC_DONE ||
-	    imsg_get_data(&imsg, &result, sizeof(result)) == -1)
-		result = -1;
+	    imsg_get_data(&imsg, &done, sizeof(done)) == -1)
+		done.result = -1;
+	else {
+		p->oldest_minute = done.oldest_minute;
+		p->purge_behind = done.purge_behind;
+	}
 	imsg_free(&imsg);
-	return result == 0 ? 0 : -1;
+	return done.result == 0 ? 0 : -1;
 }
 
 void
@@ -245,10 +249,16 @@ writer_fail(struct imsgbuf *ibuf, const char *text)
 }
 
 static int
-writer_reply(struct imsgbuf *ibuf, int result)
+writer_reply(struct imsgbuf *ibuf, const struct db_writer_sql *sql, int result)
 {
-	if (imsg_compose(ibuf, DB_PROC_DONE, 0, 0, -1, &result,
-		sizeof(result)) == -1)
+	struct db_proc_done done;
+
+	memset(&done, 0, sizeof(done));
+	done.result = result;
+	done.purge_behind = sql->purge_behind;
+	done.oldest_minute = sql->oldest_minute;
+	if (imsg_compose(ibuf, DB_PROC_DONE, 0, 0, -1, &done, sizeof(done)) ==
+	    -1)
 		return -1;
 	return imsgbuf_flush(ibuf);
 }
@@ -349,6 +359,17 @@ writer_run(struct db_writer_sql *sql, struct writer_job *w)
 	return db_writer_sql_process(sql, &job);
 }
 
+/* Writes a received job, reads the oldest minute kept, and answers. */
+static int
+writer_reply_job(struct imsgbuf *ibuf, struct db_writer_sql *sql,
+    struct writer_job *w)
+{
+	int result = writer_run(sql, w);
+
+	db_writer_sql_oldest(sql);
+	return writer_reply(ibuf, sql, result);
+}
+
 void
 db_proc_main(int fd, const char *db_path)
 {
@@ -402,7 +423,7 @@ db_proc_main(int fd, const char *db_path)
 			break;
 		}
 		if (w.pending && w.received == w.expected &&
-		    writer_reply(&ibuf, writer_run(&sql, &w)) == -1)
+		    writer_reply_job(&ibuf, &sql, &w) == -1)
 			break;
 	}
 	free(w.payload);

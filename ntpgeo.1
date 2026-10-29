@@ -621,12 +621,13 @@ A report period with no missing minutes.
 .Sh ENVIRONMENT
 .Bl -tag -width NTPGEO_SOURCE_LIMIT
 .It Ev NTPGEO_SOURCE_LIMIT
+Deprecated: use
+.Fl M ,
+which keeps the most recent addresses instead of refusing new ones.
 The most addresses one session keeps a record of; unset or 0 means no
 limit.
-Use it to cap memory on a very busy server.
 Past the limit, packet totals stay complete but address-based figures
 cover only the addresses kept and are marked incomplete.
-It limits address records only, not the whole program's memory.
 .It Ev NO_COLOR
 If set, even to an empty value, the live display uses no colour.
 .It Ev TERM

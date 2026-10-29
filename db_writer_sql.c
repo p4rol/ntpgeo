@@ -727,6 +727,24 @@ rollback:
 }
 
 /*
+ * The oldest minute still kept, for Health; 0 when none or on error. Not part
+ * of a job: a failure here never fails the minute.
+ */
+void
+db_writer_sql_oldest(struct db_writer_sql *sql)
+{
+	sqlite3_stmt *st = NULL;
+
+	sql->oldest_minute = 0;
+	if (sqlite3_prepare_v2(sql->database,
+		"SELECT MIN(minute) FROM capture_minute", -1, &st,
+		NULL) == SQLITE_OK &&
+	    sqlite3_step(st) == SQLITE_ROW)
+		sql->oldest_minute = (uint64_t)sqlite3_column_int64(st, 0);
+	sqlite3_finalize(st);
+}
+
+/*
  * After a minute is written: retention, in batches, for at most
  * DB_WRITER_PURGE_MS. What is left is deleted after the next minutes. A
  * failure is logged and left for the next minute; the job stays written.
@@ -738,10 +756,13 @@ db_writer_sql_purge_due(struct db_writer_sql *sql, uint64_t cutoff)
 	int64_t elapsed_ms;
 
 	clock_gettime(CLOCK_MONOTONIC, &start);
+	sql->purge_behind = 1;
 	do {
 		if (db_writer_sql_purge_step(sql, cutoff,
-			DB_WRITER_PURGE_BATCH) != 1)
+			DB_WRITER_PURGE_BATCH) != 1) {
+			sql->purge_behind = 0;
 			return;
+		}
 		clock_gettime(CLOCK_MONOTONIC, &now);
 		elapsed_ms = (int64_t)(now.tv_sec - start.tv_sec) * 1000 +
 		    (now.tv_nsec - start.tv_nsec) / 1000000;

@@ -86,10 +86,19 @@ session_flush_process(void *context, struct flush_job *job)
 		session_loss_snapshot(s, &losses);
 		result = db_proc_process(s->proc, job, &losses,
 		    atomic_load(&s->db_history_tainted));
-	} else
+		atomic_store(&s->db_oldest_minute, s->proc->oldest_minute);
+		atomic_store(&s->db_purge_behind, s->proc->purge_behind);
+	} else {
 		result = session_flush_prepare(s) == -1 ?
 		    -1 :
 		    db_writer_sql_process(&s->db_writer_sql_state, job);
+		if (s->db_writer_sql_state.database != NULL)
+			db_writer_sql_oldest(&s->db_writer_sql_state);
+		atomic_store(&s->db_oldest_minute,
+		    s->db_writer_sql_state.oldest_minute);
+		atomic_store(&s->db_purge_behind,
+		    s->db_writer_sql_state.purge_behind);
+	}
 	clock_gettime(CLOCK_MONOTONIC, &end);
 	ts_mutex_lock(&s->db_writer_context.queue.lock);
 	s->db_last_flush_ms = (uint64_t)((end.tv_sec - start.tv_sec) * 1000 +

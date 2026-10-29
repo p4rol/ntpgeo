@@ -10,7 +10,7 @@
 #include "coordinator.h"
 #include "log.h"
 
-#define VERSION "3.29.0"
+#define VERSION "3.30.0"
 
 struct coordinator_clock coordinator_clock = {clock_gettime, time};
 const char coordinator_version[] = VERSION;
@@ -721,6 +721,28 @@ memory_budget_setup(void)
 	owned_lock_release(&state_lock);
 }
 
+/*
+ * A step of the capture loop that held it up for a second or more: the
+ * dispatch gap and processing lag on Health show such pauses; this says
+ * which step it was.
+ */
+static void
+loop_slow(const char *step, uint64_t start)
+{
+	uint64_t elapsed = monotonic_ns() - start;
+
+	if (elapsed < 1000000000ULL)
+		return;
+	/* The live screen is stderr: keep it for the report at the end. */
+	if (live_mode)
+		diagnostic_emit(&diagnostic_events,
+		    "capture loop: %s took %.1f s", step,
+		    (double)elapsed / 1e9);
+	else
+		log_warnx("capture loop: %s took %.1f s", step,
+		    (double)elapsed / 1e9);
+}
+
 int
 run_capture(int live)
 {
@@ -865,7 +887,7 @@ run_capture(int live)
 	while (!stop_requested) {
 		uint64_t old_minute;
 		int ready, rc;
-		uint64_t mono_now, work_start, batch_start, batch_end;
+		uint64_t mono_now, work_start, batch_start, batch_end, step;
 		unsigned int batches = 0;
 		time_t now;
 
@@ -936,6 +958,7 @@ run_capture(int live)
 			} while (!stop_requested &&
 			    capture_schedule_continue(&capture_schedule,
 				batches, work_start, monotonic_ns()));
+			loop_slow("capture dispatch", work_start);
 		}
 		if (fatal || stop_requested)
 			break;
@@ -946,18 +969,26 @@ run_capture(int live)
 		owned_lock_release(&state_lock);
 		(void)capture_schedule_sample(&capture_schedule, mono_now,
 		    accounted);
+		step = monotonic_ns();
 		poll_capture_check(mono_now);
+		loop_slow("polling check", step);
+		step = monotonic_ns();
 		accounting_service_sources(&accounting);
+		loop_slow("address service", step);
+		step = monotonic_ns();
 		owned_lock_acquire(&state_lock);
 		session_flush_advance(&history_session, realtime_us(),
 		    mono_now);
 		owned_lock_release(&state_lock);
+		loop_slow("minute close", step);
 		now = coordinator_clock.time(NULL);
 		if (live && !terminal.output_disabled &&
 		    capture_schedule_redraw(&capture_schedule, mono_now,
 			terminal.redraw_requested || terminal.resize_requested,
 			(uint64_t)options.update_interval * 1000000000ULL)) {
+			step = monotonic_ns();
 			live_redraw();
+			loop_slow("live redraw", step);
 			terminal.redraw_requested = 0;
 		}
 
@@ -1128,6 +1159,7 @@ collect_ui_health(struct ui_health_view *result)
 		degraded = 1;
 	struct database_usage usage;
 	static struct disk_trend disk_trend;
+	uint64_t oldest_minute = atomic_load(&history_session.db_oldest_minute);
 	double disk_rate = 0;
 	time_t disk_window = 0;
 	database_usage(options.db_path, &usage);
@@ -1155,6 +1187,12 @@ collect_ui_health(struct ui_health_view *result)
 	    .disk_low = disk_low,
 	    .disk_rate = disk_rate,
 	    .disk_window = disk_window,
+	    .oldest_known = oldest_minute != 0,
+	    .oldest_age_minutes =
+		oldest_minute != 0 && (uint64_t)now / 60 > oldest_minute ?
+		(uint64_t)now / 60 - oldest_minute :
+		0,
+	    .purge_behind = atomic_load(&history_session.db_purge_behind),
 	    .db_directory_shared = usage.directory_shared,
 	    .bpf_locked = capture_io_locked(&capture_state.io),
 	    .ipv6 = capture_io_datalink(&capture_state.io) == DLT_PPP_ETHER ||
@@ -1402,6 +1440,8 @@ main(int argc, char **argv)
 	}
 	source_limit_env = getenv("NTPGEO_SOURCE_LIMIT");
 	if (source_limit_env != NULL) {
+		log_warnx("NTPGEO_SOURCE_LIMIT is deprecated and will go; "
+			  "use -M to bound address memory");
 		if (source_capacity_parse(source_limit_env,
 			&accounting.source_capacity.record_limit) == -1)
 			log_warnx("ignoring invalid NTPGEO_SOURCE_LIMIT=%s",

@@ -121,6 +121,8 @@ main(void)
 	assert(db_proc_start(&proc, path, error, sizeof(error)) == 0);
 	make_job(&job, 600);
 	assert(db_proc_process(&proc, &job, &losses, 0) == 0);
+	/* The answer carries the oldest minute kept, for Health. */
+	assert(proc.oldest_minute == 600 && !proc.purge_behind);
 	assert(db_proc_stop(&proc) == 0);
 	assert(scalar(path,
 		   "SELECT count(*) FROM source_rows WHERE "
