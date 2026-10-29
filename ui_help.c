@@ -357,7 +357,9 @@ static const char *const moving_help[] = {"# Moving around",
     "These scroll every table, detail view and text view, on every page. The "
     "line under a long view says which rows are shown.",
     "- ?: show or hide this help. Esc also closes it.",
-    "- C: switch colour on or off.", "- q or Ctrl-C: quit ntpgeo.", NULL};
+    "- C: switch colour on or off.",
+    "- q: quit ntpgeo (y confirms); here q closes help.",
+    "- Ctrl-C: quit ntpgeo at once.", NULL};
 
 struct help_writer {
 	struct live_frame *frame;

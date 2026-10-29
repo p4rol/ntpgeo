@@ -104,6 +104,12 @@ ui_presentation_row_style(int page, const char *row)
 	}
 	if (page == UI_PAGE_HEALTH && strstr(row, ", stale)") != NULL)
 		return UI_STYLE_WARNING;
+	if (page == UI_PAGE_HEALTH &&
+	    strstr(row, "(full within a day)") != NULL)
+		return UI_STYLE_FAILURE;
+	if (page == UI_PAGE_HEALTH &&
+	    strstr(row, "(full within 3 days)") != NULL)
+		return UI_STYLE_WARNING;
 	if (page == UI_PAGE_HEALTH && strncmp(row, "Checks ", 7) == 0)
 		return strstr(row, "all clear") != NULL ? UI_STYLE_HEALTHY :
 							  UI_STYLE_FAILURE;

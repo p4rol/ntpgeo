@@ -53,6 +53,9 @@ struct ui_health_view {
 	    asn_unrouted;
 	size_t source_limit;
 	uint64_t source_rejections;
+	/* Address memory budget, addresses dropped, age of the oldest kept. */
+	uint64_t source_budget, source_evictions, source_covers_s;
+	int source_budget_short;
 	uint64_t gaps[8], phase4_gaps[5], bpf_recv, bpf_drop, bpf_delta;
 	uint64_t blocks, index_bytes, retired_bytes, growth_backlog,
 	    growth_units, callback_units;
@@ -74,6 +77,12 @@ struct ui_health_view {
 	 */
 	uint64_t db_file_bytes, db_wal_bytes, disk_free_bytes, disk_total_bytes;
 	int db_known, disk_known, disk_low, db_directory_shared;
+	/*
+	 * How fast free space falls, bytes a second, over disk_window seconds
+	 * (a day, or an hour until a day is measured; 0 while measuring).
+	 */
+	double disk_rate;
+	int64_t disk_window;
 	/*
 	 * The capture descriptor takes inbound packets only, rejects writes and
 	 * is locked against changes.

@@ -311,9 +311,14 @@ live_frame_finish(struct ui_render_context *ctx, struct live_frame *frame)
 		strlcat(footer, "  Esc Close", sizeof(footer));
 	if (strlen(footer) + 8 <= (size_t)width)
 		strlcat(footer, "  C Mono", sizeof(footer));
+	if (ctx->ui->quit_confirm)
+		strlcpy(footer, "Quit ntpgeo and stop capture? y/n",
+		    sizeof(footer));
 	ui_format_layout(row, (size_t)width + 1, footer, (size_t)width, 0, 0);
 	if (height > 1)
-		live_styled_row(ctx, &laid_out, row, UI_STYLE_NONE, 0);
+		live_styled_row(ctx, &laid_out, row,
+		    ctx->ui->quit_confirm ? UI_STYLE_FAILURE : UI_STYLE_NONE,
+		    ctx->ui->quit_confirm ? colors : 0);
 	free(row);
 	free(frame->data);
 	*frame = laid_out;

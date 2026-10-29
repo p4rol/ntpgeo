@@ -10,7 +10,9 @@
 #include "observability_stats.h"
 #include "polling_stats.h"
 
-#define HISTORY_SCHEMA_VERSION 4
+#define HISTORY_SCHEMA_VERSION 5
+/* History older than this is deleted by the writer, a batch at a time. */
+#define HISTORY_RETENTION_MINUTES (7 * 24 * 60)
 #define HISTORY_SOURCE_FORMAT 1
 #define HISTORY_GROUP_SLOTS 4096
 #define HISTORY_GROUP_LIMIT 3072
@@ -182,12 +184,24 @@ static const char history_schema_sql[] =
     "WITHOUT ROWID;";
 
 /*
- * Address rows: one per address per run and minute. NULL in last_seen,
- * client_first, client_last and first_interval means "same as" first_seen,
- * first_seen, last_seen and interval_sum; interval_hist is
- * history_hist_pack() output. interval_format stays (always 1 since schema
- * 2): dropping it would rewrite the largest table to save one byte a row.
+ * Address rows. source_history (schema 4) has one per address per run and
+ * minute; it is no longer written and empties as retention deletes it.
+ * source_hour (schema 5) has one per address per run and hour, keyed by the
+ * hour's first minute, which leads the key so an hour's rows are together
+ * and retention deletes a key range; minutes are added into it. NULL in
+ * last_seen, client_first, client_last and first_interval means "same as"
+ * first_seen, first_seen, last_seen and interval_sum (source_history only);
+ * interval_hist is history_hist_pack() output. source_rows shows both, with
+ * span 1 or 60: the minutes a row covers.
  */
+#define HISTORY_SOURCE_VIEW_COLUMNS                                     \
+	"run,minute,family,source,country,asn,packets,client_requests," \
+	"first_seen,COALESCE(last_seen,first_seen) AS "                 \
+	"last_seen,COALESCE(client_first,first_seen) AS client_first,"  \
+	"COALESCE(client_last,last_seen,first_seen) AS "                \
+	"client_last,interval_format,interval_count,interval_sum,"      \
+	"interval_hist,version_mask,poll_flags,first_interval_prev,"    \
+	"COALESCE(first_interval,interval_sum) AS first_interval"
 static const char history_source_schema_sql[] =
     "CREATE TABLE IF NOT EXISTS source_history("
     "run INTEGER NOT NULL,minute INTEGER NOT NULL,family INTEGER NOT "
@@ -203,14 +217,23 @@ static const char history_source_schema_sql[] =
     "first_interval_prev REAL NOT NULL,first_interval REAL,"
     "PRIMARY KEY(run,minute,family,source)) WITHOUT ROWID;"
     "CREATE INDEX IF NOT EXISTS source_history_time ON source_history(minute);"
-    "CREATE VIEW IF NOT EXISTS source_rows AS SELECT "
-    "run,minute,family,source,country,asn,packets,client_requests,"
-    "first_seen,COALESCE(last_seen,first_seen) AS "
-    "last_seen,COALESCE(client_first,first_seen) AS client_first,"
-    "COALESCE(client_last,last_seen,first_seen) AS "
-    "client_last,interval_format,interval_count,interval_sum,interval_hist,"
-    "version_mask,poll_flags,first_interval_prev,COALESCE(first_interval,"
-    "interval_sum) AS first_interval FROM source_history;";
+    "CREATE TABLE IF NOT EXISTS source_hour("
+    "run INTEGER NOT NULL,minute INTEGER NOT NULL,family INTEGER NOT "
+    "NULL,source BLOB NOT NULL,"
+    "country TEXT NOT NULL,asn INTEGER NOT NULL,packets INTEGER NOT "
+    "NULL,client_requests INTEGER NOT NULL,"
+    "first_seen REAL NOT NULL,last_seen REAL,client_first REAL,client_last "
+    "REAL,"
+    "interval_format INTEGER NOT NULL,interval_count INTEGER NOT "
+    "NULL,interval_sum REAL NOT NULL,"
+    "interval_hist NOT NULL,version_mask INTEGER NOT NULL,poll_flags INTEGER "
+    "NOT NULL,"
+    "first_interval_prev REAL NOT NULL,first_interval REAL,"
+    "PRIMARY KEY(minute,run,family,source)) WITHOUT ROWID;"
+    "DROP VIEW IF EXISTS source_rows;"
+    "CREATE VIEW source_rows AS SELECT " HISTORY_SOURCE_VIEW_COLUMNS
+    ",1 AS span FROM source_history UNION ALL "
+    "SELECT " HISTORY_SOURCE_VIEW_COLUMNS ",60 AS span FROM source_hour;";
 
 /* Columns of the reader views after the run column, in order. */
 #define HISTORY_RUN_COLUMNS                                               \

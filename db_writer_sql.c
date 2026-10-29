@@ -2,11 +2,14 @@
 
 #include <stdio.h>
 #include <string.h>
+#include <time.h>
 
 #include "db_writer.h"
 #include "db_writer_sql.h"
 #include "source_persist_types.h"
 #include "log.h"
+
+static void db_writer_sql_hist_add(sqlite3_context *, int, sqlite3_value **);
 
 static int
 db_writer_sql_error(struct db_writer_sql *sql, int rc)
@@ -86,6 +89,11 @@ db_writer_sql_prepare(struct db_writer_sql *sql)
 	const char *label = "";
 	if (sql == NULL || sql->database == NULL)
 		return -1;
+	label = " ntpgeo_hist_add";
+	SQL_TRY(sqlite3_create_function(sql->database, "ntpgeo_hist_add", 2,
+	    SQLITE_UTF8 | SQLITE_DETERMINISTIC, NULL, db_writer_sql_hist_add,
+	    NULL, NULL));
+	label = "";
 	if (sql->stmt_upsert == NULL) {
 		SQL_TRY(sqlite3_prepare_v2(sql->database,
 		    "INSERT INTO traffic(minute,country,family,packets) "
@@ -286,14 +294,68 @@ fail:
 	    rc == SQLITE_DONE ? SQLITE_CORRUPT : rc);
 }
 
-/* NULL stores "same as": the source_rows view puts the other value back. */
-static int
-db_writer_sql_bind_unless_equal(sqlite3_stmt *st, int index, double value,
-    double same)
+/*
+ * ntpgeo_hist_add(a, b): the sum of two packed interval histograms, for
+ * adding a minute into its hour's row.
+ */
+static void
+db_writer_sql_hist_add(sqlite3_context *context, int argc, sqlite3_value **argv)
 {
-	return value == same ? sqlite3_bind_null(st, index) :
-			       sqlite3_bind_double(st, index, value);
+	uint64_t a[HIST_BINS], b[HIST_BINS];
+	unsigned char packed[HISTORY_HIST_PACKED_MAX];
+	size_t size;
+	int i;
+
+	(void)argc;
+	if (history_hist_unpack(sqlite3_value_blob(argv[0]),
+		(size_t)sqlite3_value_bytes(argv[0]), a) == -1 ||
+	    history_hist_unpack(sqlite3_value_blob(argv[1]),
+		(size_t)sqlite3_value_bytes(argv[1]), b) == -1) {
+		sqlite3_result_error(context, "malformed interval histogram",
+		    -1);
+		return;
+	}
+	/* Saturate: per-address counts never come near it. */
+	for (i = 0; i < HIST_BINS; i++)
+		a[i] = a[i] > UINT64_MAX - b[i] ? UINT64_MAX : a[i] + b[i];
+	size = history_hist_pack(a, packed);
+	sqlite3_result_blob(context, packed, (int)size, SQLITE_TRANSIENT);
 }
+
+/*
+ * A minute is added into its hour's row. The SET expressions see the
+ * row before this minute; client times count only minutes with client
+ * requests, and the first interval is the hour's first.
+ */
+static const char source_hour_upsert_sql[] =
+    "INSERT INTO source_hour(run,minute,family,source,country,asn,"
+    "packets,client_requests,first_seen,last_seen,client_first,"
+    "client_last,interval_format,interval_count,interval_sum,"
+    "interval_hist,version_mask,poll_flags,first_interval_prev,"
+    "first_interval) "
+    "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) "
+    "ON CONFLICT(minute,run,family,source) DO UPDATE SET "
+    "country=excluded.country,asn=excluded.asn,"
+    "packets=packets+excluded.packets,"
+    "client_requests=client_requests+excluded.client_requests,"
+    "first_seen=MIN(first_seen,excluded.first_seen),"
+    "last_seen=MAX(last_seen,excluded.last_seen),"
+    "client_first=CASE WHEN excluded.client_requests=0 THEN "
+    "client_first WHEN client_requests=0 THEN excluded.client_first "
+    "ELSE MIN(client_first,excluded.client_first) END,"
+    "client_last=CASE WHEN excluded.client_requests=0 THEN "
+    "client_last WHEN client_requests=0 THEN excluded.client_last "
+    "ELSE MAX(client_last,excluded.client_last) END,"
+    "interval_count=interval_count+excluded.interval_count,"
+    "interval_sum=interval_sum+excluded.interval_sum,"
+    "interval_hist=ntpgeo_hist_add(interval_hist,"
+    "excluded.interval_hist),"
+    "version_mask=version_mask|excluded.version_mask,"
+    "poll_flags=poll_flags|excluded.poll_flags,"
+    "first_interval_prev=CASE WHEN interval_count=0 THEN "
+    "excluded.first_interval_prev ELSE first_interval_prev END,"
+    "first_interval=CASE WHEN interval_count=0 THEN "
+    "excluded.first_interval ELSE first_interval END";
 
 int
 db_writer_sql_source_history_row(struct db_writer_sql *sql, const char *session,
@@ -304,20 +366,6 @@ db_writer_sql_source_history_row(struct db_writer_sql *sql, const char *session,
 	sqlite3_int64 run;
 	size_t hist_size;
 	int rc, b = 1;
-	const char *statement =
-	    "INSERT INTO source_history "
-	    "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) "
-	    "ON CONFLICT(run,minute,family,source) DO UPDATE SET "
-	    "country=excluded.country,asn=excluded.asn,"
-	    "packets=excluded.packets,client_requests=excluded.client_requests,"
-	    "first_seen=excluded.first_seen,last_seen=excluded.last_seen,"
-	    "client_first=excluded.client_first,client_last=excluded.client_"
-	    "last,interval_format=excluded.interval_format,"
-	    "interval_count=excluded.interval_count,interval_sum=excluded."
-	    "interval_sum,interval_hist=excluded.interval_hist,"
-	    "version_mask=excluded.version_mask,poll_flags=excluded.poll_flags,"
-	    "first_interval_prev=excluded.first_interval_prev,first_interval="
-	    "excluded.first_interval";
 	if (sql == NULL || sql->database == NULL || src == NULL ||
 	    session == NULL)
 		return -1;
@@ -327,15 +375,16 @@ db_writer_sql_source_history_row(struct db_writer_sql *sql, const char *session,
 		return -1;
 	hist_size = history_hist_pack(src->interval_hist, hist);
 	if (sql->stmt_source_history == NULL) {
-		rc = sqlite3_prepare_v2(sql->database, statement, -1,
-		    &sql->stmt_source_history, NULL);
+		rc = sqlite3_prepare_v2(sql->database, source_hour_upsert_sql,
+		    -1, &sql->stmt_source_history, NULL);
 		if (rc != SQLITE_OK)
 			return db_writer_sql_error(sql, rc);
 	}
 	st = sql->stmt_source_history;
 	SQL_TRY(db_writer_sql_rebind(st));
 	SQL_TRY(sqlite3_bind_int64(st, b++, run));
-	SQL_TRY(sqlite3_bind_int64(st, b++, (sqlite3_int64)src->minute));
+	SQL_TRY(sqlite3_bind_int64(st, b++,
+	    (sqlite3_int64)(src->minute / 60 * 60)));
 	SQL_TRY(sqlite3_bind_int(st, b++, src->family));
 	SQL_TRY(sqlite3_bind_blob(st, b++,
 	    src->family == AF_INET ? (const void *)&src->addr4 :
@@ -347,13 +396,11 @@ db_writer_sql_source_history_row(struct db_writer_sql *sql, const char *session,
 	    sqlite3_bind_int64(st, b++, (sqlite3_int64)src->minute_packets));
 	SQL_TRY(sqlite3_bind_int64(st, b++,
 	    (sqlite3_int64)src->minute_client_requests));
+	/* Explicit values: hourly rows are merged, so no "same as" NULLs. */
 	SQL_TRY(sqlite3_bind_double(st, b++, src->minute_first_seen));
-	SQL_TRY(db_writer_sql_bind_unless_equal(st, b++, src->minute_last_seen,
-	    src->minute_first_seen));
-	SQL_TRY(db_writer_sql_bind_unless_equal(st, b++,
-	    src->minute_client_first, src->minute_first_seen));
-	SQL_TRY(db_writer_sql_bind_unless_equal(st, b++,
-	    src->minute_client_last, src->minute_last_seen));
+	SQL_TRY(sqlite3_bind_double(st, b++, src->minute_last_seen));
+	SQL_TRY(sqlite3_bind_double(st, b++, src->minute_client_first));
+	SQL_TRY(sqlite3_bind_double(st, b++, src->minute_client_last));
 	SQL_TRY(sqlite3_bind_int(st, b++, POLL_FORMAT_VERSION));
 	SQL_TRY(
 	    sqlite3_bind_int64(st, b++, (sqlite3_int64)src->interval_count));
@@ -363,8 +410,7 @@ db_writer_sql_source_history_row(struct db_writer_sql *sql, const char *session,
 	SQL_TRY(sqlite3_bind_int(st, b++, (int)src->minute_version_mask));
 	SQL_TRY(sqlite3_bind_int(st, b++, (int)src->poll_flags));
 	SQL_TRY(sqlite3_bind_double(st, b++, src->minute_first_interval_prev));
-	SQL_TRY(db_writer_sql_bind_unless_equal(st, b++,
-	    src->minute_first_interval, src->interval_sum));
+	SQL_TRY(sqlite3_bind_double(st, b++, src->minute_first_interval));
 	rc = sqlite3_step(st);
 	if (rc == SQLITE_DONE)
 		return 0;
@@ -578,6 +624,7 @@ db_writer_sql_write_job(struct db_writer_sql *sql, const struct flush_job *job)
 {
 	sqlite3_stmt *coverage = NULL;
 	sqlite3_int64 run = 0;
+	uint64_t row_packets = 0, row_requests = 0;
 	int rc = SQLITE_ERROR;
 	if (sql == NULL || sql->database == NULL || job == NULL)
 		return -1;
@@ -618,21 +665,23 @@ db_writer_sql_write_job(struct db_writer_sql *sql, const struct flush_job *job)
 			if (db_writer_sql_source_history_row(sql,
 				job->history.session, src) == -1)
 				goto rollback;
+			row_packets += src->minute_packets;
+			row_requests += src->minute_client_requests;
 		}
 	}
 	if (db_writer_sql_mark_minute(sql, job->minute, job->packets) == -1 ||
 	    db_writer_sql_write_history(sql, job, run) == -1)
 		goto rollback;
 	if (job->persist_sources && job->history.session[0]) {
+		/*
+		 * Complete when the minute's address rows add up to its
+		 * totals; they are summed here, since hourly rows hold more
+		 * than this minute.
+		 */
 		const char *statement =
 		    "UPDATE capture_minute SET "
 		    "source_format=1,source_coverage=CASE WHEN (errors & ?3)=0 "
-		    "AND "
-		    "accounted=(SELECT COALESCE(SUM(packets),0) FROM "
-		    "source_history WHERE run=?1 AND minute=?2) AND "
-		    "requests=(SELECT COALESCE(SUM(client_requests),0) FROM "
-		    "source_history WHERE run=?1 AND minute=?2) THEN 1 ELSE 0 "
-		    "END "
+		    "AND accounted=?4 AND requests=?5 THEN 1 ELSE 0 END "
 		    "WHERE minute=?2 AND run=?1";
 		SQL_TRY(sqlite3_prepare_v2(sql->database, statement, -1,
 		    &coverage, NULL));
@@ -641,6 +690,10 @@ db_writer_sql_write_job(struct db_writer_sql *sql, const struct flush_job *job)
 		    (sqlite3_int64)job->minute));
 		SQL_TRY(sqlite3_bind_int64(coverage, 3,
 		    HISTORY_ERROR_SOURCE_TRACKING));
+		SQL_TRY(sqlite3_bind_int64(coverage, 4,
+		    (sqlite3_int64)row_packets));
+		SQL_TRY(sqlite3_bind_int64(coverage, 5,
+		    (sqlite3_int64)row_requests));
 		rc = sqlite3_step(coverage);
 		if (rc != SQLITE_DONE)
 			goto fail;
@@ -673,6 +726,28 @@ rollback:
 	return -1;
 }
 
+/*
+ * After a minute is written: retention, in batches, for at most
+ * DB_WRITER_PURGE_MS. What is left is deleted after the next minutes. A
+ * failure is logged and left for the next minute; the job stays written.
+ */
+static void
+db_writer_sql_purge_due(struct db_writer_sql *sql, uint64_t cutoff)
+{
+	struct timespec start, now;
+	int64_t elapsed_ms;
+
+	clock_gettime(CLOCK_MONOTONIC, &start);
+	do {
+		if (db_writer_sql_purge_step(sql, cutoff,
+			DB_WRITER_PURGE_BATCH) != 1)
+			return;
+		clock_gettime(CLOCK_MONOTONIC, &now);
+		elapsed_ms = (int64_t)(now.tv_sec - start.tv_sec) * 1000 +
+		    (now.tv_nsec - start.tv_nsec) / 1000000;
+	} while (elapsed_ms < DB_WRITER_PURGE_MS);
+}
+
 int
 db_writer_sql_process(void *context, struct flush_job *job)
 {
@@ -687,6 +762,9 @@ db_writer_sql_process(void *context, struct flush_job *job)
 	sqlite3_progress_handler(sql->database, 1000,
 	    db_writer_sql_cancel_progress, sql);
 	result = db_writer_sql_write_job(sql, job);
+	if (result == 0 && job->minute > HISTORY_RETENTION_MINUTES)
+		db_writer_sql_purge_due(sql,
+		    job->minute - HISTORY_RETENTION_MINUTES);
 	sqlite3_progress_handler(sql->database, 0, NULL, NULL);
 	if (sql->context != NULL)
 		sql->context->last_result =
@@ -736,68 +814,140 @@ db_writer_sql_purge_legacy(struct db_writer_sql *sql, uint64_t cutoff)
 	return found ? 0 : db_writer_sql_exec(sql, "DROP TABLE source_minute;");
 }
 
-int
-db_writer_sql_purge(struct db_writer_sql *sql, uint64_t cutoff)
+/*
+ * Tables with history by minute, the key of each row, and the minutes a row
+ * covers: an hourly row goes when its whole hour is older than the cutoff.
+ */
+static const struct {
+	const char *table, *key;
+	uint64_t span;
+} purge_tables[] = {
+    {"source_history", "run,minute,family,source", 1},
+    {"source_hour", "minute,run,family,source", 60},
+    {"capture_dimension", "minute,run,country,asn,family", 1},
+    {"capture_interval", "minute,run,bin", 1},
+    {"capture_minute", "minute,run", 1},
+    {"traffic", "rowid", 1},
+    {"minute_stats", "minute", 1},
+};
+
+static int
+db_writer_sql_table_exists(struct db_writer_sql *sql, const char *table)
 {
-	size_t i;
+	sqlite3_stmt *st = NULL;
+	int rc, found;
+
+	if (sqlite3_prepare_v2(sql->database,
+		"SELECT 1 FROM sqlite_master WHERE type='table' AND name=?1",
+		-1, &st, NULL) != SQLITE_OK)
+		return -1;
+	sqlite3_bind_text(st, 1, table, -1, SQLITE_STATIC);
+	rc = sqlite3_step(st);
+	found = rc == SQLITE_ROW;
+	sqlite3_finalize(st);
+	return rc == SQLITE_ROW || rc == SQLITE_DONE ? found : -1;
+}
+
+/* Deletes at most limit rows of one table older than cutoff. */
+static int
+db_writer_sql_purge_table(struct db_writer_sql *sql, size_t index,
+    uint64_t cutoff, size_t limit)
+{
+	char statement[256];
+	sqlite3_stmt *st = NULL;
+	int rc, exists;
+
+	if ((exists = db_writer_sql_table_exists(sql,
+		 purge_tables[index].table)) <= 0)
+		return exists;
+	(void)snprintf(statement, sizeof(statement),
+	    "DELETE FROM %s WHERE (%s) IN (SELECT %s FROM %s WHERE "
+	    "minute<?1 LIMIT ?2)",
+	    purge_tables[index].table, purge_tables[index].key,
+	    purge_tables[index].key, purge_tables[index].table);
+	if ((rc = sqlite3_prepare_v2(sql->database, statement, -1, &st,
+		 NULL)) != SQLITE_OK)
+		return db_writer_sql_error(sql, rc);
+	sqlite3_bind_int64(st, 1,
+	    (sqlite3_int64)(cutoff >= purge_tables[index].span - 1 ?
+		    cutoff - (purge_tables[index].span - 1) :
+		    0));
+	sqlite3_bind_int64(st, 2, (sqlite3_int64)limit);
+	rc = sqlite3_step(st);
+	sqlite3_finalize(st);
+	if (rc != SQLITE_DONE)
+		return db_writer_sql_error(sql, rc);
+	return sqlite3_changes(sql->database);
+}
+
+/*
+ * One bounded step of retention, in its own transaction: up to limit rows
+ * of the first table with history older than cutoff; once none is left,
+ * the runs nothing refers to any more. 1 when rows were deleted (more may
+ * remain), 0 when nothing is left, -1 on error.
+ */
+int
+db_writer_sql_purge_step(struct db_writer_sql *sql, uint64_t cutoff,
+    size_t limit)
+{
 	char statement[512];
-	int deleted = 0, markers;
-	static const char *const history_tables[] = {"capture_dimension",
-	    "capture_interval", "source_history", "capture_minute"};
+	size_t i;
+	int deleted = 0, legacy;
+
 	if (sql == NULL || sql->database == NULL)
 		return -1;
 	sql->run_valid = 0;
 	if (db_writer_sql_purge_result(sql, db_writer_sql_begin(sql)) == -1)
 		return -1;
-	if (snprintf(statement, sizeof(statement),
-		"DELETE FROM traffic WHERE minute < %llu;",
-		(unsigned long long)cutoff) >= (int)sizeof(statement))
-		goto rollback;
-	if (db_writer_sql_purge_result(sql,
-		db_writer_sql_exec(sql, statement)) == -1) {
-		log_warnx("purge failed cutoff=%llu",
-		    (unsigned long long)cutoff);
-		goto rollback;
-	}
-	/*
-	 * Legacy rows age out like everything else; the table goes when empty.
-	 */
-	if (db_writer_sql_purge_legacy(sql, cutoff) == -1)
-		goto rollback;
-	if (snprintf(statement, sizeof(statement),
-		"DELETE FROM minute_stats WHERE minute < %llu;",
-		(unsigned long long)cutoff) >= (int)sizeof(statement) ||
-	    db_writer_sql_purge_result(sql,
-		db_writer_sql_exec(sql, statement)) == -1)
-		goto rollback;
-	for (i = 0; i < sizeof(history_tables) / sizeof(history_tables[0]);
-	    i++) {
-		if (snprintf(statement, sizeof(statement),
-			"DELETE FROM %s WHERE minute < %llu", history_tables[i],
-			(unsigned long long)cutoff) >= (int)sizeof(statement) ||
-		    db_writer_sql_purge_result(sql,
+	for (i = 0;
+	    deleted == 0 && i < sizeof(purge_tables) / sizeof(purge_tables[0]);
+	    i++)
+		if ((deleted = db_writer_sql_purge_table(sql, i, cutoff,
+			 limit)) == -1)
+			goto rollback;
+	if (deleted == 0) {
+		/* Legacy rows age out like everything else. */
+		if (db_writer_sql_purge_legacy(sql, cutoff) == -1 ||
+		    (legacy = db_writer_sql_table_exists(sql,
+			 "source_history")) == -1)
+			goto rollback;
+		/*
+		 * A run goes once no minute or per-minute address row uses its
+		 * key and it ended an hour before the cutoff: its hourly rows
+		 * start no later than its end, so they are gone by then.
+		 */
+		(void)snprintf(statement, sizeof(statement),
+		    "DELETE FROM capture_session WHERE end_us IS NOT NULL AND "
+		    "end_us<=%llu AND run NOT IN (SELECT run FROM "
+		    "capture_minute)%s;",
+		    (unsigned long long)(cutoff > 60 ? cutoff - 60 : 0) *
+			60000000ULL,
+		    legacy ? " AND NOT EXISTS(SELECT 1 FROM source_history h "
+			     "WHERE h.run=capture_session.run)" :
+			     "");
+		if (db_writer_sql_purge_result(sql,
 			db_writer_sql_exec(sql, statement)) == -1)
 			goto rollback;
-		if (strcmp(history_tables[i], "source_history") == 0)
-			deleted = sqlite3_changes(sql->database);
 	}
-	/* A run stays while any minute or address row still uses its key. */
-	if (db_writer_sql_purge_result(sql,
-		db_writer_sql_exec(sql,
-		    "DELETE FROM capture_session WHERE end_us IS NOT NULL "
-		    "AND run NOT IN (SELECT run FROM capture_minute) AND NOT "
-		    "EXISTS(SELECT 1 FROM source_history h WHERE "
-		    "h.run=capture_session.run);")) == -1)
-		goto rollback;
-	markers = sqlite3_changes(sql->database);
 	if (db_writer_sql_purge_result(sql, db_writer_sql_commit(sql)) == -1)
 		goto rollback;
-	log_info("purge cutoff=%llu deleted=%d markers=%d",
-	    (unsigned long long)cutoff, deleted, markers);
-	return 0;
+	return deleted > 0;
 rollback:
+	log_warnx("purge failed cutoff=%llu", (unsigned long long)cutoff);
 	(void)db_writer_sql_purge_result(sql, db_writer_sql_rollback(sql));
 	return -1;
+}
+
+int
+db_writer_sql_purge(struct db_writer_sql *sql, uint64_t cutoff)
+{
+	int rc;
+
+	do
+		rc = db_writer_sql_purge_step(sql, cutoff,
+		    DB_WRITER_PURGE_BATCH);
+	while (rc == 1);
+	return rc;
 }
 
 #undef SQL_TRY

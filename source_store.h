@@ -12,7 +12,9 @@
 
 /*
  * Instantiate once after declaring the record type. Records never move;
- * callers own synchronization and any allocations inside a record.
+ * callers own synchronization and any allocations inside a record. Records
+ * are kept in recency order (source_store_touch); a removed record's slot is
+ * vacant until the next insert reuses it, and the census skips it.
  */
 #ifndef SOURCE_STORE_VALUE
 #error SOURCE_STORE_VALUE must name the source record type
@@ -37,6 +39,9 @@ struct source_node {
 	SOURCE_STORE_VALUE value;
 	struct source_node *next[2];
 	uint64_t hash;
+	/* Recency order; newer also links the vacant list. */
+	struct source_node *older, *newer;
+	int vacant;
 };
 
 struct source_block {
@@ -55,6 +60,8 @@ struct source_index {
 
 struct source_store {
 	struct source_block *head, *tail;
+	struct source_node *newest, *oldest, *vacant;
+	size_t vacant_count;
 	struct source_index *current, *old, *retired;
 	size_t count, capacity, blocks, page_size, index_bytes, retired_bytes;
 	size_t retry_count, last_units, max_units;
@@ -76,13 +83,98 @@ source_store_cursor(const struct source_store *store)
 static inline SOURCE_STORE_VALUE *
 source_census_next(struct source_cursor *cursor)
 {
+	struct source_node *node;
+
 	while (cursor->block != NULL) {
-		if (cursor->offset < cursor->block->used)
-			return &cursor->block->nodes[cursor->offset++].value;
+		if (cursor->offset < cursor->block->used) {
+			node = &cursor->block->nodes[cursor->offset++];
+			if (!node->vacant)
+				return &node->value;
+			continue;
+		}
 		cursor->block = cursor->block->next;
 		cursor->offset = 0;
 	}
 	return NULL;
+}
+
+static inline void
+source_recency_unlink(struct source_store *store, struct source_node *node)
+{
+	if (node->older != NULL)
+		node->older->newer = node->newer;
+	else
+		store->oldest = node->newer;
+	if (node->newer != NULL)
+		node->newer->older = node->older;
+	else
+		store->newest = node->older;
+	node->older = node->newer = NULL;
+}
+
+static inline void
+source_recency_push(struct source_store *store, struct source_node *node)
+{
+	node->older = store->newest;
+	node->newer = NULL;
+	if (store->newest != NULL)
+		store->newest->newer = node;
+	else
+		store->oldest = node;
+	store->newest = node;
+}
+
+/* The record was just seen: it becomes the newest. */
+static inline void
+source_store_touch(struct source_store *store, SOURCE_STORE_VALUE *value)
+{
+	struct source_node *node = (struct source_node *)(void *)value;
+
+	if (store->newest == node)
+		return;
+	source_recency_unlink(store, node);
+	source_recency_push(store, node);
+}
+
+/* The record seen least recently, or NULL. */
+static inline SOURCE_STORE_VALUE *
+source_store_oldest(const struct source_store *store)
+{
+	return store->oldest != NULL ? &store->oldest->value : NULL;
+}
+
+/*
+ * Removes a record; its slot is reused by the next insert. Not while the
+ * index migrates (EBUSY): migration is bounded and short.
+ */
+static inline int
+source_store_remove(struct source_store *store, SOURCE_STORE_VALUE *value)
+{
+	struct source_node *node = (struct source_node *)(void *)value;
+	struct source_node **link;
+	unsigned int generation;
+
+	if (store->old != NULL || store->current == NULL) {
+		errno = EBUSY;
+		return -1;
+	}
+	generation = store->current->generation;
+	link = &store->current
+		    ->buckets[(size_t)node->hash & (store->capacity - 1)];
+	while (*link != NULL && *link != node)
+		link = &(*link)->next[generation];
+	if (*link == NULL) {
+		errno = ENOENT;
+		return -1;
+	}
+	*link = node->next[generation];
+	source_recency_unlink(store, node);
+	node->vacant = 1;
+	node->newer = store->vacant;
+	store->vacant = node;
+	store->vacant_count++;
+	store->count--;
+	return 0;
 }
 
 static inline SOURCE_STORE_VALUE *
@@ -193,24 +285,34 @@ source_store_insert(struct source_store *store, uint64_t hash)
 		errno = ENOMEM;
 		return NULL;
 	}
-	if (store->tail == NULL || store->tail->used == SOURCE_STORE_BLOCK) {
-		struct source_block *block =
-		    SOURCE_STORE_CALLOC(1, sizeof(*block));
-		if (block == NULL)
-			return NULL;
-		if (store->tail != NULL)
-			store->tail->next = block;
-		else
-			store->head = block;
-		store->tail = block;
-		store->blocks++;
+	if (store->vacant != NULL) {
+		node = store->vacant;
+		store->vacant = node->newer;
+		store->vacant_count--;
+		node->vacant = 0;
+		node->newer = NULL;
+	} else {
+		if (store->tail == NULL ||
+		    store->tail->used == SOURCE_STORE_BLOCK) {
+			struct source_block *block =
+			    SOURCE_STORE_CALLOC(1, sizeof(*block));
+			if (block == NULL)
+				return NULL;
+			if (store->tail != NULL)
+				store->tail->next = block;
+			else
+				store->head = block;
+			store->tail = block;
+			store->blocks++;
+		}
+		node = &store->tail->nodes[store->tail->used++];
 	}
-	node = &store->tail->nodes[store->tail->used++];
 	node->hash = hash;
 	bucket = (size_t)hash & (store->capacity - 1);
 	unsigned int generation = store->current->generation;
 	node->next[generation] = store->current->buckets[bucket];
 	store->current->buckets[bucket] = node;
+	source_recency_push(store, node);
 	store->count++;
 	return &node->value;
 }

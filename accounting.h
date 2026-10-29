@@ -94,6 +94,15 @@ struct accounting {
 	/* Sources */
 	struct source_store live_source_store GUARDED_BY(state_lock);
 	struct source_capacity_state source_capacity GUARDED_BY(state_lock);
+	/*
+	 * Memory budget for address records: at source_budget_count records
+	 * the least recently seen one is dropped, never one active in the
+	 * current minute (source_budget_short says it had to wait).
+	 */
+	uint64_t source_budget_bytes GUARDED_BY(state_lock);
+	size_t source_budget_count GUARDED_BY(state_lock);
+	uint64_t source_evictions GUARDED_BY(state_lock);
+	int source_budget_short GUARDED_BY(state_lock);
 	uint64_t source_tracking_alloc_failures GUARDED_BY(state_lock);
 	struct live_source **active_minute_sources GUARDED_BY(state_lock);
 	size_t active_minute_count GUARDED_BY(state_lock);
@@ -163,6 +172,11 @@ int accounting_live_country_slot(struct accounting *, const char *code)
 void accounting_reset_minute_sources(struct accounting *) REQUIRES(state_lock);
 /* Index migration and retirement in short locked steps; takes the lock. */
 void accounting_service_sources(struct accounting *) EXCLUDES(state_lock);
+/* Memory one address record costs, store and index; for the budget. */
+size_t accounting_source_record_bytes(void);
+/* Sets the address memory budget in bytes; 0 is no budget. */
+void accounting_set_source_budget(struct accounting *, uint64_t bytes)
+    REQUIRES(state_lock);
 void accounting_dispose_sources(struct accounting *) REQUIRES(state_lock);
 void accounting_reset(struct accounting *) REQUIRES(state_lock);
 

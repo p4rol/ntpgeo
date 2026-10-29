@@ -187,8 +187,9 @@ test_rows_and_jobs(void)
 	assert(scalar(f.database.handle,
 		   "SELECT count(*) FROM sqlite_master WHERE "
 		   "name='source_minute'") == 0);
+	/* A minute's address rows add into its hour's row: 3 + 5. */
 	assert(
-	    scalar(f.database.handle, "SELECT packets FROM source_rows") == 5);
+	    scalar(f.database.handle, "SELECT packets FROM source_rows") == 8);
 	assert(scalar(f.database.handle,
 		   "SELECT accounted FROM capture_minute") == 5);
 	assert(scalar(f.database.handle,
@@ -202,14 +203,15 @@ test_rows_and_jobs(void)
 		   "SELECT first_interval_prev*10+first_interval FROM "
 		   "source_rows") == 174);
 	/*
-	 * Bin 2 holds 5; client_first and client_last equal the packet times.
+	 * Bin 2 holds 3 + 5; hourly rows store every time explicitly, and
+	 * client_first and client_last equal the packet times.
 	 */
 	assert(scalar(f.database.handle,
-		   "SELECT interval_hist=X'0205' FROM source_history") == 1);
+		   "SELECT interval_hist=X'0208' FROM source_hour") == 1);
 	assert(scalar(f.database.handle,
 		   "SELECT (last_seen IS NULL)*8+(client_first IS "
 		   "NULL)*4+(client_last IS NULL)*2+(first_interval IS NULL) "
-		   "FROM source_history") == 6);
+		   "FROM source_hour") == 0);
 	assert(scalar(f.database.handle,
 		   "SELECT client_first=first_seen AND client_last=last_seen "
 		   "AND last_seen=first_seen+59 FROM source_rows") == 1);
@@ -362,7 +364,7 @@ test_failures(void)
 	assert(!f.sql.run_valid);
 	assert(db_writer_sql_process(&f.sql, &job) == 0);
 	assert(scalar(f.database.handle,
-		   "SELECT count(*) FROM source_history JOIN capture_session "
+		   "SELECT count(*) FROM source_hour JOIN capture_session "
 		   "USING(run)") == 1);
 	assert(
 	    database_exec(&f.database,
@@ -385,9 +387,10 @@ test_failures(void)
 	sqlite3_limit(f.database.handle, SQLITE_LIMIT_LENGTH, old_limit);
 	assert(db_writer_sql_source_history_row(&f.sql, "test-session", &row) ==
 	    0);
+	/* Added into the hour's row, saturated: 121 bytes. */
 	assert(scalar(f.database.handle,
-		   "SELECT length(interval_hist) FROM source_history WHERE "
-		   "minute=11") == 121);
+		   "SELECT length(interval_hist) FROM source_hour WHERE "
+		   "minute=0") == 121);
 	atomic_store(&f.cancel, 1);
 	assert(db_writer_sql_process(&f.sql, &job) == -1);
 	assert(f.database.status.last_error == SQLITE_INTERRUPT);
@@ -415,7 +418,7 @@ test_cached_failure_recovery(void)
 {
 	size_t i;
 	static const char *const tables[] = {"traffic", "minute_stats",
-	    "capture_session", "source_history"};
+	    "capture_session", "source_hour"};
 	for (i = 0; i < sizeof(tables) / sizeof(tables[0]); i++) {
 		struct fixture f;
 		struct flush_job job;
@@ -448,7 +451,8 @@ test_cached_failure_recovery(void)
 			   "SELECT packets FROM traffic") == 3);
 		assert(scalar(f.database.handle,
 			   "SELECT source_coverage FROM capture_minute") == 1);
-		make_job(&job, &row, &group, 11, 4);
+		/* The next hour: a second address row. */
+		make_job(&job, &row, &group, 70, 4);
 		assert(db_writer_sql_process(&f.sql, &job) == 0);
 		assert(scalar(f.database.handle,
 			   "SELECT SUM(packets) FROM traffic") == 7);
@@ -466,38 +470,90 @@ test_retention(void)
 	struct source_persist_row row;
 	struct history_group group;
 	fixture_open(&f);
-	make_job(&job, &row, &group, 10, 3);
+	make_job(&job, &row, &group, 600, 3);
 	assert(db_writer_sql_write_job(&f.sql, &job) == 0);
-	make_job(&job, &row, &group, 11, 2);
+	make_job(&job, &row, &group, 660, 2);
 	assert(db_writer_sql_write_job(&f.sql, &job) == 0);
 	assert(database_exec(&f.database,
 		   "CREATE TRIGGER fail_purge BEFORE DELETE ON capture_minute "
 		   "BEGIN SELECT RAISE(ABORT,'injected'); END;") == 0);
-	assert(db_writer_sql_purge(&f.sql, 11) == -1);
+	/*
+	 * Batches commit one by one: address rows, before capture_minute,
+	 * are gone; tables after it are untouched; the rest is retried.
+	 */
+	assert(db_writer_sql_purge(&f.sql, 660) == -1);
 	assert(scalar(f.database.handle, "SELECT count(*) FROM traffic") == 2);
 	assert(
-	    scalar(f.database.handle, "SELECT count(*) FROM source_rows") == 2);
+	    scalar(f.database.handle, "SELECT count(*) FROM source_rows") == 1);
 	assert(database_exec(&f.database, "DROP TRIGGER fail_purge;") == 0);
-	assert(db_writer_sql_purge(&f.sql, 11) == 0);
-	assert(scalar(f.database.handle, "SELECT minute FROM traffic") == 11);
+	assert(db_writer_sql_purge(&f.sql, 660) == 0);
+	assert(scalar(f.database.handle, "SELECT minute FROM traffic") == 660);
 	assert(scalar(f.database.handle,
 		   "SELECT count(*) FROM capture_session WHERE run=(SELECT run "
-		   "FROM source_history)") == 1);
-	assert(
-	    scalar(f.database.handle, "SELECT minute FROM minute_stats") == 11);
+		   "FROM source_hour)") == 1);
+	assert(scalar(f.database.handle, "SELECT minute FROM minute_stats") ==
+	    660);
 	assert(scalar(f.database.handle, "SELECT minute FROM capture_minute") ==
-	    11);
+	    660);
 	assert(
-	    scalar(f.database.handle, "SELECT minute FROM source_rows") == 11);
+	    scalar(f.database.handle, "SELECT minute FROM source_rows") == 660);
 	assert(scalar(f.database.handle,
-		   "SELECT minute FROM capture_dimension") == 11);
+		   "SELECT minute FROM capture_dimension") == 660);
 	assert(scalar(f.database.handle,
-		   "SELECT minute FROM capture_interval") == 11);
+		   "SELECT minute FROM capture_interval") == 660);
 	assert(scalar(f.database.handle,
 		   "SELECT count(*) FROM capture_session") == 1);
-	assert(db_writer_sql_purge(&f.sql, 12) == 0);
+	/* The run goes an hour after its last minute's cutoff. */
+	assert(db_writer_sql_purge(&f.sql, 780) == 0);
 	assert(scalar(f.database.handle,
 		   "SELECT count(*) FROM capture_session") == 0);
+	fixture_close(&f);
+}
+
+/*
+ * Two minutes of one address in one hour: one row with the counts added,
+ * the earliest first and latest last times, and the histograms added; a
+ * minute without client requests leaves the client times alone.
+ */
+static void
+test_hourly_rows(void)
+{
+	struct fixture f;
+	struct flush_job job;
+	struct source_persist_row row;
+	struct history_group group;
+
+	fixture_open(&f);
+	make_job(&job, &row, &group, 600, 3);
+	assert(db_writer_sql_write_job(&f.sql, &job) == 0);
+	make_job(&job, &row, &group, 601, 2);
+	assert(db_writer_sql_write_job(&f.sql, &job) == 0);
+	make_job(&job, &row, &group, 602, 1);
+	row.minute_client_requests = 0;
+	row.minute_client_first = row.minute_client_last = 0;
+	assert(db_writer_sql_write_job(&f.sql, &job) == 0);
+	assert(
+	    scalar(f.database.handle, "SELECT count(*) FROM source_hour") == 1);
+	assert(scalar(f.database.handle,
+		   "SELECT minute*1000+span FROM source_rows") == 600060);
+	assert(
+	    scalar(f.database.handle,
+		"SELECT packets*100+client_requests FROM source_rows") == 605);
+	assert(scalar(f.database.handle,
+		   "SELECT first_seen=600*60 AND last_seen=602*60+59 AND "
+		   "client_first=600*60 AND client_last=601*60+59 FROM "
+		   "source_rows") == 1);
+	assert(scalar(f.database.handle,
+		   "SELECT interval_hist=X'0206' AND interval_count=6 FROM "
+		   "source_hour") == 1);
+	/*
+	 * Each minute's coverage is its own rows against its own totals; the
+	 * third minute's rows lack its one client request.
+	 */
+	assert(
+	    scalar(f.database.handle,
+		"SELECT group_concat(source_coverage,'') FROM (SELECT "
+		"source_coverage FROM capture_minute ORDER BY minute)") == 110);
 	fixture_close(&f);
 }
 
@@ -527,7 +583,7 @@ test_database(void)
 	assert(database_close(&database) == 0);
 	assert(database_open(&database) == 0);
 	assert(
-	    database_schema_version(&database, &version) == 0 && version == 4);
+	    database_schema_version(&database, &version) == 0 && version == 5);
 	assert(scalar(database.handle,
 		   "SELECT interval_format FROM source_minute") == 0);
 	assert(database_exec(&database,
@@ -622,6 +678,7 @@ main(void)
 	test_failures();
 	test_cached_failure_recovery();
 	test_retention();
+	test_hourly_rows();
 	test_database();
 	puts("writer SQL tests passed: contexts, rows, deltas, coverage, "
 	     "hooks, failures, retention, migrations, readonly");

@@ -387,7 +387,8 @@ test_transactions_retention_readonly(void)
 	release_job(&job);
 	history_session.db_history_tainted = 0;
 	uint64_t current = now_minute();
-	job = job_at("expired", current - RETENTION_MINUTES - 1, 1);
+	/* Runs go a whole hour after the cutoff, with their hourly rows. */
+	job = job_at("expired", current - RETENTION_MINUTES - 121, 1);
 	assert(db_write_job(&job) == 0);
 	release_job(&job);
 	job = job_at("retained", current - RETENTION_MINUTES, 1);

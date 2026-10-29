@@ -404,11 +404,14 @@ session_flush_enqueue(struct session_flush *s, int persist_sources)
 			size_t g;
 			job.groups = calloc(s->session_history.group_count,
 			    sizeof(*job.groups));
-			if (!job.groups) {
-				s->session_history.errors |= 32;
-				return -1;
-			}
-			for (g = 0; g < HISTORY_GROUP_SLOTS; g++)
+			/*
+			 * Short of memory the minute is still saved, with
+			 * its totals and without the network breakdown.
+			 */
+			if (job.groups == NULL)
+				job.history.errors |= 32;
+			for (g = 0;
+			    job.groups != NULL && g < HISTORY_GROUP_SLOTS; g++)
 				if (s->session_history.groups[g].used)
 					job.groups[job.group_count++] =
 					    s->session_history.groups[g];
@@ -428,14 +431,16 @@ session_flush_enqueue(struct session_flush *s, int persist_sources)
 		if (job.source_count != 0) {
 			job.persist_rows =
 			    calloc(job.source_count, sizeof(*job.persist_rows));
-			if (job.persist_rows == NULL) {
-				db_writer_job_destroy(&job);
-				s->session_history.errors |= 32;
-				return -1;
-			}
+			/*
+			 * Short of memory the minute is still saved without
+			 * its address rows; its coverage records that.
+			 */
+			if (job.persist_rows == NULL)
+				job.history.errors |= 32;
 		}
 		job.source_count = 0;
-		if (!s->accounting->active_minute_tracking_failed) {
+		if (job.persist_rows != NULL &&
+		    !s->accounting->active_minute_tracking_failed) {
 			size_t j;
 			for (j = 0; j < s->accounting->active_minute_count;
 			    j++) {
@@ -443,7 +448,7 @@ session_flush_enqueue(struct session_flush *s, int persist_sources)
 				    s->accounting->active_minute_sources[j]);
 				job.source_count++;
 			}
-		} else {
+		} else if (job.persist_rows != NULL) {
 			struct source_cursor cursor = source_store_cursor(
 			    &s->accounting->live_source_store);
 			struct live_source *src;

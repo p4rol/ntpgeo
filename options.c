@@ -23,16 +23,17 @@ options_usage(FILE *f)
 	fprintf(f, "Usage:\n");
 	fprintf(f,
 	    "  %s capture [-dv] [-i interface [-b size] | -F file] "
-	    "[-D database]\n"
-	    "                 [-g geoip] [-a tsv|off] [-U] [-u url] "
-	    "[-p tsv|off]\n",
+	    "[-M size]\n"
+	    "                 [-D database] [-g geoip] [-a tsv|off] [-U] "
+	    "[-u url]\n"
+	    "                 [-p tsv|off]\n",
 	    p);
 	fprintf(f,
-	    "  %s live [-v] [-i interface [-b size] | -F file] [-o mode] "
-	    "[-r seconds]\n"
-	    "              [-D database] [-g geoip] [-a tsv|off] [-U] "
-	    "[-u url]\n"
-	    "              [-p tsv|off]\n",
+	    "  %s live [-v] [-i interface [-b size] | -F file] [-M size] "
+	    "[-o mode]\n"
+	    "              [-r seconds] [-D database] [-g geoip] "
+	    "[-a tsv|off] [-U]\n"
+	    "              [-u url] [-p tsv|off]\n",
 	    p);
 	fprintf(f, "  %s top [-s hours] [-n count] [-D database]\n", p);
 	fprintf(f, "  %s countries [-s hours] [-D database]\n", p);
@@ -58,6 +59,8 @@ options_usage(FILE *f)
 	    "  -F FILE    read packets from a pcap file instead of an "
 	    "interface\n"
 	    "  -b SIZE    capture buffer size, bytes or K/M/G (default: 16M)\n"
+	    "  -M SIZE    memory for address records, K/M/G (default: half "
+	    "of RAM)\n"
 	    "  -o MODE    live layout: auto, compact, full or plain (default: "
 	    "auto)\n"
 	    "  -r SECONDS live display refresh interval (default: 2)\n"
@@ -113,19 +116,20 @@ validate_path(const char *path, const char *what)
 	return 0;
 }
 
+/* Bytes, or a number with one K, M or G suffix, from 1 to max bytes. */
 static int
-parse_bpf_size(const char *s, uint32_t *size)
+parse_size(const char *s, long long max, long long *size)
 {
 	char number[32];
 	const char *errstr;
 	long long value, multiplier = 1;
 	size_t length;
 	if (s == NULL || *s == '\0' || s[0] == '-')
-		goto invalid;
+		return -1;
 	/* A single K, M or G suffix multiplies the number before it. */
 	length = strlen(s);
 	if (length >= sizeof(number))
-		goto invalid;
+		return -1;
 	memcpy(number, s, length + 1);
 	switch (tolower((unsigned char)number[length - 1])) {
 	case 'k':
@@ -142,15 +146,42 @@ parse_bpf_size(const char *s, uint32_t *size)
 	}
 	if (multiplier != 1)
 		number[length - 1] = '\0';
-	value = strtonum(number, 1, INT_MAX / multiplier, &errstr);
+	value = strtonum(number, 1, max / multiplier, &errstr);
 	if (errstr != NULL)
-		goto invalid;
-	*size = (uint32_t)(value * multiplier);
+		return -1;
+	*size = value * multiplier;
 	return 0;
-invalid:
-	log_warnx("invalid BPF buffer size: %s (use bytes or K/M/G)",
-	    s ? s : "(null)");
-	return -1;
+}
+
+static int
+parse_bpf_size(const char *s, uint32_t *size)
+{
+	long long value;
+
+	if (parse_size(s, INT_MAX, &value) == -1) {
+		log_warnx("invalid BPF buffer size: %s (use bytes or K/M/G)",
+		    s ? s : "(null)");
+		return -1;
+	}
+	*size = (uint32_t)value;
+	return 0;
+}
+
+/* At least 16M: below that the budget would not hold one busy minute. */
+static int
+parse_memory_size(const char *s, uint64_t *size)
+{
+	long long value;
+
+	if (parse_size(s, LLONG_MAX, &value) == -1 ||
+	    value < 16LL * 1024 * 1024) {
+		log_warnx("invalid address memory: %s (use 16M or more, with "
+			  "K/M/G)",
+		    s ? s : "(null)");
+		return -1;
+	}
+	*size = (uint64_t)value;
+	return 0;
 }
 
 static int
@@ -177,7 +208,7 @@ parse_output_mode(const char *s, enum output_mode *mode)
 /* Which options were given, for the per-command rules below. */
 struct seen {
 	int iface, refresh, geoip, bpf, output, asn, asn_update, peeringdb,
-	    debug;
+	    debug, memory;
 };
 
 #define USAGE_FAIL()                   \
@@ -199,7 +230,7 @@ parse_flags(struct options *o, struct seen *seen, int argc, char **argv,
 	int ch;
 
 	while ((ch = getopt(argc, argv,
-		    "i:r:dD:g:a:u:p:b:o:F:Us:n:c:A:f:R:vV")) != -1) {
+		    "i:r:dD:g:a:u:p:b:M:o:F:Us:n:c:A:f:R:vV")) != -1) {
 		switch (ch) {
 		case 'i':
 			seen->iface = 1;
@@ -246,6 +277,11 @@ parse_flags(struct options *o, struct seen *seen, int argc, char **argv,
 			seen->bpf = 1;
 			o->bpf_buffer_set = 1;
 			if (parse_bpf_size(optarg, &o->bpf_buffer_size) == -1)
+				FAIL();
+			break;
+		case 'M':
+			seen->memory = 1;
+			if (parse_memory_size(optarg, &o->memory_budget) == -1)
 				FAIL();
 			break;
 		case 'o':
@@ -455,13 +491,14 @@ options_parse(struct options *o, int argc, char **argv, const char *version,
 		if (!o->stats_window && optind < argc)
 			o->stats_window = argv[optind++];
 		if (!o->stats_window || optind != argc || seen.iface ||
-		    seen.refresh || seen.geoip || seen.bpf || seen.output)
+		    seen.refresh || seen.geoip || seen.bpf || seen.output ||
+		    seen.memory)
 			USAGE_FAIL();
 		o->command = COMMAND_STATS;
 		return 0;
 	}
-	if (seen.bpf || seen.output) {
-		log_warnx("-b and -o apply only to capture and live");
+	if (seen.bpf || seen.output || seen.memory) {
+		log_warnx("-b, -M and -o apply only to capture and live");
 		FAIL();
 	}
 	if (strcmp(cmd, "top") == 0) {

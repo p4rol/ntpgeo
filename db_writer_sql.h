@@ -73,6 +73,12 @@ int db_writer_sql_write_history(struct db_writer_sql *,
 int db_writer_sql_write_job(struct db_writer_sql *, const struct flush_job *);
 int db_writer_sql_process(void *, struct flush_job *);
 int db_writer_sql_cancel_progress(void *);
+/* Retention: rows per transaction, and writer time per minute. */
+#define DB_WRITER_PURGE_BATCH 20000
+#define DB_WRITER_PURGE_MS 1000
+/* Everything older than cutoff (a minute), in batches. */
 int db_writer_sql_purge(struct db_writer_sql *, uint64_t cutoff);
+int db_writer_sql_purge_step(struct db_writer_sql *, uint64_t cutoff,
+    size_t limit);
 
 #endif

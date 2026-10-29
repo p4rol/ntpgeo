@@ -9,6 +9,7 @@
 .Cm capture
 .Op Fl dv
 .Op Fl i Ar interface Oo Fl b Ar size Oc | Fl F Ar file
+.Op Fl M Ar size
 .Op Fl D Ar database
 .Op Fl g Ar geoip
 .Op Fl a Ar tsv | Cm off
@@ -19,6 +20,7 @@
 .Cm live
 .Op Fl v
 .Op Fl i Ar interface Oo Fl b Ar size Oc | Fl F Ar file
+.Op Fl M Ar size
 .Op Fl o Ar mode
 .Op Fl r Ar seconds
 .Op Fl D Ar database
@@ -347,8 +349,19 @@ Next page.
 Previous page.
 .It Ic \&?
 Show or hide help for the current page; Esc also closes it.
-.It Ic q , Ctrl-C
-Quit.
+.It Ic q
+Quit, after
+.Ic y
+to confirm; any other key cancels.
+With help shown,
+.Ic q
+closes help instead.
+.It Ic Ctrl-C
+Quit at once.
+.It Ic y , Y
+Confirm quitting, when
+.Ic q
+asks.
 .It Ic C
 Turn colour on or off.
 .It Ic Up , Down
@@ -483,6 +496,21 @@ The country database; the default is
 .It Fl i Ar interface
 The interface to capture from; the default is
 .Dq pppoe0 .
+.It Fl M Ar size
+The memory for keeping individual client addresses, with a K, M or G
+suffix; the default is half of the machine's memory.
+Each address takes about 800 bytes.
+When the budget is full, the address seen least recently is dropped from
+the live view to make room; its rows are already in the database.
+An address active in the current minute is never dropped.
+Started as root,
+.Nm
+raises its own data size limit to fit the budget; otherwise the budget is
+reduced to fit the limit.
+For
+.Cm capture
+and
+.Cm live .
 .It Fl n Ar count
 How many rows to show: countries for
 .Cm top ,
@@ -611,12 +639,13 @@ The default database, with its
 and
 .Pa \-shm
 files beside it.
-It keeps seven days.
-Most of its size is one row per address per minute, about 100 bytes each.
-On a server receiving about 2,300 requests per second from about 61,000
-addresses a minute, that is about 0.4 GB per hour of capture, roughly
-45 MB per million requests, or 60 GB for seven days; size the disk for
-seven days at your traffic.
+It keeps seven days: older history is deleted a little at a time after
+each minute is saved.
+Most of its size is one row per address per hour, about 100 bytes each.
+On a server receiving about 2,300 requests per second from about 520,000
+addresses an hour, that is about 1.5 GB a day, or about 11 GB for seven
+days; size the disk for seven days at your traffic.
+Health shows when the disk will be full at the current rate.
 .It Pa /var/db/GeoIP/GeoLite2-Country.mmdb
 The default country database.
 .It Pa /var/db/ntpgeo/ip2asn-combined.tsv
@@ -854,6 +883,12 @@ All four processes limit themselves with
 .Xr pledge 2 ,
 and all but the capture process with
 .Xr unveil 2 .
+.Pp
+Before dropping root,
+.Nm
+raises its own data size limit to fit the address memory budget
+.Pq Fl M ;
+the processes it starts later inherit that limit.
 .Pp
 Files are created readable by their owner only.
 Because only inbound packets are seen, the host's own queries to its

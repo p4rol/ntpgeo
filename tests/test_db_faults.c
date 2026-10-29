@@ -402,9 +402,10 @@ recover(struct fixture *f, struct job_values *values, int warm)
 		   "SELECT sum(packets) FROM traffic WHERE minute=10") == 7);
 	assert(scalar(f->database.handle,
 		   "SELECT packets FROM minute_stats WHERE minute=10") == 7);
-	assert(
-	    scalar(f->database.handle,
-		"SELECT sum(packets) FROM source_rows WHERE minute=10") == 7);
+	/* Address rows add into the hour, like traffic (a warm minute). */
+	assert(scalar(f->database.handle,
+		   "SELECT sum(packets) FROM source_rows WHERE minute=0") ==
+	    (warm ? 14 : 7));
 	assert(
 	    scalar(f->database.handle,
 		"SELECT accounted FROM capture_minute WHERE minute=10") == 7);
@@ -637,7 +638,7 @@ test_real_cached_errors(void)
 {
 	size_t i;
 	static const char *const tables[] = {"traffic", "minute_stats",
-	    "source_history"};
+	    "source_hour"};
 	for (i = 0; i < sizeof(tables) / sizeof(tables[0]); i++) {
 		struct fixture f;
 		struct job_values values;

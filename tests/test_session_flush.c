@@ -10,8 +10,26 @@
 #include <string.h>
 #include <unistd.h>
 
+#include <sqlite3.h>
+
 #include "../history_query.h"
 #include "../session_flush.h"
+#include "../source_persist_types.h"
+
+/* Set to fail the next per-minute job allocations (rows and groups). */
+static int fail_job_allocation;
+void *__real_calloc(size_t, size_t);
+void *__wrap_calloc(size_t, size_t);
+
+void *
+__wrap_calloc(size_t count, size_t size)
+{
+	if (fail_job_allocation &&
+	    (size == sizeof(struct source_persist_row) ||
+		size == sizeof(struct history_group)))
+		return NULL;
+	return __real_calloc(count, size);
+}
 
 static uint64_t clock_real_us =
     28000000ULL * 60000000ULL + 5000000ULL; /* 5 s into a minute */
@@ -137,6 +155,9 @@ int
 main(void)
 {
 	struct db_writer_result result;
+	uint64_t second_minute;
+	sqlite3 *db;
+	sqlite3_stmt *st;
 	int i;
 	char directory[] = "/tmp/ntpgeo-session.XXXXXXXX", path[256],
 	     sidecar[272];
@@ -183,6 +204,23 @@ main(void)
 	    accounting.mem_minute == clock_real_us / 60000000ULL);
 	owned_lock_release(&state_lock);
 
+	/*
+	 * Short of memory at the next boundary: the second minute is saved
+	 * with its totals and without address rows, never dropped.
+	 */
+	for (i = 0; i < 4; i++) {
+		clock_real_us += 1000000ULL;
+		clock_mono_ns += 1000000000ULL;
+		request();
+	}
+	second_minute = clock_real_us / 60000000ULL;
+	clock_real_us = (second_minute + 1) * 60000000ULL + 1000ULL;
+	clock_mono_ns += 60000000000ULL;
+	fail_job_allocation = 1;
+	request();
+	fail_job_allocation = 0;
+	assert(session.db_jobs_dropped == 0);
+
 	/* Shutdown drains the queue; the minute is in the database. */
 	assert(session_flush_shutdown(&session, 5000, &result) == 0);
 	assert(result.committed >= 1 && result.failed == 0 &&
@@ -191,8 +229,21 @@ main(void)
 	struct historical_result stats;
 	assert(history_query_open(&query, path) == 0);
 	assert(history_query_historical(&query, 5, "", -1, 0, &stats) == 0);
+	/* Historical totals use complete minutes only: the first. */
 	assert(stats.protocol.requests == 10);
 	history_query_close(&query);
+	assert(sqlite3_open_v2(path, &db, SQLITE_OPEN_READONLY, NULL) ==
+	    SQLITE_OK);
+	assert(sqlite3_prepare_v2(db,
+		   "SELECT errors & 32, source_coverage, requests FROM "
+		   "capture_minute WHERE minute=?1",
+		   -1, &st, NULL) == SQLITE_OK);
+	assert(sqlite3_bind_int64(st, 1, (sqlite3_int64)second_minute) ==
+	    SQLITE_OK);
+	assert(sqlite3_step(st) == SQLITE_ROW);
+	assert(sqlite3_column_int(st, 0) == 32 &&
+	    sqlite3_column_int(st, 1) == 0 && sqlite3_column_int(st, 2) == 5);
+	assert(sqlite3_finalize(st) == SQLITE_OK && sqlite3_close(db) == 0);
 
 	/*
 	 * A stopped writer rejects the next minute; the retained minute is lost
@@ -218,6 +269,7 @@ main(void)
 	(void)unlink(sidecar);
 	assert(rmdir(directory) == 0);
 	puts("session flush tests passed: history across a minute boundary, "
-	     "writer commit, drain, rejection, discard");
+	     "writer commit, minute kept when short of memory, drain, "
+	     "rejection, discard");
 	return 0;
 }

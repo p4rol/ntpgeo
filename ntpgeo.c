@@ -10,7 +10,7 @@
 #include "coordinator.h"
 #include "log.h"
 
-#define VERSION "3.27.0"
+#define VERSION "3.28.0"
 
 struct coordinator_clock coordinator_clock = {clock_gettime, time};
 const char coordinator_version[] = VERSION;
@@ -670,6 +670,57 @@ finish_capture_state(int capture_failed, unsigned int timeout_ms)
 	return result;
 }
 
+/*
+ * The address memory budget: -M, or half of physical memory. Still root, the
+ * process raises its own data size limit to the budget plus room for the
+ * rest (tables, writer jobs, analysis copies); the processes forked later
+ * inherit it. Otherwise the budget shrinks to fit the limit.
+ */
+static void
+memory_budget_setup(void)
+{
+	int mib[2] = {CTL_HW, HW_PHYSMEM64};
+	int64_t physmem = 0;
+	size_t length = sizeof(physmem);
+	struct rlimit rl;
+	uint64_t budget = options.memory_budget, room, need;
+
+	if (budget == 0) {
+		if (sysctl(mib, 2, &physmem, &length, NULL, 0) == -1 ||
+		    physmem <= 0)
+			physmem = 4LL << 30;
+		budget = (uint64_t)physmem / 2;
+		if (budget < MEMORY_BUDGET_MIN)
+			budget = MEMORY_BUDGET_MIN;
+	}
+	room = MEMORY_BUDGET_ROOM + budget / 10;
+	need = budget + room;
+	if (getrlimit(RLIMIT_DATA, &rl) == 0 && rl.rlim_cur != RLIM_INFINITY &&
+	    rl.rlim_cur < need) {
+		if (geteuid() == 0) {
+			rl.rlim_cur = need;
+			if (rl.rlim_max != RLIM_INFINITY && rl.rlim_max < need)
+				rl.rlim_max = need;
+			if (setrlimit(RLIMIT_DATA, &rl) == -1)
+				log_warn("setrlimit datasize");
+		}
+		if (getrlimit(RLIMIT_DATA, &rl) == 0 &&
+		    rl.rlim_cur != RLIM_INFINITY && rl.rlim_cur < need) {
+			budget = rl.rlim_cur > 2 * MEMORY_BUDGET_ROOM ?
+			    (rl.rlim_cur - MEMORY_BUDGET_ROOM) / 11 * 10 :
+			    rl.rlim_cur / 4;
+			log_warnx("address memory budget reduced to %llu MB to "
+				  "fit the data size limit",
+			    (unsigned long long)(budget >> 20));
+		}
+	}
+	owned_lock_acquire(&state_lock);
+	accounting_set_source_budget(&accounting, budget);
+	log_info("address memory budget %llu MB, %zu addresses",
+	    (unsigned long long)(budget >> 20), accounting.source_budget_count);
+	owned_lock_release(&state_lock);
+}
+
 int
 run_capture(int live)
 {
@@ -684,6 +735,7 @@ run_capture(int live)
 	terminal.stdin_tty = isatty(STDIN_FILENO);
 	terminal.stdout_tty = isatty(STDOUT_FILENO);
 	terminal.plain = options.output_mode == OUTPUT_PLAIN;
+	memory_budget_setup();
 	log_info("opening packet capture");
 	if (capture_open() == -1)
 		return 1;
@@ -1000,6 +1052,9 @@ collect_ui_health(struct ui_health_view *result)
 	uint64_t retained_sources;
 	size_t source_limit;
 	uint64_t source_rejections, source_failures;
+	uint64_t source_budget, source_evictions, source_covers;
+	const struct live_source *oldest;
+	int source_budget_short;
 	uint64_t valid;
 	struct packet_counters counts;
 	uint64_t accounted, accounting_failed, ipv6_data, asn_unknown,
@@ -1035,6 +1090,13 @@ collect_ui_health(struct ui_health_view *result)
 	release_last = accounting.source_release_last_ns;
 	release_max = accounting.source_release_max_ns;
 	retained_sources = accounting.live_source_store.count;
+	source_budget = accounting.source_budget_bytes;
+	source_evictions = accounting.source_evictions;
+	source_budget_short = accounting.source_budget_short;
+	oldest = source_store_oldest(&accounting.live_source_store);
+	source_covers = oldest != NULL && now >= oldest->last_seen ?
+	    (uint64_t)(now - oldest->last_seen) :
+	    0;
 	source_limit = accounting.source_capacity.record_limit;
 	source_rejections = accounting.source_capacity.limit_rejections;
 	source_failures = accounting.source_tracking_alloc_failures;
@@ -1059,8 +1121,20 @@ collect_ui_health(struct ui_health_view *result)
 	if (bpf_available && ps.ps_drop != 0)
 		degraded = 1;
 	struct database_usage usage;
+	static struct disk_trend disk_trend;
+	double disk_rate = 0;
+	time_t disk_window = 0;
 	database_usage(options.db_path, &usage);
 	int disk_low = database_disk_low(&usage);
+	if (usage.disk_known) {
+		disk_trend_add(&disk_trend, now, usage.free_bytes);
+		/* Full within a day counts as low: the header warns too. */
+		if (disk_trend_best(&disk_trend, &disk_rate, &disk_window) ==
+			0 &&
+		    disk_rate > 0 &&
+		    (double)usage.free_bytes / disk_rate < DISK_TREND_DAY)
+			disk_low = 1;
+	}
 	struct ui_health_view view = {.health = degraded ? "LOSS/FAILURE" :
 		disk_low                                 ? "DISK LOW" :
 		bpf_available && analysis_state.analysis_last_completed ?
@@ -1073,6 +1147,8 @@ collect_ui_health(struct ui_health_view *result)
 	    .disk_total_bytes = usage.total_bytes,
 	    .disk_known = usage.disk_known,
 	    .disk_low = disk_low,
+	    .disk_rate = disk_rate,
+	    .disk_window = disk_window,
 	    .db_directory_shared = usage.directory_shared,
 	    .bpf_locked = capture_io_locked(&capture_state.io),
 	    .ipv6 = capture_io_datalink(&capture_state.io) == DLT_PPP_ETHER ||
@@ -1137,6 +1213,10 @@ collect_ui_health(struct ui_health_view *result)
 		    ps.ps_drop >= capture_state.stats_last_bpf_drop ?
 		ps.ps_drop - capture_state.stats_last_bpf_drop :
 		0,
+	    .source_budget = source_budget,
+	    .source_evictions = source_evictions,
+	    .source_covers_s = source_covers,
+	    .source_budget_short = source_budget_short,
 	    .blocks = source_blocks,
 	    .index_bytes = index_bytes,
 	    .retired_bytes = retired_bytes,

@@ -51,6 +51,8 @@ enum {
 
 struct ui_context {
 	int page, help_visible, monochrome, escape_help;
+	/* q asked "Quit ntpgeo and stop capture? y/n"; the next key answers. */
+	int quit_confirm;
 	/*
 	 * Per ranked table: the sorted column (an index into its headers; -1 is
 	 * the packet ranking of a table with no Packets column), whether it is

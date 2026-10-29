@@ -434,7 +434,7 @@ test_help_scroll(void)
 	assert(ui_page_dispatch(&ctx) == 0);
 	live_frame_finish(&ctx, &frame);
 	assert(ui.help_scroll < 200 &&
-	    strstr(frame.data, "q or Ctrl-C: quit ntpgeo.") != NULL);
+	    strstr(frame.data, "q: quit ntpgeo (y confirms)") != NULL);
 	for (line = frame.data; (line = strchr(line, '\n')) != NULL; line++) {
 		char *next = strchr(line + 1, '\n');
 		assert(next == NULL || next - line - 1 <= 60);
@@ -442,6 +442,23 @@ test_help_scroll(void)
 	free(frame.data);
 	assert(ui_context_key(&ui, '?') && !ui.help_visible &&
 	    ui.help_scroll == 0);
+	/* q on help closes help; q elsewhere asks, and only y quits. */
+	ui.help_visible = 1;
+	assert(ui_context_key(&ui, 'q') == UI_ACTION_REDRAW &&
+	    !ui.help_visible && !ui.quit_confirm);
+	assert(ui_context_key(&ui, 'q') == UI_ACTION_REDRAW && ui.quit_confirm);
+	assert(
+	    ui_context_key(&ui, 'n') == UI_ACTION_REDRAW && !ui.quit_confirm);
+	assert(ui_context_key(&ui, 'q') == UI_ACTION_REDRAW &&
+	    ui_context_key(&ui, '2') == UI_ACTION_REDRAW &&
+	    ui.page == UI_PAGE_POPULATION); /* the answer is not a page key */
+	assert(ui_context_key(&ui, 'q') == UI_ACTION_REDRAW &&
+	    ui_context_key(&ui, 'y') == UI_ACTION_STOP);
+	ui.quit_confirm = 0;
+	assert(ui_context_key(&ui, 'q') == UI_ACTION_REDRAW &&
+	    ui_context_key(&ui, 3) == UI_ACTION_STOP); /* ^C at once */
+	ui.quit_confirm = 0;
+	assert(ui_context_key(&ui, 3) == UI_ACTION_STOP);
 	ui_context_destroy(&ui);
 }
 

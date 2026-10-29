@@ -61,6 +61,9 @@ static void live_top_update(struct accounting *a, struct live_source *src)
     REQUIRES(state_lock);
 static int active_minute_touch(struct accounting *a, struct live_source *src)
     REQUIRES(state_lock);
+static void live_top_remove(struct accounting *a, struct live_source *src)
+    REQUIRES(state_lock);
+static int accounting_evict_oldest(struct accounting *a) REQUIRES(state_lock);
 static int account_packet(struct accounting *a, const struct sockaddr *sa,
     int request, unsigned int version, unsigned int mode) REQUIRES(state_lock);
 
@@ -160,11 +163,69 @@ source_growth_migrate(struct accounting *a, size_t limit)
 	return units;
 }
 
+/*
+ * Drops the least recently seen address: out of the top heap and the
+ * per-address distributions, then out of the store. Not one active in the
+ * current minute, whose row is not written yet, and not while the index
+ * migrates. 0, or -1 when nothing could be dropped.
+ */
+static int
+accounting_evict_oldest(struct accounting *a)
+{
+	struct live_source *src = source_store_oldest(&a->live_source_store);
+	int bucket;
+
+	if (src == NULL || a->live_source_store.old != NULL)
+		return -1;
+	if (src->minute == a->mem_minute) {
+		a->source_budget_short = 1;
+		return -1;
+	}
+	live_top_remove(a, src);
+	if (src->requests_mode3 != 0) {
+		bucket = obs_request_bucket(src->requests_mode3);
+		a->live_request_buckets[bucket]--;
+		a->live_bucket_requests[bucket] -= src->requests_mode3;
+		a->live_bucket_packets[bucket] -= src->packets;
+	}
+	a->live_lifetime[obs_lifetime_bucket(
+	    src->last_tick - src->first_tick)]--;
+	if (source_store_remove(&a->live_source_store, src) == -1)
+		return -1;
+	a->source_evictions++;
+	return 0;
+}
+
+size_t
+accounting_source_record_bytes(void)
+{
+	/* The record, plus its index slot at 75% load during migration. */
+	return sizeof(struct source_node) + 3 * sizeof(struct source_node *);
+}
+
+void
+accounting_set_source_budget(struct accounting *a, uint64_t bytes)
+{
+	a->source_budget_bytes = bytes;
+	a->source_budget_count =
+	    bytes == 0 ? 0 : (size_t)(bytes / accounting_source_record_bytes());
+	if (bytes != 0 && a->source_budget_count == 0)
+		a->source_budget_count = 1;
+}
+
 void
 accounting_service_sources(struct accounting *a)
 {
+	int dropped;
+
 	owned_lock_acquire(&state_lock);
 	(void)source_growth_migrate(a, SOURCE_STORE_MIGRATE);
+	/* Catch up when a drop had to wait, a slice at a time. */
+	for (dropped = 0; dropped < 256 && a->source_budget_count != 0 &&
+	    a->live_source_store.count > a->source_budget_count;
+	    dropped++)
+		if (accounting_evict_oldest(a) == -1)
+			break;
 	owned_lock_release(&state_lock);
 	owned_lock_acquire(&state_lock);
 	if (a->live_source_store.retired != NULL) {
@@ -533,6 +594,24 @@ live_top_sift_down(struct accounting *a, size_t index)
 	}
 }
 
+/* Takes a record out of the top heap, if it is there. */
+static void
+live_top_remove(struct accounting *a, struct live_source *src)
+{
+	size_t index = src->top_heap_index, last;
+
+	if (index == SIZE_MAX)
+		return;
+	src->top_heap_index = SIZE_MAX;
+	last = --a->live_top_heap_count;
+	if (index == last)
+		return;
+	a->live_top_heap[index] = a->live_top_heap[last];
+	a->live_top_heap[index]->top_heap_index = index;
+	live_top_sift_up(a, index);
+	live_top_sift_down(a, a->live_top_heap[index]->top_heap_index);
+}
+
 static void
 live_top_update(struct accounting *a, struct live_source *src)
 {
@@ -613,13 +692,19 @@ accounting_track_source(struct accounting *a, const struct sockaddr *sa,
 		a->source_growth_callback_max_units = migration_units;
 	hash = live_source_hash(sa->sa_family, address, address_len);
 	src = live_source_lookup(a, sa->sa_family, address, address_len, hash);
-	if (src == NULL) {
+	if (src != NULL)
+		source_store_touch(&a->live_source_store, src);
+	else {
 		if (source_capacity_reject(&a->source_capacity,
 			a->live_source_store.count)) {
 			a->source_capacity.limit_rejections++;
 			a->source_capacity.tracking_incomplete = 1;
 			return;
 		}
+		/* At the budget the oldest address makes room. */
+		if (a->source_budget_count != 0 &&
+		    a->live_source_store.count >= a->source_budget_count)
+			(void)accounting_evict_oldest(a);
 		if (live_source_ensure_capacity(a) == -1 ||
 		    (src = source_store_insert(&a->live_source_store, hash)) ==
 			NULL) {
@@ -954,7 +1039,9 @@ accounting_phase4_discrepancies(struct accounting *a, uint64_t gaps[5])
 	gaps[0] = accounting_counter_gap(vm, a->packet_counts.data) +
 	    accounting_counter_gap(sm, a->packet_counts.data) +
 	    accounting_counter_gap(sv, a->packet_counts.data);
-	gaps[1] = accounting_counter_gap(sources, a->live_source_store.count);
+	/* Distinct by version counts each address once per time it is kept. */
+	gaps[1] = accounting_counter_gap(sources,
+	    a->live_source_store.count + a->source_evictions);
 	gaps[2] = accounting_counter_gap(tracked, a->live_tracked_packets);
 	uint64_t outcomes[VALIDATION_OUTCOMES] = {a->packet_counts.data,
 	    a->packet_counts.control, a->packet_counts.private_msgs,

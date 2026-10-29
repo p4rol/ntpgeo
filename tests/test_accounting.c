@@ -145,6 +145,84 @@ assert_reconciled(uint64_t untracked)
 		assert(extra[i] == 0);
 }
 
+static int
+kept(const char *address)
+{
+	struct in_addr in;
+	int found;
+
+	assert(inet_pton(AF_INET, address, &in) == 1);
+	owned_lock_acquire(&state_lock);
+	found = accounting_find_source(&accounting, AF_INET, &in, sizeof(in)) !=
+	    NULL;
+	owned_lock_release(&state_lock);
+	return found;
+}
+
+/*
+ * A budget of three addresses: a new address makes room by dropping the
+ * least recently seen one, never one active in the current minute; a later
+ * service pass catches up; the top heap and the checks stay consistent.
+ */
+static void
+test_budget(void)
+{
+	uint64_t extra[5];
+	size_t i;
+
+	rollover_result = 0;
+	owned_lock_acquire(&state_lock);
+	accounting.mem_minute = (uint64_t)now / 60;
+	accounting_set_source_budget(&accounting,
+	    3 * accounting_source_record_bytes());
+	assert(accounting.source_budget_count == 3);
+	owned_lock_release(&state_lock);
+	assert(apply("198.51.100.1", PACKET_DATA, 3) == PACKET_DATA);
+	assert(apply("198.51.100.2", PACKET_DATA, 3) == PACKET_DATA);
+	assert(apply("198.51.100.3", PACKET_DATA, 3) == PACKET_DATA);
+	/* All active this minute: nothing can go yet. */
+	assert(apply("198.51.100.4", PACKET_DATA, 3) == PACKET_DATA);
+	owned_lock_acquire(&state_lock);
+	assert(accounting.live_source_store.count == 4 &&
+	    accounting.source_evictions == 0 && accounting.source_budget_short);
+	owned_lock_release(&state_lock);
+	/* The next minute: .2 is seen again, so .1 and then .3 are oldest. */
+	now += 60;
+	assert(apply("198.51.100.2", PACKET_DATA, 3) == PACKET_DATA);
+	assert(apply("198.51.100.5", PACKET_DATA, 3) == PACKET_DATA);
+	assert(!kept("198.51.100.1") && kept("198.51.100.3"));
+	accounting_service_sources(&accounting);
+	assert(!kept("198.51.100.3") && kept("198.51.100.4") &&
+	    kept("198.51.100.2") && kept("198.51.100.5"));
+	owned_lock_acquire(&state_lock);
+	assert(accounting.live_source_store.count == 3 &&
+	    accounting.source_evictions == 2 &&
+	    accounting.live_top_heap_count == 3);
+	for (i = 0; i < accounting.live_top_heap_count; i++)
+		assert(accounting.live_top_heap[i]->top_heap_index == i);
+	accounting_set_source_budget(&accounting, 0);
+	/*
+	 * A dropped address that returns is a new record in the slot .3 left
+	 * (.5 took the one .1 left): no block grows.
+	 */
+	assert(accounting.live_source_store.vacant_count == 1);
+	owned_lock_release(&state_lock);
+	assert(apply("198.51.100.1", PACKET_DATA, 3) == PACKET_DATA &&
+	    kept("198.51.100.1"));
+	owned_lock_acquire(&state_lock);
+	assert(accounting.live_source_store.count == 4 &&
+	    accounting.live_source_store.vacant_count == 0 &&
+	    accounting.live_source_store.blocks == 1);
+	owned_lock_release(&state_lock);
+	/* Distinct by version: four kept and two dropped, six first sights. */
+	accounting_phase4_discrepancies(&accounting, extra);
+	assert(extra[1] == 0);
+	owned_lock_acquire(&state_lock);
+	accounting_dispose_sources(&accounting);
+	accounting_reset(&accounting);
+	owned_lock_release(&state_lock);
+}
+
 int
 main(void)
 {
@@ -256,7 +334,8 @@ main(void)
 	assert(accounting.live_source_store.count == 0 &&
 	    accounting.live_asn_count == 0);
 	owned_lock_release(&state_lock);
+	test_budget();
 	puts("accounting module tests passed: hooks, attribution, tracking, "
-	     "rollover, reconciliation");
+	     "rollover, reconciliation, memory budget");
 	return 0;
 }

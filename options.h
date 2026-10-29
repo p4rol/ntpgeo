@@ -52,6 +52,8 @@ struct options {
 	char capture_file[PATH_MAX]; /* -F; empty for a live interface */
 	uint32_t bpf_buffer_size;
 	int bpf_buffer_set; /* -b given: report the effective size */
+	/* -M: memory for address records, bytes; 0 is half of memory */
+	uint64_t memory_budget;
 	enum output_mode output_mode;
 	int update_interval;
 	int verbose;

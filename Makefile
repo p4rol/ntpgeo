@@ -28,10 +28,10 @@ UI_HEADERS= peeringdb.h ui_view_input.h ui_context.h ui_frame.h ui_help.h ui_ren
 STANDALONE_HEADERS= capture_schedule.h observability_stats.h polling_stats.h association_model.h historical_stats.h source_capacity.h analysis_types.h analysis_snapshot.h snapshot_store.h analysis_service.h analysis_worker.h db_writer_sql.h ui_view_input.h shutdown_result.h shutdown_report.h history_query.h ui_format.h ui_presentation.h ui_catalog.h
 
 SRCS+= database.c analysis.c packet_parse.c capture_record.c capture_channel.c capture_child.c asn_table.c asn_fetch.c packet_counters.c owned_lock.c options.c sandbox.c reports.c live_terminal.c live_view.c accounting.c state_lock.c geoip.c poll_scheduler.c session_flush.c asn_source.c capture_session.c analysis_bridge.c db_proc.c
-APPLICATION_HEADERS+= db_proc.h log.h peeringdb.h database.h source_persist_types.h analysis.h packet_parse.h capture_record.h capture_channel.h capture_child.h asn_table.h asn_fetch.h owned_lock.h thread_safety.h packet_counters.h options.h sandbox.h reports.h live_terminal.h live_view.h accounting.h state_lock.h geoip.h poll_scheduler.h session_flush.h asn_source.h capture_session.h analysis_bridge.h coordinator.h
+APPLICATION_HEADERS+= db_proc.h disk_trend.h log.h peeringdb.h database.h source_persist_types.h analysis.h packet_parse.h capture_record.h capture_channel.h capture_child.h asn_table.h asn_fetch.h owned_lock.h thread_safety.h packet_counters.h options.h sandbox.h reports.h live_terminal.h live_view.h accounting.h state_lock.h geoip.h poll_scheduler.h session_flush.h asn_source.h capture_session.h analysis_bridge.h coordinator.h
 APPLICATION_HEADERS+= tests/ui_application_fixture.h tests/source_store_faults.h
 APPLICATION_OBJECTS+= database.o analysis.o packet_parse.o capture_record.o capture_channel.o capture_child.o asn_table.o asn_fetch.o packet_counters.o owned_lock.o options.o sandbox.o reports.o live_terminal.o live_view.o accounting.o state_lock.o geoip.o poll_scheduler.o session_flush.o asn_source.o capture_session.o analysis_bridge.o db_proc.o
-STANDALONE_HEADERS+= db_proc.h log.h peeringdb.h database.h source_persist_types.h analysis.h packet_parse.h capture_record.h capture_channel.h capture_child.h asn_table.h asn_fetch.h owned_lock.h thread_safety.h packet_counters.h options.h sandbox.h reports.h live_terminal.h live_view.h accounting.h state_lock.h geoip.h poll_scheduler.h session_flush.h asn_source.h capture_session.h analysis_bridge.h
+STANDALONE_HEADERS+= db_proc.h disk_trend.h log.h peeringdb.h database.h source_persist_types.h analysis.h packet_parse.h capture_record.h capture_channel.h capture_child.h asn_table.h asn_fetch.h owned_lock.h thread_safety.h packet_counters.h options.h sandbox.h reports.h live_terminal.h live_view.h accounting.h state_lock.h geoip.h poll_scheduler.h session_flush.h asn_source.h capture_session.h analysis_bridge.h
 
 ntpgeo.o ${APPLICATION_TESTS}: ${APPLICATION_HEADERS}
 # The coordinator's own tests link ntpgeo.c built with main renamed.
@@ -472,7 +472,7 @@ test: test-fuzz-drivers
 # Fast feedback: build, guards and unit-level tests in well under a minute.
 # The full suite takes about a minute with `make -j4 test` (it is parallel
 # safe) and under three sequentially; validation adds golden replay and stress.
-QUICK_TESTS= test-man test-ownership test-thread-safety test-lock-map test-headers test-ui-contracts test-ui-pages test-ui-layout test-ui-page-link test-capture-channel test-asn-fetch test-packet-parse test-history-query test-history-status test-history-stats test-history-rank test-history-legacy test-db-sql-context test-db-writer-sql test-analysis-runtime test-snapshot-store test-parser test-cli test-reports test-accounting test-poll-scheduler test-session-flush test-db-proc test-live-terminal test-sandbox test-capture-e2e
+QUICK_TESTS= test-man test-ownership test-thread-safety test-lock-map test-headers test-ui-contracts test-ui-pages test-ui-layout test-ui-page-link test-capture-channel test-asn-fetch test-packet-parse test-history-query test-history-status test-history-stats test-history-rank test-history-legacy test-db-sql-context test-db-writer-sql test-analysis-runtime test-snapshot-store test-parser test-cli test-reports test-accounting test-poll-scheduler test-session-flush test-db-proc test-disk-trend test-live-terminal test-sandbox test-capture-e2e
 test-quick: ${PROG} ${QUICK_TESTS}
 	@echo "quick tests passed"
 
@@ -694,7 +694,7 @@ test-poll-scheduler: tests/test_poll_scheduler
 # Session history and persistence on their own, with a real database and writer.
 SESSION_FLUSH_OBJECTS= session_flush.o accounting.o poll_scheduler.o packet_counters.o state_lock.o owned_lock.o database.o db_writer.o db_writer_sql.o db_sql_context.o history_query.o diagnostics.o log.o db_proc.o sandbox.o
 tests/test_session_flush: tests/test_session_flush.c ${SESSION_FLUSH_OBJECTS} session_flush.h
-	${CC} ${CFLAGS} ${CPPFLAGS} -o ${.TARGET} tests/test_session_flush.c ${SESSION_FLUSH_OBJECTS} -L/usr/local/lib -lsqlite3 -lutil -pthread
+	${CC} ${CFLAGS} ${CPPFLAGS} -o ${.TARGET} tests/test_session_flush.c ${SESSION_FLUSH_OBJECTS} -L/usr/local/lib -lsqlite3 -lutil -pthread -Wl,--wrap=calloc
 
 test-session-flush: tests/test_session_flush
 	@./tests/test_session_flush
@@ -714,6 +714,17 @@ test-db-proc: tests/test_db_proc
 CLEANFILES+= tests/test_db_proc
 test: test-db-proc
 .PHONY: test-db-proc
+
+# Free-space trend and the time until the disk is full.
+tests/test_disk_trend: tests/test_disk_trend.c disk_trend.h
+	${CC} ${CFLAGS} ${CPPFLAGS} -o ${.TARGET} tests/test_disk_trend.c
+
+test-disk-trend: tests/test_disk_trend
+	@./tests/test_disk_trend
+
+CLEANFILES+= tests/test_disk_trend
+test: test-disk-trend
+.PHONY: test-disk-trend
 
 CLEANFILES+= tests/test_poll_scheduler
 test: test-poll-scheduler

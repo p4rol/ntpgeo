@@ -119,33 +119,33 @@ main(void)
 
 	/* A job larger than one imsg is committed in full. */
 	assert(db_proc_start(&proc, path, error, sizeof(error)) == 0);
-	make_job(&job, 10);
+	make_job(&job, 600);
 	assert(db_proc_process(&proc, &job, &losses, 0) == 0);
 	assert(db_proc_stop(&proc) == 0);
 	assert(scalar(path,
 		   "SELECT count(*) FROM source_rows WHERE "
-		   "minute=10") == ROWS);
+		   "minute=600") == ROWS);
 
 	/* Cancel: the writer sees end of file and the job is not written. */
 	assert(db_proc_start(&proc, path, error, sizeof(error)) == 0);
 	db_proc_cancel(&proc);
-	make_job(&job, 11);
+	make_job(&job, 660);
 	assert(db_proc_process(&proc, &job, &losses, 0) == -1);
 	assert(db_proc_stop(&proc) == 0);
 	assert(scalar(path,
 		   "SELECT count(*) FROM source_rows WHERE "
-		   "minute=11") == 0);
+		   "minute=660") == 0);
 
 	/* Data without a job is malformed: the writer stops. */
 	assert(db_proc_start(&proc, path, error, sizeof(error)) == 0);
 	assert(imsg_compose(&proc.ibuf, DB_PROC_DATA, 0, 0, -1, "x", 1) != -1);
 	assert(imsgbuf_flush(&proc.ibuf) != -1);
-	make_job(&job, 12);
+	make_job(&job, 720);
 	assert(db_proc_process(&proc, &job, &losses, 0) == -1);
 	assert(db_proc_stop(&proc) == 0);
 	assert(scalar(path,
 		   "SELECT count(*) FROM source_rows WHERE "
-		   "minute=12") == 0);
+		   "minute=720") == 0);
 
 	assert(unlink(blocker) == 0);
 	assert(unlink(path) == 0);

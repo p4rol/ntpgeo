@@ -148,6 +148,16 @@ history_query_column_exists(struct history_query *query, const char *table,
  * HISTORY_ERROR_INCOMPATIBLE, as the upgrade would set. Address rows still
  * waiting in capture_source (a schema-2 move in progress) join source_rows.
  */
+/*
+ * An address row seen within the window [?1, ?2) (minutes): it overlaps the
+ * window and its first and last packets fall in it. Exact for hourly rows
+ * as well as per-minute ones. The first bound uses the time index: no row
+ * starts more than an hour before what it overlaps.
+ */
+#define HISTORY_ROW_IN_WINDOW                                            \
+	"c.minute>=?1-59 AND c.minute<?2 AND c.minute+c.span>?1 AND "    \
+	"c.last_seen>=?1*60.0 AND c.first_seen<?2*60.0"
+
 static int
 history_query_views(struct history_query *query)
 {
@@ -162,14 +172,21 @@ history_query_views(struct history_query *query)
 		-1)
 		return -1;
 	if (schema >= 4) {
-		if (old_rows &&
-		    history_query_exec(query,
-			"DROP VIEW IF EXISTS temp.source_rows;"
-			"CREATE TEMP VIEW source_rows AS SELECT "
-			"run," HISTORY_SOURCE_COLUMNS " FROM main.source_rows "
-			"UNION ALL SELECT run," HISTORY_SOURCE_COLUMNS
-			" FROM main.capture_source JOIN main.capture_session "
-			"USING(session_id)") == -1)
+		/*
+		 * span is the minutes a row covers: 60 for schema-5 hourly
+		 * rows, 1 for older per-minute ones.
+		 */
+		(void)snprintf(sql, sizeof(sql),
+		    "DROP VIEW IF EXISTS temp.source_rows;"
+		    "CREATE TEMP VIEW source_rows AS SELECT "
+		    "run," HISTORY_SOURCE_COLUMNS ",%s FROM main.source_rows%s",
+		    schema >= 5 ? "span" : "1 AS span",
+		    old_rows ? " UNION ALL SELECT run," HISTORY_SOURCE_COLUMNS
+			       ",1 AS span FROM main.capture_source JOIN "
+			       "main.capture_session USING(session_id)" :
+			       "");
+		if ((old_rows || schema < 5) &&
+		    history_query_exec(query, sql) == -1)
 			return -1;
 		query->views_ready = 1;
 		return 0;
@@ -220,13 +237,14 @@ history_query_views(struct history_query *query)
 		    "CREATE TEMP VIEW source_rows AS %s%s%s",
 		    old_rows ?
 			"SELECT session_id AS run," HISTORY_SOURCE_COLUMNS
-			" FROM main.capture_source" :
+			",1 AS span FROM main.capture_source" :
 			"",
 		    old_rows && new_rows && runs ? " UNION ALL " : "",
 		    new_rows && runs ?
 			"SELECT r.session_id AS run," HISTORY_SOURCE_COLUMNS
-			" FROM main.source_rows JOIN main.capture_run r "
-			"USING(run)" :
+			",1 AS span FROM main.source_rows JOIN "
+			"main.capture_run "
+			"r USING(run)" :
 			"");
 	}
 	if (used >= sizeof(sql) || history_query_exec(query, sql) == -1)
@@ -1254,7 +1272,7 @@ history_query_historical(struct history_query *query, unsigned int window,
 		result->end_minute, "") == 1) {
 		(void)snprintf(sql, sizeof(sql),
 		    "SELECT COUNT(*) FROM (SELECT c.family,c.source FROM "
-		    "source_rows c WHERE c.minute>=? AND c.minute<?%s%s%s "
+		    "source_rows c WHERE " HISTORY_ROW_IN_WINDOW "%s%s%s "
 		    "GROUP BY c.family,c.source)",
 		    country[0] ? " AND c.country=?" : "",
 		    asn >= 0 ? " AND c.asn=?" : "",
@@ -1285,7 +1303,7 @@ history_query_historical(struct history_query *query, unsigned int window,
 			return -1;
 		(void)snprintf(sql, sizeof(sql),
 		    "SELECT COUNT(*) FROM (SELECT c.run,c.family,c.source FROM "
-		    "source_rows c WHERE c.minute>=? AND c.minute<?%s%s%s "
+		    "source_rows c WHERE " HISTORY_ROW_IN_WINDOW "%s%s%s "
 		    "GROUP BY c.run,c.family,c.source)",
 		    country[0] ? " AND c.country=?" : "",
 		    asn >= 0 ? " AND c.asn=?" : "",
@@ -1338,7 +1356,7 @@ history_query_source_population(struct history_query *query, uint64_t start,
 		return -1;
 	(void)snprintf(sql, sizeof(sql),
 	    "CREATE TEMP TABLE source_window AS SELECT * FROM source_rows "
-	    "WHERE minute>=? AND minute<?%s%s%s%s",
+	    "WHERE minute>=?1-59 AND minute<?2 AND minute+span>?1%s%s%s%s",
 	    country[0] ? " AND country=?" : "", asn >= 0 ? " AND asn=?" : "",
 	    family ? " AND family=?" : "",
 	    session[0] ?
@@ -1506,7 +1524,7 @@ history_query_source_population(struct history_query *query, uint64_t start,
 	(void)snprintf(sql, sizeof(sql),
 	    "SELECT COUNT(*) FROM source_population p WHERE EXISTS(SELECT 1 "
 	    "FROM source_rows old WHERE old.run=p.run AND old.family=p.family "
-	    "AND old.source=p.source AND old.minute<?%s%s%s)",
+	    "AND old.source=p.source AND old.first_seen<?1*60.0%s%s%s)",
 	    country[0] ? " AND old.country=?" : "",
 	    asn >= 0 ? " AND old.asn=?" : "",
 	    family ? " AND old.family=?" : "");

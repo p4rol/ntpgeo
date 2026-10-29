@@ -178,7 +178,7 @@ test_migration_and_snapshot(void)
 		       "capture_session VALUES('old',1,1,1,0,0,1,0,0,0)") == 0);
 	db_close();
 	assert(
-	    db_open() == 0 && value("SELECT version FROM schema_version") == 4);
+	    db_open() == 0 && value("SELECT version FROM schema_version") == 5);
 	assert(value("SELECT run FROM capture_session WHERE "
 		     "session_id='old'") == 1);
 	assert(value("SELECT COUNT(*) FROM sqlite_master WHERE name IN "
@@ -195,11 +195,14 @@ test_migration_and_snapshot(void)
 	a = row(100, 1, 5, 6000, 6256, 64);
 	assert(
 	    db_source_history("a", &a) == 0 && db_source_history("a", &a) == 0);
-	assert(value("SELECT SUM(client_requests) FROM source_rows") == 5 &&
+	/*
+	 * Minutes add into their hour's row (each minute is written once in
+	 * capture); hourly rows store every value, without "same as" NULLs.
+	 */
+	assert(value("SELECT SUM(client_requests) FROM source_rows") == 10 &&
 	    value("SELECT version_mask FROM source_rows") == 8);
-	/* Equal values are stored as NULL and read back through the view. */
 	assert(value("SELECT (last_seen IS NULL)+(client_first IS "
-		     "NULL)+(client_last IS NULL) FROM source_history") == 2);
+		     "NULL)+(client_last IS NULL) FROM source_hour") == 0);
 	assert(value("SELECT client_first=first_seen AND client_last=6256 AND "
 		     "first_interval=64 FROM source_rows") == 1);
 	a.minute_client_requests = 6;
@@ -208,12 +211,12 @@ test_migration_and_snapshot(void)
 	a.interval_hist[4] = 5;
 	a.interval_sum = 320;
 	assert(db_source_history("a", &a) == 0 &&
-	    value("SELECT SUM(client_requests) FROM source_rows") == 6);
+	    value("SELECT SUM(client_requests) FROM source_rows") == 16);
 	assert(db_source_history("b", &a) == 0 &&
 	    value("SELECT COUNT(*) FROM source_rows") == 2);
 	assert(value("SELECT COUNT(DISTINCT run) FROM source_rows") == 2 &&
 	    value("SELECT COUNT(*) FROM capture_session") == 3);
-	assert(db_exec("UPDATE schema_version SET version=5") == 0);
+	assert(db_exec("UPDATE schema_version SET version=6") == 0);
 	db_close();
 	assert(db_open() == -1 && db_open_readonly() == -1);
 	unlink(path);
@@ -282,7 +285,7 @@ test_migrated_legacy_fallback(void)
 		   "0,0,0,0,0,0,0' FROM n") == 0);
 	db_close();
 	assert(
-	    db_open() == 0 && value("SELECT version FROM schema_version") == 4);
+	    db_open() == 0 && value("SELECT version FROM schema_version") == 5);
 	/*
 	 * Legacy rows stay until purge empties them; the fallback reads them.
 	 */
@@ -351,10 +354,10 @@ test_window_weights_filters(void)
 	assert(strstr(text, "sources=100 (99.01%) data packets=500 (45.41%)"));
 	assert(strstr(text, ">24h=N/A (incomplete or short observation)"));
 	drop_temp();
-	assert(db_exec("UPDATE source_history SET poll_flags=1") == 0);
+	assert(db_exec("UPDATE source_hour SET poll_flags=1") == 0);
 	population_text(6, 0, text, sizeof(text));
 	assert(strstr(text, "low-confidence interval evidence"));
-	assert(db_exec("UPDATE source_history SET poll_flags=0") == 0);
+	assert(db_exec("UPDATE source_hour SET poll_flags=0") == 0);
 	options.population_session[0] = '\0';
 	drop_temp();
 	assert(
@@ -423,24 +426,24 @@ test_boundaries_formats(void)
 	    result.boundary_excluded == 1 && result.intervals == 3);
 	assert(result.cohorts.votes[0][4] == 0);
 	drop_temp();
-	assert(db_exec("UPDATE source_history SET "
+	assert(db_exec("UPDATE source_hour SET "
 		       "interval_format=0,interval_hist='1,2,3,4,5,6,7,8,9,10,"
 		       "11,12,13,14,15,16'") == 0);
 	assert(population(start, end, "", -1, 0, "", &result) == 0 &&
 	    result.incompatible_rows == 1 && result.intervals == 0);
 	drop_temp();
-	assert(db_exec("UPDATE source_history SET "
+	assert(db_exec("UPDATE source_hour SET "
 		       "interval_format=1,interval_hist='0,0,0,0,4,0,0,0,0,0,0'"
 		       ",client_first=59999") == 0);
 	assert(population(start, end, "", -1, 0, "", &result) == 0 &&
 	    result.ambiguous_rows == 1 && result.intervals == 0);
 	drop_temp();
-	assert(db_exec("UPDATE source_history SET "
+	assert(db_exec("UPDATE source_hour SET "
 		       "client_first=60032,first_interval=-1") == 0);
 	assert(population(start, end, "", -1, 0, "", &result) == 0 &&
 	    result.ambiguous_rows == 1 && result.intervals == 0);
 	drop_temp();
-	assert(db_exec("UPDATE source_history SET "
+	assert(db_exec("UPDATE source_hour SET "
 		       "client_first=59999,interval_count=0,interval_sum=0,"
 		       "interval_hist='0,0,0,0,0,0,0,0,0,0,0'") == 0);
 	assert(population(start, end, "", -1, 0, "", &result) == 0 &&
@@ -450,7 +453,7 @@ test_boundaries_formats(void)
 	 * Stored counts are SQLite integers; a bin above INT64_MAX is corrupt,
 	 * not data.
 	 */
-	assert(db_exec("UPDATE source_history SET "
+	assert(db_exec("UPDATE source_hour SET "
 		       "interval_hist='18446744073709551615,0,0,0,0,0,0,0,0,0,"
 		       "0',client_first=60032,first_interval=0,interval_count="
 		       "4,interval_sum=256") == 0);
@@ -466,7 +469,7 @@ test_boundaries_formats(void)
 	for (i = 0; i < sizeof(corrupt) / sizeof(corrupt[0]); i++) {
 		char sql[256];
 		snprintf(sql, sizeof(sql),
-		    "UPDATE source_history SET "
+		    "UPDATE source_hour SET "
 		    "interval_hist=%s,interval_count=4",
 		    corrupt[i]);
 		assert(db_exec(sql) == 0);
@@ -474,7 +477,7 @@ test_boundaries_formats(void)
 		    result.incompatible_rows == 1 && result.intervals == 0);
 		drop_temp();
 	}
-	assert(db_exec("UPDATE source_history SET "
+	assert(db_exec("UPDATE source_hour SET "
 		       "interval_hist=X'0404',interval_count=4,interval_sum="
 		       "256,first_interval=64") == 0);
 	assert(population(start, end, "", -1, 0, "", &result) == 0 &&
@@ -669,7 +672,7 @@ test_old_schema_upgrade(void)
 		       "END;") == 0);
 	db_close();
 	assert(
-	    db_open() == 0 && value("SELECT version FROM schema_version") == 4);
+	    db_open() == 0 && value("SELECT version FROM schema_version") == 5);
 	assert(value("SELECT COUNT(*) FROM sqlite_master WHERE name IN "
 		     "('capture_run','source_minute','old_session','old_minute'"
 		     ")") == 0);
@@ -687,7 +690,7 @@ test_old_schema_upgrade(void)
 	    value("SELECT COUNT(*) FROM capture_source") == 135);
 	db_close();
 	report_snapshot(&during);
-	assert(during.status.schema_version == 4 &&
+	assert(during.status.schema_version == 5 &&
 	    during.status.session_count == 3);
 	during.status.source_count--;
 	assert_same_reports(&before, &during);
@@ -697,7 +700,7 @@ test_old_schema_upgrade(void)
 	    db_exec("DROP TRIGGER stop_upgrade") == 0);
 	db_close();
 	assert(
-	    db_open() == 0 && value("SELECT version FROM schema_version") == 4);
+	    db_open() == 0 && value("SELECT version FROM schema_version") == 5);
 	assert(value("SELECT COUNT(*) FROM sqlite_master WHERE name LIKE "
 		     "'capture_source%'") == 0);
 	assert(value("SELECT COUNT(*) FROM source_history") == 238 &&
@@ -753,7 +756,7 @@ test_schema3_read_and_upgrade(void)
 	    v3.population[0].associations == 5);
 	assert_same_reports(&v2, &v3);
 	assert(
-	    db_open() == 0 && value("SELECT version FROM schema_version") == 4);
+	    db_open() == 0 && value("SELECT version FROM schema_version") == 5);
 	db_close();
 	report_snapshot(&v4);
 	assert_same_reports(&v2, &v4);
@@ -794,7 +797,7 @@ test_source_transactions_retention_drain(void)
 	fresh();
 	job = source_job("rollback", 100);
 	assert(db_exec("CREATE TRIGGER reject_source BEFORE INSERT ON "
-		       "source_history BEGIN SELECT RAISE(ABORT,'source "
+		       "source_hour BEGIN SELECT RAISE(ABORT,'source "
 		       "fixture'); END") == 0);
 	assert(db_write_job(&job) == -1 &&
 	    value("SELECT COUNT(*) FROM sqlite_master WHERE "
@@ -818,7 +821,8 @@ test_source_transactions_retention_drain(void)
 		  "minute=101") == 0);
 	free(job.sources);
 	uint64_t cutoff = now_minute() - RETENTION_MINUTES;
-	job = source_job("expired", cutoff - 1);
+	/* Hourly rows and their runs go a whole hour after the cutoff. */
+	job = source_job("expired", cutoff - 121);
 	assert(db_write_job(&job) == 0);
 	free(job.sources);
 	job = source_job("retained", cutoff);
@@ -849,7 +853,9 @@ test_source_transactions_retention_drain(void)
 		   db_writer_worker, &history_session.db_writer_context) == 0);
 	assert(db_shutdown(1000) == 0 && history_session.flush_successes == 3 &&
 	    history_session.db_writer_context.queue.count == 0);
-	assert(value("SELECT COUNT(*) FROM source_rows") == 3 &&
+	/* Three minutes of one address: one hourly row, two at an hour. */
+	assert(value("SELECT COUNT(*) FROM source_rows") >= 1 &&
+	    value("SELECT COUNT(*) FROM source_rows") <= 2 &&
 	    value("SELECT SUM(client_requests) FROM source_rows") == 15);
 	assert(value("SELECT closed FROM capture_session WHERE "
 		     "session_id='drain'") == 1);

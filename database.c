@@ -699,8 +699,8 @@ database_open(struct database *database)
 	    database_drop_empty_legacy(database) == -1 ||
 	    database_table_exists(database, "capture_source", &move) == -1 ||
 	    database_exec(database,
-		"INSERT INTO schema_version(id,version) VALUES(1,4) ON "
-		"CONFLICT(id) DO UPDATE SET version=4;") == -1 ||
+		"INSERT INTO schema_version(id,version) VALUES(1,5) ON "
+		"CONFLICT(id) DO UPDATE SET version=5;") == -1 ||
 	    database_exec(database, "COMMIT;") == -1)
 		goto fail;
 	if (database_exec(database, "PRAGMA journal_mode=WAL;") == -1 ||

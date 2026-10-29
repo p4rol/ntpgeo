@@ -3,6 +3,32 @@
 What changed for people who run ntpgeo. Each release adds an entry here;
 `make test` checks that the current version has one.
 
+## 3.28.0
+
+- **Memory is bounded.** Individual addresses are kept up to a memory
+  budget, `-M size`, by default half of the machine's memory; when it is
+  full, the address seen least recently is dropped from the live view (its
+  rows are already in the database), never one active in the current
+  minute. Started as root, ntpgeo raises its own data size limit to fit the
+  budget. Before, every address stayed in memory for the whole run, and a
+  busy server reached the 4 GB limit of the `daemon` login class after about
+  20 hours; from then on minutes were lost. Health shows the budget, the
+  period the kept addresses cover and how many were dropped.
+- **A minute is never lost whole for lack of memory**: it is saved with its
+  totals, and its coverage says the address rows are missing.
+- **Address rows are hourly** (schema 5): one row per address per hour
+  instead of per minute, about five times smaller. Existing per-minute rows
+  stay readable until they age out. Reports of addresses work in whole
+  hours; "active in the last 5 minutes" stays exact.
+- **Seven-day retention is enforced.** It never ran: the database kept
+  everything. The writer now deletes history older than seven days, in
+  small batches after each minute, at most a second at a time.
+- **Health shows when the disk will be full**, from how fast free space
+  falls: yellow under three days, red under one, and the header warns on
+  every page under one day.
+- **`q` asks before quitting** ("Quit ntpgeo and stop capture? y/n"); `q` on
+  the help page closes help. ^C still quits at once.
+
 ## 3.27.0
 
 - **The capture process talks imsg(3) too.** Its messages to the main

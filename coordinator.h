@@ -12,8 +12,10 @@
 #include <sys/types.h>
 #include <sys/file.h>
 #include <sys/ioctl.h>
+#include <sys/resource.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
+#include <sys/sysctl.h>
 
 #include <net/bpf.h>
 #include <net/if.h>
@@ -90,7 +92,10 @@
 #define CODELEN 3
 #define NCOUNTRY 256
 #define FLUSH_INTERVAL 10
-#define RETENTION_MINUTES (7 * 24 * 60)
+#define RETENTION_MINUTES HISTORY_RETENTION_MINUTES
+/* Address memory: the least default budget, and room kept for the rest. */
+#define MEMORY_BUDGET_MIN (256ULL << 20)
+#define MEMORY_BUDGET_ROOM (1ULL << 30)
 #define MAX_SQL 512
 #define INITIAL_LIVE_SOURCE_CAPACITY 1024
 #define LIVE_SOURCE_CACHE_MIN 64
@@ -117,6 +122,7 @@
 #include "capture_child.h"
 #include "capture_io.h"
 #include "database.h"
+#include "disk_trend.h"
 #include "db_proc.h"
 #include "db_sql_context.h"
 #include "db_writer.h"

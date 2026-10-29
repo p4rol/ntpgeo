@@ -435,6 +435,9 @@ test_keys(void)
 	ui.help_visible = 1;
 	feed("\033[q", 3);
 	live_terminal_keyboard_poll(&t, clock_ns);
+	assert(!stop_requested && ui.quit_confirm); /* q asks first */
+	feed("y", 1);
+	live_terminal_keyboard_poll(&t, clock_ns);
 	assert(stop_requested);
 	stop_requested = 0;
 	feed("\003", 1);

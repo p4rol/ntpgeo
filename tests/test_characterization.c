@@ -173,8 +173,13 @@ failure_fixture(const char *scenario)
 	uint64_t committed = cancel ? 0U : submitted - failed;
 	uint64_t lost = cancel ? 2U : failed;
 	if (sql_failure)
+		/*
+		 * Minute 28000020 only: its hour's row also takes the next
+		 * minutes, told apart by their first packet's time.
+		 */
 		assert(db_exec("CREATE TRIGGER reject_source BEFORE INSERT ON "
-			       "source_history WHEN NEW.minute=28000020 "
+			       "source_hour WHEN NEW.minute=28000020 AND "
+			       "NEW.first_seen<28000021*60 "
 			       "BEGIN SELECT RAISE(ABORT,'characterization "
 			       "source failure'); END;") == 0);
 	if (reject)
@@ -240,8 +245,9 @@ failure_fixture(const char *scenario)
 		      "minute=28000020") == 0);
 	assert(scalar("SELECT COUNT(*) FROM sqlite_master WHERE "
 		      "name='source_minute'") == 0);
+	/* No address row holds the failed minute's packets. */
 	assert(scalar("SELECT COUNT(*) FROM source_rows WHERE "
-		      "minute=28000020") == 0);
+		      "first_seen<28000021*60") == 0);
 	assert(scalar("SELECT COUNT(*) FROM capture_dimension WHERE "
 		      "minute=28000020") == 0);
 	assert(scalar("SELECT COUNT(*) FROM capture_interval WHERE "
@@ -254,8 +260,9 @@ failure_fixture(const char *scenario)
 	    (sqlite3_int64)(committed * 5));
 	assert(scalar("SELECT COALESCE(SUM(packets),0) FROM minute_stats") ==
 	    (sqlite3_int64)(committed * 5));
+	/* Two addresses; the committed minutes share one hour's rows. */
 	assert(scalar("SELECT COUNT(*) FROM source_rows") ==
-	    (sqlite3_int64)(committed * 2));
+	    (committed != 0 ? 2 : 0));
 	assert(scalar("SELECT COUNT(*) FROM capture_dimension") ==
 	    (sqlite3_int64)(committed * 2));
 	assert(scalar("SELECT COUNT(*) FROM capture_interval") ==
@@ -372,7 +379,9 @@ concurrent_fixture(void)
 	assert(scalar_on(reader,
 		   "SELECT COUNT(*) FROM capture_minute WHERE complete=1 AND "
 		   "source_coverage=1") == 2);
-	assert(scalar_on(reader, "SELECT COUNT(*) FROM source_rows") == 4);
+	/* The second minute adds into the same hour's two rows. */
+	assert(scalar_on(reader, "SELECT COUNT(*) FROM source_rows") == 2 &&
+	    scalar_on(reader, "SELECT SUM(packets) FROM source_rows") == 10);
 	assert(sqlite3_close(reader) == SQLITE_OK);
 	sqlite3_commit_hook(history_session.database_state.handle, NULL, NULL);
 	db_writer_job_destroy(&gate.job);
@@ -441,7 +450,7 @@ main(int argc, char **argv)
 			db_close();
 			assert(db_open() == 0);
 			assert(
-			    scalar("SELECT version FROM schema_version") == 4);
+			    scalar("SELECT version FROM schema_version") == 5);
 			assert(scalar("SELECT SUM(packets) FROM source_minute "
 				      "WHERE interval_format=0") == 120);
 			assert(scalar("SELECT COUNT(*) FROM source_rows") == 0);

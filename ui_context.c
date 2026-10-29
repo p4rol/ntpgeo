@@ -894,10 +894,20 @@ ui_context_key(struct ui_context *cxt, unsigned char c)
 		cxt->search_editing = 0;
 	if (cxt->search_editing && c != 3)
 		return search_key(cxt, c);
-	if (c == 'q' || c == 3) {
-		result |= UI_ACTION_STOP;
-
-		return result;
+	/* ^C quits at once, even while a question is asked. */
+	if (c == 3)
+		return UI_ACTION_STOP;
+	if (cxt->quit_confirm) {
+		cxt->quit_confirm = 0;
+		return c == 'y' || c == 'Y' ? UI_ACTION_STOP : UI_ACTION_REDRAW;
+	}
+	if (c == 'q') {
+		/* On the help page q closes help, like Esc. */
+		if (cxt->help_visible)
+			cxt->help_visible = 0;
+		else
+			cxt->quit_confirm = 1;
+		return UI_ACTION_REDRAW;
 	}
 	if (c == '?') {
 		cxt->help_visible = !cxt->help_visible;

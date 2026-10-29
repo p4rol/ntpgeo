@@ -76,6 +76,42 @@ health_address_memory(const struct ui_health_view *view)
 	    view->blocks * view->block_bytes;
 }
 
+/*
+ * Time until the file system is full, and how fast it fills: "full in 1d
+ * 22h", with "(full within 3 days)" or "(full within a day)" for the row
+ * colour; "not growing", or "measuring growth" for the first hour.
+ */
+static void
+health_disk_eta(const struct ui_health_view *view, char *eta, size_t size,
+    char *rate, size_t rate_size)
+{
+	char when[32], per_day[32];
+	double seconds;
+
+	if (rate != NULL)
+		rate[0] = '\0';
+	if (view->disk_window == 0) {
+		strlcpy(eta, "measuring growth", size);
+		return;
+	}
+	if (view->disk_rate <= 0) {
+		strlcpy(eta, "not growing", size);
+		return;
+	}
+	seconds = (double)view->disk_free_bytes / view->disk_rate;
+	ui_format_duration(when, sizeof(when), seconds, UI_TIME_S, 1);
+	snprintf(eta, size, "full in %s%s", when,
+	    seconds < 86400.0      ? " (full within a day)" :
+		seconds < 259200.0 ? " (full within 3 days)" :
+				     "");
+	if (rate != NULL) {
+		ui_format_bytes(per_day, sizeof(per_day),
+		    (uint64_t)(view->disk_rate * 86400.0));
+		snprintf(rate, rate_size, "%s/day over the last %s", per_day,
+		    view->disk_window >= 86400 ? "day" : "hour");
+	}
+}
+
 static void
 health_disk_text(const struct ui_health_view *view, char *text, size_t size)
 {
@@ -102,6 +138,12 @@ health_disk_text(const struct ui_health_view *view, char *text, size_t size)
 		strlcat(text, " | disk free N/A", size);
 	if (view->db_directory_shared)
 		strlcat(text, " | directory readable by others", size);
+	if (view->disk_known) {
+		char eta[64];
+		health_disk_eta(view, eta, sizeof(eta), NULL, 0);
+		strlcat(text, " | ", size);
+		strlcat(text, eta, size);
+	}
 }
 
 /*
@@ -534,6 +576,12 @@ health_section_database(struct ui_render_context *ctx,
 	ui_format_bytes(value, sizeof(value), view->disk_total_bytes);
 	health_value_row(cells[n++], "Disk size",
 	    view->disk_known ? value : "N/A", NULL);
+	if (view->disk_known) {
+		health_disk_eta(view, value, sizeof(value), other,
+		    sizeof(other));
+		health_value_row(cells[n++], "Disk", value,
+		    other[0] ? other : NULL);
+	}
 	ui_format_count(value, sizeof(value), view->commits_ok);
 	health_value_row(cells[n++], "Writes OK", value, "minutes saved");
 	ui_format_count(value, sizeof(value), view->commits_failed);
@@ -639,6 +687,20 @@ health_section_memory(struct ui_render_context *ctx,
 	ui_format_bytes(value, sizeof(value), health_address_memory(view));
 	health_value_row(cells[n++], "Address memory", value,
 	    "address storage, not total memory");
+	if (view->source_budget != 0) {
+		ui_format_bytes(value, sizeof(value), view->source_budget);
+		health_value_row(cells[n++], "Budget", value,
+		    view->source_budget_short ?
+			"short: every address is active this minute" :
+			"oldest addresses dropped beyond it");
+		ui_format_duration(value, sizeof(value),
+		    (double)view->source_covers_s, UI_TIME_S, 1);
+		health_value_row(cells[n++], "Covers", value,
+		    "since the oldest kept address was seen");
+		ui_format_count(value, sizeof(value), view->source_evictions);
+		health_value_row(cells[n++], "Dropped", value,
+		    "addresses over the budget");
+	}
 	ui_format_count(value, sizeof(value), view->blocks);
 	health_value_row(cells[n++], "Blocks", value, "32 addresses each");
 	ui_format_bytes(value, sizeof(value), view->index_bytes);
