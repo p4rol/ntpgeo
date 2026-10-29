@@ -3,6 +3,19 @@
 What changed for people who run ntpgeo. Each release adds an entry here;
 `make test` checks that the current version has one.
 
+## 3.31.0
+
+- **Leaner addresses.** Each kept address takes 576 bytes instead of 752:
+  the address is no longer stored as text (it is formatted when shown) and
+  the network name is no longer copied into it (it points into the network
+  table). A memory budget of 16 GB now holds about 25 million addresses
+  instead of 21 million. Each packet also skips formatting its address.
+- Addresses with the same packet count are ordered by address, IPv4 before
+  IPv6, instead of as text.
+- **Where analysis spends its time.** Health shows, for the slowest analysis
+  pass, how much was the polling service, the copy of live state and the
+  rest, to decide how analysis should run.
+
 ## 3.30.0
 
 - **Every row on Health says what it means.** The Checks and Performance

@@ -128,7 +128,8 @@ main(void)
 	    .sources = 1,
 	    .pct = 100};
 	struct ui_view_input view = {0};
-	strlcpy(source.text, "192.0.2.1", sizeof(source.text));
+	source.family = AF_INET;
+	assert(inet_pton(AF_INET, "192.0.2.1", &source.addr4) == 1);
 	snapshot.start_ns = 1000000000;
 	snapshot.asof_ns = 3601000000000;
 	snapshot.sources = &source;

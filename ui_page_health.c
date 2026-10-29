@@ -289,6 +289,29 @@ health_cut(char *text, int width)
 		*space = '\0';
 }
 
+/* Where the slowest analysis pass spent its time. */
+static void
+health_analysis_split(struct ui_render_context *ctx,
+    const struct ui_health_view *view)
+{
+	char polling[64], copy[64], rest[64], line[256];
+
+	if (view->analysis_peak_ms > 0) {
+		ui_format_duration(polling, sizeof(polling),
+		    view->analysis_peak_polling_ms, UI_TIME_MS, 1);
+		ui_format_duration(copy, sizeof(copy),
+		    view->analysis_peak_copy_ms, UI_TIME_MS, 1);
+		ui_format_duration(rest, sizeof(rest),
+		    view->analysis_peak_ms - view->analysis_peak_polling_ms -
+			view->analysis_peak_copy_ms,
+		    UI_TIME_MS, 1);
+		snprintf(line, sizeof(line),
+		    "Analysis peak: polling %s, copy %s, rest %s", polling,
+		    copy, rest);
+		live_text(ctx, line);
+	}
+}
+
 static void
 health_performance(struct ui_render_context *ctx,
     const struct ui_health_view *view)
@@ -363,6 +386,7 @@ health_performance(struct ui_render_context *ctx,
 			ui_pair(ctx, "Current", current[i], "Peak", peak[i]);
 		}
 	}
+	health_analysis_split(ctx, view);
 }
 
 static void

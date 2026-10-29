@@ -1,10 +1,15 @@
 #ifndef NTPGEO_ANALYSIS_TYPES_H
 #define NTPGEO_ANALYSIS_TYPES_H
 
+#include <sys/types.h>
+#include <sys/socket.h>
+
 #include <netinet/in.h>
+#include <arpa/inet.h>
 
 #include <stddef.h>
 #include <stdint.h>
+#include <string.h>
 #include <time.h>
 
 #ifndef CODELEN
@@ -75,12 +80,14 @@ struct live_source {
 	int family;
 	struct in_addr addr4;
 	struct in6_addr addr6;
-	char text[INET6_ADDRSTRLEN];
 	char country[CODELEN];
 	unsigned char version_mask, minute_version_mask;
 	uint32_t asn;
-	char asn_org[ASN_ORG_LEN];
-	char asn_country[8];
+	/*
+	 * The network's name in the ASN table, which stays loaded for the
+	 * whole run; NULL when no range matched.
+	 */
+	const char *asn_org;
 	uint64_t packets, requests_mode3, first_tick, last_tick;
 	time_t first_seen, last_seen;
 	uint64_t minute, minute_packets;
@@ -95,6 +102,30 @@ struct live_source {
 	size_t top_heap_index;
 	struct seen_record *seen; /* its 24-hour record, or NULL */
 };
+
+/* The address as text, formatted when shown; buf has INET6_ADDRSTRLEN. */
+static inline const char *
+live_source_text(const struct live_source *s, char *buf, size_t size)
+{
+	if (inet_ntop(s->family,
+		s->family == AF_INET ? (const void *)&s->addr4 :
+				       (const void *)&s->addr6,
+		buf, (socklen_t)size) == NULL)
+		strlcpy(buf, "?", size);
+	return buf;
+}
+
+/* Addresses in order: IPv4 before IPv6, then by their bytes. */
+static inline int
+live_source_address_compare(const struct live_source *a,
+    const struct live_source *b)
+{
+	if (a->family != b->family)
+		return a->family < b->family ? -1 : 1;
+	return a->family == AF_INET ?
+	    memcmp(&a->addr4, &b->addr4, sizeof(a->addr4)) :
+	    memcmp(&a->addr6, &b->addr6, sizeof(a->addr6));
+}
 
 struct live_asn {
 	uint32_t asn;

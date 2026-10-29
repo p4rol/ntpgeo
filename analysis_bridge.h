@@ -38,6 +38,8 @@ struct analysis_bridge {
 	/* Status, under analysis_lock */
 	time_t analysis_last_completed;
 	double analysis_last_ms, analysis_highwater_ms;
+	/* The peak pass's polling and copy parts. */
+	double analysis_peak_polling_ms, analysis_peak_copy_ms;
 	int analysis_updating;
 	unsigned int analysis_reported_errors;
 	/* The worker */

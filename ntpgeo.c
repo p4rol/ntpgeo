@@ -10,7 +10,7 @@
 #include "coordinator.h"
 #include "log.h"
 
-#define VERSION "3.30.0"
+#define VERSION "3.31.0"
 
 struct coordinator_clock coordinator_clock = {clock_gettime, time};
 const char coordinator_version[] = VERSION;
@@ -1291,6 +1291,8 @@ collect_ui_health(struct ui_health_view *result)
 	    .lag_peak_ms = capture_state.max_lag_ms,
 	    .analysis_ms = analysis_state.analysis_last_ms,
 	    .analysis_peak_ms = analysis_state.analysis_highwater_ms,
+	    .analysis_peak_polling_ms = analysis_state.analysis_peak_polling_ms,
+	    .analysis_peak_copy_ms = analysis_state.analysis_peak_copy_ms,
 	    .analysis_age = analysis_age,
 	    .protocol_reasons = {counts.ntp_version, counts.ntp_mode,
 		counts.ntp_stratum, counts.ntp_short, counts.ntp_format,

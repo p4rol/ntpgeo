@@ -49,6 +49,8 @@ struct analysis_status {
 	uint64_t started_ns;
 	time_t completed_at; /* Set only after successful publication. */
 	double duration_ms;
+	/* Parts of duration_ms: polling service, and the copy of live state. */
+	double polling_ms, copy_ms;
 };
 
 struct analysis_runtime_config {

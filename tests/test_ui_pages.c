@@ -211,14 +211,15 @@ test_search(void)
 	strlcpy(asns[0].org, "CHINANET-BACKBONE", sizeof(asns[0].org));
 	strlcpy(asns[1].org, "GOOGLE", sizeof(asns[1].org));
 	strlcpy(asns[2].org, "China Mobile", sizeof(asns[2].org));
-	strlcpy(sources[0].text, "192.0.2.1", sizeof(sources[0].text));
+	sources[0].family = sources[1].family = AF_INET;
+	assert(inet_pton(AF_INET, "192.0.2.1", &sources[0].addr4) == 1);
 	strlcpy(sources[0].country, "CN", 3);
-	strlcpy(sources[1].text, "198.51.100.7", sizeof(sources[1].text));
+	assert(inet_pton(AF_INET, "198.51.100.7", &sources[1].addr4) == 1);
 	strlcpy(sources[1].country, "US", 3);
-	strlcpy(sources[1].asn_org, "Example Cloud",
-	    sizeof(sources[1].asn_org));
+	sources[1].asn_org = "Example Cloud";
 	sources[1].asn = 64500;
-	strlcpy(sources[2].text, "2001:db8::9", sizeof(sources[2].text));
+	sources[2].family = AF_INET6;
+	assert(inet_pton(AF_INET6, "2001:db8::9", &sources[2].addr6) == 1);
 	strlcpy(sources[2].country, "CN", 3);
 	for (i = 0; i < 3; i++)
 		sources[i].packets = (uint64_t)(10 - i);
@@ -269,8 +270,11 @@ test_search(void)
 	type(&ui, "/china\r");
 	assert(strcmp(ui_context_search(&ui, UI_PAGE_COUNTRY), "China") == 0);
 	assert(ui_context_order_sources(&ui, 1, sources, 3, &filtered) == 2);
-	assert(strcmp(filtered[0]->text, "192.0.2.1") == 0 &&
-	    strcmp(filtered[1]->text, "2001:db8::9") == 0);
+	char shown[INET6_ADDRSTRLEN];
+	assert(strcmp(live_source_text(filtered[0], shown, sizeof(shown)),
+		   "192.0.2.1") == 0);
+	assert(strcmp(live_source_text(filtered[1], shown, sizeof(shown)),
+		   "2001:db8::9") == 0);
 	assert(ui_page_dispatch(&ctx) == 0);
 	live_frame_finish(&ctx, &frame);
 	assert(strstr(frame.data, "Filter \"china\": 2 of 3 sources match") !=

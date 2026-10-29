@@ -9,12 +9,16 @@ void
 traffic_source_cells(struct ui_render_context *ctx,
     const struct live_source *source, uint64_t total, char cells[6][128])
 {
-	ui_format_sanitize(cells[0], 128, source->text);
+	char address[INET6_ADDRSTRLEN];
+	const char *org = source->asn_org != NULL ? source->asn_org : "";
+
+	ui_format_sanitize(cells[0], 128,
+	    live_source_text(source, address, sizeof(address)));
 	ui_format_sanitize(cells[1], 128,
 	    source->asn != 0 ?
-		ui_context_network_name(ctx->ui, source->asn, source->asn_org) :
-		source->asn_org[0] ? source->asn_org :
-				     "unknown");
+		ui_context_network_name(ctx->ui, source->asn, org) :
+		org[0] ? org :
+			 "unknown");
 	/* ASN is an identifier, not a packet/source count. */
 	if (source->asn != 0)
 		ui_format_integer(cells[2], 128, source->asn, 0);
@@ -79,7 +83,8 @@ source_detail(struct ui_render_context *ctx,
 {
 	const struct live_source *source;
 	struct live_frame *parent = ctx->frame, body = {0};
-	char cells[6][128], index[32], count[32], number[32], seen[64];
+	char cells[6][128], index[32], count[32], number[32], seen[64],
+	    address[INET6_ADDRSTRLEN];
 	live_page_begin(ctx, "Source address detail");
 	ctx->frame = &body;
 	if (!sources_complete)
@@ -99,7 +104,8 @@ source_detail(struct ui_render_context *ctx,
 	    "Address %s of %s; [/] previous/next; d back to the table\n", index,
 	    count);
 	traffic_source_cells(ctx, source, total, cells);
-	source_original(ctx, "Address", source->text);
+	source_original(ctx, "Address",
+	    live_source_text(source, address, sizeof(address)));
 	ui_pair(ctx, "ASN", cells[2], "Country", cells[5]);
 	if (source->asn != 0)
 		ui_peeringdb_rows(ctx, source->asn);
@@ -110,7 +116,7 @@ source_detail(struct ui_render_context *ctx,
 	live_text(ctx,
 	    "Share = part of all counted packets; ASN unknown means no network "
 	    "matched.");
-	if (source->asn_org[0] != '\0')
+	if (source->asn_org != NULL && source->asn_org[0] != '\0')
 		source_original(ctx, "Organization", source->asn_org);
 	else
 		live_text(ctx, "Organization unavailable: empty stored text.");

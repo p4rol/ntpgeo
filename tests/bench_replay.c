@@ -572,7 +572,7 @@ reconcile(const struct reference *ref, int history)
 			    LIVE_SOURCE_CACHE_MAX);
 			assert(expected->packets < worst->packets ||
 			    (expected->packets == worst->packets &&
-				strcmp(src->text, worst->text) >= 0));
+				live_source_address_compare(src, worst) >= 0));
 		}
 #endif
 		for (int c = 0; c < POLL_COHORTS; c++)
@@ -637,7 +637,8 @@ reconcile(const struct reference *ref, int history)
 			    accounting.live_top_heap[(i - 1) / 2];
 			assert(parent->packets < heap_src->packets ||
 			    (parent->packets == heap_src->packets &&
-				strcmp(parent->text, heap_src->text) >= 0));
+				live_source_address_compare(parent, heap_src) >=
+				    0));
 		}
 	}
 #endif

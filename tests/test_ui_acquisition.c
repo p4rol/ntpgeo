@@ -418,12 +418,12 @@ check_summary_viewport(void)
 	source_rows = calloc(LIVE_SOURCE_CACHE_MAX, sizeof(*source_rows));
 	assert(source_rows != NULL);
 	for (i = 0; i < LIVE_SOURCE_CACHE_MAX; i++) {
-		snprintf(source_rows[i].text, sizeof(source_rows[i].text),
-		    "192.0.2.%d", i % 255 + 1);
+		source_rows[i].family = AF_INET;
+		source_rows[i].addr4.s_addr =
+		    htonl(0xc0000200U | (uint32_t)(i % 255 + 1));
 		strlcpy(source_rows[i].country, "US",
 		    sizeof(source_rows[i].country));
-		strlcpy(source_rows[i].asn_org, "Test source",
-		    sizeof(source_rows[i].asn_org));
+		source_rows[i].asn_org = "Test source";
 		source_rows[i].packets = 100;
 	}
 	for (i = 0; i < 10; i++) {

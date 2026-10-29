@@ -668,7 +668,7 @@ top_source_worse(const struct live_source *a, const struct live_source *b)
 {
 	if (a->packets != b->packets)
 		return a->packets < b->packets;
-	return strcmp(a->text, b->text) > 0;
+	return live_source_address_compare(a, b) > 0;
 }
 
 static void
@@ -790,20 +790,15 @@ accounting_track_source(struct accounting *a, const struct sockaddr *sa,
 	assert_state_locked();
 	const void *address;
 	size_t address_len;
-	char text[INET6_ADDRSTRLEN];
 	uint64_t hash;
 	int new_source = 0;
 
 	if (sa->sa_family == AF_INET) {
 		address = &((const struct sockaddr_in *)sa)->sin_addr;
 		address_len = sizeof(struct in_addr);
-		if (inet_ntop(AF_INET, address, text, sizeof(text)) == NULL)
-			return;
 	} else if (sa->sa_family == AF_INET6) {
 		address = &((const struct sockaddr_in6 *)sa)->sin6_addr;
 		address_len = sizeof(struct in6_addr);
-		if (inet_ntop(AF_INET6, address, text, sizeof(text)) == NULL)
-			return;
 	} else
 		return;
 
@@ -844,7 +839,6 @@ accounting_track_source(struct accounting *a, const struct sockaddr *sa,
 			else
 				memcpy(&src->addr6, address,
 				    sizeof(src->addr6));
-			strlcpy(src->text, text, sizeof(src->text));
 			strlcpy(src->country, country, sizeof(src->country));
 			src->first_seen = seen;
 			src->first_tick = a->packet_mono_tick;
@@ -854,17 +848,13 @@ accounting_track_source(struct accounting *a, const struct sockaddr *sa,
 				    a->hooks.asn(a->hooks.context, sa);
 				if (range != NULL) {
 					src->asn = range->asn;
-					strlcpy(src->asn_org, range->org,
-					    sizeof(src->asn_org));
-					strlcpy(src->asn_country,
-					    range->country,
-					    sizeof(src->asn_country));
+					src->asn_org = range->org;
 					if (src->asn != 0) {
 						struct live_asn *asn =
 						    live_asn_get_or_add(a,
 							src->asn,
-							src->asn_country,
-							src->asn_org);
+							range->country,
+							range->org);
 						if (asn == NULL) {
 							a->asn_tracking_alloc_failures++;
 							src->asn = 0;

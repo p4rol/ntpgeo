@@ -71,7 +71,7 @@ test_chrome(void)
 	snapshot.requests = UINT64_MAX;
 	snapshot.mode3_requests = 123;
 	strlcpy(asn.org, "Org\033]0;bad\a\303\251", sizeof(asn.org));
-	strlcpy(source.asn_org, asn.org, sizeof(source.asn_org));
+	source.asn_org = asn.org;
 	before = snapshot;
 	source_before = source;
 	asn_before = asn;
@@ -317,23 +317,25 @@ traffic_fixture_init(struct traffic_fixture *f)
 	f->snapshot.asof_ns = 1001000000000ULL;
 	test_view.environment.monotonic_now =
 	    f->snapshot.asof_ns + 100000000ULL;
-	strlcpy(f->sources[0].text, fixture_ipv6, sizeof(f->sources[0].text));
-	strlcpy(f->sources[1].text, "192.0.2.123", sizeof(f->sources[1].text));
-	strlcpy(f->sources[2].text, "2001:db8::1", sizeof(f->sources[2].text));
+	static const char unsafe_org[] = "Org\033]0;unsafe\a\303\251\\raw";
+	f->sources[0].family = AF_INET6;
+	assert(inet_pton(AF_INET6, fixture_ipv6, &f->sources[0].addr6) == 1);
+	f->sources[1].family = AF_INET;
+	assert(inet_pton(AF_INET, "192.0.2.123", &f->sources[1].addr4) == 1);
+	f->sources[2].family = AF_INET6;
+	assert(inet_pton(AF_INET6, "2001:db8::1", &f->sources[2].addr6) == 1);
 	for (i = 0; i < 3; i++) {
 		strlcpy(f->sources[i].country, codes[i],
 		    sizeof(f->sources[i].country));
-		strlcpy(f->sources[i].asn_org,
-		    "Org\033]0;unsafe\a\303\251\\raw",
-		    sizeof(f->sources[i].asn_org));
+		f->sources[i].asn_org = unsafe_org;
 		f->sources[i].asn = i == 0 ? 64500 : i == 1 ? UINT32_MAX : 0;
 		f->asns[i].asn = f->sources[i].asn;
-		strlcpy(f->asns[i].org, f->sources[i].asn_org,
-		    sizeof(f->asns[i].org));
+		strlcpy(f->asns[i].org, unsafe_org, sizeof(f->asns[i].org));
 		strlcpy(f->countries[i].country, codes[i], CODELEN);
 		strlcpy(f->snapshot.countries[i].code, codes[i], CODELEN);
 	}
-	f->sources[2].asn_org[0] = f->asns[2].org[0] = '\0';
+	f->sources[2].asn_org = NULL;
+	f->asns[2].org[0] = '\0';
 }
 
 static void
@@ -2378,11 +2380,13 @@ test_narrow_review_regressions(void)
 	snapshot.asn_count = snapshot.asn_total = 2;
 	snapshot.requests = 1;
 	diagnostics[3] = 2;
-	strlcpy(sources[0].text, "ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff",
-	    sizeof(sources[0].text));
-	strlcpy(sources[1].text, "2001:db8::1", sizeof(sources[1].text));
-	memset(sources[0].asn_org, 0xff, sizeof(sources[0].asn_org) - 1);
-	sources[0].asn_org[sizeof(sources[0].asn_org) - 2] = 'Z';
+	static char hostile_org[ASN_ORG_LEN];
+	sources[0].family = sources[1].family = AF_INET6;
+	memset(&sources[0].addr6, 0xff, sizeof(sources[0].addr6));
+	assert(inet_pton(AF_INET6, "2001:db8::1", &sources[1].addr6) == 1);
+	memset(hostile_org, 0xff, sizeof(hostile_org) - 1);
+	hostile_org[sizeof(hostile_org) - 2] = 'Z';
+	sources[0].asn_org = hostile_org;
 	sources[0].packets = 1;
 	strlcpy(sources[0].country, "US", sizeof(sources[0].country));
 	asns[0].asn = 64500;
@@ -2498,7 +2502,9 @@ test_narrow_review_regressions(void)
 				else if (address)
 					break;
 			}
-			assert(strcmp(recovered, sources[0].text) == 0);
+			assert(strcmp(recovered,
+				   "ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff") ==
+			    0);
 			ui_context_key(&ui_context, '}');
 			assert(ui_context.source_detail_offset == 0);
 			ui_context_key(&ui_context, ']');

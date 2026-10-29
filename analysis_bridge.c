@@ -137,8 +137,11 @@ status_adapter(void *context, const struct analysis_status *status)
 	if (status->phase == ANALYSIS_PUBLISHED) {
 		b->analysis_last_completed = status->completed_at;
 		b->analysis_last_ms = status->duration_ms;
-		if (status->duration_ms > b->analysis_highwater_ms)
+		if (status->duration_ms > b->analysis_highwater_ms) {
 			b->analysis_highwater_ms = status->duration_ms;
+			b->analysis_peak_polling_ms = status->polling_ms;
+			b->analysis_peak_copy_ms = status->copy_ms;
+		}
 	} else if (status->phase == ANALYSIS_FAILED) {
 		errors = status->errors & ~b->analysis_reported_errors;
 		b->analysis_reported_errors |= errors;

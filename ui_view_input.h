@@ -70,6 +70,8 @@ struct ui_health_view {
 	    lock_hold_max_ns;
 	double lag_ms, lag_peak_ms, analysis_ms, analysis_peak_ms,
 	    analysis_age_peak_s;
+	/* The peak analysis pass: polling and copy parts of it. */
+	double analysis_peak_polling_ms, analysis_peak_copy_ms;
 	time_t analysis_age;
 	uint64_t protocol_reasons[6], parser_reasons[9];
 	/*

@@ -282,7 +282,7 @@ reference_order(const void *a, const void *b)
 	const struct live_source *right = *(const struct live_source *const *)b;
 	if (left->packets != right->packets)
 		return left->packets > right->packets ? -1 : 1;
-	return strcmp(left->text, right->text);
+	return live_source_address_compare(left, right);
 }
 
 static void

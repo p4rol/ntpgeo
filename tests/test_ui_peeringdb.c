@@ -184,12 +184,13 @@ check_sources_and_health(void)
 	char cells[6][128];
 	source.used = 1;
 	source.asn = 4134;
-	strlcpy(source.asn_org, "CHINANET-BACKBONE", sizeof(source.asn_org));
-	strlcpy(source.text, "192.0.2.1", sizeof(source.text));
+	source.asn_org = "CHINANET-BACKBONE";
+	source.family = AF_INET;
+	assert(inet_pton(AF_INET, "192.0.2.1", &source.addr4) == 1);
 	traffic_source_cells(&test_render, &source, 100, cells);
 	assert(strcmp(cells[1], "China Telecom") == 0);
 	source.asn = 0;
-	source.asn_org[0] = '\0';
+	source.asn_org = NULL;
 	traffic_source_cells(&test_render, &source, 100, cells);
 	assert(strcmp(cells[1], "unknown") == 0);
 	/* Health's technical Lookups section says what is loaded. */

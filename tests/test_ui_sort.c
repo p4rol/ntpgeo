@@ -260,14 +260,18 @@ test_sources_budget(void)
 	const struct live_source *const *order;
 	struct timespec start, end;
 	assert(sources != NULL);
+	/* Network names live in the ASN table; here, in this array. */
+	static char org_names[977][16];
 	for (i = 0; i < COUNT; i++) {
 		uint32_t address = (uint32_t)(i * 2654435761U);
 		sources[i].family = AF_INET;
 		memcpy(&sources[i].addr4, &address, sizeof(address));
 		sources[i].packets = COUNT - i;
 		sources[i].asn = (uint32_t)(i % 7919);
-		snprintf(sources[i].asn_org, sizeof(sources[i].asn_org),
-		    "Org %zu", i % 977);
+		if (i < 977)
+			snprintf(org_names[i], sizeof(org_names[i]), "Org %zu",
+			    i);
+		sources[i].asn_org = org_names[i % 977];
 		strlcpy(sources[i].country, countries[i % 6],
 		    sizeof(sources[i].country));
 		sources[i].last_seen = (time_t)(i % 3600);

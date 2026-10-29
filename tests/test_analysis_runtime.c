@@ -273,9 +273,12 @@ fixture_create(void)
 	f->asn_capacity = 4;
 	static const uint64_t packets[] = {5, 40, 10, 40, 5};
 	static const char *const texts[] = {"z", "b", "x", "a", "c"};
+	/* Equal packets order by address: the letter is the last byte. */
 	for (i = 0; i < 5; i++) {
 		f->sources[i].packets = packets[i];
-		memcpy(f->sources[i].text, texts[i], 2);
+		f->sources[i].family = AF_INET;
+		f->sources[i].addr4.s_addr =
+		    htonl(0xc0000200U | (unsigned char)texts[i][0]);
 	}
 	static const uint64_t asn_packets[] = {5, 5, 1, 4};
 	for (i = 0; i < 4; i++) {
@@ -382,7 +385,8 @@ test_golden_and_lifetime(void)
 	    held->country_top5 == 105);
 	static const char *const sorted[] = {"a", "b", "x", "c", "z"};
 	for (i = 0; i < 5; i++)
-		assert(strcmp(held->sources[i].text, sorted[i]) == 0);
+		assert((ntohl(held->sources[i].addr4.s_addr) & 0xff) ==
+		    (unsigned char)sorted[i][0]);
 	static const uint64_t concentrations[] = {100, 100, 100, 100, 40, 60};
 	assert(memcmp(held->source_concentration, concentrations,
 		   sizeof(concentrations)) == 0);

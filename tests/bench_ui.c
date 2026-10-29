@@ -32,7 +32,7 @@ cmp_source_desc(const void *a, const void *b)
 		return 1;
 	if (sa->packets > sb->packets)
 		return -1;
-	return strcmp(sa->text, sb->text);
+	return live_source_address_compare(sa, sb);
 }
 
 static int __attribute__((unused))
@@ -117,6 +117,7 @@ fixture_init(void)
 		    &fixture.country_stats[i % BENCH_COUNTRIES];
 		unsigned int v = (unsigned int)(i % 4 + 1),
 			     s = (unsigned int)(i % 17);
+		char text[INET6_ADDRSTRLEN];
 		uint64_t req = requests[i % OBS_REQUEST_BUCKETS];
 		int bucket = obs_request_bucket(req),
 		    bin = (int)(i % POLL_BINS);
@@ -124,19 +125,17 @@ fixture_init(void)
 		src->used = 1;
 		src->family = i % 3 ? AF_INET : AF_INET6;
 		if (src->family == AF_INET)
-			snprintf(src->text, sizeof(src->text), "198.18.%zu.%zu",
-			    i / 256, i % 256);
+			snprintf(text, sizeof(text), "198.18.%zu.%zu", i / 256,
+			    i % 256);
 		else
-			snprintf(src->text, sizeof(src->text),
-			    "2001:db8:abcd:1234::%zx", i + 1);
-		assert(inet_pton(src->family, src->text,
+			snprintf(text, sizeof(text), "2001:db8:abcd:1234::%zx",
+			    i + 1);
+		assert(inet_pton(src->family, text,
 			   src->family == AF_INET ? (void *)&src->addr4 :
 						    (void *)&src->addr6) == 1);
 		strlcpy(src->country, country->code, sizeof(src->country));
 		src->asn = asn->asn;
-		strlcpy(src->asn_org, asn->org, sizeof(src->asn_org));
-		strlcpy(src->asn_country, asn->country,
-		    sizeof(src->asn_country));
+		src->asn_org = asn->org;
 		src->packets = req + req / 3;
 		src->requests_mode3 = req;
 		src->first_tick = 1;

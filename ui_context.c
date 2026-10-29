@@ -311,9 +311,10 @@ static int
 source_match(const struct ui_context *c, const char *needle,
     const struct live_source *s)
 {
-	char asn[16];
+	char asn[16], address[INET6_ADDRSTRLEN];
 	(void)snprintf(asn, sizeof(asn), "%u", (unsigned int)s->asn);
-	return ui_search_match(needle, s->text) ||
+	return ui_search_match(needle,
+		   live_source_text(s, address, sizeof(address))) ||
 	    ui_search_match(needle, s->asn_org) ||
 	    peeringdb_match(c, needle, s->asn) ||
 	    (s->asn != 0 && ui_search_match(needle, asn)) ||
@@ -372,9 +373,10 @@ source_key(const struct ui_context *c, const struct live_source *s,
 	} else if (column == 2) {
 		e->kind = UI_SORT_TEXT;
 		e->text = s->asn != 0 ?
-		    ui_context_network_name(c, s->asn, s->asn_org) :
-		    s->asn_org[0] ? s->asn_org :
-				    "unknown";
+		    ui_context_network_name(c, s->asn,
+			s->asn_org != NULL ? s->asn_org : "") :
+		    s->asn_org != NULL && s->asn_org[0] ? s->asn_org :
+							  "unknown";
 	} else if (column == 3)
 		ui_sort_number_bytes(e, s->asn);
 	else if (column == 4) {

@@ -29,7 +29,7 @@ source_desc(const void *a, const void *b)
 		return 1;
 	if (sa->packets > sb->packets)
 		return -1;
-	return strcmp(sa->text, sb->text);
+	return live_source_address_compare(sa, sb);
 }
 
 static int
@@ -201,6 +201,13 @@ analysis_runtime_destroy(struct analysis_runtime *runtime)
 	memset(runtime, 0, sizeof(*runtime));
 }
 
+static double
+elapsed_ms(const struct timespec *from, const struct timespec *to)
+{
+	return (double)(to->tv_sec - from->tv_sec) * 1000.0 +
+	    (double)(to->tv_nsec - from->tv_nsec) / 1000000.0;
+}
+
 int
 analysis_runtime_iteration(void *argument)
 {
@@ -208,7 +215,7 @@ analysis_runtime_iteration(void *argument)
 	struct analysis_runtime *runtime = argument;
 	struct analysis_result *r = NULL;
 	struct analysis_status status = {0};
-	struct timespec start, end, realtime;
+	struct timespec start, end, realtime, mark, part;
 	size_t source_capacity = 0, asn_capacity = 0;
 	int copied, result = -1;
 	if (runtime == NULL || !runtime->initialized) {
@@ -251,12 +258,15 @@ analysis_runtime_iteration(void *argument)
 	}
 	atomic_init(&r->references, 1);
 	r->heap_owned = 1;
+	(void)clock_gettime(CLOCK_MONOTONIC, &mark);
 	if (runtime->hooks.polling_service(runtime->hooks.context,
 		runtime->polling_scratch,
 		runtime->config.polling_scratch_size) != 0) {
 		status.errors = ANALYSIS_ERROR_POLLING;
 		goto out;
 	}
+	if (clock_gettime(CLOCK_MONOTONIC, &part) == 0)
+		status.polling_ms = elapsed_ms(&mark, &part);
 	if (runtime->hooks.stopped(runtime->hooks.context))
 		goto stopped;
 	if (runtime->hooks.probe_capacity(runtime->hooks.context,
@@ -279,8 +289,11 @@ analysis_runtime_iteration(void *argument)
 	if (runtime->hooks.stopped(runtime->hooks.context))
 		goto stopped;
 	memset(runtime->observation, 0, sizeof(*runtime->observation));
+	(void)clock_gettime(CLOCK_MONOTONIC, &mark);
 	copied = runtime->hooks.copy_input(runtime->hooks.context, r,
 	    runtime->observation, source_capacity, asn_capacity);
+	if (clock_gettime(CLOCK_MONOTONIC, &part) == 0)
+		status.copy_ms = elapsed_ms(&mark, &part);
 	if (runtime->hooks.stopped(runtime->hooks.context))
 		goto stopped;
 	if (copied == ANALYSIS_COPY_RETRY) {

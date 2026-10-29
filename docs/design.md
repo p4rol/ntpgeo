@@ -581,9 +581,12 @@ Retired index mappings release at most 64 pages per servicing chunk, outside
 callbacks. Collision-heavy migration and allocation-failure recovery are
 covered by `make test-source-growth`.
 
-On OpenBSD amd64 the stored source is 744 bytes, its cold index wrapper is 24
-bytes, and a 32-record block is 24,592 bytes. Approximate steady-state block and
-pointer-index storage, excluding allocator overhead, is:
+(Measured before 3.28.0; since 3.31.0 a stored source is 576 bytes and its
+node 624: no address text or network name copy, see "Address memory and
+storage" below. The figures below are the older ones.) On OpenBSD amd64 the
+stored source was 744 bytes, its cold index wrapper 24 bytes, and a 32-record
+block 24,592 bytes. Approximate steady-state block and pointer-index storage,
+excluding allocator overhead, was:
 
 | Retained sources | Blocks | Pointer index | Total |
 |---:|---:|---:|---:|
@@ -677,6 +680,11 @@ test includes a `.c` file.
   an address still kept that returns later is counted afresh. The store is
   `source_store.h` instantiated for these records. The per-version check
   compares the counts with the number of records.
+- A stored address (3.31.0) keeps no text: the address is formatted when
+  shown (`live_source_text()`) and compared as bytes
+  (`live_source_address_compare()`, IPv4 before IPv6), and the network name
+  is a pointer into the ASN table, which stays loaded for the whole run.
+  576 bytes instead of 752.
 - Started as root, `memory_budget_setup()` raises `RLIMIT_DATA` to the
   budget plus 1 GB and 10%; the processes forked later inherit it.
 - Address rows are hourly (schema 5, `source_hour`, keyed by the hour's
