@@ -68,6 +68,8 @@ struct phase4_stats {
 	    truncated, mode3, ipv4, ipv6;
 };
 
+struct seen_record;
+
 struct live_source {
 	int used;
 	int family;
@@ -91,6 +93,7 @@ struct live_source {
 	double interval_sum, interval_min, interval_max;
 	uint64_t interval_hist[HIST_BINS];
 	size_t top_heap_index;
+	struct seen_record *seen; /* its 24-hour record, or NULL */
 };
 
 struct live_asn {

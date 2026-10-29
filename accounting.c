@@ -64,6 +64,12 @@ static int active_minute_touch(struct accounting *a, struct live_source *src)
 static void live_top_remove(struct accounting *a, struct live_source *src)
     REQUIRES(state_lock);
 static int accounting_evict_oldest(struct accounting *a) REQUIRES(state_lock);
+static void seen_attach(struct accounting *a, struct live_source *src,
+    uint64_t hash, const void *address, time_t seen) REQUIRES(state_lock);
+static void seen_uncount(struct accounting *a, const struct seen_record *record)
+    REQUIRES(state_lock);
+static void seen_expire(struct accounting *a, time_t now, size_t limit)
+    REQUIRES(state_lock);
 static int account_packet(struct accounting *a, const struct sockaddr *sa,
     int request, unsigned int version, unsigned int mode) REQUIRES(state_lock);
 
@@ -164,6 +170,112 @@ source_growth_migrate(struct accounting *a, size_t limit)
 }
 
 /*
+ * Links an address to its 24-hour record. One back within 24 hours keeps
+ * its record and is not counted again; otherwise a record is made and the
+ * address counted under its country, network and first appearance (its
+ * versions are counted by track_source_version as they appear).
+ */
+static void
+seen_attach(struct accounting *a, struct live_source *src, uint64_t hash,
+    const void *address, time_t seen)
+{
+	struct seen_record *record = NULL;
+	struct live_asn *asn;
+	int country_index, unknown;
+
+	if (a->seen == NULL)
+		a->seen = seen_store_new();
+	if (a->seen != NULL)
+		record = seen_store_find(a->seen, hash, src->family, address);
+	if (record != NULL && record->live == NULL) {
+		record->live = src;
+		record->last_seen = seen;
+		seen_store_touch(a->seen, record);
+		src->seen = record;
+		src->version_mask = record->versions;
+		return;
+	}
+	country_index = country_slot_live(a, src->country);
+	if (country_index >= 0)
+		a->live_country_stats[country_index].sources++;
+	obs_bin_add(a->live_observation.first, OBS_SOURCE_SLOTS,
+	    a->packet_mono_tick, 1);
+	asn = src->asn != 0 ? accounting_asn(a, src->asn) : NULL;
+	if (asn != NULL)
+		asn->sources++;
+	unknown = a->hooks.asn_enabled(a->hooks.context) && src->asn == 0;
+	if (unknown)
+		a->asn_unknown++;
+	src->version_mask = 0;
+	if (a->seen == NULL ||
+	    (record = seen_store_add(a->seen, hash)) == NULL) {
+		a->seen_failures++;
+		return;
+	}
+	record->live = src;
+	record->last_seen = seen;
+	record->asn = asn != NULL ? src->asn : 0;
+	record->country = (int16_t)country_index;
+	record->family = (uint8_t)src->family;
+	record->asn_unknown = (uint8_t)unknown;
+	memcpy(record->address, address, src->family == AF_INET ? 4 : 16);
+	src->seen = record;
+}
+
+/* Takes an expired record's address out of every distinct count. */
+static void
+seen_uncount(struct accounting *a, const struct seen_record *record)
+{
+	struct live_asn *asn =
+	    record->asn != 0 ? accounting_asn(a, record->asn) : NULL;
+	unsigned int v, versions = record->versions;
+
+	if (record->country >= 0)
+		a->live_country_stats[record->country].sources--;
+	if (asn != NULL)
+		asn->sources--;
+	if (record->asn_unknown)
+		a->asn_unknown--;
+	for (v = 1; v < NTP_VERSION_MAX; v++) {
+		if (!(versions & (1U << (v - 1))))
+			continue;
+		a->live_phase4.population.distinct[v]--;
+		if (record->country >= 0)
+			a->live_country_stats[record->country]
+			    .versions.sources[v]--;
+		if (asn != NULL)
+			asn->versions.sources[v]--;
+		if ((versions & (versions - 1)) == 0)
+			a->live_phase4.population.only[v]--;
+	}
+	if (versions != 0 && (versions & (versions - 1)) != 0)
+		a->live_phase4.population.mixed--;
+}
+
+/*
+ * Expires records not seen for 24 hours, at most limit of them. An address
+ * still in memory loses its record and is counted afresh if it returns.
+ */
+static void
+seen_expire(struct accounting *a, time_t now, size_t limit)
+{
+	struct seen_record *record;
+	size_t n;
+
+	for (n = 0; a->seen != NULL && n < limit; n++) {
+		record = seen_store_oldest(a->seen);
+		if (record == NULL || now - record->last_seen < SEEN_WINDOW)
+			return;
+		seen_uncount(a, record);
+		if (record->live != NULL)
+			record->live->seen = NULL;
+		if (seen_store_remove(a->seen, record) == -1)
+			return;
+		a->seen_expired++;
+	}
+}
+
+/*
  * Drops the least recently seen address: out of the top heap and the
  * per-address distributions, then out of the store. Not one active in the
  * current minute, whose row is not written yet, and not while the index
@@ -182,6 +294,8 @@ accounting_evict_oldest(struct accounting *a)
 		return -1;
 	}
 	live_top_remove(a, src);
+	if (src->seen != NULL)
+		src->seen->live = NULL;
 	if (src->requests_mode3 != 0) {
 		bucket = obs_request_bucket(src->requests_mode3);
 		a->live_request_buckets[bucket]--;
@@ -226,6 +340,9 @@ accounting_service_sources(struct accounting *a)
 	    dropped++)
 		if (accounting_evict_oldest(a) == -1)
 			break;
+	seen_expire(a, a->seen_now, 256);
+	if (a->seen != NULL)
+		seen_store_service(a->seen);
 	owned_lock_release(&state_lock);
 	owned_lock_acquire(&state_lock);
 	if (a->live_source_store.retired != NULL) {
@@ -246,6 +363,8 @@ void
 accounting_dispose_sources(struct accounting *a)
 {
 	source_store_destroy(&a->live_source_store);
+	seen_store_free(a->seen);
+	a->seen = NULL;
 	free(a->active_minute_sources);
 	a->active_minute_sources = NULL;
 	a->active_minute_count = a->active_minute_capacity = 0;
@@ -509,6 +628,8 @@ track_source_version(struct accounting *a, struct live_source *src,
 		a->live_phase4.population.mixed++;
 	}
 	src->version_mask = (unsigned char)(old | bit);
+	if (src->seen != NULL)
+		src->seen->versions = src->version_mask;
 	owner = a->live_country_index[accounting_country_key(src->country)];
 	if (owner != 0)
 		a->live_country_stats[owner - 1].versions.sources[version]++;
@@ -713,7 +834,6 @@ accounting_track_source(struct accounting *a, const struct sockaddr *sa,
 			return;
 		}
 		{
-			int country_index;
 			memset(src, 0, sizeof(*src));
 			src->used = 1;
 			src->top_heap_index = SIZE_MAX;
@@ -729,11 +849,6 @@ accounting_track_source(struct accounting *a, const struct sockaddr *sa,
 			src->first_seen = seen;
 			src->first_tick = a->packet_mono_tick;
 			new_source = 1;
-			country_index = country_slot_live(a, country);
-			if (country_index >= 0)
-				a->live_country_stats[country_index].sources++;
-			obs_bin_add(a->live_observation.first, OBS_SOURCE_SLOTS,
-			    a->packet_mono_tick, 1);
 			if (a->hooks.asn_enabled(a->hooks.context)) {
 				const struct asn_range *range =
 				    a->hooks.asn(a->hooks.context, sa);
@@ -753,15 +868,20 @@ accounting_track_source(struct accounting *a, const struct sockaddr *sa,
 						if (asn == NULL) {
 							a->asn_tracking_alloc_failures++;
 							src->asn = 0;
-						} else {
-							asn->sources++;
 						}
 					}
 				}
-				if (src->asn == 0)
-					a->asn_unknown++;
 			}
 		}
+	}
+	/* Counted once per 24-hour record; kept current on every packet. */
+	if (seen > a->seen_now)
+		a->seen_now = seen;
+	if (src->seen == NULL)
+		seen_attach(a, src, hash, address, seen);
+	else {
+		src->seen->last_seen = seen;
+		seen_store_touch(a->seen, src->seen);
 	}
 	track_source_version(a, src, version);
 	if (!new_source)
@@ -1039,9 +1159,9 @@ accounting_phase4_discrepancies(struct accounting *a, uint64_t gaps[5])
 	gaps[0] = accounting_counter_gap(vm, a->packet_counts.data) +
 	    accounting_counter_gap(sm, a->packet_counts.data) +
 	    accounting_counter_gap(sv, a->packet_counts.data);
-	/* Distinct by version counts each address once per time it is kept. */
+	/* Distinct by version: one count per 24-hour record. */
 	gaps[1] = accounting_counter_gap(sources,
-	    a->live_source_store.count + a->source_evictions);
+	    a->seen != NULL ? seen_store_count(a->seen) : 0);
 	gaps[2] = accounting_counter_gap(tracked, a->live_tracked_packets);
 	uint64_t outcomes[VALIDATION_OUTCOMES] = {a->packet_counts.data,
 	    a->packet_counts.control, a->packet_counts.private_msgs,

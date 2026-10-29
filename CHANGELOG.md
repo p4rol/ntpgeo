@@ -3,6 +3,17 @@
 What changed for people who run ntpgeo. Each release adds an entry here;
 `make test` checks that the current version has one.
 
+## 3.29.0
+
+- **Distinct address counts cover the last 24 hours, exactly.** A small
+  record per address seen in the last 24 hours remembers what it was counted
+  under, so an address whose full record was dropped for the memory budget
+  is not counted again when it returns; 24 hours after an address was last
+  seen it leaves the counts. Applies to the addresses per country, per
+  network, per NTP version and without a network.
+- Health shows the addresses in the 24-hour record and its memory ("Last
+  24 h").
+
 ## 3.28.0
 
 - **Memory is bounded.** Individual addresses are kept up to a memory

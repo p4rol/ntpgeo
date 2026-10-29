@@ -503,6 +503,9 @@ Each address takes about 800 bytes.
 When the budget is full, the address seen least recently is dropped from
 the live view to make room; its rows are already in the database.
 An address active in the current minute is never dropped.
+Counts of different addresses cover the last 24 hours and are not
+affected: a small record of each address, about 100 bytes, outside the
+budget, keeps them exact.
 Started as root,
 .Nm
 raises its own data size limit to fit the budget; otherwise the budget is

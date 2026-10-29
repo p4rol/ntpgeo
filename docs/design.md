@@ -666,10 +666,17 @@ test includes a `.c` file.
   next insert. An address active in the current minute is never dropped
   (its row is not written yet), and nothing is dropped while the index
   migrates; a service pass catches up in slices of 256.
-- The per-version distinct counts count each address once per time it is
-  kept, so their check compares them with kept plus dropped. Until 3.29.0's
-  24-hour record, an address that returns after being dropped is counted
-  again in the distinct counts.
+- Distinct counts (per country, network, version, and addresses without a
+  network) are kept by the 24-hour record (`seen_store.c`, 3.29.0): one
+  small record per address seen in the last 24 hours, linked to the full
+  record while it is kept. An address is counted when its record is made;
+  one that returns after its full record was dropped finds its record and
+  is not counted again, taking back the versions already counted. A record
+  expires 24 hours after its address was last seen, by packet time (so a
+  capture file replays the same way), and its counts are subtracted then;
+  an address still kept that returns later is counted afresh. The store is
+  `source_store.h` instantiated for these records. The per-version check
+  compares the counts with the number of records.
 - Started as root, `memory_budget_setup()` raises `RLIMIT_DATA` to the
   budget plus 1 GB and 10%; the processes forked later inherit it.
 - Address rows are hourly (schema 5, `source_hour`, keyed by the hour's
@@ -718,7 +725,7 @@ The map below is generated from the annotations by `tests/lock_map.sh`;
 <!-- lock-map:begin -->
 | Module | Guarded by `state_lock` | Functions that require it |
 |---|---|---|
-| `accounting.h` | accounting_rejection_events, active_minute_capacity, active_minute_count, active_minute_sources, active_minute_tracking_failed, asn_tracking_alloc_failures, asn_unknown, last_accounted_minute, last_accounted_packet, last_parsed_minute, last_parsed_packet, live_asn_capacity, live_asn_count, live_asn_index, live_asn_index_capacity, live_asns, live_bucket_packets, live_bucket_requests, live_country_index, live_country_stats, live_lifetime, live_mem, live_observation, live_phase4, live_request_buckets, live_source_store, live_top_heap, live_top_heap_count, live_tracked_packets, live_unknown, mem, mem_country_index, mem_minute, packet_counts, packet_mono_tick, packet_timestamp, packets_accounted, packets_accounting_failed, packets_ipv4, packets_ipv6, packets_unknown, rollover_count, rollover_events, source_budget_bytes, source_budget_count, source_budget_short, source_capacity, source_evictions, source_growth_callback_max_units, source_growth_last_ns, source_growth_max_ns, source_release_last_ns, source_release_max_ns, source_tracking_alloc_failures | accounting_apply, accounting_asn, accounting_begin_packet, accounting_dispose_sources, accounting_find_source, accounting_finish_packet, accounting_live_country_slot, accounting_phase4_copy, accounting_reset, accounting_reset_minute_sources, accounting_set_source_budget, accounting_source_for, accounting_track_source |
+| `accounting.h` | accounting_rejection_events, active_minute_capacity, active_minute_count, active_minute_sources, active_minute_tracking_failed, asn_tracking_alloc_failures, asn_unknown, last_accounted_minute, last_accounted_packet, last_parsed_minute, last_parsed_packet, live_asn_capacity, live_asn_count, live_asn_index, live_asn_index_capacity, live_asns, live_bucket_packets, live_bucket_requests, live_country_index, live_country_stats, live_lifetime, live_mem, live_observation, live_phase4, live_request_buckets, live_source_store, live_top_heap, live_top_heap_count, live_tracked_packets, live_unknown, mem, mem_country_index, mem_minute, packet_counts, packet_mono_tick, packet_timestamp, packets_accounted, packets_accounting_failed, packets_ipv4, packets_ipv6, packets_unknown, rollover_count, rollover_events, seen, seen_expired, seen_failures, seen_now, source_budget_bytes, source_budget_count, source_budget_short, source_capacity, source_evictions, source_growth_callback_max_units, source_growth_last_ns, source_growth_max_ns, source_release_last_ns, source_release_max_ns, source_tracking_alloc_failures | accounting_apply, accounting_asn, accounting_begin_packet, accounting_dispose_sources, accounting_find_source, accounting_finish_packet, accounting_live_country_slot, accounting_phase4_copy, accounting_reset, accounting_reset_minute_sources, accounting_set_source_budget, accounting_source_for, accounting_track_source |
 | `coordinator.h` | - | packet_begin |
 | `poll_scheduler.h` | live_interval_count, live_interval_hist, live_interval_sum, live_polling, packet_poll_late, poll_dirty_queue, poll_queue_count, poll_queue_head, poll_queue_tail, poll_scan_capacity, poll_scan_cursor, poll_source_cursor | poll_scheduler_forget_sources, poll_scheduler_record, poll_scheduler_reset |
 | `session_flush.h` | flush_attempts, session_history | session_flush_advance, session_flush_begin, session_flush_counters, session_flush_discard, session_flush_enqueue, session_flush_record |

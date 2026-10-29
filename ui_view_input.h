@@ -56,6 +56,8 @@ struct ui_health_view {
 	/* Address memory budget, addresses dropped, age of the oldest kept. */
 	uint64_t source_budget, source_evictions, source_covers_s;
 	int source_budget_short;
+	/* The 24-hour record: addresses, its memory, records expired. */
+	uint64_t seen_count, seen_bytes, seen_expired;
 	uint64_t gaps[8], phase4_gaps[5], bpf_recv, bpf_drop, bpf_delta;
 	uint64_t blocks, index_bytes, retired_bytes, growth_backlog,
 	    growth_units, callback_units;

@@ -145,6 +145,20 @@ assert_reconciled(uint64_t untracked)
 		assert(extra[i] == 0);
 }
 
+/* Distinct addresses over every country: the 24-hour count. */
+static uint64_t distinct_sources(void) REQUIRES(state_lock);
+
+static uint64_t
+distinct_sources(void)
+{
+	uint64_t total = 0;
+	size_t i;
+
+	for (i = 0; i < NCOUNTRY; i++)
+		total += accounting.live_country_stats[i].sources;
+	return total;
+}
+
 static int
 kept(const char *address)
 {
@@ -167,7 +181,6 @@ kept(const char *address)
 static void
 test_budget(void)
 {
-	uint64_t extra[5];
 	size_t i;
 
 	rollover_result = 0;
@@ -214,9 +227,43 @@ test_budget(void)
 	    accounting.live_source_store.vacant_count == 0 &&
 	    accounting.live_source_store.blocks == 1);
 	owned_lock_release(&state_lock);
-	/* Distinct by version: four kept and two dropped, six first sights. */
+}
+
+/*
+ * After test_budget: the 24-hour record. .1 came back after being dropped
+ * and is not counted again; five addresses, five records, five distinct.
+ */
+static void
+test_seen_window(void)
+{
+	uint64_t extra[5];
+
+	owned_lock_acquire(&state_lock);
+	assert(
+	    distinct_sources() == 5 && seen_store_count(accounting.seen) == 5);
+	owned_lock_release(&state_lock);
 	accounting_phase4_discrepancies(&accounting, extra);
 	assert(extra[1] == 0);
+	/*
+	 * A day later, by packet time: the five records expire, leaving the
+	 * new address's alone.
+	 */
+	now += SEEN_WINDOW;
+	assert(apply("198.51.100.9", PACKET_DATA, 3) == PACKET_DATA);
+	accounting_service_sources(&accounting);
+	owned_lock_acquire(&state_lock);
+	assert(distinct_sources() == 1 &&
+	    seen_store_count(accounting.seen) == 1 &&
+	    accounting.seen_expired == 5 &&
+	    accounting.live_phase4.population.only[4] == 1);
+	owned_lock_release(&state_lock);
+	/* An address still in memory that returns is counted afresh. */
+	assert(apply("198.51.100.2", PACKET_DATA, 3) == PACKET_DATA);
+	owned_lock_acquire(&state_lock);
+	assert(distinct_sources() == 2 &&
+	    seen_store_count(accounting.seen) == 2 &&
+	    accounting.live_phase4.population.only[4] == 2);
+	owned_lock_release(&state_lock);
 	owned_lock_acquire(&state_lock);
 	accounting_dispose_sources(&accounting);
 	accounting_reset(&accounting);
@@ -335,6 +382,7 @@ main(void)
 	    accounting.live_asn_count == 0);
 	owned_lock_release(&state_lock);
 	test_budget();
+	test_seen_window();
 	puts("accounting module tests passed: hooks, attribution, tracking, "
 	     "rollover, reconciliation, memory budget");
 	return 0;

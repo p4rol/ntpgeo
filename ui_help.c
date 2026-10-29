@@ -41,7 +41,8 @@ static const char *const country_help[] = {"# What this page shows",
     "- NTPv1 to NTPv4: how many of those packets used each NTP version, oldest "
     "first. Modern clients use version 4; large version 1 to 3 counts point to "
     "old devices or software.",
-    "- Addresses: how many different addresses in that country sent them.",
+    "- Addresses: how many different addresses in that country sent them "
+    "in the last 24 hours.",
     "- Reqs/addr: the average number of time requests per address. A high "
     "number means each address asks very often.",
     "- Share: that country's percentage of all counted packets.", "",
@@ -141,7 +142,8 @@ static const char *const networks_help[] = {"# What this page shows",
     "- CC or Country: where the network is registered. This is not necessarily "
     "where its users or devices are.",
     "- Network: the name of the organisation that runs the network.",
-    "- Addresses: how many different addresses from this network sent packets.",
+    "- Addresses: how many different addresses from this network sent "
+    "packets in the last 24 hours.",
     "- Packets 5m: packets in the last five minutes, which shows who is active "
     "right now.",
     "- Packets: all counted packets from this network since ntpgeo started.",
@@ -193,8 +195,9 @@ static const char *const protocol_help[] = {"# What this page shows",
     "- Seen: every packet carrying that version number, including management "
     "messages.",
     "- Packets: of those, the packets that were valid enough to be counted.",
-    "- Addresses: addresses that used that version. One address can use "
-    "several versions, so these can add up to more than the total.",
+    "- Addresses: addresses that used that version in the last 24 hours. "
+    "One address can use several versions, so these can add up to more "
+    "than the total.",
     "- Pkts/addr and Share: packets per address, and the version's share of "
     "all counted packets.",
     "", "# Modes: what the sender is doing",

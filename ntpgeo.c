@@ -10,7 +10,7 @@
 #include "coordinator.h"
 #include "log.h"
 
-#define VERSION "3.28.0"
+#define VERSION "3.29.0"
 
 struct coordinator_clock coordinator_clock = {clock_gettime, time};
 const char coordinator_version[] = VERSION;
@@ -1053,6 +1053,7 @@ collect_ui_health(struct ui_health_view *result)
 	size_t source_limit;
 	uint64_t source_rejections, source_failures;
 	uint64_t source_budget, source_evictions, source_covers;
+	uint64_t seen_count, seen_bytes, seen_expired;
 	const struct live_source *oldest;
 	int source_budget_short;
 	uint64_t valid;
@@ -1093,6 +1094,11 @@ collect_ui_health(struct ui_health_view *result)
 	source_budget = accounting.source_budget_bytes;
 	source_evictions = accounting.source_evictions;
 	source_budget_short = accounting.source_budget_short;
+	seen_count =
+	    accounting.seen != NULL ? seen_store_count(accounting.seen) : 0;
+	seen_bytes =
+	    accounting.seen != NULL ? seen_store_bytes(accounting.seen) : 0;
+	seen_expired = accounting.seen_expired;
 	oldest = source_store_oldest(&accounting.live_source_store);
 	source_covers = oldest != NULL && now >= oldest->last_seen ?
 	    (uint64_t)(now - oldest->last_seen) :
@@ -1217,6 +1223,9 @@ collect_ui_health(struct ui_health_view *result)
 	    .source_evictions = source_evictions,
 	    .source_covers_s = source_covers,
 	    .source_budget_short = source_budget_short,
+	    .seen_count = seen_count,
+	    .seen_bytes = seen_bytes,
+	    .seen_expired = seen_expired,
 	    .blocks = source_blocks,
 	    .index_bytes = index_bytes,
 	    .retired_bytes = retired_bytes,

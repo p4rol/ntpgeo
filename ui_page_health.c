@@ -701,6 +701,12 @@ health_section_memory(struct ui_render_context *ctx,
 		health_value_row(cells[n++], "Dropped", value,
 		    "addresses over the budget");
 	}
+	ui_format_count(value, sizeof(value), view->seen_count);
+	ui_format_bytes(other, sizeof(other), view->seen_bytes);
+	strlcat(value, " / ", sizeof(value));
+	strlcat(value, other, sizeof(value));
+	health_value_row(cells[n++], "Last 24 h", value,
+	    "addresses counted / memory");
 	ui_format_count(value, sizeof(value), view->blocks);
 	health_value_row(cells[n++], "Blocks", value, "32 addresses each");
 	ui_format_bytes(value, sizeof(value), view->index_bytes);

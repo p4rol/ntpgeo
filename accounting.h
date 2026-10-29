@@ -20,6 +20,7 @@
 #include "asn_table.h"
 #include "packet_counters.h"
 #include "packet_parse.h"
+#include "seen_store.h"
 #include "source_capacity.h"
 #include "state_lock.h"
 
@@ -34,6 +35,8 @@
  */
 
 #define LIVE_SOURCE_CACHE_MAX 1024
+/* Distinct counts cover the last 24 hours. */
+#define SEEN_WINDOW 86400
 
 struct asn_index_entry {
 	uint32_t asn;
@@ -103,6 +106,16 @@ struct accounting {
 	size_t source_budget_count GUARDED_BY(state_lock);
 	uint64_t source_evictions GUARDED_BY(state_lock);
 	int source_budget_short GUARDED_BY(state_lock);
+	/*
+	 * The 24-hour record: distinct counts (per country, network and
+	 * version) cover addresses seen in the last 24 hours, counted once
+	 * however often their full record is dropped and made again.
+	 */
+	struct seen_store *seen GUARDED_BY(state_lock);
+	/* The latest packet time: records expire against it, not the clock. */
+	time_t seen_now GUARDED_BY(state_lock);
+	uint64_t seen_expired GUARDED_BY(state_lock);
+	uint64_t seen_failures GUARDED_BY(state_lock);
 	uint64_t source_tracking_alloc_failures GUARDED_BY(state_lock);
 	struct live_source **active_minute_sources GUARDED_BY(state_lock);
 	size_t active_minute_count GUARDED_BY(state_lock);
