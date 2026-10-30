@@ -191,10 +191,10 @@ health_lookups(struct ui_render_context *ctx, const struct ui_health_view *view,
 	if (view->geoip_type != NULL) {
 		health_age(ctx, (time_t)view->geoip_built, GEOIP_STALE_DAYS,
 		    age, sizeof(age));
-		snprintf(text, size, "MaxMind %s built %s", view->geoip_type,
+		snprintf(text, size, "Countries %s built %s", view->geoip_type,
 		    age);
 	} else
-		snprintf(text, size, "MaxMind not loaded");
+		snprintf(text, size, "Countries not loaded");
 	if (view->asn_off)
 		strlcat(text, " | IPtoASN off", size);
 	else {
@@ -799,6 +799,12 @@ health_section_memory(struct ui_render_context *ctx,
 		ui_format_count(value, sizeof(value), view->source_evictions);
 		health_value_row(cells[n++], "Dropped", value,
 		    "addresses over the budget");
+		if (view->source_refused != 0) {
+			ui_format_count(value, sizeof(value),
+			    view->source_refused);
+			health_value_row(cells[n++], "Not kept", value,
+			    "budget full of this minute's");
+		}
 	}
 	ui_format_count(value, sizeof(value), view->seen_count);
 	ui_format_bytes(other, sizeof(other), view->seen_bytes);
@@ -893,6 +899,7 @@ health_section_lookups(struct ui_render_context *ctx,
 
 	static const char *const lookup_headers[] = {"Lookup", "Count",
 	    "Meaning"};
+	int dbip;
 	n = 0;
 	ui_format_count(value, sizeof(value),
 	    ctx->view->traffic.diagnostics[0]);
@@ -921,14 +928,17 @@ health_section_lookups(struct ui_render_context *ctx,
 	ui_format_count(value, sizeof(value), ctx->view->health.ipv6_data);
 	health_value_row(cells[n++], "Observed IPv6", value,
 	    "IPv6 packets seen");
-	health_value_row(cells[n++], "MaxMind database",
+	/* DB-IP's licence (CC BY 4.0) asks for this credit where it shows. */
+	dbip = view->geoip_type != NULL &&
+	    strncmp(view->geoip_type, "DBIP", 4) == 0;
+	health_value_row(cells[n++], "Country database",
 	    view->geoip_type != NULL ? view->geoip_type : "not loaded",
-	    "country lookups");
+	    dbip ? "IP geolocation by DB-IP" : "country lookups");
 	health_age(ctx, (time_t)view->geoip_built, GEOIP_STALE_DAYS, other,
 	    sizeof(other));
-	health_value_row(cells[n++], "MaxMind built",
+	health_value_row(cells[n++], "Country data built",
 	    view->geoip_type != NULL ? other : "N/A",
-	    "update with geoipupdate");
+	    dbip ? "ntpgeo-dbip, monthly" : "see setup-dbip.sh");
 	if (view->asn_off)
 		health_value_row(cells[n++], "IPtoASN ranges", "off",
 		    "no network lookups");

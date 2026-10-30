@@ -24,6 +24,8 @@ struct report_context {
 	const char *asn_mode;
 	const char *version; /* for status */
 	struct report_filters filters;
+	/* population: a private directory for SQLite's temporary data. */
+	const char *temp_dir;
 };
 
 int report_top(const struct report_context *, int hours, int limit);

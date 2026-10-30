@@ -13,7 +13,9 @@
  */
 
 #define DEFAULT_DB "/var/db/ntpgeo/ntpgeo.db"
-#define DEFAULT_GEOIP "/var/db/GeoIP/GeoLite2-Country.mmdb"
+/* DB-IP lite, kept current by ntpgeo-dbip; else MaxMind's old free file. */
+#define DEFAULT_GEOIP "/var/db/ntpgeo-dbip/dbip-country-lite.mmdb"
+#define FALLBACK_GEOIP "/var/db/GeoIP/GeoLite2-Country.mmdb"
 #define DEFAULT_ASN_MODE "/var/db/ntpgeo/ip2asn-combined.tsv"
 #define DEFAULT_ASN_URL "https://iptoasn.com/data/ip2asn-combined.tsv.gz"
 #define DEFAULT_PEERINGDB "/var/db/ntpgeo-peeringdb/networks.tsv"
@@ -55,6 +57,7 @@ struct options {
 	/* -M: memory for address records, bytes; 0 is half of memory */
 	uint64_t memory_budget;
 	int no_tracking; /* -N: count packets, keep no addresses */
+	int geoip_set; /* -g given: no fallback to FALLBACK_GEOIP */
 	enum output_mode output_mode;
 	int update_interval;
 	int verbose;

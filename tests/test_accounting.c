@@ -193,45 +193,51 @@ test_budget(void)
 	assert(apply("198.51.100.1", PACKET_DATA, 3) == PACKET_DATA);
 	assert(apply("198.51.100.2", PACKET_DATA, 3) == PACKET_DATA);
 	assert(apply("198.51.100.3", PACKET_DATA, 3) == PACKET_DATA);
-	/* All active this minute: nothing can go yet. */
+	/*
+	 * All active this minute: the budget is a hard limit, so .4 is not
+	 * kept, and its packet is counted as untracked.
+	 */
 	assert(apply("198.51.100.4", PACKET_DATA, 3) == PACKET_DATA);
 	owned_lock_acquire(&state_lock);
-	assert(accounting.live_source_store.count == 4 &&
-	    accounting.source_evictions == 0 && accounting.source_budget_short);
+	assert(accounting.live_source_store.count == 3 &&
+	    accounting.source_evictions == 0 &&
+	    accounting.source_budget_short &&
+	    accounting.source_budget_refused == 1 &&
+	    accounting.packets_untracked == 1);
 	owned_lock_release(&state_lock);
-	/* The next minute: .2 is seen again, so .1 and then .3 are oldest. */
+	assert(!kept("198.51.100.4"));
+	/* The next minute: .2 is seen again, so .1 is the oldest. */
 	now += 60;
 	assert(apply("198.51.100.2", PACKET_DATA, 3) == PACKET_DATA);
 	assert(apply("198.51.100.5", PACKET_DATA, 3) == PACKET_DATA);
-	assert(!kept("198.51.100.1") && kept("198.51.100.3"));
 	accounting_service_sources(&accounting);
-	assert(!kept("198.51.100.3") && kept("198.51.100.4") &&
+	assert(!kept("198.51.100.1") && kept("198.51.100.3") &&
 	    kept("198.51.100.2") && kept("198.51.100.5"));
 	owned_lock_acquire(&state_lock);
 	assert(accounting.live_source_store.count == 3 &&
-	    accounting.source_evictions == 2 &&
+	    accounting.source_evictions == 1 &&
 	    accounting.live_top_heap_count == 3);
 	for (i = 0; i < accounting.live_top_heap_count; i++)
 		assert(accounting.live_top_heap[i]->top_heap_index == i);
 	accounting_set_source_budget(&accounting, 0);
 	/*
-	 * A dropped address that returns is a new record in the slot .3 left
-	 * (.5 took the one .1 left): no block grows.
+	 * .5 took the slot .1 left; a dropped address that returns is a new
+	 * record, in the same block.
 	 */
-	assert(accounting.live_source_store.vacant_count == 1);
+	assert(accounting.live_source_store.vacant_count == 0);
 	owned_lock_release(&state_lock);
 	assert(apply("198.51.100.1", PACKET_DATA, 3) == PACKET_DATA &&
 	    kept("198.51.100.1"));
 	owned_lock_acquire(&state_lock);
 	assert(accounting.live_source_store.count == 4 &&
-	    accounting.live_source_store.vacant_count == 0 &&
 	    accounting.live_source_store.blocks == 1);
 	owned_lock_release(&state_lock);
 }
 
 /*
  * After test_budget: the 24-hour record. .1 came back after being dropped
- * and is not counted again; five addresses, five records, five distinct.
+ * and is not counted again; .4 was never kept, so four addresses, four
+ * records, four distinct.
  */
 static void
 test_seen_window(void)
@@ -240,7 +246,7 @@ test_seen_window(void)
 
 	owned_lock_acquire(&state_lock);
 	assert(
-	    distinct_sources() == 5 && seen_store_count(accounting.seen) == 5);
+	    distinct_sources() == 4 && seen_store_count(accounting.seen) == 4);
 	owned_lock_release(&state_lock);
 	accounting_phase4_discrepancies(&accounting, extra);
 	assert(extra[1] == 0);
@@ -254,7 +260,7 @@ test_seen_window(void)
 	owned_lock_acquire(&state_lock);
 	assert(distinct_sources() == 1 &&
 	    seen_store_count(accounting.seen) == 1 &&
-	    accounting.seen_expired == 5 &&
+	    accounting.seen_expired == 4 &&
 	    accounting.live_phase4.population.only[4] == 1);
 	owned_lock_release(&state_lock);
 	/* An address still in memory that returns is counted afresh. */
@@ -278,7 +284,7 @@ test_seen_window(void)
 static void
 test_tracking_switch(void)
 {
-	uint64_t gaps[8], before[8], accounted;
+	uint64_t gaps[8], before[8], accounted, untracked;
 
 	rollover_result = 0;
 	owned_lock_acquire(&state_lock);
@@ -295,13 +301,14 @@ test_tracking_switch(void)
 	    accounting.live_phase4.population.only[4] == 0 &&
 	    accounting.source_capacity.tracking_incomplete);
 	accounted = accounting.packets_accounted;
+	untracked = accounting.packets_untracked;
 	owned_lock_release(&state_lock);
 	/* An untracked packet leaves the kept-address check unchanged. */
 	accounting_discrepancies(&accounting, before);
 	assert(apply("203.0.113.3", PACKET_DATA, 3) == PACKET_DATA);
 	owned_lock_acquire(&state_lock);
 	assert(accounting.packets_accounted == accounted + 1 &&
-	    accounting.packets_untracked == 1 &&
+	    accounting.packets_untracked == untracked + 1 &&
 	    accounting.live_source_store.count == 0);
 	owned_lock_release(&state_lock);
 	accounting_discrepancies(&accounting, gaps);

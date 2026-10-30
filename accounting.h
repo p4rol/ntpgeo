@@ -113,6 +113,8 @@ struct accounting {
 	uint64_t source_budget_bytes GUARDED_BY(state_lock);
 	size_t source_budget_count GUARDED_BY(state_lock);
 	uint64_t source_evictions GUARDED_BY(state_lock);
+	/* New addresses not kept: the budget was full of this minute's. */
+	uint64_t source_budget_refused GUARDED_BY(state_lock);
 	int source_budget_short GUARDED_BY(state_lock);
 	/*
 	 * The 24-hour record: distinct counts (per country, network and

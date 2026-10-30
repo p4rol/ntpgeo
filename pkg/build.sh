@@ -16,6 +16,7 @@ fake=$work/fake
 install -d "$fake/usr/local/sbin" "$fake/usr/local/man/man1" "$fake/etc/rc.d" "$fake/usr/local/libexec/ntpgeo"
 install -c -s -m 555 "$prog" "$fake/usr/local/sbin/ntpgeo"
 install -c -m 555 pkg/ntpgeo-peeringdb "$fake/usr/local/libexec/ntpgeo/ntpgeo-peeringdb"
+install -c -m 555 pkg/ntpgeo-dbip "$fake/usr/local/libexec/ntpgeo/ntpgeo-dbip"
 install -c -m 444 ntpgeo.1 "$fake/usr/local/man/man1/ntpgeo.1"
 install -c -m 555 ntpgeo.rc "$fake/etc/rc.d/ntpgeo"
 

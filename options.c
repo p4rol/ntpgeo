@@ -66,7 +66,7 @@ options_usage(FILE *f)
 	    "auto)\n"
 	    "  -r SECONDS live display refresh interval (default: 2)\n"
 	    "  -D FILE    SQLite database (default: %s)\n"
-	    "  -g FILE    MaxMind GeoLite2 Country database (default: %s)\n"
+	    "  -g FILE    country database, MaxMind DB format (default: %s)\n"
 	    "  -a PATH    IPtoASN TSV file, or off (default: %s)\n"
 	    "  -U         download the IPtoASN file now (default path only)\n"
 	    "  -u URL     IPtoASN download URL (default: %s)\n"
@@ -266,6 +266,7 @@ parse_flags(struct options *o, struct seen *seen, int argc, char **argv,
 			break;
 		case 'g':
 			seen->geoip = 1;
+			o->geoip_set = 1;
 			if (validate_path(optarg, "GeoIP") == -1 ||
 			    strlcpy(o->geoip_path, optarg,
 				sizeof(o->geoip_path)) >=

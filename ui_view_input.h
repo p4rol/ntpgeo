@@ -54,7 +54,8 @@ struct ui_health_view {
 	size_t source_limit;
 	uint64_t source_rejections;
 	/* Address memory budget, addresses dropped, age of the oldest kept. */
-	uint64_t source_budget, source_evictions, source_covers_s;
+	uint64_t source_budget, source_evictions, source_covers_s,
+	    source_refused;
 	int source_budget_short;
 	/* The 24-hour record: addresses, its memory, records expired. */
 	uint64_t seen_count, seen_bytes, seen_expired;

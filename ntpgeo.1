@@ -156,14 +156,25 @@ Without a package,
 installs the program, manual and service script, and the users and
 directory are created by hand as below.
 .Ss Get a country database
-Create a free MaxMind account, install
+Run
+.Ql doas sh pkg/setup-dbip.sh
+once after installing the package: it downloads DB-IP's free country
+database to
+.Pa /var/db/ntpgeo-dbip/dbip-country-lite.mmdb ,
+the default path, and keeps it current every month.
+No account is needed.
+IP geolocation by DB-IP
+.Pq Lk https://db-ip.com ,
+licensed CC BY 4.0.
+Without that file
+.Nm
+uses
+.Pa /var/db/GeoIP/GeoLite2-Country.mmdb
+if present, for example one kept by MaxMind's
 .Sy geoipupdate
-from packages, and run it; it writes
-.Pa /var/db/GeoIP/GeoLite2-Country.mmdb ,
-the default path.
-To use another file, such as DB-IP Lite, pass its path with
+with a MaxMind account.
+Another file in the same format can be given with
 .Fl g .
-Update the database regularly: country assignments change.
 .Ss Create the users and the database directory
 The package does this.
 Without it:
@@ -500,8 +511,11 @@ For
 and
 .Cm population .
 .It Fl g Ar geoip
-The country database; the default is
-.Pa /var/db/GeoIP/GeoLite2-Country.mmdb .
+The country database, in MaxMind DB format; the default is
+.Pa /var/db/ntpgeo-dbip/dbip-country-lite.mmdb ,
+or
+.Pa /var/db/GeoIP/GeoLite2-Country.mmdb
+when that is missing.
 .It Fl i Ar interface
 The interface to capture from; the default is
 .Dq pppoe0 .
@@ -511,7 +525,11 @@ suffix; the default is half of the machine's memory.
 Each address takes about 650 bytes.
 When the budget is full, the address seen least recently is dropped from
 the live view to make room; its rows are already in the database.
-An address active in the current minute is never dropped.
+An address active in the current minute is never dropped; when all of them
+are, a new address is not kept, so a flood of new addresses cannot exceed
+the budget.
+Its packets still count in every total, and Health shows how many were
+not kept.
 Counts of different addresses cover the last 24 hours and are not
 affected: a small record of each address, about 100 bytes, outside the
 budget, keeps them exact.
@@ -671,8 +689,18 @@ On a server receiving about 2,300 requests per second from about 520,000
 addresses an hour, that is about 1.5 GB a day, or about 11 GB for seven
 days; size the disk for seven days at your traffic.
 Health shows when the disk will be full at the current rate.
+.It Pa /var/db/ntpgeo-dbip/dbip-country-lite.mmdb
+The default country database: DB-IP's free country database, written on
+the 3rd of every month at 05:23 by
+.Pa /usr/local/libexec/ntpgeo/ntpgeo-dbip
+running as
+.Dq _ntpgeo ,
+set up once with
+.Ql doas sh pkg/setup-dbip.sh .
+It replaces the file only with a newer one that answers lookups.
+IP geolocation by DB-IP, licensed CC BY 4.0.
 .It Pa /var/db/GeoIP/GeoLite2-Country.mmdb
-The default country database.
+The country database used when the DB-IP file is missing.
 .It Pa /var/db/ntpgeo/ip2asn-combined.tsv
 The default network database, refreshed daily.
 Before 3.14.0 it was in

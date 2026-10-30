@@ -44,9 +44,11 @@ Press `?` on any page for a plain-English guide to it.
 
 ## Install
 
-You need libmaxminddb, sqlite3 and curl from packages, and a country database
-in MaxMind format, such as MaxMind GeoLite2 Country (free account,
-`geoipupdate`) or DB-IP IP to Country Lite.
+You need libmaxminddb, sqlite3 and curl from packages. The country
+database is DB-IP's free country file, fetched and kept current monthly by
+`doas sh pkg/setup-dbip.sh` after installing the package (IP geolocation by
+[DB-IP](https://db-ip.com), CC BY 4.0); a MaxMind GeoLite2 file kept by
+`geoipupdate` also works.
 
 ```sh
 doas pkg_add libmaxminddb sqlite3 curl

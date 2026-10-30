@@ -154,8 +154,8 @@ history_query_column_exists(struct history_query *query, const char *table,
  * as well as per-minute ones. The first bound uses the time index: no row
  * starts more than an hour before what it overlaps.
  */
-#define HISTORY_ROW_IN_WINDOW                                            \
-	"c.minute>=?1-59 AND c.minute<?2 AND c.minute+c.span>?1 AND "    \
+#define HISTORY_ROW_IN_WINDOW                                         \
+	"c.minute>=?1-59 AND c.minute<?2 AND c.minute+c.span>?1 AND " \
 	"c.last_seen>=?1*60.0 AND c.first_seen<?2*60.0"
 
 static int
@@ -1334,37 +1334,29 @@ history_query_historical(struct history_query *query, unsigned int window,
 	return 0;
 }
 
-int
-history_query_source_population(struct history_query *query, uint64_t start,
-    uint64_t end, const char *country, int asn, int family, const char *session,
-    struct source_history_result *result)
+/*
+ * The population report's rows: those overlapping [?1, ?2) (minutes), with
+ * its filters as further parameters in this order.
+ */
+static void
+population_where(char *where, size_t size, const char *country, int asn,
+    int family, const char *session)
 {
-	int bind;
-	sqlite3 *db;
-	sqlite3_stmt *statement = NULL, *update = NULL;
-	char sql[4096];
-	int rc;
-	if (query == NULL || query->database == NULL || result == NULL ||
-	    country == NULL || session == NULL || end <= start)
-		return -1;
-	db = query->database;
-	memset(result, 0, sizeof(*result));
-	if (history_query_views(query) == -1 ||
-	    history_query_exec(query,
-		"DROP TABLE IF EXISTS temp.source_window;DROP TABLE IF EXISTS "
-		"temp.source_population") == -1)
-		return -1;
-	(void)snprintf(sql, sizeof(sql),
-	    "CREATE TEMP TABLE source_window AS SELECT * FROM source_rows "
+	(void)snprintf(where, size,
 	    "WHERE minute>=?1-59 AND minute<?2 AND minute+span>?1%s%s%s%s",
 	    country[0] ? " AND country=?" : "", asn >= 0 ? " AND asn=?" : "",
 	    family ? " AND family=?" : "",
 	    session[0] ?
 		" AND run=(SELECT run FROM run_rows WHERE session_id=?)" :
 		"");
-	if (sqlite3_prepare_v2(db, sql, -1, &statement, NULL) != SQLITE_OK)
-		return -1;
-	bind = 1;
+}
+
+static void
+population_bind(sqlite3_stmt *statement, uint64_t start, uint64_t end,
+    const char *country, int asn, int family, const char *session)
+{
+	int bind = 1;
+
 	sqlite3_bind_int64(statement, bind++, (sqlite3_int64)start);
 	sqlite3_bind_int64(statement, bind++, (sqlite3_int64)end);
 	if (country[0])
@@ -1377,21 +1369,51 @@ history_query_source_population(struct history_query *query, uint64_t start,
 	if (session[0])
 		sqlite3_bind_text(statement, bind++, session, -1,
 		    SQLITE_STATIC);
+}
+
+int
+history_query_source_population(struct history_query *query, uint64_t start,
+    uint64_t end, const char *country, int asn, int family, const char *session,
+    struct source_history_result *result)
+{
+	int bind;
+	sqlite3 *db;
+	sqlite3_stmt *statement = NULL, *update = NULL;
+	char sql[4096], where[512];
+	int rc;
+	if (query == NULL || query->database == NULL || result == NULL ||
+	    country == NULL || session == NULL || end <= start)
+		return -1;
+	db = query->database;
+	memset(result, 0, sizeof(*result));
+	if (history_query_views(query) == -1 ||
+	    history_query_exec(query,
+		"DROP TABLE IF EXISTS temp.source_window;DROP TABLE IF EXISTS "
+		"temp.source_population") == -1)
+		return -1;
+	/*
+	 * One row per address and run, grouped straight from the stored rows:
+	 * no copy of the window's rows is kept.
+	 */
+	population_where(where, sizeof(where), country, asn, family, session);
+	(void)snprintf(sql, sizeof(sql),
+	    "CREATE TEMP TABLE source_population AS SELECT "
+	    "run,family,source,MAX(country) country,MAX(asn) asn,"
+	    "SUM(packets) packets,SUM(client_requests) "
+	    "requests,MIN(first_seen) first_seen,MAX(last_seen) last_seen,"
+	    "MIN(CASE WHEN client_requests>0 THEN client_first END) "
+	    "client_first,MAX(CASE WHEN client_requests>0 THEN client_last "
+	    "END) client_last,"
+	    "0 intervals,0.0 interval_sum,0 mask,0 flags,0 h0,0 h1,0 h2,0 "
+	    "h3,0 h4,0 h5,0 h6,0 h7,0 h8,0 h9,0 h10 FROM source_rows %s "
+	    "GROUP BY run,family,source",
+	    where);
+	if (sqlite3_prepare_v2(db, sql, -1, &statement, NULL) != SQLITE_OK)
+		return -1;
+	population_bind(statement, start, end, country, asn, family, session);
 	rc = sqlite3_step(statement);
 	sqlite3_finalize(statement);
-	if (rc != SQLITE_DONE)
-		return -1;
-	if (history_query_exec(query,
-		"CREATE TEMP TABLE source_population AS SELECT "
-		"run,family,source,MAX(country) country,MAX(asn) asn,"
-		"SUM(packets) packets,SUM(client_requests) "
-		"requests,MIN(first_seen) first_seen,MAX(last_seen) last_seen,"
-		"MIN(CASE WHEN client_requests>0 THEN client_first END) "
-		"client_first,MAX(CASE WHEN client_requests>0 THEN client_last "
-		"END) client_last,"
-		"0 intervals,0.0 interval_sum,0 mask,0 flags,0 h0,0 h1,0 h2,0 "
-		"h3,0 h4,0 h5,0 h6,0 h7,0 h8,0 h9,0 h10 FROM source_window "
-		"GROUP BY run,family,source") == -1 ||
+	if (rc != SQLITE_DONE ||
 	    history_query_exec(query,
 		"CREATE UNIQUE INDEX temp.source_population_key ON "
 		"source_population(run,family,source)") == -1)
@@ -1404,16 +1426,19 @@ history_query_source_population(struct history_query *query, uint64_t start,
 		"family=? AND source=?",
 		-1, &update, NULL) != SQLITE_OK)
 		return -1;
-	if (sqlite3_prepare_v2(db,
-		"SELECT "
-		"run,family,source,interval_format,interval_count,interval_sum,"
-		"interval_hist,version_mask,poll_flags,client_requests,client_"
-		"first,client_last,first_interval_prev,first_interval FROM "
-		"source_window",
-		-1, &statement, NULL) != SQLITE_OK) {
+	/* The stored rows again, read one at a time. */
+	(void)snprintf(sql, sizeof(sql),
+	    "SELECT "
+	    "run,family,source,interval_format,interval_count,interval_sum,"
+	    "interval_hist,version_mask,poll_flags,client_requests,client_"
+	    "first,client_last,first_interval_prev,first_interval FROM "
+	    "source_rows %s",
+	    where);
+	if (sqlite3_prepare_v2(db, sql, -1, &statement, NULL) != SQLITE_OK) {
 		sqlite3_finalize(update);
 		return -1;
 	}
+	population_bind(statement, start, end, country, asn, family, session);
 	while ((rc = sqlite3_step(statement)) == SQLITE_ROW) {
 		uint64_t requests;
 		int i;
@@ -1521,10 +1546,17 @@ history_query_source_population(struct history_query *query, uint64_t start,
 	result->packets = (uint64_t)sqlite3_column_int64(statement, 3);
 	result->requests = (uint64_t)sqlite3_column_int64(statement, 4);
 	sqlite3_finalize(statement);
+	/*
+	 * Addresses seen before the window: one pass over the earlier rows,
+	 * through the time index (a row seen before ?1 starts before it),
+	 * matched against the window's addresses by their unique index. Not
+	 * one lookup per address: hourly rows are not indexed by address.
+	 */
 	(void)snprintf(sql, sizeof(sql),
-	    "SELECT COUNT(*) FROM source_population p WHERE EXISTS(SELECT 1 "
-	    "FROM source_rows old WHERE old.run=p.run AND old.family=p.family "
-	    "AND old.source=p.source AND old.first_seen<?1*60.0%s%s%s)",
+	    "SELECT COUNT(*) FROM (SELECT DISTINCT run,family,source FROM "
+	    "source_rows old WHERE old.minute<?1 AND "
+	    "old.first_seen<?1*60.0%s%s%s) o JOIN source_population p ON "
+	    "p.run=o.run AND p.family=o.family AND p.source=o.source",
 	    country[0] ? " AND old.country=?" : "",
 	    asn >= 0 ? " AND old.asn=?" : "",
 	    family ? " AND old.family=?" : "");

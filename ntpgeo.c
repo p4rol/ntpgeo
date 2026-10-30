@@ -10,7 +10,7 @@
 #include "coordinator.h"
 #include "log.h"
 
-#define VERSION "3.32.0"
+#define VERSION "3.33.0"
 
 struct coordinator_clock coordinator_clock = {clock_gettime, time};
 const char coordinator_version[] = VERSION;
@@ -36,16 +36,13 @@ static int accounting_history_hook(void *, const char *, uint32_t, int,
 static int accounting_rollover_hook(void *) REQUIRES(state_lock);
 static void accounting_poll_hook(void *, struct live_source *)
     REQUIRES(state_lock);
-struct accounting accounting = {.hooks = {.country = accounting_country_hook,
-				    .asn_enabled = accounting_asn_enabled_hook,
-				    .asn = accounting_asn_hook,
-				    .tracking = accounting_tracking_hook,
-				    .wall = accounting_wall_hook,
-				    .monotonic_ns = accounting_monotonic_hook,
-				    .history = accounting_history_hook,
-				    .rollover = accounting_rollover_hook,
-				    .poll_client = accounting_poll_hook}};
-struct poll_scheduler polls = {.monotonic_ns = monotonic_ns};
+/*
+ * accounting, history_session and polls are large (about 1.6 MB together)
+ * and mostly zero: they get their few set fields in coordinator_globals(), so
+ * they live in .bss instead of the binary.
+ */
+struct accounting accounting;
+struct poll_scheduler polls;
 uint64_t capture_start_ns;
 
 /* Parsed command line; main() fills it before anything else runs. */
@@ -75,16 +72,43 @@ struct diagnostic_sink diagnostic_events;
 
 /* Session history and the database writer. */
 static time_t wall_clock(void);
-struct session_flush history_session = {.accounting = &accounting,
-    .polls = &polls,
-    .diagnostics = &diagnostic_events,
-    .db_path = options.db_path,
-    .monotonic_ns = monotonic_ns,
-    .realtime_us = realtime_us,
-    .wall = wall_clock,
-    .db_writer_context = {.queue.lock = TS_MUTEX_INITIALIZER,
-	.queue.condition = PTHREAD_COND_INITIALIZER,
-	.initialized = 1}};
+struct session_flush history_session;
+
+/*
+ * Before main, and before the tests that link this file: the fields the two
+ * large globals start with. The writer queue's mutex and condition start
+ * zeroed, which is what their static initializers are on OpenBSD.
+ */
+_Static_assert(sizeof(pthread_mutex_t) == sizeof(void *) &&
+	sizeof(pthread_cond_t) == sizeof(void *),
+    "pthread objects are pointers");
+__attribute__((constructor)) static void
+coordinator_globals(void)
+{
+	/*
+	 * Without this the compiler evaluates the constructor and stores the
+	 * structures, zeros and all, in the binary again.
+	 */
+	__asm__ volatile("" ::: "memory");
+	accounting.hooks.country = accounting_country_hook;
+	accounting.hooks.asn_enabled = accounting_asn_enabled_hook;
+	accounting.hooks.asn = accounting_asn_hook;
+	accounting.hooks.tracking = accounting_tracking_hook;
+	accounting.hooks.wall = accounting_wall_hook;
+	accounting.hooks.monotonic_ns = accounting_monotonic_hook;
+	accounting.hooks.history = accounting_history_hook;
+	accounting.hooks.rollover = accounting_rollover_hook;
+	accounting.hooks.poll_client = accounting_poll_hook;
+	polls.monotonic_ns = monotonic_ns;
+	history_session.accounting = &accounting;
+	history_session.polls = &polls;
+	history_session.diagnostics = &diagnostic_events;
+	history_session.db_path = options.db_path;
+	history_session.monotonic_ns = monotonic_ns;
+	history_session.realtime_us = realtime_us;
+	history_session.wall = wall_clock;
+	history_session.db_writer_context.initialized = 1;
+}
 
 /* A stop key in the live display ends capture like a signal does. */
 static void
@@ -190,7 +214,7 @@ static int
 apply_sandbox(enum sandbox_mode capture, int terminal_needed)
 {
 	const struct sandbox_paths paths = {options.db_path, options.geoip_path,
-	    options.asn_mode};
+	    options.asn_mode, NULL};
 	return sandbox_apply(&paths, capture, terminal_needed);
 }
 
@@ -1143,7 +1167,7 @@ collect_ui_health(struct ui_health_view *result)
 	uint64_t retained_sources;
 	size_t source_limit;
 	uint64_t source_rejections, source_failures;
-	uint64_t source_budget, source_evictions, source_covers;
+	uint64_t source_budget, source_evictions, source_covers, source_refused;
 	uint64_t seen_count, seen_bytes, seen_expired;
 	const struct live_source *oldest;
 	int source_budget_short;
@@ -1184,6 +1208,7 @@ collect_ui_health(struct ui_health_view *result)
 	retained_sources = accounting.live_source_store.count;
 	source_budget = accounting.source_budget_bytes;
 	source_evictions = accounting.source_evictions;
+	source_refused = accounting.source_budget_refused;
 	source_budget_short = accounting.source_budget_short;
 	seen_count =
 	    accounting.seen != NULL ? seen_store_count(accounting.seen) : 0;
@@ -1319,6 +1344,7 @@ collect_ui_health(struct ui_health_view *result)
 		0,
 	    .source_budget = source_budget,
 	    .source_evictions = source_evictions,
+	    .source_refused = source_refused,
 	    .source_covers_s = source_covers,
 	    .source_budget_short = source_budget_short,
 	    .seen_count = seen_count,
@@ -1463,6 +1489,11 @@ capture_preflight(void)
 		log_warnx("interface %s not found", options.iface_name);
 		return -1;
 	}
+	/* The DB-IP file appears with ntpgeo-dbip; until then the old one. */
+	if (!options.geoip_set && access(options.geoip_path, R_OK) == -1 &&
+	    access(FALLBACK_GEOIP, R_OK) == 0)
+		strlcpy(options.geoip_path, FALLBACK_GEOIP,
+		    sizeof(options.geoip_path));
 	if (access(options.geoip_path, R_OK) == -1) {
 		log_warn("cannot open GeoIP database %s", options.geoip_path);
 		return -1;

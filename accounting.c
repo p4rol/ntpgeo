@@ -278,8 +278,8 @@ seen_expire(struct accounting *a, time_t now, size_t limit)
 /*
  * Drops the least recently seen address: out of the top heap and the
  * per-address distributions, then out of the store. Not one active in the
- * current minute, whose row is not written yet, and not while the index
- * migrates. 0, or -1 when nothing could be dropped.
+ * current minute, whose row is not written yet (-2), and not while the
+ * index migrates (-1, briefly). 0 when one was dropped.
  */
 static int
 accounting_evict_oldest(struct accounting *a)
@@ -291,7 +291,7 @@ accounting_evict_oldest(struct accounting *a)
 		return -1;
 	if (src->minute == a->mem_minute) {
 		a->source_budget_short = 1;
-		return -1;
+		return -2;
 	}
 	live_top_remove(a, src);
 	if (src->seen != NULL)
@@ -374,7 +374,7 @@ accounting_service_sources(struct accounting *a)
 	for (dropped = 0; dropped < 256 && a->source_budget_count != 0 &&
 	    a->live_source_store.count > a->source_budget_count;
 	    dropped++)
-		if (accounting_evict_oldest(a) == -1)
+		if (accounting_evict_oldest(a) != 0)
 			break;
 	seen_expire(a, a->seen_now, 256);
 	if (a->seen != NULL)
@@ -853,10 +853,20 @@ accounting_track_source(struct accounting *a, const struct sockaddr *sa,
 			a->source_capacity.tracking_incomplete = 1;
 			return;
 		}
-		/* At the budget the oldest address makes room. */
+		/*
+		 * At the budget the oldest address makes room. When every
+		 * address is active this minute (a flood of new addresses),
+		 * this one is not kept: the budget is a hard limit. Its packet
+		 * still counts everywhere but in address figures.
+		 */
 		if (a->source_budget_count != 0 &&
-		    a->live_source_store.count >= a->source_budget_count)
-			(void)accounting_evict_oldest(a);
+		    a->live_source_store.count >= a->source_budget_count &&
+		    accounting_evict_oldest(a) == -2) {
+			a->source_budget_refused++;
+			a->source_capacity.tracking_incomplete = 1;
+			a->packets_untracked++;
+			return;
+		}
 		if (live_source_ensure_capacity(a) == -1 ||
 		    (src = source_store_insert(&a->live_source_store, hash)) ==
 			NULL) {

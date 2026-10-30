@@ -321,7 +321,8 @@ check_lookups(void)
 	data = render_page(UI_PAGE_HEALTH, 0);
 	assert(
 	    strstr(data,
-		"Lookups   MaxMind GeoLite2-Country built 2026-09-17 (40 days "
+		"Lookups   Countries GeoLite2-Country built 2026-09-17 (40 "
+		"days "
 		"ago) | "
 		"IPtoASN 723,505 ranges, file 2026-10-27 (today) | PeeringDB 1 "
 		"networks, file 2026-10-22 (5 days ago, stale)") != NULL);
@@ -331,7 +332,7 @@ check_lookups(void)
 	test_view.environment.height = 24;
 	data = render_page(UI_PAGE_HEALTH, 0);
 	assert(strstr(data,
-		   "Lookups   MaxMind GeoLite2-Country built 2026-09-17 (40 "
+		   "Lookups   Countries GeoLite2-Country built 2026-09-17 (40 "
 		   "days ago)\n") != NULL);
 	assert(strstr(data,
 		   "          IPtoASN 723,505 ranges, file 2026-10-27 "
@@ -359,14 +360,15 @@ check_lookups(void)
 	test_view.environment.width = 237;
 	data = render_page(UI_PAGE_HEALTH, 0);
 	assert(strstr(data,
-		   "MaxMind GeoLite2-Country built 2026-09-11 (46 days ago, "
+		   "Countries GeoLite2-Country built 2026-09-11 (46 days ago, "
 		   "stale) | IPtoASN off | PeeringDB not found") != NULL);
 	free(data);
 	test_view.health.geoip_type = NULL;
 	data = render_page(UI_PAGE_HEALTH, 0);
-	assert(strstr(data,
-		   "Lookups   MaxMind not loaded | IPtoASN off | PeeringDB not "
-		   "found") != NULL);
+	assert(
+	    strstr(data,
+		"Lookups   Countries not loaded | IPtoASN off | PeeringDB not "
+		"found") != NULL);
 	free(data);
 	/* Technical Lookups section. */
 	test_view.health.geoip_type = "GeoLite2-Country";
@@ -375,9 +377,9 @@ check_lookups(void)
 	/* every section in three columns, Meaning included */
 	test_view.environment.height = 90;
 	data = render_page(UI_PAGE_HEALTH, 1);
-	assert(strstr(data, "MaxMind database") != NULL &&
+	assert(strstr(data, "Country database") != NULL &&
 	    strstr(data, "GeoLite2-Country") != NULL);
-	assert(strstr(data, "MaxMind built") != NULL &&
+	assert(strstr(data, "Country data built") != NULL &&
 	    strstr(data, "2026-09-11 (46 days ago, stale)") != NULL);
 	assert(strstr(data, "IPtoASN ranges") != NULL &&
 	    strstr(data, "723,505") != NULL);

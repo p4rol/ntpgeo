@@ -30,16 +30,17 @@ for stem in sqlite3 curl libmaxminddb; do
 done
 grep -q '^@depend lang/python/3:python->=3.9,<4:python-3' "$contents" || problem "no dependency on python 3"
 # The PeeringDB directory is _ntpgeo's, 0755, right before the database directory.
-grep -A4 -xF '@mode 0755' "$contents" | tr '\n' ' ' | grep -qF '@mode 0755 @owner _ntpgeo @group _ntpgeo @sample /var/db/ntpgeo-peeringdb/ @mode 0700' ||
-    problem "PeeringDB directory annotations"
+grep -A5 -xF '@mode 0755' "$contents" | tr '\n' ' ' | grep -qF '@mode 0755 @owner _ntpgeo @group _ntpgeo @sample /var/db/ntpgeo-peeringdb/ @sample /var/db/ntpgeo-dbip/ @mode 0700' ||
+    problem "PeeringDB and DB-IP directory annotations"
 cmp -s "$work/libexec/ntpgeo/ntpgeo-peeringdb" pkg/ntpgeo-peeringdb || problem "packaged helper differs from pkg/ntpgeo-peeringdb"
+cmp -s "$work/libexec/ntpgeo/ntpgeo-dbip" pkg/ntpgeo-dbip || problem "packaged helper differs from pkg/ntpgeo-dbip"
 # The directory comes last, after its mode and owner.
 tail -4 "$contents" | tr '\n' ' ' | grep -qxF '@mode 0700 @owner _ntpgeodb @group _ntpgeodb @sample /var/db/ntpgeo/ ' ||
     problem "database directory is not 0700 _ntpgeodb at the end: $(tail -4 "$contents" | tr '\n' ' ')"
 # Every file is one of the three; absolute paths only for the rc script and directory.
 files=$(grep -E '^@(file|bin|man|rcscript|lib|shell|so|static-lib|info) ' "$contents" | awk '{print $2}' | sort | tr '\n' ' ')
 [ "$files" = "/etc/rc.d/ntpgeo man/man1/ntpgeo.1 sbin/ntpgeo " ] || problem "unexpected files: $files"
-[ "$(grep -c '^@sample ' "$contents")" = 2 ] || problem "expected exactly two @sample directories"
+[ "$(grep -c '^@sample ' "$contents")" = 3 ] || problem "expected exactly three @sample directories"
 # The packaged program is this build.
 [ -f "$work/sbin/ntpgeo" ] || problem "sbin/ntpgeo not in the archive"
 [ -f "$work/sbin/ntpgeo" ] && [ "$("$work/sbin/ntpgeo" -V)" = "ntpgeo $version" ] || problem "packaged program is not $version"
@@ -49,4 +50,4 @@ if [ -n "$pub" ]; then
 	signify -qVz -p "$pub" -x "$package" -m /dev/null || problem "signature does not verify with $pub"
 fi
 [ "$fail" = 0 ] || exit 1
-echo "package checks passed: $(basename "$package"): users 990/991, program $version, manual, rc script, PeeringDB helper, /var/db/ntpgeo 0700 _ntpgeodb, /var/db/ntpgeo-peeringdb 0755 _ntpgeo${pub:+, signature}"
+echo "package checks passed: $(basename "$package"): users 990/991, program $version, manual, rc script, PeeringDB and DB-IP helpers, /var/db/ntpgeo 0700 _ntpgeodb, /var/db/ntpgeo-peeringdb and -dbip 0755 _ntpgeo${pub:+, signature}"

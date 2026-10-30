@@ -8,6 +8,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
+#include <unistd.h>
 
 #include "association_model.h"
 #include "database.h"
@@ -23,11 +24,13 @@
  * sandbox before reading anything from it, and formats one report.
  */
 
+static int report_population_run(const struct report_context *, int);
+
 static int
 report_sandbox(const struct report_context *ctx)
 {
 	const struct sandbox_paths paths = {ctx->db_path, ctx->geoip_path,
-	    ctx->asn_mode};
+	    ctx->asn_mode, ctx->temp_dir};
 	return sandbox_apply(&paths, SANDBOX_REPORT, 0);
 }
 
@@ -437,6 +440,9 @@ report_source_population(const struct report_context *ctx, sqlite3 *db,
 	struct history_query history;
 	history_query_attach(&history, db);
 	history_attached = 1;
+	if (ctx->temp_dir != NULL)
+		(void)sqlite3_exec(db, "PRAGMA temp_store=FILE", NULL, NULL,
+		    NULL);
 	if (history_query_latest_minute(&history, &newest) == -1)
 		goto cleanup;
 	if (!newest) {
@@ -663,8 +669,34 @@ print_legacy_population(int hours,
 	printf(". Short-lived/NAT behavior can inflate or merge clients.\n");
 }
 
+/*
+ * A day of address rows does not fit in memory: SQLite's temporary data goes
+ * to a private directory (mode 0700), the only place the report may write.
+ * SQLite unlinks each temporary file as it opens it, so no address outlives
+ * the report; the empty directory is removed at the end. Without /tmp the
+ * report runs in memory as before.
+ */
 int
 report_population(const struct report_context *ctx, int hours)
+{
+	struct report_context with_temp = *ctx;
+	char temp[] = "/tmp/ntpgeo-report.XXXXXXXX";
+	int status;
+
+	if (mkdtemp(temp) != NULL) {
+		if (setenv("SQLITE_TMPDIR", temp, 1) == 0)
+			with_temp.temp_dir = temp;
+		else
+			(void)rmdir(temp);
+	}
+	status = report_population_run(&with_temp, hours);
+	if (with_temp.temp_dir != NULL)
+		(void)rmdir(temp);
+	return status;
+}
+
+static int
+report_population_run(const struct report_context *ctx, int hours)
 {
 	int schema;
 	struct database database;

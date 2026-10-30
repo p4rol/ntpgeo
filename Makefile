@@ -379,6 +379,7 @@ tests/test_peeringdb: tests/test_peeringdb.c peeringdb.o peeringdb.h
 test-peeringdb: tests/test_peeringdb
 	@./tests/test_peeringdb
 	@sh tests/test_peeringdb_helper.sh pkg/ntpgeo-peeringdb
+	@sh tests/test_dbip_helper.sh pkg/ntpgeo-dbip
 
 CLEANFILES+= tests/fuzz_peeringdb tests/test_peeringdb
 test: test-peeringdb
@@ -472,7 +473,7 @@ test: test-fuzz-drivers
 # Fast feedback: build, guards and unit-level tests in well under a minute.
 # The full suite takes about a minute with `make -j4 test` (it is parallel
 # safe) and under three sequentially; validation adds golden replay and stress.
-QUICK_TESTS= test-man test-ownership test-thread-safety test-lock-map test-headers test-ui-contracts test-ui-pages test-ui-layout test-ui-page-link test-capture-channel test-asn-fetch test-packet-parse test-history-query test-history-status test-history-stats test-history-rank test-history-legacy test-db-sql-context test-db-writer-sql test-analysis-runtime test-snapshot-store test-parser test-cli test-reports test-accounting test-poll-scheduler test-session-flush test-db-proc test-disk-trend test-live-terminal test-sandbox test-capture-e2e
+QUICK_TESTS= test-man test-ownership test-thread-safety test-lock-map test-headers test-ui-contracts test-ui-pages test-ui-layout test-ui-page-link test-capture-channel test-asn-fetch test-packet-parse test-history-query test-history-status test-history-stats test-history-rank test-history-legacy test-db-sql-context test-db-writer-sql test-analysis-runtime test-snapshot-store test-parser test-cli test-reports test-accounting test-poll-scheduler test-session-flush test-db-proc test-disk-trend test-source-store test-live-terminal test-sandbox test-capture-e2e
 test-quick: ${PROG} ${QUICK_TESTS}
 	@echo "quick tests passed"
 
@@ -725,6 +726,17 @@ test-disk-trend: tests/test_disk_trend
 CLEANFILES+= tests/test_disk_trend
 test: test-disk-trend
 .PHONY: test-disk-trend
+
+# The address store against a simple model.
+tests/test_source_store: tests/test_source_store.c source_store.h
+	${CC} ${CFLAGS} ${CPPFLAGS} -o ${.TARGET} tests/test_source_store.c
+
+test-source-store: tests/test_source_store
+	@./tests/test_source_store
+
+CLEANFILES+= tests/test_source_store
+test: test-source-store
+.PHONY: test-source-store
 
 CLEANFILES+= tests/test_poll_scheduler
 test: test-poll-scheduler

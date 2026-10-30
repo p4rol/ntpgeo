@@ -1,0 +1,21 @@
+#!/bin/sh
+# One time, after installing the package: fetch the DB-IP lite country
+# database now and on the 3rd of every month at 05:23 as _ntpgeo (never
+# root). Run as root. ntpgeo reads the file at its next start. Safe to run
+# again: the crontab line is replaced.
+set -eu
+[ "$(id -u)" = 0 ] || { echo "setup-dbip.sh: run as root (doas)" >&2; exit 1; }
+helper=/usr/local/libexec/ntpgeo/ntpgeo-dbip
+out=/var/db/ntpgeo-dbip/dbip-country-lite.mmdb
+line="23 5 3 * * $helper -o $out"
+[ -x "$helper" ] || { echo "setup-dbip.sh: $helper missing; install the ntpgeo package" >&2; exit 1; }
+[ "$(stat -f %Su "$(dirname "$out")")" = _ntpgeo ] ||
+    { echo "setup-dbip.sh: $(dirname "$out") is not owned by _ntpgeo" >&2; exit 1; }
+
+echo "fetching the DB-IP lite country database as _ntpgeo"
+su -s /bin/sh _ntpgeo -c "$helper -o $out"
+
+current=$(crontab -u _ntpgeo -l 2>/dev/null | grep -vF "$helper" || true)
+{ [ -z "$current" ] || printf '%s\n' "$current"; printf '%s\n' "$line"; } | crontab -u _ntpgeo -
+echo "crontab for _ntpgeo:"
+crontab -u _ntpgeo -l

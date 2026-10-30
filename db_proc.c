@@ -376,7 +376,7 @@ db_proc_main(int fd, const char *db_path)
 	struct database database;
 	struct db_writer_sql sql;
 	struct db_writer_sql_runtime runtime;
-	struct sandbox_paths paths = {db_path, NULL, "off"};
+	struct sandbox_paths paths = {db_path, NULL, "off", NULL};
 	struct imsgbuf ibuf;
 	struct imsg imsg;
 	struct writer_job w;

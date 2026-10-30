@@ -3,6 +3,32 @@
 What changed for people who run ntpgeo. Each release adds an entry here;
 `make test` checks that the current version has one.
 
+## 3.33.0
+
+- **A current country database.** The default is now DB-IP's free country
+  database in `/var/db/ntpgeo-dbip/`, fetched and kept current monthly by
+  the new helper `ntpgeo-dbip` (set up once with `pkg/setup-dbip.sh`; it
+  replaces the file only with a newer one that answers lookups). No account
+  is needed. IP geolocation by DB-IP, CC BY 4.0, credited on Health and in
+  the manual. Without that file ntpgeo uses the GeoLite2 file as before.
+  On real traffic it leaves fewer countries unknown than the 2019
+  GeoLite2 file (0.07% of packets instead of 0.15%).
+- **`population` over 24 hours works on a busy server.** It no longer copies
+  every address row of its window, looks up earlier activity in one pass
+  instead of once per address, and keeps SQLite's temporary data in a
+  private directory removed afterwards. On a production copy: 13 s and
+  26 MB for 24 hours, where it used to run out of memory.
+- **The memory budget is a hard limit.** When the budget is full of
+  addresses active in the current minute (a flood of new or forged
+  addresses), a new address is not kept: its packets still count in every
+  total, address figures are marked incomplete and Health counts them as
+  "Not kept". A replay of 2 million new addresses in one minute peaked at
+  594 MB with a 256 MB budget, instead of 1.55 GB.
+- **The program is 584 KB instead of 2.2 MB**: three large tables that are
+  zero at startup are no longer stored in it.
+- A model test of the address store (inserts, touches, removals and index
+  migration against a simple reference).
+
 ## 3.32.0
 
 - **Address tracking can be switched off.** `-N` starts capture without

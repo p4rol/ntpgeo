@@ -1,0 +1,143 @@
+#!/usr/local/bin/python3
+"""Keep the DB-IP lite country database ntpgeo reads current.
+
+Downloads this month's file (last month's while this month's is not out
+yet) over HTTPS, checks that it is a DB-IP country database that answers
+lookups and is newer than the one in place, and replaces it atomically. A
+failure leaves the previous file in place and exits non-zero with one line
+on stderr. Standard library and mmdblookup(1) only. Run monthly as _ntpgeo
+(cron). The data is DB-IP's, licensed CC BY 4.0: credit "IP geolocation by
+DB-IP" (https://db-ip.com) wherever it is shown.
+"""
+
+import argparse
+import datetime
+import gzip
+import os
+import re
+import subprocess
+import sys
+import tempfile
+import urllib.error
+import urllib.request
+
+URL = "https://download.db-ip.com/free/dbip-country-lite-%04d-%02d.mmdb.gz"
+MMDBLOOKUP = "/usr/local/bin/mmdblookup"
+MAX_BYTES = 100 * 1024 * 1024
+MIN_BYTES = 1024 * 1024
+
+
+class Failure(Exception):
+    pass
+
+
+def fetch(url, timeout):
+    request = urllib.request.Request(url, headers={"User-Agent": "ntpgeo-dbip/1"})
+    with urllib.request.urlopen(request, timeout=timeout) as response:
+        if response.status != 200:
+            raise Failure("HTTP %d" % response.status)
+        body = response.read(MAX_BYTES + 1)
+    if len(body) > MAX_BYTES:
+        raise Failure("download larger than %d bytes" % MAX_BYTES)
+    return body
+
+
+def months(today):
+    """This month, then last month."""
+    yield today.year, today.month
+    if today.month == 1:
+        yield today.year - 1, 12
+    else:
+        yield today.year, today.month - 1
+
+
+def download(timeout, today):
+    last = None
+    for year, month in months(today):
+        try:
+            return fetch(URL % (year, month), timeout)
+        except urllib.error.HTTPError as error:
+            if error.code != 404:
+                raise Failure("HTTP %d" % error.code)
+            last = "no file for %04d-%02d" % (year, month)
+    raise Failure(last or "nothing to download")
+
+
+def metadata(path):
+    """The database type and build epoch, from mmdblookup's metadata."""
+    result = subprocess.run([MMDBLOOKUP, "--file", path, "--verbose", "--ip", "1.1.1.1",
+                             "country", "iso_code"], capture_output=True, text=True, timeout=60)
+    if result.returncode != 0:
+        raise Failure("not a usable database: %s" % (result.stderr.strip() or "mmdblookup failed"))
+    kind = re.search(r"Type:\s*(\S+)", result.stdout)
+    epoch = re.search(r"Build epoch:\s*(\d+)", result.stdout)
+    code = re.search(r'"([A-Z]{2})"', result.stdout)
+    if kind is None or epoch is None:
+        raise Failure("no metadata in the database")
+    if code is None:
+        raise Failure("the database answers no country for 1.1.1.1")
+    return kind.group(1), int(epoch.group(1))
+
+
+def install(body, path, force):
+    directory = os.path.dirname(os.path.abspath(path))
+    try:
+        data = gzip.decompress(body)
+    except (OSError, EOFError) as error:
+        raise Failure("not gzip: %s" % error)
+    if not MIN_BYTES <= len(data) <= MAX_BYTES:
+        raise Failure("database of %d bytes is implausible" % len(data))
+    descriptor, temporary = tempfile.mkstemp(prefix=".dbip-", dir=directory)
+    try:
+        with os.fdopen(descriptor, "wb") as out:
+            out.write(data)
+            out.flush()
+            os.fsync(out.fileno())
+        os.chmod(temporary, 0o644)
+        kind, epoch = metadata(temporary)
+        if not kind.startswith("DBIP-Country"):
+            raise Failure("database type %s is not DB-IP country" % kind)
+        if os.path.exists(path) and not force:
+            try:
+                _, current = metadata(path)
+            except Failure:
+                current = 0
+            if epoch <= current:
+                os.unlink(temporary)
+                return kind, epoch, False
+        os.rename(temporary, path)
+        return kind, epoch, True
+    except BaseException:
+        try:
+            os.unlink(temporary)
+        except OSError:
+            pass
+        raise
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Keep the DB-IP lite country database current for ntpgeo.")
+    parser.add_argument("-o", "--output", required=True, help="the file to write")
+    parser.add_argument("--input", help="install a saved .mmdb.gz instead of downloading")
+    parser.add_argument("--force", action="store_true", help="replace even when not newer")
+    parser.add_argument("--timeout", type=float, default=120.0)
+    args = parser.parse_args()
+    try:
+        if args.input:
+            with open(args.input, "rb") as source:
+                body = source.read(MAX_BYTES + 1)
+            if len(body) > MAX_BYTES:
+                raise Failure("input larger than %d bytes" % MAX_BYTES)
+        else:
+            body = download(args.timeout, datetime.date.today())
+        kind, epoch, replaced = install(body, args.output, args.force)
+        built = datetime.datetime.fromtimestamp(epoch, datetime.timezone.utc).strftime("%Y-%m-%d")
+        print("ntpgeo-dbip: %s built %s %s" % (kind, built, "installed" if replaced else "already current"))
+    except (Failure, OSError, ValueError, subprocess.SubprocessError, urllib.error.URLError) as error:
+        print("ntpgeo-dbip: %s" % error, file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
