@@ -3,6 +3,23 @@
 What changed for people who run ntpgeo. Each release adds an entry here;
 `make test` checks that the current version has one.
 
+## 3.48.0
+
+- **More kinds** on page 7, each from its owner's own list: Vultr
+  (cloud), Fastly (cdn; Cloudflare moves to cdn too), Starlink
+  (satellite, by the city its users are near) and the crawlers Googlebot,
+  Bingbot and GPTBot. Fifteen providers in all; the daily
+  `ntpgeo-kinds` run fetches the six new lists.
+- **Unallocated**: with the registration ranges loaded, packets from
+  global addresses no regional registry has delegated are counted. They
+  are almost certainly spoofed. Page 7, Health's checks and
+  `ntpgeoctl -s status` show them. The registry file now keeps the blocks
+  registered to EU, AP and ZZ, which are allocated but compared with no
+  location.
+- **Hosting networks**: page 7 gives the share of packets from networks
+  PeeringDB lists as Content, an approximate measure of hosting for
+  networks that publish no ranges.
+
 ## 3.47.0
 
 - The setup scripts are in the package, in `/usr/local/share/ntpgeo/`,

@@ -67,6 +67,7 @@ struct control_status {
 	 */
 	int registry;
 	uint64_t registry_known, registry_elsewhere;
+	uint64_t registry_checked, registry_unallocated;
 };
 
 struct control_memory {

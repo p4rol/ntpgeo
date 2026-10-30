@@ -12,10 +12,16 @@
 
 static const char *const provider_keys[CLOUD_PROVIDERS] = {"", "aws",
     "google", "azure", "oracle", "cloudflare", "digitalocean", "linode",
-    "relay", "tor"};
+    "relay", "tor", "vultr", "fastly", "starlink", "googlebot", "bingbot",
+    "gptbot"};
 static const char *const provider_names[CLOUD_PROVIDERS] = {"", "AWS",
     "Google Cloud", "Azure", "Oracle Cloud", "Cloudflare", "DigitalOcean",
-    "Linode", "iCloud Private Relay", "Tor exits"};
+    "Linode", "iCloud Private Relay", "Tor exits", "Vultr", "Fastly",
+    "Starlink", "Googlebot", "Bingbot", "GPTBot"};
+/* What each provider's addresses are; "" for none. */
+static const char *const provider_kinds[CLOUD_PROVIDERS] = {"", "cloud",
+    "cloud", "cloud", "cloud", "cdn", "cloud", "cloud", "relay", "tor",
+    "cloud", "cdn", "satellite", "crawler", "crawler", "crawler"};
 
 enum {
 	LINE_MAX_BYTES = 256,
@@ -33,12 +39,9 @@ cloud_provider_name(int provider)
 const char *
 cloud_provider_kind(int provider)
 {
-	if (provider == CLOUD_RELAY)
-		return "relay";
-	if (provider == CLOUD_TOR)
-		return "tor";
-	return provider > CLOUD_NONE && provider < CLOUD_PROVIDERS ? "cloud" :
-								     "";
+	return provider > CLOUD_NONE && provider < CLOUD_PROVIDERS ?
+	    provider_kinds[provider] :
+	    "";
 }
 
 const char *

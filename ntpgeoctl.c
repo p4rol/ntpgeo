@@ -9,6 +9,7 @@
 #include <sys/un.h>
 
 #include <err.h>
+#include <inttypes.h>
 #include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -77,6 +78,12 @@ ctl_registry(const struct control_status *s)
 	    s->registry_known ? 100.0 * (double)s->registry_elsewhere /
 		    (double)s->registry_known :
 				0.0);
+	printf("unallocated: %" PRIu64 " packets (%.3f%%) from addresses no "
+	       "registry has delegated\n",
+	    s->registry_unallocated,
+	    s->registry_checked ? 100.0 * (double)s->registry_unallocated /
+		    (double)s->registry_checked :
+				  0.0);
 }
 
 /* The address kinds and the registration, when loaded. */

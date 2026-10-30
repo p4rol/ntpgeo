@@ -344,10 +344,17 @@ static const char *const population_help[] = {"# What this page shows",
 static const char *const kinds_help[] = {"# What this page shows",
     "Traffic from addresses of known kinds. cloud: the ranges cloud "
     "providers publish for their machines (AWS, Google Cloud, Azure, Oracle "
-    "Cloud, Cloudflare, DigitalOcean and Linode); a client there is a "
-    "server, not someone's computer or phone. relay: iCloud Private Relay, "
-    "Apple's privacy relay; its region is roughly where the user is. tor: "
-    "Tor exits.",
+    "Cloud, DigitalOcean, Linode and Vultr); a client there is a server, not "
+    "someone's computer or phone. cdn: Cloudflare and Fastly. relay: iCloud "
+    "Private Relay, Apple's privacy relay; its region is roughly where the "
+    "user is. tor: Tor exits. satellite: Starlink, by the city its users "
+    "are near. crawler: Googlebot, Bingbot and GPTBot.",
+    "- Unallocated: packets from addresses no regional registry has "
+    "delegated (with the registration ranges loaded). Nobody can answer "
+    "there, so they are almost certainly spoofed.",
+    "- Hosting networks: the share of packets from networks that call "
+    "themselves Content in PeeringDB: hosting, CDNs and clouds that publish "
+    "no ranges. Their own word, so approximate.",
     "", "# The table",
     "- One row per provider: its packets, requests, addresses in the last 24 "
     "hours, requests per address and share of all packets.",

@@ -216,6 +216,17 @@ main(void)
 	e = find(&t, "198.51.100.1");
 	assert(e != NULL && e->provider == CLOUD_LINODE &&
 	    strcmp(cloud_table_region(&t, e), "Amsterdam, NL") == 0);
+	/* Each provider's kind. */
+	assert(strcmp(cloud_provider_kind(CLOUD_AWS), "cloud") == 0 &&
+	    strcmp(cloud_provider_kind(CLOUD_CLOUDFLARE), "cdn") == 0 &&
+	    strcmp(cloud_provider_kind(CLOUD_FASTLY), "cdn") == 0 &&
+	    strcmp(cloud_provider_kind(CLOUD_VULTR), "cloud") == 0 &&
+	    strcmp(cloud_provider_kind(CLOUD_STARLINK), "satellite") == 0 &&
+	    strcmp(cloud_provider_kind(CLOUD_GPTBOT), "crawler") == 0 &&
+	    strcmp(cloud_provider_kind(CLOUD_TOR), "tor") == 0 &&
+	    strcmp(cloud_provider_kind(CLOUD_NONE), "") == 0);
+	assert(strcmp(cloud_provider_key(CLOUD_GOOGLEBOT), "googlebot") == 0 &&
+	    strcmp(cloud_provider_name(CLOUD_BINGBOT), "Bingbot") == 0);
 	assert(strcmp(cloud_provider_name(CLOUD_AZURE), "Azure") == 0 &&
 	    strcmp(cloud_provider_key(CLOUD_DIGITALOCEAN), "digitalocean") ==
 		0 &&

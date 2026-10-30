@@ -64,7 +64,7 @@ EOF
 
 # Every IPv4 test packet comes from 192.0.2.7, the IPv6 one from 2001:db8::.
 printf '# ntpgeo-clouds 1\n# fetched 2026-10-30T05:41:00Z providers 7\n192.0.2.0/24\taws\tus-test-1\n2001:db8::/32\tgoogle\ttest-2\n' >"$work/clouds.tsv"
-printf '# ntpgeo-registry 1\n192.0.2.0\t192.0.2.255\tAQ\n' >"$work/registry.tsv"
+printf '# ntpgeo-registry 1\n192.0.2.128\t192.0.2.255\tAQ\n' >"$work/registry.tsv"
 
 # -n checks the file.
 "$prog" -n -f "$conf" 2>"$work/check.err" || fail "valid configuration refused"
@@ -100,6 +100,8 @@ grep -qF 'retention: 2 days, ' "$work/status" || fail "configured retention not 
 grep -qF 'addresses: tracking on, ' "$work/status" || fail "tracking not on"
 grep -q '^kinds: [0-9.]*% of packets (AWS ' "$work/status" || fail "no kinds line"
 grep -q '^registration: [0-9.]*% of located packets registered in another country$' "$work/status" || fail "no registration line"
+# 192.0.2.7 is global but in no registry's delegations here.
+grep -q '^unallocated: [1-9][0-9]* packets ' "$work/status" || fail "no unallocated packets"
 
 "$ctl" -S "$sock" -s memory >"$work/memory"
 grep -qF 'address max-memory: 128.0 MiB' "$work/memory" || fail "configured budget not in force"

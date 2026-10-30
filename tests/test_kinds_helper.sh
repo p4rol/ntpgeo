@@ -46,20 +46,32 @@ printf '# Linode geofeed\n2600:3c00::/32,US,US-TX,Richardson,\n' >"$in/linode.cs
 printf '172.224.226.0/27,GB,GB-EN,London,\n2a02:26f7:b3c0:4000::/64,DE,DE-BE,Berlin,\n' >"$in/relay.csv"
 # A Tor exit inside an AWS range: the more specific kind keeps it.
 printf '185.220.101.1\n3.5.140.0\n' >"$in/tor.txt"
+printf '# Vultr GeoFeed\n45.32.0.0/21,US,US-NJ,Piscataway,08854\n' >"$in/vultr.csv"
+printf '{"addresses":["23.235.32.0/20"],"ipv6_addresses":["2a04:4e40::/32"]}\n' >"$in/fastly.json"
+printf '9.161.65.0/24,CA,CA-NU,Hope Bay,\n' >"$in/starlink.csv"
+printf '{"creationTime":"x","prefixes":[{"ipv6Prefix":"2001:4860:4801:10::/64"},{"ipv4Prefix":"66.249.64.0/27"}]}\n' >"$in/googlebot.json"
+printf '{"prefixes":[{"ipv4Prefix":"157.55.39.0/24"}]}\n' >"$in/bingbot.json"
+# The same prefix as Bingbot's: the earlier provider keeps it.
+printf '{"prefixes":[{"ipv4Prefix":"132.196.86.0/24"},{"ipv4Prefix":"157.55.39.0/24"}]}\n' >"$in/gptbot.json"
 
 "$python" "$helper" -o "$out" --input "$in" >"$work/log" 2>&1 ||
     problem "good lists refused: $(cat "$work/log")"
 head -1 "$out" | grep -qx '# ntpgeo-kinds 1' || problem "no header"
-sed -n 2p "$out" | grep -q '^# fetched 20[0-9-]*T[0-9:]*Z providers 9$' || problem "no fetched line"
+sed -n 2p "$out" | grep -q '^# fetched 20[0-9-]*T[0-9:]*Z providers 15$' || problem "no fetched line"
 for line in "3.5.140.0/22	aws	ap-northeast-2" "2600:1f00::/24	aws	us-east-1" \
     "34.1.208.0/20	google	africa-south1" "13.69.0.0/17	azure	westeurope" \
     "130.61.0.0/16	oracle	eu-frankfurt-1" "173.245.48.0/20	cloudflare	-" \
     "5.101.96.0/21	digitalocean	Amsterdam, NL" "2600:3c00::/32	linode	Richardson, US" \
     "172.224.226.0/27	relay	London, GB" "2a02:26f7:b3c0:4000::/64	relay	Berlin, DE" \
-    "185.220.101.1/32	tor	-" "3.5.140.0/32	tor	-"; do
+    "185.220.101.1/32	tor	-" "3.5.140.0/32	tor	-" \
+    "45.32.0.0/21	vultr	Piscataway, US" "23.235.32.0/20	fastly	-" \
+    "2a04:4e40::/32	fastly	-" "9.161.65.0/24	starlink	Hope Bay, CA" \
+    "2001:4860:4801:10::/64	googlebot	-" "66.249.64.0/27	googlebot	-" \
+    "157.55.39.0/24	bingbot	-" "132.196.86.0/24	gptbot	-"; do
 	grep -qxF "$line" "$out" || problem "missing: $line"
 done
 [ "$(grep -c '^3.5.140.0/22	' "$out")" = 1 ] || problem "a duplicate prefix was kept"
+[ "$(grep -c '^157.55.39.0/24	' "$out")" = 1 ] || problem "a prefix two crawlers list was kept twice"
 grep -q '^20.0.0.0/8' "$out" && problem "a non-regional Azure tag was kept"
 [ "$(stat -f %Lp "$out")" = 644 ] || problem "the file is not 0644"
 if [ -n "$prog" ]; then

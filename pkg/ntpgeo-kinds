@@ -1,14 +1,16 @@
 #!/usr/local/bin/python3
 """Keep the address kinds ntpgeo reads current.
 
-Fetches, over HTTPS, the address lists AWS, Google Cloud, Azure, Oracle
-Cloud, Cloudflare, DigitalOcean and Linode publish, iCloud Private Relay's
-egress ranges and the Tor exits, and writes one tab-separated file:
-prefix, provider, region. A provider whose list cannot be fetched or read
-keeps its ranges from the previous file. Nothing is replaced unless the
-result has every provider; the file is replaced atomically. Where two
-lists hold the same prefix, the first in PROVIDERS keeps it (the more
-specific kind: tor, then relay, then the clouds). Standard library only.
+Fetches, over HTTPS, the address lists their owners publish: the clouds
+(AWS, Google Cloud, Azure, Oracle Cloud, DigitalOcean, Linode, Vultr), the
+CDNs (Cloudflare, Fastly), iCloud Private Relay's egress ranges, the Tor
+exits, Starlink's and the crawlers' (Googlebot, Bingbot, GPTBot), and
+writes one tab-separated file: prefix, provider, region. A provider whose
+list cannot be fetched or read keeps its ranges from the previous file.
+Nothing is replaced unless the result has every provider; the file is
+replaced atomically. Where two lists hold the same prefix, the first in
+PROVIDERS keeps it (the more specific kind: tor, relay, starlink, the
+crawlers, then the clouds and CDNs). Standard library only.
 Run daily as _ntpgeo (cron). Nothing about the traffic is sent: each list
 is one plain download.
 """
@@ -25,10 +27,18 @@ import urllib.request
 
 HEADER = "# ntpgeo-kinds 1"
 OLD_HEADER = "# ntpgeo-clouds 1"
-PROVIDERS = ("tor", "relay", "aws", "google", "azure", "oracle",
-             "cloudflare", "digitalocean", "linode")
+PROVIDERS = ("tor", "relay", "starlink", "googlebot", "bingbot", "gptbot",
+             "aws", "google", "azure", "oracle", "cloudflare",
+             "digitalocean", "linode", "vultr", "fastly")
 RELAY_URL = "https://mask-api.icloud.com/egress-ip-ranges.csv"
 TOR_URL = "https://check.torproject.org/torbulkexitlist"
+VULTR_URL = "https://geofeed.constant.com/"
+FASTLY_URL = "https://api.fastly.com/public-ip-list"
+STARLINK_URL = "https://geoip.starlinkisp.net/feed.csv"
+GOOGLEBOT_URL = ("https://developers.google.com/static/search/apis/"
+                 "ipranges/googlebot.json")
+BINGBOT_URL = "https://www.bing.com/toolbox/bingbot.json"
+GPTBOT_URL = "https://openai.com/gptbot.json"
 MAX_BYTES = 64 * 1024 * 1024
 AZURE_PAGE = ("https://www.microsoft.com/en-us/download/details.aspx"
               "?id=56519")
@@ -50,6 +60,12 @@ SAVED = {
     "https://geoip.linode.com/": "linode.csv",
     RELAY_URL: "relay.csv",
     TOR_URL: "tor.txt",
+    VULTR_URL: "vultr.csv",
+    FASTLY_URL: "fastly.json",
+    STARLINK_URL: "starlink.csv",
+    GOOGLEBOT_URL: "googlebot.json",
+    BINGBOT_URL: "bingbot.json",
+    GPTBOT_URL: "gptbot.json",
 }
 
 
@@ -165,9 +181,38 @@ def tor(timeout):
             yield line, None
 
 
+def vultr(timeout):
+    return geofeed(VULTR_URL, timeout)
+
+
+def fastly(timeout):
+    """Fastly's points of presence; no region."""
+    data = json.loads(fetch(FASTLY_URL, timeout))
+    for prefix in data["addresses"] + data.get("ipv6_addresses", []):
+        yield prefix, None
+
+
+def starlink(timeout):
+    """Starlink's geofeed: where its users are, roughly, by city."""
+    return geofeed(STARLINK_URL, timeout)
+
+
+def crawler(url, timeout):
+    """The list format Google, Bing and OpenAI share; no region."""
+    data = json.loads(fetch(url, timeout))
+    for entry in data["prefixes"]:
+        prefix = entry.get("ipv4Prefix") or entry.get("ipv6Prefix")
+        if prefix:
+            yield prefix, None
+
+
 FETCHERS = {"aws": aws, "google": google, "azure": azure, "oracle": oracle,
             "cloudflare": cloudflare, "digitalocean": digitalocean,
-            "linode": linode, "relay": relay, "tor": tor}
+            "linode": linode, "relay": relay, "tor": tor, "vultr": vultr,
+            "fastly": fastly, "starlink": starlink,
+            "googlebot": lambda t: crawler(GOOGLEBOT_URL, t),
+            "bingbot": lambda t: crawler(BINGBOT_URL, t),
+            "gptbot": lambda t: crawler(GPTBOT_URL, t)}
 
 
 def ranges(provider, timeout):

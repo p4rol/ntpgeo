@@ -113,6 +113,8 @@ copy_registry(const struct accounting *a, struct analysis_result *r)
 	int k, j;
 
 	r->registry_loaded = a->registry_count != 0;
+	r->registry_checked = a->registry_checked;
+	r->registry_unallocated = a->registry_unallocated;
 	memcpy(r->registry, a->live_registry, sizeof(r->registry));
 	for (slot = 0; slot < NCOUNTRY; slot++) {
 		struct registry_located *located = &r->registry[slot];

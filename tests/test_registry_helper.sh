@@ -44,13 +44,14 @@ printf 'afrinic|ZA|ipv4|41.0.0.0|65536|20110811|allocated|v\n' >"$in/afrinic.txt
 "$python" "$helper" -o "$out" --input "$in" --minimum 1 >"$work/log" 2>&1 ||
     problem "good files refused: $(cat "$work/log")"
 head -1 "$out" | grep -qx '# ntpgeo-registry 1' || problem "no header"
-sed -n 2p "$out" | grep -q '^# fetched 20[0-9-]*T[0-9:]*Z ranges 8 registries 5$' ||
+sed -n 2p "$out" | grep -q '^# fetched 20[0-9-]*T[0-9:]*Z ranges 9 registries 5$' ||
     problem "second line: $(sed -n 2p "$out")"
 printf '%s\n' \
     "$(printf '1.0.0.0\t1.0.0.255\tAU')" \
     "$(printf '5.0.0.0\t5.0.0.255\tUS')" \
     "$(printf '5.0.1.0\t5.0.2.255\tNL')" \
     "$(printf '5.0.3.0\t5.0.5.255\tDE')" \
+    "$(printf '6.0.0.0\t6.0.0.255\tEU')" \
     "$(printf '8.0.0.0\t8.0.3.231\tUS')" \
     "$(printf '41.0.0.0\t41.0.255.255\tZA')" \
     "$(printf '2801::\t2801:0:ffff:ffff:ffff:ffff:ffff:ffff\tBR')" \

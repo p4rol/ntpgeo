@@ -396,24 +396,58 @@ accounting_set_registry_countries(struct accounting *a,
 }
 
 /*
+ * Global unicast: what a registry can have delegated. IPv4 without this
+ * network, private, shared, loopback, link-local and multicast and above;
+ * IPv6 in 2000::/3.
+ */
+static int
+global_address(const struct sockaddr *sa)
+{
+	const uint8_t *b;
+
+	if (sa->sa_family == AF_INET6) {
+		b = ((const struct sockaddr_in6 *)sa)->sin6_addr.s6_addr;
+		return (b[0] & 0xe0) == 0x20;
+	}
+	b = (const uint8_t *)&((const struct sockaddr_in *)sa)->sin_addr;
+	return !(b[0] == 0 || b[0] == 10 || b[0] == 127 || b[0] >= 224 ||
+	    (b[0] == 100 && (b[1] & 0xc0) == 64) ||
+	    (b[0] == 169 && b[1] == 254) ||
+	    (b[0] == 172 && (b[1] & 0xf0) == 16) ||
+	    (b[0] == 192 && b[1] == 168));
+}
+
+/*
  * The packet's registered country beside its located one: counted when
- * both are known, and by registered country when they differ.
+ * both are known, and by registered country when they differ. A global
+ * address in no delegation is unallocated; a block registered to a region
+ * (EU, AP) or ZZ is compared with nothing.
  */
 static void
 accounting_registry_packet(struct accounting *a, const struct sockaddr *sa,
     const char *country, int live_slot)
 {
 	struct registry_located *r = &a->live_registry[live_slot];
-	size_t id = a->hooks.registry != NULL ?
-	    a->hooks.registry(a->hooks.context, sa) :
-	    0;
+	const char *code;
+	size_t id;
 
-	if (id == 0 || id > a->registry_count || country[0] < 'A' ||
-	    country[0] > 'Z' || country[1] < 'A' || country[1] > 'Z' ||
-	    country[2] != '\0')
+	if (a->registry_count == 0 || a->hooks.registry == NULL ||
+	    !global_address(sa))
+		return;
+	a->registry_checked++;
+	if ((id = a->hooks.registry(a->hooks.context, sa)) == 0 ||
+	    id > a->registry_count) {
+		a->registry_unallocated++;
+		return;
+	}
+	code = a->registry_codes + (id - 1) * 3;
+	if (country[0] < 'A' || country[0] > 'Z' || country[1] < 'A' ||
+	    country[1] > 'Z' || country[2] != '\0' ||
+	    strcmp(code, "EU") == 0 || strcmp(code, "AP") == 0 ||
+	    strcmp(code, "ZZ") == 0)
 		return;
 	r->known++;
-	if (memcmp(a->registry_codes + (id - 1) * 3, country, 2) == 0)
+	if (memcmp(code, country, 2) == 0)
 		return;
 	r->elsewhere++;
 	a->live_registry_pairs[(size_t)live_slot * a->registry_count + id -
@@ -1482,6 +1516,7 @@ accounting_reset(struct accounting *a)
 	memset(a->live_clouds, 0, sizeof(a->live_clouds));
 	memset(a->live_cloud_countries, 0, sizeof(a->live_cloud_countries));
 	memset(a->live_registry, 0, sizeof(a->live_registry));
+	a->registry_checked = a->registry_unallocated = 0;
 	if (a->live_registry_pairs != NULL)
 		memset(a->live_registry_pairs, 0,
 		    (size_t)NCOUNTRY * a->registry_count *

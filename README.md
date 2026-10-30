@@ -48,9 +48,9 @@ You need libmaxminddb, sqlite3 and curl from packages. The country
 database is DB-IP's free country file, fetched and kept current monthly by
 `setup-dbip.sh` after installing the package (IP geolocation by
 [DB-IP](https://db-ip.com), CC BY 4.0); a MaxMind GeoLite2 file kept by
-`geoipupdate` also works. `setup-kinds.sh` fetches the cloud
-providers' published address ranges, iCloud Private Relay's and the Tor
-exits daily, for the Kinds page, and `setup-registry.sh` the regional
+`geoipupdate` also works. `setup-kinds.sh` fetches the ranges clouds,
+CDNs, iCloud Private Relay, Starlink and crawlers publish and the Tor exits
+daily, for the Kinds page, and `setup-registry.sh` the regional
 registries' delegations, to compare where addresses are located with where
 they are registered. The package installs these scripts, with
 `setup-peeringdb.sh`, in `/usr/local/share/ntpgeo/` (`pkg/` in the source

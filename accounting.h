@@ -111,6 +111,12 @@ struct accounting {
 	uint64_t *live_registry_pairs GUARDED_BY(state_lock);
 	char *registry_codes GUARDED_BY(state_lock); /* 3 bytes each */
 	size_t registry_count GUARDED_BY(state_lock);
+	/*
+	 * Packets from global addresses looked up in the registration ranges,
+	 * and those in no registry's delegations: unallocated, so spoofed.
+	 */
+	uint64_t registry_checked GUARDED_BY(state_lock);
+	uint64_t registry_unallocated GUARDED_BY(state_lock);
 	int packet_cloud GUARDED_BY(state_lock);
 	size_t packet_cloud_region GUARDED_BY(state_lock); /* + 1; 0 none */
 	struct phase4_stats live_phase4 GUARDED_BY(state_lock);

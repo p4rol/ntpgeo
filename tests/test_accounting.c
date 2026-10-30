@@ -396,7 +396,12 @@ test_registry(void)
 	assert(apply("192.0.2.200", PACKET_DATA, 3) == PACKET_DATA);
 	assert(apply("198.51.100.1", PACKET_DATA, 3) == PACKET_DATA);
 	assert(apply("203.0.113.1", PACKET_DATA, 3) == PACKET_DATA);
+	/* Private: not looked up at all. */
+	assert(apply("10.0.0.1", PACKET_DATA, 3) == PACKET_DATA);
 	owned_lock_acquire(&state_lock);
+	/* 203.0.113.1 is global and in no delegation here: unallocated. */
+	assert(accounting.registry_checked == 5 &&
+	    accounting.registry_unallocated == 1);
 	us = accounting_live_country_slot(&accounting, "US");
 	assert(us >= 0 && accounting.live_registry[us].known == 3 &&
 	    accounting.live_registry[us].elsewhere == 2);
@@ -411,6 +416,8 @@ test_registry(void)
 	assert(us < 0 || (accounting.live_registry[us].known == 0 &&
 			     accounting.live_registry_pairs[(size_t)us * 2] ==
 				 0));
+	assert(accounting.registry_checked == 0 &&
+	    accounting.registry_unallocated == 0);
 	assert(accounting_set_registry_countries(&accounting, NULL, 0) == 0);
 	owned_lock_release(&state_lock);
 	accounting.hooks.registry = NULL;

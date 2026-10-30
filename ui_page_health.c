@@ -699,6 +699,10 @@ health_section_checks(struct ui_render_context *ctx,
 		ui_format_percent(value, sizeof(value), share, 1);
 		health_value_row(cells[n++], "Registered elsewhere", value,
 		    "location vs. registration");
+		ui_format_count(value, sizeof(value),
+		    ctx->view->analysis->registry_unallocated);
+		health_value_row(cells[n++], "Unallocated", value,
+		    "packets from undelegated space");
 	}
 	static const char *const check_headers[] = {"Check", "Gap", "Meaning"};
 	health_table(ctx, check_headers, cells, n, 3);

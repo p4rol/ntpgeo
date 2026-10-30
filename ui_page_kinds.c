@@ -1,9 +1,10 @@
+#include "peeringdb.h"
 #include "ui_render.h"
 
 /*
- * Page 7, Kinds: traffic from addresses of known kinds (for now the cloud
- * providers' published ranges), one row per provider, and one provider's
- * regions and countries in detail (d).
+ * Page 7, Kinds: traffic from addresses of known kinds (the ranges clouds,
+ * CDNs, relays, Starlink and crawlers publish), one row per provider, and
+ * one provider's regions and countries in detail (d).
  */
 
 enum {
@@ -222,6 +223,63 @@ done:
 	    "; arrows scroll");
 }
 
+/*
+ * Packets from global addresses no registry has delegated: they cannot
+ * answer, so their senders are almost certainly spoofed.
+ */
+static void
+kinds_unallocated(struct ui_render_context *ctx,
+    const struct analysis_result *snapshot)
+{
+	char packets[32], share[32], line[160];
+
+	if (!snapshot->registry_loaded)
+		return;
+	ui_format_count(packets, sizeof(packets),
+	    snapshot->registry_unallocated);
+	ui_format_percent(share, sizeof(share),
+	    snapshot->registry_checked ?
+		100.0 * (double)snapshot->registry_unallocated /
+		    (double)snapshot->registry_checked :
+		0.0,
+	    snapshot->registry_checked != 0);
+	snprintf(line, sizeof(line),
+	    "Unallocated: %s packets (%s) from addresses no registry has "
+	    "delegated; almost certainly spoofed.",
+	    packets, share);
+	live_text(ctx, line);
+}
+
+/*
+ * Networks that call themselves Content in PeeringDB (hosting, CDNs,
+ * clouds): their share of the packets, from the snapshot's networks.
+ * Approximate: nobody checks the type.
+ */
+static void
+kinds_hosting(struct ui_render_context *ctx,
+    const struct analysis_result *snapshot, uint64_t total)
+{
+	const struct peeringdb_entry *e;
+	char share[32], line[160];
+	uint64_t packets = 0;
+	size_t i;
+
+	if (ctx->ui->peeringdb == NULL || total == 0)
+		return;
+	for (i = 0; i < snapshot->asn_count; i++)
+		if ((e = peeringdb_find(ctx->ui->peeringdb,
+			 snapshot->asns[i].asn)) != NULL &&
+		    e->type == PEERINGDB_TYPE_CONTENT)
+			packets += snapshot->asns[i].packets;
+	ui_format_percent(share, sizeof(share),
+	    100.0 * (double)packets / (double)total, 1);
+	snprintf(line, sizeof(line),
+	    "Hosting networks: %s of packets from networks PeeringDB lists as "
+	    "Content (their own word; approximate).",
+	    share);
+	live_text(ctx, line);
+}
+
 int
 ui_page_kinds_render(struct ui_render_context *ctx)
 {
@@ -261,9 +319,12 @@ ui_page_kinds_render(struct ui_render_context *ctx)
 	    t.total ? 100.0 * (double)kinds / (double)t.total : 0.0,
 	    t.total != 0);
 	ui_pair(ctx, "From address kinds", packets, "Share", share);
+	kinds_unallocated(ctx, snapshot);
+	kinds_hosting(ctx, snapshot, t.total);
 	live_text(ctx,
-	    "cloud: providers' published ranges; relay: iCloud Private Relay; "
-	    "tor: Tor exits. d: regions and countries.");
+	    "cloud, cdn: published ranges; relay: iCloud Private Relay; tor: "
+	    "Tor exits; satellite: Starlink; crawler: search and AI bots. d: "
+	    "regions and countries.");
 	ui_sort_status(ctx, UI_TABLE_KINDS, headers);
 	const struct ui_ranked_layout layout = {.table = UI_TABLE_KINDS,
 	    .headers = headers,

@@ -599,6 +599,9 @@ test_kinds_page(void)
 	snapshot.countries[0].total = 5000;
 	snapshot.cloud_countries[CLOUD_AWS][0] =
 	    (struct cloud_country_stats){250, 10};
+	snapshot.registry_loaded = 1;
+	snapshot.registry_checked = 8000;
+	snapshot.registry_unallocated = 40;
 	ui_context_init(&ui);
 	ui.page = UI_PAGE_KINDS;
 	ui.clouds = &clouds;
@@ -614,6 +617,7 @@ test_kinds_page(void)
 	render(&ui, &view, &frame);
 	assert(strstr(frame.data, "Page 7/7 | Address kinds") != NULL &&
 	    strstr(frame.data, "Google Cloud") != NULL);
+	assert(strstr(frame.data, "Unallocated: 40 packets (0.50%)") != NULL);
 	/* Busiest first: AWS's row comes before Google's. */
 	assert(strstr(frame.data, "AWS") < strstr(frame.data, "Google Cloud"));
 	assert(ui.kinds_row_count == 2);

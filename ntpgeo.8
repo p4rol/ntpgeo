@@ -448,12 +448,22 @@ Traffic from addresses of known kinds
 .Pq Fl C ,
 one row per provider with its kind, packets, requests, addresses and share.
 .Sy cloud :
-the ranges AWS, Google Cloud, Azure, Oracle Cloud, Cloudflare, DigitalOcean
-and Linode publish for their machines; a client there is a server.
+the ranges AWS, Google Cloud, Azure, Oracle Cloud, DigitalOcean, Linode and
+Vultr publish for their machines; a client there is a server.
+.Sy cdn :
+Cloudflare and Fastly.
+.Sy satellite :
+Starlink, by the city its users are near.
+.Sy crawler :
+Googlebot, Bingbot and GPTBot.
 .Sy relay :
 iCloud Private Relay, whose region is roughly where the user is.
 .Sy tor :
 Tor exits; the list changes hourly, so these figures are approximate.
+Two lines above the table: packets from unallocated addresses, which no
+regional registry has delegated and are almost certainly spoofed (with the
+registration ranges loaded), and the share from networks PeeringDB lists as
+Content, an approximate measure of hosting.
 .Ic d
 shows a provider's busiest regions, in the provider's own names, and the
 countries its addresses are located in.

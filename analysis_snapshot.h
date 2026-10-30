@@ -30,6 +30,8 @@ struct analysis_result {
 	/* Registration beside location, by located country slot. */
 	int registry_loaded;
 	struct registry_located registry[NCOUNTRY];
+	/* Packets from global addresses looked up; those unallocated. */
+	uint64_t registry_checked, registry_unallocated;
 	/* Each provider's busiest regions, provider by provider. */
 	struct cloud_region_row cloud_regions[CLOUD_REGION_ROWS];
 	size_t cloud_region_rows;
