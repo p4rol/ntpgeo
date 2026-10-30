@@ -172,7 +172,8 @@ cp "$work/capture.db" "$work/other.db"
 [ ! -f "$work/capture.db-wal" ] || cp "$work/capture.db-wal" "$work/other.db-wal"
 "$prog" status -f "$conf" -D "$work/other.db" 2>&1 | grep -qxF "database: $work/other.db" || fail "-D did not override"
 # The clouds report: the stored addresses looked up in the ranges.
-"$prog" clouds -s 1 -f "$conf" >"$work/clouds.out" 2>&1 || fail "clouds report: $(cat "$work/clouds.out")"
+"$prog" kinds -s 1 -f "$conf" >"$work/clouds.out" 2>&1 || fail "kinds report: $(cat "$work/clouds.out")"
+"$prog" clouds -s 1 -f "$conf" 2>/dev/null | grep -q '^CLOUD PROVIDERS' || fail "clouds no longer names the report"
 grep -q '^CLOUD PROVIDERS - LAST 1h (ranges fetched 2026-10-30)' "$work/clouds.out" || fail "clouds report header"
 # The replayed packets keep the capture file's times: which rows fall in the
 # last hour depends on them, so either test range will do.

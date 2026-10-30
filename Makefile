@@ -25,7 +25,7 @@ LINKS=		${BINDIR}/ntpgeo ${BINDIR}/ntpgeoctl
 APPLICATION_HEADERS= capture_schedule.h capture_io.h db_writer.h db_value_types.h db_sql_context.h db_writer_sql.h history_query.h observability_stats.h polling_stats.h association_model.h historical_stats.h source_store.h source_persist.h source_capacity.h analysis_types.h analysis_snapshot.h snapshot_store.h analysis_service.h analysis_worker.h ui_view_input.h shutdown_result.h shutdown_report.h ui_output.h diagnostics.h ui_context.h ui_sort.h ui_frame.h ui_help.h ui_format.h ui_presentation.h ui_catalog.h ui_render.h ui_row.h
 APPLICATION_OBJECTS= capture_io.o shutdown_report.o ui_output.o diagnostics.o db_writer.o db_sql_context.o db_writer_sql.o history_query.o snapshot_store.o analysis_service.o analysis_worker.o ui_page_dispatch.o ui_page_country.o ui_page_sources.o ui_page_networks.o ui_page_protocol.o ui_page_health.o ui_page_population.o ui_context.o ui_sort.o ui_frame.o ui_help.o ui_render.o peeringdb.o log.o
 APPLICATION_TESTS= tests/test_privileges tests/test_ui_io tests/test_ui_acquisition tests/test_parser tests/test_stats tests/test_polling tests/test_versions tests/test_history tests/test_source_history tests/test_source_growth tests/bench_replay tests/test_shutdown tests/test_characterization
-UI_OBJECTS= ui_page_dispatch.o ui_page_country.o ui_page_sources.o ui_page_networks.o ui_page_protocol.o ui_page_health.o ui_page_population.o ui_context.o ui_sort.o ui_frame.o ui_help.o ui_render.o peeringdb.o cloud_table.o
+UI_OBJECTS= ui_page_dispatch.o ui_page_country.o ui_page_sources.o ui_page_networks.o ui_page_protocol.o ui_page_health.o ui_page_population.o ui_page_kinds.o ui_context.o ui_sort.o ui_frame.o ui_help.o ui_render.o peeringdb.o cloud_table.o
 UI_HEADERS= peeringdb.h cloud_table.h ui_view_input.h ui_context.h ui_frame.h ui_help.h ui_render.h ui_row.h ui_format.h ui_presentation.h ui_catalog.h analysis_snapshot.h analysis_types.h db_value_types.h observability_stats.h polling_stats.h association_model.h
 STANDALONE_HEADERS= capture_schedule.h observability_stats.h polling_stats.h association_model.h historical_stats.h source_capacity.h analysis_types.h analysis_snapshot.h snapshot_store.h analysis_service.h analysis_worker.h db_writer_sql.h ui_view_input.h shutdown_result.h shutdown_report.h history_query.h ui_format.h ui_presentation.h ui_catalog.h
 
@@ -34,9 +34,9 @@ APPLICATION_HEADERS+= db_proc.h disk_trend.h seen_store.h log.h peeringdb.h data
 APPLICATION_HEADERS+= tests/ui_application_fixture.h tests/source_store_faults.h
 APPLICATION_OBJECTS+= database.o analysis.o packet_parse.o capture_record.o capture_channel.o capture_child.o asn_table.o asn_fetch.o packet_counters.o owned_lock.o options.o sandbox.o reports.o live_terminal.o live_view.o accounting.o state_lock.o geoip.o poll_scheduler.o session_flush.o asn_source.o capture_session.o analysis_bridge.o db_proc.o seen_store.o
 # The configuration file (yacc) and the control socket with ntpgeoctl.
-SRCS+= parse.y control.c ntpgeoctl.c settings.c vacuum.c control_view.c attach.c cloud_table.c
+SRCS+= parse.y control.c ntpgeoctl.c settings.c vacuum.c control_view.c attach.c cloud_table.c ui_page_kinds.c
 APPLICATION_HEADERS+= control.h vacuum.h hll.h control_view.h cloud_table.h
-APPLICATION_OBJECTS+= parse.o control.o ntpgeoctl.o settings.o vacuum.o control_view.o attach.o cloud_table.o
+APPLICATION_OBJECTS+= parse.o control.o ntpgeoctl.o settings.o vacuum.o control_view.o attach.o cloud_table.o ui_page_kinds.o
 STANDALONE_HEADERS+= control.h vacuum.h hll.h control_view.h cloud_table.h
 # yacc's skeleton keeps parser states in shorts.
 parse.o: parse.c options.h log.h
@@ -63,7 +63,7 @@ analysis_service.o: analysis_service.c analysis_service.h
 analysis_worker.o: analysis_worker.c analysis_worker.h analysis_service.h
 analysis.o tests/test_analysis_runtime tests/test_analysis_runtime_alloc: analysis.h analysis_snapshot.h analysis_types.h snapshot_store.h source_capacity.h db_value_types.h observability_stats.h polling_stats.h
 ui_page_dispatch.o: ui_page_dispatch.c ui_view_input.h
-ui_page_country.o ui_page_sources.o ui_page_networks.o ui_page_protocol.o ui_page_health.o ui_page_population.o: ui_view_input.h ui_context.h ui_frame.h analysis_snapshot.h
+ui_page_country.o ui_page_sources.o ui_page_networks.o ui_page_protocol.o ui_page_health.o ui_page_population.o ui_page_kinds.o: ui_view_input.h ui_context.h ui_frame.h analysis_snapshot.h
 ui_context.o: ui_context.h ui_sort.h
 ui_sort.o: ui_sort.h analysis_types.h
 ui_frame.o: ui_frame.h
@@ -604,9 +604,9 @@ test: test-ui-contracts
 .PHONY: test-ui-contracts
 
 UI_PAGE_SHARED_OBJECTS= ui_render.o ui_context.o ui_sort.o ui_frame.o ui_help.o peeringdb.o cloud_table.o
-UI_PAGE_LINK_TESTS= tests/test_ui_link_country tests/test_ui_link_networks tests/test_ui_link_sources tests/test_ui_link_protocol tests/test_ui_link_population tests/test_ui_link_health
+UI_PAGE_LINK_TESTS= tests/test_ui_link_country tests/test_ui_link_networks tests/test_ui_link_sources tests/test_ui_link_protocol tests/test_ui_link_population tests/test_ui_link_health tests/test_ui_link_kinds
 ${UI_PAGE_LINK_TESTS}: tests/test_ui_page_link.c ${UI_PAGE_SHARED_OBJECTS} ${UI_HEADERS}
-.for page in country networks sources protocol population health
+.for page in country networks sources protocol population health kinds
 tests/test_ui_link_${page}: ui_page_${page}.o
 	${CC} ${CFLAGS} ${CPPFLAGS} -DUI_PAGE_RENDER=ui_page_${page}_render -o ${.TARGET} tests/test_ui_page_link.c ui_page_${page}.o ${UI_PAGE_SHARED_OBJECTS}
 .endfor
@@ -849,7 +849,7 @@ test: test-characterization
 .endif
 
 
-ui_render.o ui_page_country.o ui_page_sources.o ui_page_networks.o ui_page_protocol.o ui_page_health.o ui_page_population.o: ui_render.h ui_row.h ui_format.h ui_presentation.h ui_catalog.h association_model.h
+ui_render.o ui_page_country.o ui_page_sources.o ui_page_networks.o ui_page_protocol.o ui_page_health.o ui_page_population.o ui_page_kinds.o: ui_render.h ui_row.h ui_format.h ui_presentation.h ui_catalog.h association_model.h
 
 
 .include <bsd.prog.mk>

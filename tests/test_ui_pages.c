@@ -568,6 +568,77 @@ test_estimated_addresses(void)
 	ui_context_destroy(&ui);
 }
 
+/* Page 7: the providers ranked, one in detail, and no ranges loaded. */
+static void
+test_kinds_page(void)
+{
+	static struct analysis_result snapshot;
+	static const char ranges[] = CLOUD_HEADER
+	    "\n3.0.0.0/8\taws\teu-west-1\n34.0.0.0/8\tgoogle\teurope-west1\n";
+	struct ui_context ui;
+	struct ui_view_input view = {0};
+	struct live_frame frame = {0};
+	struct cloud_table clouds;
+	char error[128];
+	FILE *f;
+
+	assert((f = fmemopen((void *)(uintptr_t)ranges, strlen(ranges),
+		    "r")) != NULL);
+	assert(cloud_table_parse(&clouds, f, error, sizeof(error)) == 0);
+	fclose(f);
+	memset(&snapshot, 0, sizeof(snapshot));
+	snapshot.requests = 10000;
+	snapshot.clouds[CLOUD_AWS] = (struct cloud_stats){300, 200, 12};
+	snapshot.clouds[CLOUD_GOOGLE] = (struct cloud_stats){100, 50, 4};
+	snapshot.cloud_region_rows = 2;
+	snapshot.cloud_regions[0] = (struct cloud_region_row){CLOUD_AWS,
+	    "eu-west-1", {300, 200, 12}};
+	snapshot.cloud_regions[1] = (struct cloud_region_row){CLOUD_GOOGLE,
+	    "europe-west1", {100, 50, 4}};
+	strlcpy(snapshot.countries[0].code, "DE", CODELEN);
+	snapshot.countries[0].total = 5000;
+	snapshot.cloud_countries[CLOUD_AWS][0] =
+	    (struct cloud_country_stats){250, 10};
+	ui_context_init(&ui);
+	ui.page = UI_PAGE_KINDS;
+	ui.clouds = &clouds;
+	view.environment = (struct ui_environment){.width = 100,
+	    .height = 40,
+	    .version = "test",
+	    .monotonic_now = 1000000000};
+	view.health = (struct ui_health_view){.health = "OK",
+	    .ipv6 = "enabled",
+	    .filter = "udp dst 123",
+	    .wait_mode = "timer"};
+	view.analysis = &snapshot;
+	render(&ui, &view, &frame);
+	assert(strstr(frame.data, "Page 7/7 | Address kinds") != NULL &&
+	    strstr(frame.data, "Google Cloud") != NULL);
+	/* Busiest first: AWS's row comes before Google's. */
+	assert(strstr(frame.data, "AWS") < strstr(frame.data, "Google Cloud"));
+	assert(ui.kinds_row_count == 2);
+	free(frame.data);
+	/* d: the first provider's regions and countries. */
+	memset(&frame, 0, sizeof(frame));
+	assert(ui_context_key(&ui, 'd') == UI_ACTION_REDRAW &&
+	    ui.kinds_detail_visible && ui_context_table(&ui) == -1);
+	render(&ui, &view, &frame);
+	assert(strstr(frame.data, "Kind detail") != NULL &&
+	    strstr(frame.data, "eu-west-1") != NULL &&
+	    strstr(frame.data, "europe-west1") == NULL &&
+	    strstr(frame.data, "Germany") != NULL);
+	free(frame.data);
+	/* Without ranges the page says how to get them. */
+	memset(&frame, 0, sizeof(frame));
+	ui.kinds_detail_visible = 0;
+	ui.clouds = NULL;
+	render(&ui, &view, &frame);
+	assert(strstr(frame.data, "pkg/setup-clouds.sh") != NULL);
+	free(frame.data);
+	ui_context_destroy(&ui);
+	cloud_table_clear(&clouds);
+}
+
 int
 main(void)
 {
@@ -578,6 +649,7 @@ main(void)
 	test_help_scroll();
 	test_live_controls();
 	test_estimated_addresses();
+	test_kinds_page();
 	puts("ntpgeo real page dispatch/context tests passed");
 	return 0;
 }

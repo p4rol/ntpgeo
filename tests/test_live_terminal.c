@@ -284,12 +284,12 @@ test_keys(void)
 	assert(ui.page == 1 && ui.help_visible);
 	feed("\033[Z", 3);
 	live_terminal_keyboard_poll(&t, clock_ns);
-	assert(ui.page == UI_PAGE_HEALTH);
+	assert(ui.page == UI_PAGE_COUNT);
 	feed("\033[C\033OD", 6);
 	read_chunk = 1;
 	live_terminal_keyboard_poll(&t, clock_ns);
 	read_chunk = sizeof(input);
-	assert(ui.page == UI_PAGE_HEALTH && ui.help_visible);
+	assert(ui.page == UI_PAGE_COUNT && ui.help_visible);
 	feed("\033", 1);
 	live_terminal_keyboard_poll(&t, clock_ns);
 	assert(!ui.help_visible);

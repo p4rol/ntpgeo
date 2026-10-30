@@ -41,6 +41,7 @@ void
 cloud_table_clear(struct cloud_table *t)
 {
 	free(t->entries);
+	free(t->regions);
 	free(t->pool);
 	memset(t, 0, sizeof(*t));
 }
@@ -210,6 +211,59 @@ fetched_date(struct cloud_table *t, const char *line)
 		    sizeof(t->fetched));
 }
 
+/* Entries in region order, to number the regions. */
+static const struct cloud_table *region_sort_table;
+
+static int
+region_order(const void *a, const void *b)
+{
+	const struct cloud_entry *x = *(const struct cloud_entry *const *)a;
+	const struct cloud_entry *y = *(const struct cloud_entry *const *)b;
+
+	if (x->provider != y->provider)
+		return x->provider < y->provider ? -1 : 1;
+	return strcmp(region_sort_table->pool + x->region,
+	    region_sort_table->pool + y->region);
+}
+
+/*
+ * One region per provider and region name, in that order; every entry
+ * gets its region's number.
+ */
+static int
+number_regions(struct cloud_table *t)
+{
+	struct cloud_entry **order;
+	size_t i, n = 0;
+	int p;
+
+	if ((order = calloc(t->count, sizeof(*order))) == NULL ||
+	    (t->regions = calloc(t->count, sizeof(*t->regions))) == NULL) {
+		free(order);
+		return -1;
+	}
+	for (i = 0; i < t->count; i++)
+		order[i] = &t->entries[i];
+	region_sort_table = t;
+	qsort(order, t->count, sizeof(*order), region_order);
+	for (i = 0; i < t->count; i++) {
+		if (i == 0 || region_order(&order[i - 1], &order[i]) != 0) {
+			t->regions[n].provider = order[i]->provider;
+			t->regions[n].name = order[i]->region;
+			n++;
+		}
+		order[i]->region_id = (uint32_t)(n - 1);
+	}
+	free(order);
+	t->region_count = n;
+	for (p = 0, i = 0; p <= CLOUD_PROVIDERS; p++) {
+		while (i < n && t->regions[i].provider < p)
+			i++;
+		t->region_first[p] = i;
+	}
+	return 0;
+}
+
 int
 cloud_table_parse(struct cloud_table *t, FILE *f, char *error, size_t size)
 {
@@ -256,6 +310,10 @@ cloud_table_parse(struct cloud_table *t, FILE *f, char *error, size_t size)
 			snprintf(error, size, "a prefix is listed twice");
 			goto fail;
 		}
+	if (number_regions(t) == -1) {
+		snprintf(error, size, "out of memory");
+		goto fail;
+	}
 	return 0;
 fail:
 	cloud_table_clear(t);
@@ -326,4 +384,12 @@ const char *
 cloud_table_region(const struct cloud_table *t, const struct cloud_entry *e)
 {
 	return t != NULL && e != NULL ? t->pool + e->region : "";
+}
+
+const char *
+cloud_table_region_name(const struct cloud_table *t, size_t region_id)
+{
+	return t != NULL && region_id < t->region_count ?
+	    t->pool + t->regions[region_id].name :
+	    "";
 }

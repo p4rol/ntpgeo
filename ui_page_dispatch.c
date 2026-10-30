@@ -22,6 +22,8 @@ ui_page_dispatch(struct ui_render_context *ctx)
 		return ui_page_population_render(ctx);
 	else if (ctx->ui->page == UI_PAGE_HEALTH)
 		return ui_page_health_render(ctx);
+	else if (ctx->ui->page == UI_PAGE_KINDS)
+		return ui_page_kinds_render(ctx);
 	else
 		return -1;
 	return ctx->frame->failed ? -1 : 0;

@@ -25,6 +25,11 @@ struct analysis_result {
 	uint64_t lifetime[OBS_LIFETIME_BUCKETS], hist[HIST_BINS];
 	struct obs_country country_stats[NCOUNTRY];
 	struct cloud_stats clouds[CLOUD_PROVIDERS];
+	/* By provider and country slot (as countries[]). */
+	struct cloud_country_stats cloud_countries[CLOUD_PROVIDERS][NCOUNTRY];
+	/* Each provider's busiest regions, provider by provider. */
+	struct cloud_region_row cloud_regions[CLOUD_REGION_ROWS];
+	size_t cloud_region_rows;
 	struct phase4_stats phase4;
 	struct obs_rate_view rates[2];
 	uint64_t active_windows[OBS_WINDOWS], new_windows[OBS_WINDOWS],

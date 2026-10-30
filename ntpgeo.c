@@ -10,7 +10,7 @@
 #include "coordinator.h"
 #include "log.h"
 
-#define VERSION "3.41.0"
+#define VERSION "3.42.0"
 
 struct coordinator_clock coordinator_clock = {clock_gettime, time};
 const char coordinator_version[] = VERSION;
@@ -36,7 +36,7 @@ static int accounting_history_hook(void *, const char *, uint32_t, int,
 static int accounting_rollover_hook(void *) REQUIRES(state_lock);
 static void accounting_poll_hook(void *, struct live_source *)
     REQUIRES(state_lock);
-static int accounting_cloud_hook(void *, const struct sockaddr *);
+static size_t accounting_cloud_hook(void *, const struct sockaddr *);
 /*
  * accounting, history_session and polls are large (about 1.6 MB together)
  * and mostly zero: they get their few set fields in coordinator_globals(), so
@@ -140,9 +140,11 @@ atomic_int workers_stop;
 /* The analysis worker and the snapshot it publishes for the live view. */
 static int analysis_monotonic(struct timespec *);
 static time_t wall_clock(void);
+extern struct cloud_table cloud_table;
 struct analysis_bridge analysis_state = {.accounting = &accounting,
     .polls = &polls,
     .asn = &asn_table,
+    .clouds = &cloud_table,
     .capture_start_ns = &capture_start_ns,
     .workers_stop = &workers_stop,
     .diagnostics = &diagnostic_events,
@@ -376,13 +378,36 @@ cloud_provision(void)
 	return 0;
 }
 
-static int
+static size_t
 accounting_cloud_hook(void *context, const struct sockaddr *sa)
 {
 	const struct cloud_entry *e = cloud_table_lookup(&cloud_table, sa);
 
 	(void)context;
-	return e != NULL ? e->provider : CLOUD_NONE;
+	return e != NULL ? (size_t)e->region_id + 1 : 0;
+}
+
+/* Accounting counts per cloud region: it learns which provider each is. */
+static void
+cloud_regions_setup(void)
+{
+	uint8_t *providers;
+	size_t i;
+
+	if (cloud_table.region_count == 0)
+		return;
+	if ((providers = malloc(cloud_table.region_count)) == NULL) {
+		log_warnx("no memory for cloud region counts");
+		return;
+	}
+	for (i = 0; i < cloud_table.region_count; i++)
+		providers[i] = cloud_table.regions[i].provider;
+	owned_lock_acquire(&state_lock);
+	if (accounting_set_cloud_regions(&accounting, providers,
+		cloud_table.region_count) == -1)
+		log_warnx("no memory for cloud region counts");
+	owned_lock_release(&state_lock);
+	free(providers);
 }
 
 static const struct asn_range *
@@ -865,6 +890,7 @@ run_capture(int live)
 		db_close();
 		return 1;
 	}
+	cloud_regions_setup();
 	history_session.last_flush = (uint64_t)coordinator_clock.time(NULL);
 	owned_lock_acquire(&state_lock);
 	accounting.mem_minute = now_minute();

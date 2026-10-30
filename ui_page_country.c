@@ -147,6 +147,49 @@ country_search_status(struct ui_render_context *ctx, int nrows)
 	ui_search_status(ctx, summary);
 }
 
+/*
+ * The country's packets from address kinds (page 7), by provider, as a share
+ * of the country's packets; nothing without the ranges.
+ */
+static void
+country_kinds(struct ui_render_context *ctx, const char *code)
+{
+	const struct analysis_result *snapshot = ctx->view->analysis;
+	char line[512], part[64], share[32];
+	uint64_t all = 0, total;
+	int slot, p;
+
+	if (snapshot == NULL || ctx->ui->clouds == NULL)
+		return;
+	for (slot = 0; slot < NCOUNTRY; slot++)
+		if (snapshot->countries[slot].total != 0 &&
+		    strcmp(snapshot->countries[slot].code, code) == 0)
+			break;
+	if (slot == NCOUNTRY)
+		return;
+	total = snapshot->countries[slot].total;
+	for (p = CLOUD_NONE + 1; p < CLOUD_PROVIDERS; p++)
+		all += snapshot->cloud_countries[p][slot].packets;
+	ui_format_percent(share, sizeof(share),
+	    total ? 100.0 * (double)all / (double)total : 0.0, total != 0);
+	snprintf(line, sizeof(line), "From address kinds: %s", share);
+	for (p = CLOUD_NONE + 1; p < CLOUD_PROVIDERS && all != 0; p++) {
+		uint64_t packets = snapshot->cloud_countries[p][slot].packets;
+
+		if (packets == 0)
+			continue;
+		ui_format_percent(share, sizeof(share),
+		    100.0 * (double)packets / (double)total, 1);
+		snprintf(part, sizeof(part), "%s%s %s",
+		    strchr(line, '(') == NULL ? " (" : ", ",
+		    cloud_provider_name(p), share);
+		strlcat(line, part, sizeof(line));
+	}
+	if (strchr(line, '(') != NULL)
+		strlcat(line, ")", sizeof(line));
+	live_text(ctx, line);
+}
+
 static void
 country_detail(struct ui_render_context *ctx, const struct row *rows, int nrows,
     uint64_t total, int sources_complete)
@@ -185,6 +228,7 @@ country_detail(struct ui_render_context *ctx, const struct row *rows, int nrows,
 	live_text(ctx,
 	    "Reqs/addr = requests / addresses; Share = part of all counted "
 	    "packets.");
+	country_kinds(ctx, country->country);
 	ui_version_rows(ctx, "By NTP version:", &country->versions,
 	    sources_complete);
 	ui_outcome_rows(ctx,

@@ -335,6 +335,21 @@ static const char *const population_help[] = {"# What this page shows",
     "- m: show model scenarios.",
     "- d: explain the methods and limits behind the numbers.", NULL};
 
+static const char *const kinds_help[] = {"# What this page shows",
+    "Traffic from addresses of known kinds: for now the address ranges cloud "
+    "providers publish for their machines (AWS, Google Cloud, Azure, Oracle "
+    "Cloud, Cloudflare, DigitalOcean and Linode). A client in one of them is "
+    "a server, not someone's computer or phone.",
+    "", "# The table",
+    "- One row per provider: its packets, requests, addresses in the last 24 "
+    "hours, requests per address and share of all packets.",
+    "- The ranges come from the providers themselves, fetched daily by "
+    "ntpgeo-clouds; a provider's own region names are used as they are.",
+    "", "# Keys on this page",
+    "- d: one provider in detail: its busiest regions, and the countries its "
+    "addresses are located in. [ and ] step through providers.",
+    "- s, S and r sort the table as on the other pages.", NULL};
+
 static const char *const words_help[] = {"# Words used on these pages",
     "- Packets: NTP packets ntpgeo counted. Seen also includes packets it "
     "recognised but did not count, such as management messages.",
@@ -352,8 +367,9 @@ static const char *const words_help[] = {"# Words used on these pages",
     "- N/A: not enough information yet. It never means zero.", NULL};
 
 static const char *const moving_help[] = {"# Moving around",
-    "- 1 to 6: jump straight to a page: 1 Country, 2 Networks, 3 Sources, 4 "
-    "Protocol, 5 Population, 6 Health. Tab or the Right arrow goes to the next "
+    "- 1 to 7: jump straight to a page: 1 Country, 2 Networks, 3 Sources, 4 "
+    "Protocol, 5 Population, 6 Health, 7 Kinds. Tab or the Right arrow goes to "
+    "the next "
     "page, and Shift-Tab or the Left arrow goes back. With help open, these "
     "show the help for that page.",
     "- Up/Down: move one row or line. Page Up/Page Down: move one screen. "
@@ -459,7 +475,8 @@ help_content(struct help_writer *w, int page)
 	    [UI_PAGE_SOURCES] = sources_help,
 	    [UI_PAGE_PROTOCOL] = protocol_help,
 	    [UI_PAGE_POPULATION] = population_help,
-	    [UI_PAGE_HEALTH] = health_help};
+	    [UI_PAGE_HEALTH] = health_help,
+	    [UI_PAGE_KINDS] = kinds_help};
 	help_section(w,
 	    pages[page >= 1 && page <= UI_PAGE_COUNT ? page : UI_PAGE_COUNTRY]);
 	help_line(w, "", 0);

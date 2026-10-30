@@ -132,6 +132,8 @@ networks_detail_window(struct ui_render_context *ctx, struct live_frame *parent,
 	free(body->data);
 }
 
+static void networks_kinds(struct ui_render_context *, const struct live_asn *);
+
 static void
 networks_detail(struct ui_render_context *ctx,
     const struct analysis_result *snapshot, uint64_t total, uint64_t unknown,
@@ -167,6 +169,7 @@ networks_detail(struct ui_render_context *ctx,
 	ui_pair(ctx, "Addresses", cells[4], "Packets 5m", cells[5]);
 	ui_pair(ctx, "Packets", cells[6], "Share", cells[8]);
 	ui_pair(ctx, "Pkts/addr", cells[7], NULL, NULL);
+	networks_kinds(ctx, asn);
 	live_text(ctx,
 	    "Pkts/addr = tracked packets / addresses; Share = part of all "
 	    "counted packets.");
@@ -340,36 +343,20 @@ networks_alternate(struct ui_render_context *ctx,
 	    &ctx->ui->asn_row_offset);
 }
 
-/*
- * Each cloud provider's share of the packets, when the ranges are loaded:
- * how much of the traffic comes from machines in a cloud.
- */
+/* How much of the network's tracked packets come from address kinds. */
 static void
-networks_clouds(struct ui_render_context *ctx,
-    const struct analysis_result *snapshot, uint64_t total)
+networks_kinds(struct ui_render_context *ctx, const struct live_asn *asn)
 {
-	char line[512], part[64], share[32];
-	int p, any = 0;
+	char share[32];
 
-	if (ctx->ui->clouds == NULL || snapshot == NULL)
+	if (ctx->ui->clouds == NULL)
 		return;
-	strlcpy(line, "Clouds:", sizeof(line));
-	for (p = CLOUD_NONE + 1; p < CLOUD_PROVIDERS; p++) {
-		if (snapshot->clouds[p].packets == 0)
-			continue;
-		ui_format_percent(share, sizeof(share),
-		    total != 0 ? 100.0 * (double)snapshot->clouds[p].packets /
-			    (double)total :
-				 0.0,
-		    total != 0);
-		snprintf(part, sizeof(part), "%s %s %s", any ? "," : "",
-		    cloud_provider_name(p), share);
-		strlcat(line, part, sizeof(line));
-		any = 1;
-	}
-	if (!any)
-		strlcat(line, " none seen", sizeof(line));
-	live_text(ctx, line);
+	ui_format_percent(share, sizeof(share),
+	    asn->packets ? 100.0 * (double)asn->cloud_packets /
+		    (double)asn->packets :
+			   0.0,
+	    asn->packets != 0);
+	ui_pair(ctx, "From address kinds", share, NULL, NULL);
 }
 
 /* The registry (IPtoASN) text of a row, or "" when it is the name shown. */
@@ -432,7 +419,6 @@ networks_primary(struct ui_render_context *ctx,
 		    complete);
 	ui_pair(ctx, "Networks (kept)", snapshot != NULL ? count : "N/A",
 	    "Top 3 share", concentration[0]);
-	networks_clouds(ctx, snapshot, total);
 	if (complete)
 		ui_pair(ctx, "Top 5 share", concentration[1], "Top 10 share",
 		    concentration[2]);

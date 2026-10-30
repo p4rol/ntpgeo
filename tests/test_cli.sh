@@ -14,12 +14,12 @@ db=$(mktemp "${TMPDIR:-/tmp}/ntpgeo-test.XXXXXX")
 asn=$(mktemp "${TMPDIR:-/tmp}/ntpgeo-asn.XXXXXX")
 trap 'rm -f "$db" "$db-wal" "$db-shm" "$asn"' EXIT HUP INT TERM
 
-test "$("$prog" -V 2>/dev/null)" = "ntpgeo 3.41.0"
+test "$("$prog" -V 2>/dev/null)" = "ntpgeo 3.42.0"
 # Usage names every command once, in the man page's order, with no tabs, and
 # lists the capture-only options on the capture lines.
 usage=$("$prog" -h 2>&1 || true)
 test "$(printf '%s\n' "$usage" | grep -o '^  ntpgeo [A-Za-z-]*' | awk '{print $2}' | tr '\n' ' ')" = \
-    "capture live top countries country rate stats population status vacuum clouds -n -V "
+    "capture live top countries country rate stats population status vacuum kinds -n -V "
 if printf '%s\n' "$usage" | grep -q "$(printf '\t')"; then
 	echo "usage text contains a tab" >&2
 	exit 1

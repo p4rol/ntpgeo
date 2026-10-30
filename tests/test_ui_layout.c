@@ -58,7 +58,7 @@ test_chrome(void)
 	static const int dimensions[][2] = {{80, 24}, {100, 30}, {120, 40},
 	    {160, 45}, {200, 60}, {237, 62}};
 	static const char *const names[] = {"Country", "Networks", "Sources",
-	    "Protocol", "Population", "Health"};
+	    "Protocol", "Population", "Health", "Kinds"};
 	struct analysis_result snapshot = {0}, before;
 	struct live_source source = {0}, source_before;
 	struct live_asn asn = {0}, asn_before;
@@ -121,7 +121,7 @@ test_chrome(void)
 			assert(strstr(plain, selected) != NULL);
 			assert(
 			    strstr(plain,
-				"1-6 Pages  Tab Next  ? Help  q Quit") != NULL);
+				"1-7 Pages  Tab Next  ? Help  q Quit") != NULL);
 			assert(strstr(frame.data, "\033[1;36m") != NULL);
 			assert(strstr(frame.data, "\033]") == NULL);
 			assert(strstr(frame.data, "\033[31m") == NULL);
@@ -166,12 +166,12 @@ test_capabilities_help(void)
 			assert(decode_frame(plain, sizeof(plain), frame.data,
 				   80) == 23);
 			assert(strstr(plain, "Page ") != NULL &&
-			    strstr(plain, "/6 | Help | Requests ") != NULL);
+			    strstr(plain, "/7 | Help | Requests ") != NULL);
 			assert(strstr(plain, "WHAT THIS PAGE SHOWS\n") != NULL);
 			assert(strstr(plain, "-- lines 1-18 of ") != NULL);
 			assert(
 			    strstr(plain,
-				"1-6 Pages  Tab Next  ? Help  q Quit") != NULL);
+				"1-7 Pages  Tab Next  ? Help  q Quit") != NULL);
 			assert(strstr(frame.data, "\033[1;36m") != NULL ?
 				mode == 0 :
 				mode != 0);
@@ -514,7 +514,7 @@ test_country_page(void)
 					    f.snapshot.requests, f.diagnostics);
 					check_frame(&frame, plain,
 					    sizeof(plain));
-					assert(strstr(plain, "Page 1/6 | ") !=
+					assert(strstr(plain, "Page 1/7 | ") !=
 						NULL &&
 					    strstr(plain, " | Requests ") !=
 						NULL);
@@ -863,7 +863,7 @@ test_sources_page(void)
 					    f.snapshot.requests, f.diagnostics);
 					check_frame(&frame, plain,
 					    sizeof(plain));
-					assert(strstr(plain, "Page 3/6 | ") !=
+					assert(strstr(plain, "Page 3/7 | ") !=
 						NULL &&
 					    strstr(plain, " | Requests ") !=
 						NULL);
@@ -1063,7 +1063,7 @@ test_rates_view(void)
 		test_sync();
 		render_live_rates_page(&test_render, &f.snapshot);
 		check_frame(&frame, plain, sizeof(plain));
-		assert(strstr(plain, "Page 6/6 | ") != NULL &&
+		assert(strstr(plain, "Page 6/7 | ") != NULL &&
 		    strstr(plain, "r Health") != NULL);
 		assert(strstr(plain, "Rows ") != NULL);
 		free(frame.data);

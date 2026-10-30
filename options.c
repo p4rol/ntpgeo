@@ -54,7 +54,7 @@ options_usage(FILE *f)
 	    p);
 	fprintf(f, "  %s status [-D database] [-f file]\n", p);
 	fprintf(f, "  %s vacuum [-D database] [-f file]\n", p);
-	fprintf(f, "  %s clouds [-s hours] [-C file] [-D database] [-f file]\n",
+	fprintf(f, "  %s kinds [-s hours] [-C file] [-D database] [-f file]\n",
 	    p);
 	fprintf(f, "  %s -n [-f file]\n", p);
 	fprintf(f, "  %s -V\n", p);
@@ -645,7 +645,8 @@ options_command(struct options *o, const struct seen *s, const char *cmd,
 		log_warnx("-K and -S apply only to capture and live");
 		FAIL();
 	}
-	if (strcmp(cmd, "clouds") == 0) {
+	/* kinds; clouds is its name from 3.41.0. */
+	if (strcmp(cmd, "kinds") == 0 || strcmp(cmd, "clouds") == 0) {
 		if (optind != argc || seen.iface || seen.refresh ||
 		    seen.geoip || seen.bpf || seen.output || seen.memory ||
 		    seen.tracking || seen.asn || seen.asn_update ||
@@ -655,7 +656,7 @@ options_command(struct options *o, const struct seen *s, const char *cmd,
 		return 0;
 	}
 	if (seen.cloud) {
-		log_warnx("-C applies only to capture, live and clouds");
+		log_warnx("-C applies only to capture, live and kinds");
 		FAIL();
 	}
 	if (seen.asn || seen.asn_update || seen.peeringdb) {

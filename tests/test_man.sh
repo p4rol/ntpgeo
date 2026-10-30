@@ -37,7 +37,7 @@ synopsis_commands=$(section SYNOPSIS | awk '/^\.Nm$/ { getline; if ($1 == ".Cm")
 
 # Live keys: every key the UI handles is in the key list, and every
 # single-character key listed is handled. Named keys come from the terminal.
-handled=$( { grep -o "c == '[^']*'" ui_context.c | sed "s/c == '\(.*\)'/\1/" | grep -v '^\\'; printf '1\n6\n'; } | sort -u | tr '\n' ' ')
+handled=$( { grep -o "c == '[^']*'" ui_context.c | sed "s/c == '\(.*\)'/\1/" | grep -v '^\\'; printf '1\n7\n'; } | sort -u | tr '\n' ' ')
 listed=$(awk '/^\.Ss Keys/ { on = 1; next } /^\.S[sh] / { on = 0 } on && /^\.It Ic / { sub(/^\.It Ic /, ""); print }' "$man" |
     sed 's/\\&//g; s/ No - Ic / /; s/ Ic / /g; s/,/ /g' | tr ' ' '\n' | grep -x '.' | sort -u | tr '\n' ' ')
 for key in $handled; do

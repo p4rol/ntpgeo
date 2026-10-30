@@ -3,6 +3,19 @@
 What changed for people who run ntpgeo. Each release adds an entry here;
 `make test` checks that the current version has one.
 
+## 3.42.0
+
+- **Page 7, Kinds**: traffic from addresses of known kinds, for now the
+  cloud providers' published ranges. One row per provider with packets,
+  requests, addresses (last 24 hours), requests per address and share,
+  sortable like the other tables; `d` shows a provider's busiest regions
+  and the countries its addresses are located in. `7` and Tab reach it,
+  `ntpgeoctl live` shows it too.
+- Country detail gives each provider's share of the country's packets;
+  network detail the share of the network's packets from address kinds.
+  The Clouds line on the Networks page moves to page 7.
+- The report is now `ntpgeo kinds`; `ntpgeo clouds` still works.
+
 ## 3.41.0
 
 - **Cloud providers.** How much of the traffic comes from machines in a

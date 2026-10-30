@@ -16,8 +16,8 @@
  * Packets where it is a column, the packet ranking (-1) in the version
  * tables, Invalid in the validation tables.
  */
-static const int table_columns[UI_TABLES] = {11, 12, 11, 13, 13, 12, 9};
-static const int table_default[UI_TABLES] = {3, -1, 7, 6, -1, 8, 5};
+static const int table_columns[UI_TABLES] = {11, 12, 11, 13, 13, 12, 9, 8};
+static const int table_default[UI_TABLES] = {3, -1, 7, 6, -1, 8, 5, 3};
 
 int
 ui_table_columns(int table)
@@ -77,6 +77,8 @@ ui_context_view_table(const struct ui_context *c)
 					  UI_TABLE_NETWORKS;
 	if (c->page == UI_PAGE_SOURCES)
 		return UI_TABLE_SOURCES;
+	if (c->page == UI_PAGE_KINDS)
+		return UI_TABLE_KINDS;
 	return -1;
 }
 
@@ -86,6 +88,7 @@ ui_context_table(const struct ui_context *c)
 	if ((c->page == UI_PAGE_COUNTRY && c->traffic_detail_view) ||
 	    (c->page == UI_PAGE_NETWORKS && c->asn_detail_visible) ||
 	    (c->page == UI_PAGE_SOURCES && c->source_detail_visible) ||
+	    (c->page == UI_PAGE_KINDS && c->kinds_detail_visible) ||
 	    c->help_visible)
 		return -1;
 	return ui_context_view_table(c);
@@ -540,6 +543,14 @@ ui_context_scroll(struct ui_context *c, int direction, size_t page_rows)
 			count = c->source_row_count;
 			table = 1;
 		}
+	} else if (c->page == UI_PAGE_KINDS) {
+		if (c->kinds_detail_visible)
+			offset = &c->kinds_detail_scroll;
+		else {
+			offset = &c->kinds_row_offset;
+			count = c->kinds_row_count;
+			table = 1;
+		}
 	} else if (c->page == UI_PAGE_PROTOCOL)
 		offset = &c->ntp_row_offset;
 	else if (c->page == UI_PAGE_POPULATION)
@@ -640,6 +651,8 @@ sort_key(struct ui_context *c, int table, unsigned char key)
 		c->traffic_row_offset = 0;
 	else if (c->page == UI_PAGE_NETWORKS)
 		c->asn_row_offset = c->asn_detail_scroll = 0;
+	else if (c->page == UI_PAGE_KINDS)
+		c->kinds_row_offset = 0;
 	else
 		c->source_row_offset = 0;
 	c->cache_generation++;
@@ -778,6 +791,34 @@ sources_key(struct ui_context *cxt, unsigned char c)
 	return result;
 }
 
+/* Keys of the Kinds page: d detail, [ ] the provider, { } scroll. */
+static int
+kinds_key(struct ui_context *cxt, unsigned char c)
+{
+	int result = 0;
+
+	if (c == 'd') {
+		cxt->kinds_detail_visible = !cxt->kinds_detail_visible;
+		cxt->kinds_detail_offset = cxt->kinds_row_offset;
+		cxt->kinds_detail_scroll = 0;
+		result |= UI_ACTION_REDRAW;
+	} else if (cxt->kinds_detail_visible && (c == '[' || c == ']')) {
+		if (c == ']' && cxt->kinds_detail_offset < SIZE_MAX)
+			cxt->kinds_detail_offset++;
+		else if (c == '[' && cxt->kinds_detail_offset != 0)
+			cxt->kinds_detail_offset--;
+		cxt->kinds_detail_scroll = 0;
+		result |= UI_ACTION_REDRAW;
+	} else if (cxt->kinds_detail_visible && (c == '{' || c == '}')) {
+		if (c == '}' && cxt->kinds_detail_scroll < SIZE_MAX)
+			cxt->kinds_detail_scroll++;
+		else if (c == '{' && cxt->kinds_detail_scroll != 0)
+			cxt->kinds_detail_scroll--;
+		result |= UI_ACTION_REDRAW;
+	}
+	return result;
+}
+
 /* Keys of the Health page. */
 static int
 health_key(struct ui_context *cxt, unsigned char c)
@@ -882,6 +923,7 @@ static int (*const page_keys[UI_PAGE_COUNT + 1])(struct ui_context *,
     [UI_PAGE_SOURCES] = sources_key,
     [UI_PAGE_HEALTH] = health_key,
     [UI_PAGE_POPULATION] = population_key,
+    [UI_PAGE_KINDS] = kinds_key,
 };
 
 /* Bytes from "8G", "512M", "65536K" or plain bytes; 0 if malformed. */

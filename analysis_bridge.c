@@ -56,6 +56,50 @@ clock_adapter(void *context, enum analysis_clock clock, struct timespec *value)
 	return value->tv_sec == (time_t)-1 ? -1 : 0;
 }
 
+/*
+ * Each provider's busiest regions, CLOUD_REGION_TOP at most, by packets:
+ * an insertion into a short sorted list per region, under the lock.
+ */
+static void
+copy_cloud_regions(struct analysis_bridge *b, struct analysis_result *r)
+    REQUIRES(state_lock)
+{
+	const struct cloud_table *t = b->clouds;
+	const struct accounting *a = b->accounting;
+	struct cloud_region_row *top;
+	size_t region, n, i;
+	int p;
+
+	r->cloud_region_rows = 0;
+	if (t == NULL || t->region_count == 0 ||
+	    t->region_count != a->cloud_region_count)
+		return;
+	for (p = CLOUD_NONE + 1; p < CLOUD_PROVIDERS; p++) {
+		top = &r->cloud_regions[r->cloud_region_rows];
+		n = 0;
+		for (region = t->region_first[p];
+		    region < t->region_first[p + 1]; region++) {
+			const struct cloud_stats *s =
+			    &a->live_cloud_regions[region];
+
+			if (s->packets == 0 ||
+			    (n == CLOUD_REGION_TOP &&
+				s->packets <= top[n - 1].stats.packets))
+				continue;
+			if (n < CLOUD_REGION_TOP)
+				n++;
+			for (i = n - 1;
+			    i > 0 && top[i - 1].stats.packets < s->packets; i--)
+				top[i] = top[i - 1];
+			top[i].provider = (uint8_t)p;
+			strlcpy(top[i].name, cloud_table_region_name(t, region),
+			    sizeof(top[i].name));
+			top[i].stats = *s;
+		}
+		r->cloud_region_rows += n;
+	}
+}
+
 static int
 copy_adapter(void *context, struct analysis_result *r,
     struct obs_observation *observation, size_t source_buffer_capacity,
@@ -84,6 +128,9 @@ copy_adapter(void *context, struct analysis_result *r,
 	memcpy(r->country_stats, b->accounting->live_country_stats,
 	    sizeof(r->country_stats));
 	memcpy(r->clouds, b->accounting->live_clouds, sizeof(r->clouds));
+	memcpy(r->cloud_countries, b->accounting->live_cloud_countries,
+	    sizeof(r->cloud_countries));
+	copy_cloud_regions(b, r);
 	accounting_phase4_copy(b->accounting, &r->phase4);
 	r->requests = b->accounting->packets_accounted;
 	r->source_total = b->accounting->live_source_store.count;

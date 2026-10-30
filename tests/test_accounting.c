@@ -276,18 +276,21 @@ test_seen_window(void)
 	owned_lock_release(&state_lock);
 }
 
-/* 203.0.113.0/24 is in AWS for these tests; nothing else is in a cloud. */
-static int
+/*
+ * For these tests 203.0.113.0/25 is AWS's region 0 and 203.0.113.128/25
+ * Google's region 1; nothing else is in a cloud.
+ */
+static size_t
 cloud(void *c, const struct sockaddr *sa)
 {
 	const struct sockaddr_in *in = (const struct sockaddr_in *)sa;
 	const unsigned char *b = (const unsigned char *)&in->sin_addr;
 
 	(void)c;
-	return sa->sa_family == AF_INET && b[0] == 203 && b[1] == 0 &&
-		b[2] == 113 ?
-	    CLOUD_AWS :
-	    CLOUD_NONE;
+	if (sa->sa_family != AF_INET || b[0] != 203 || b[1] != 0 ||
+	    b[2] != 113)
+		return 0;
+	return b[3] < 128 ? 1 : 2;
 }
 
 /*
@@ -297,10 +300,14 @@ cloud(void *c, const struct sockaddr *sa)
 static void
 test_clouds(void)
 {
+	static const uint8_t providers[] = {CLOUD_AWS, CLOUD_GOOGLE};
+	int slot;
+
 	rollover_result = 0;
 	accounting.hooks.cloud = cloud;
 	owned_lock_acquire(&state_lock);
 	accounting.mem_minute = (uint64_t)now / 60;
+	assert(accounting_set_cloud_regions(&accounting, providers, 2) == 0);
 	owned_lock_release(&state_lock);
 	assert(apply("203.0.113.5", PACKET_DATA, 3) == PACKET_DATA);
 	assert(apply("203.0.113.5", PACKET_DATA, 3) == PACKET_DATA);
@@ -312,6 +319,21 @@ test_clouds(void)
 	    accounting.live_clouds[CLOUD_AWS].sources == 2 &&
 	    accounting.live_clouds[CLOUD_GOOGLE].packets == 0 &&
 	    accounting.live_clouds[CLOUD_NONE].packets == 0);
+	/* Per region, and per provider and the addresses' country. */
+	assert(accounting.live_cloud_regions[0].packets == 3 &&
+	    accounting.live_cloud_regions[0].sources == 2 &&
+	    accounting.live_cloud_regions[1].packets == 0);
+	/* The fake country hook knows 192.0.2.0/24 only: these are "??". */
+	slot = accounting_live_country_slot(&accounting, "??");
+	assert(slot >= 0 &&
+	    accounting.live_cloud_countries[CLOUD_AWS][slot].packets == 3 &&
+	    accounting.live_cloud_countries[CLOUD_AWS][slot].sources == 2);
+	owned_lock_release(&state_lock);
+	assert(apply("203.0.113.200", PACKET_DATA, 4) == PACKET_DATA);
+	owned_lock_acquire(&state_lock);
+	assert(accounting.live_clouds[CLOUD_GOOGLE].packets == 1 &&
+	    accounting.live_clouds[CLOUD_GOOGLE].requests == 0 &&
+	    accounting.live_cloud_regions[1].sources == 1);
 	owned_lock_release(&state_lock);
 	/* A day later the records expire; the packets stay counted. */
 	now += SEEN_WINDOW;
@@ -319,10 +341,15 @@ test_clouds(void)
 	accounting_service_sources(&accounting);
 	owned_lock_acquire(&state_lock);
 	assert(accounting.live_clouds[CLOUD_AWS].sources == 0 &&
-	    accounting.live_clouds[CLOUD_AWS].packets == 3);
+	    accounting.live_clouds[CLOUD_AWS].packets == 3 &&
+	    accounting.live_cloud_regions[0].sources == 0 &&
+	    accounting.live_cloud_countries[CLOUD_AWS][slot].sources == 0 &&
+	    accounting.live_cloud_regions[1].sources == 0);
 	accounting_dispose_sources(&accounting);
 	accounting_reset(&accounting);
-	assert(accounting.live_clouds[CLOUD_AWS].packets == 0);
+	assert(accounting.live_clouds[CLOUD_AWS].packets == 0 &&
+	    accounting.live_cloud_regions[0].packets == 0);
+	assert(accounting_set_cloud_regions(&accounting, NULL, 0) == 0);
 	owned_lock_release(&state_lock);
 	accounting.hooks.cloud = NULL;
 }

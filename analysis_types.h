@@ -136,6 +136,7 @@ struct live_asn {
 	uint64_t sources, packets;
 	struct obs_bin *activity;
 	uint64_t active5;
+	uint64_t cloud_packets; /* from addresses in a cloud provider's range */
 	struct version_stats versions;
 	struct validation_stats validation;
 };

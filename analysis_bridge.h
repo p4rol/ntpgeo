@@ -26,6 +26,8 @@ struct analysis_bridge {
 	struct accounting *accounting;
 	struct poll_scheduler *polls;
 	const struct asn_table *asn;
+	/* The cloud ranges, for region names; NULL or empty when off. */
+	const struct cloud_table *clouds;
 	const uint64_t *capture_start_ns;
 	atomic_int *workers_stop;
 	struct diagnostic_sink *diagnostics;

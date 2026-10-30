@@ -36,6 +36,7 @@ live_page_header(struct ui_render_context *ctx, const char *name, time_t now,
 	    [UI_PAGE_SOURCES] = "Sources",
 	    [UI_PAGE_PROTOCOL] = "Protocol",
 	    [UI_PAGE_POPULATION] = "Population",
+	    [UI_PAGE_KINDS] = "Kinds",
 	    [UI_PAGE_HEALTH] = "Health"};
 	char clock[16] = "N/A", elapsed[40] = "N/A", line[256], tab[32],
 	     requests[32], rate[32];

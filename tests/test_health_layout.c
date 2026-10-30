@@ -44,9 +44,9 @@ check_layout(int height, int width)
 
 	assert(!frame.failed && frame.data != NULL);
 	assert(strstr(frame.data, "ntpgeo " VERSION " | local ") == frame.data);
-	assert(strstr(frame.data, "Page 6/6 | Capture health") != NULL);
+	assert(strstr(frame.data, "Page 6/7 | Capture health") != NULL);
 	assert(
-	    strstr(frame.data, "1-6 Pages  Tab Next  ? Help  q Quit") != NULL);
+	    strstr(frame.data, "1-7 Pages  Tab Next  ? Help  q Quit") != NULL);
 	assert(strstr(frame.data, "Status    WAITING/UNKNOWN") != NULL);
 	assert(strstr(frame.data, "BPF drops 0 of 123,456 received") != NULL &&
 	    strstr(frame.data, "IPv6 decoder on") != NULL);

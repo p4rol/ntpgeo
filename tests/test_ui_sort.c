@@ -84,7 +84,8 @@ test_keys_visit_shown_columns(void)
 		ui.page = table <= UI_TABLE_COUNTRY_VALIDATION ?
 		    UI_PAGE_COUNTRY :
 		    table <= UI_TABLE_NETWORK_VALIDATION ? UI_PAGE_NETWORKS :
-							   UI_PAGE_SOURCES;
+		    table == UI_TABLE_SOURCES		 ? UI_PAGE_SOURCES :
+							   UI_PAGE_KINDS;
 		ui.country_view = table == UI_TABLE_COUNTRY_VERSIONS ? 1 :
 		    table == UI_TABLE_COUNTRY_VALIDATION             ? 2 :
 								       0;

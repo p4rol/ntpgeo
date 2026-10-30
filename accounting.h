@@ -64,8 +64,11 @@ struct accounting_hooks {
 	int (*rollover)(void *);
 	/* a mode-3 request */
 	void (*poll_client)(void *, struct live_source *);
-	/* The address's cloud provider (cloud_table.h), 0 none; may be NULL. */
-	int (*cloud)(void *, const struct sockaddr *);
+	/*
+	 * The address's cloud region (cloud_table.h) plus one, 0 none; may be
+	 * NULL. accounting_set_cloud_regions says which provider each is.
+	 */
+	size_t (*cloud)(void *, const struct sockaddr *);
 };
 
 struct accounting {
@@ -87,7 +90,15 @@ struct accounting {
 	 * packet_cloud is the packet being accounted's provider.
 	 */
 	struct cloud_stats live_clouds[CLOUD_PROVIDERS] GUARDED_BY(state_lock);
+	struct cloud_country_stats
+	    live_cloud_countries[CLOUD_PROVIDERS][NCOUNTRY]
+	    GUARDED_BY(state_lock);
+	/* Per cloud region: its provider and counts; set up at startup. */
+	uint8_t *cloud_region_provider GUARDED_BY(state_lock);
+	struct cloud_stats *live_cloud_regions GUARDED_BY(state_lock);
+	size_t cloud_region_count GUARDED_BY(state_lock);
 	int packet_cloud GUARDED_BY(state_lock);
+	size_t packet_cloud_region GUARDED_BY(state_lock); /* + 1; 0 none */
 	struct phase4_stats live_phase4 GUARDED_BY(state_lock);
 	struct packet_counters packet_counts GUARDED_BY(state_lock);
 	uint64_t packets_accounted GUARDED_BY(state_lock);
@@ -228,6 +239,12 @@ void accounting_set_tracking(struct accounting *, int on, time_t now)
 void accounting_set_source_budget(struct accounting *, uint64_t bytes)
     REQUIRES(state_lock);
 void accounting_dispose_sources(struct accounting *) REQUIRES(state_lock);
+/*
+ * The cloud regions' providers, regions[i] for region i: counts per region
+ * start from zero. 0, or -1 out of memory (no region counts then).
+ */
+int accounting_set_cloud_regions(struct accounting *, const uint8_t *providers,
+    size_t count) REQUIRES(state_lock);
 /* Drops the address estimates kept while tracking is off. */
 void accounting_estimate_free(struct accounting *) REQUIRES(state_lock);
 void accounting_reset(struct accounting *) REQUIRES(state_lock);

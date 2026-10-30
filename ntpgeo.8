@@ -84,7 +84,7 @@
 .Op Fl D Ar database
 .Op Fl f Ar file
 .Nm
-.Cm clouds
+.Cm kinds
 .Op Fl s Ar hours
 .Op Fl C Ar file
 .Op Fl D Ar database
@@ -108,7 +108,7 @@ There are two ways to use it:
 .Bl -bullet
 .It
 .Cm live
-shows the traffic as it arrives, in a full-screen display with six pages.
+shows the traffic as it arrives, in a full-screen display with seven pages.
 .It
 .Cm capture
 collects quietly, for example as a service started at boot.
@@ -341,7 +341,7 @@ keeps its owner.
 Useful after shortening
 .Ic capture retention ,
 once Health shows the deletion as up to date.
-.It Cm clouds
+.It Cm kinds
 How much of the traffic comes from machines in a cloud provider's network:
 packets, requests and addresses per provider, then per provider and region,
 the busiest first
@@ -350,9 +350,13 @@ The stored address rows of the window are looked up in the providers'
 address ranges as they are now
 .Pq Fl C ;
 a provider's ranges change over time.
+.It Cm clouds
+The name of
+.Cm kinds
+in 3.41.0; it still works.
 .El
 .Sh LIVE DISPLAY
-The display has six pages.
+The display has seven pages.
 Every page has the same three-line header: the version, the local clock and
 the running time; the page tabs; and the page name with the number of
 requests so far and the latest one-second rate.
@@ -411,6 +415,16 @@ switches to the summary, and the choice then stays until
 .Nm
 exits.
 Look here when the other pages seem wrong.
+.It Sy 7 Kinds
+Traffic from addresses of known kinds: for now the address ranges cloud
+providers publish
+.Pq Fl C ,
+one row per provider with its packets, requests, addresses and share.
+.Ic d
+shows a provider's busiest regions, in the provider's own names, and the
+countries its addresses are located in.
+Country detail gives each provider's share of the country's packets, and
+network detail the share of the network's packets from address kinds.
 .El
 .Pp
 Press
@@ -418,7 +432,7 @@ Press
 on any page for a full description of everything it shows.
 .Ss Keys
 .Bl -tag -width "PgUp PgDn"
-.It Ic 1 No - Ic 6
+.It Ic 1 No - Ic 7
 Go to a page.
 .It Ic Tab , Right
 Next page.

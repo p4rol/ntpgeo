@@ -84,6 +84,11 @@ static void accounting_estimate_add(struct accounting *a,
     const struct sockaddr *sa, int live_slot) REQUIRES(state_lock);
 static void accounting_estimate_service(struct accounting *a)
     REQUIRES(state_lock);
+static void accounting_cloud_packet(struct accounting *a,
+    const struct sockaddr *sa, int live_slot, int request)
+    REQUIRES(state_lock);
+static void accounting_cloud_sources_clear(struct accounting *a)
+    REQUIRES(state_lock);
 static int account_packet(struct accounting *a, const struct sockaddr *sa,
     int request, unsigned int version, unsigned int mode) REQUIRES(state_lock);
 
@@ -212,8 +217,13 @@ seen_attach(struct accounting *a, struct live_source *src, uint64_t hash,
 	country_index = country_slot_live(a, src->country);
 	if (country_index >= 0)
 		a->live_country_stats[country_index].sources++;
-	if (a->packet_cloud > CLOUD_NONE && a->packet_cloud < CLOUD_PROVIDERS)
+	if (a->packet_cloud != CLOUD_NONE) {
 		a->live_clouds[a->packet_cloud].sources++;
+		a->live_cloud_regions[a->packet_cloud_region - 1].sources++;
+		if (country_index >= 0)
+			a->live_cloud_countries[a->packet_cloud][country_index]
+			    .sources++;
+	}
 	obs_bin_add(a->live_observation.first, OBS_SOURCE_SLOTS,
 	    a->packet_mono_tick, 1);
 	asn = src->asn != 0 ? accounting_asn(a, src->asn) : NULL;
@@ -234,10 +244,7 @@ seen_attach(struct accounting *a, struct live_source *src, uint64_t hash,
 	record->country = (int16_t)country_index;
 	record->family = (uint8_t)src->family;
 	record->asn_unknown = (uint8_t)unknown;
-	record->cloud = (uint8_t)(a->packet_cloud > CLOUD_NONE &&
-		a->packet_cloud < CLOUD_PROVIDERS ?
-		a->packet_cloud :
-		CLOUD_NONE);
+	record->cloud_region = (uint32_t)a->packet_cloud_region;
 	memcpy(record->address, address, src->family == AF_INET ? 4 : 16);
 	src->seen = record;
 }
@@ -252,8 +259,15 @@ seen_uncount(struct accounting *a, const struct seen_record *record)
 
 	if (record->country >= 0)
 		a->live_country_stats[record->country].sources--;
-	if (record->cloud != CLOUD_NONE)
-		a->live_clouds[record->cloud].sources--;
+	if (record->cloud_region != 0 &&
+	    record->cloud_region <= a->cloud_region_count) {
+		int p = a->cloud_region_provider[record->cloud_region - 1];
+
+		a->live_clouds[p].sources--;
+		a->live_cloud_regions[record->cloud_region - 1].sources--;
+		if (record->country >= 0)
+			a->live_cloud_countries[p][record->country].sources--;
+	}
 	if (asn != NULL)
 		asn->sources--;
 	if (record->asn_unknown)
@@ -330,6 +344,76 @@ accounting_evict_oldest(struct accounting *a)
 		return -1;
 	a->source_evictions++;
 	return 0;
+}
+
+int
+accounting_set_cloud_regions(struct accounting *a, const uint8_t *providers,
+    size_t count)
+{
+	free(a->cloud_region_provider);
+	free(a->live_cloud_regions);
+	a->cloud_region_provider = NULL;
+	a->live_cloud_regions = NULL;
+	a->cloud_region_count = 0;
+	if (count == 0)
+		return 0;
+	if ((a->cloud_region_provider = malloc(count)) == NULL ||
+	    (a->live_cloud_regions = calloc(count,
+		 sizeof(*a->live_cloud_regions))) == NULL) {
+		free(a->cloud_region_provider);
+		a->cloud_region_provider = NULL;
+		return -1;
+	}
+	memcpy(a->cloud_region_provider, providers, count);
+	a->cloud_region_count = count;
+	return 0;
+}
+
+/*
+ * The packet's cloud region, and its counts: per provider, per region and
+ * per provider and country. Left in packet_cloud for the address record.
+ */
+static void
+accounting_cloud_packet(struct accounting *a, const struct sockaddr *sa,
+    int live_slot, int request)
+{
+	size_t region = a->hooks.cloud != NULL ?
+	    a->hooks.cloud(a->hooks.context, sa) :
+	    0;
+	int p;
+
+	a->packet_cloud = CLOUD_NONE;
+	a->packet_cloud_region = 0;
+	if (region == 0 || region > a->cloud_region_count)
+		return;
+	p = a->cloud_region_provider[region - 1];
+	if (p <= CLOUD_NONE || p >= CLOUD_PROVIDERS)
+		return;
+	a->packet_cloud = p;
+	a->packet_cloud_region = region;
+	a->live_clouds[p].packets++;
+	a->live_cloud_regions[region - 1].packets++;
+	a->live_cloud_countries[p][live_slot].packets++;
+	if (request) {
+		a->live_clouds[p].requests++;
+		a->live_cloud_regions[region - 1].requests++;
+	}
+}
+
+/* Address counts by cloud provider, region and country, all to zero. */
+static void
+accounting_cloud_sources_clear(struct accounting *a)
+{
+	size_t i;
+	int p;
+
+	for (p = 0; p < CLOUD_PROVIDERS; p++) {
+		a->live_clouds[p].sources = 0;
+		for (i = 0; i < NCOUNTRY; i++)
+			a->live_cloud_countries[p][i].sources = 0;
+	}
+	for (i = 0; i < a->cloud_region_count; i++)
+		a->live_cloud_regions[i].sources = 0;
 }
 
 void
@@ -422,8 +506,7 @@ accounting_set_tracking(struct accounting *a, int on, time_t now)
 		accounting_estimate_free(a);
 		for (i = 0; i < NCOUNTRY; i++)
 			a->live_country_stats[i].sources = 0;
-		for (i = 0; i < CLOUD_PROVIDERS; i++)
-			a->live_clouds[i].sources = 0;
+		accounting_cloud_sources_clear(a);
 		return;
 	}
 	a->tracking_disabled = 1;
@@ -437,8 +520,7 @@ accounting_set_tracking(struct accounting *a, int on, time_t now)
 		memset(a->live_country_stats[i].versions.sources, 0,
 		    sizeof(a->live_country_stats[i].versions.sources));
 	}
-	for (i = 0; i < CLOUD_PROVIDERS; i++)
-		a->live_clouds[i].sources = 0;
+	accounting_cloud_sources_clear(a);
 	for (i = 0; i < a->live_asn_count; i++) {
 		a->live_asns[i].sources = 0;
 		memset(a->live_asns[i].versions.sources, 0,
@@ -1090,6 +1172,8 @@ accounting_track_source(struct accounting *a, const struct sockaddr *sa,
 			obs_bin_add(asn->activity, OBS_ASN_SLOTS,
 			    a->packet_mono_tick, 1);
 			asn->packets++;
+			if (a->packet_cloud != CLOUD_NONE)
+				asn->cloud_packets++;
 			asn->versions.packets[version]++;
 		}
 	}
@@ -1166,15 +1250,8 @@ account_packet(struct accounting *a, const struct sockaddr *sa, int request,
 		a->mem[slot].v4++;
 	else
 		a->mem[slot].v6++;
-	a->packet_cloud = a->hooks.cloud != NULL ?
-	    a->hooks.cloud(a->hooks.context, (const struct sockaddr *)&ss) :
-	    CLOUD_NONE;
-	if (a->packet_cloud > CLOUD_NONE && a->packet_cloud < CLOUD_PROVIDERS) {
-		a->live_clouds[a->packet_cloud].packets++;
-		if (request)
-			a->live_clouds[a->packet_cloud].requests++;
-	} else
-		a->packet_cloud = CLOUD_NONE;
+	accounting_cloud_packet(a, (const struct sockaddr *)&ss, live_slot,
+	    request);
 	a->live_mem[live_slot].total++;
 	a->live_country_stats[live_slot].versions.packets[version]++;
 	if (request)
@@ -1350,6 +1427,10 @@ accounting_reset(struct accounting *a)
 	memset(&a->live_observation, 0, sizeof(a->live_observation));
 	memset(a->live_country_stats, 0, sizeof(a->live_country_stats));
 	memset(a->live_clouds, 0, sizeof(a->live_clouds));
+	memset(a->live_cloud_countries, 0, sizeof(a->live_cloud_countries));
+	if (a->live_cloud_regions != NULL)
+		memset(a->live_cloud_regions, 0,
+		    a->cloud_region_count * sizeof(*a->live_cloud_regions));
 	memset(&a->live_phase4, 0, sizeof(a->live_phase4));
 	for (i = 0; i < a->live_asn_count; i++)
 		free(a->live_asns[i].activity);

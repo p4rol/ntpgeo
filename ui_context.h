@@ -23,7 +23,8 @@ enum ui_page {
 	UI_PAGE_PROTOCOL,
 	UI_PAGE_POPULATION,
 	UI_PAGE_HEALTH,
-	UI_PAGE_COUNT = UI_PAGE_HEALTH
+	UI_PAGE_KINDS,
+	UI_PAGE_COUNT = UI_PAGE_KINDS
 };
 
 static inline int
@@ -88,6 +89,10 @@ struct ui_context {
 	 * one country.
 	 */
 	int traffic_detail_view;
+	/* Kinds page: the table's scroll, one provider in detail. */
+	int kinds_detail_visible;
+	size_t kinds_row_offset, kinds_row_count, kinds_detail_offset,
+	    kinds_detail_scroll;
 	/* Sources page */
 	int source_detail_visible;
 	size_t source_row_offset, source_row_count, source_detail_offset,

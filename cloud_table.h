@@ -17,9 +17,25 @@
 #define CLOUD_HEADER "# ntpgeo-clouds 1"
 #define CLOUD_REGION_MAX 48
 
-/* Counts for one provider: packets, mode-3 requests, addresses. */
+/* Counts for one provider or region: packets, mode-3 requests, addresses. */
 struct cloud_stats {
 	uint64_t packets, requests, sources;
+};
+
+/* A provider's packets and addresses located in one country. */
+struct cloud_country_stats {
+	uint64_t packets, sources;
+};
+
+/*
+ * A region in the analysis snapshot: named, so the display needs no copy
+ * of the table. Each provider's busiest CLOUD_REGION_TOP regions at most.
+ */
+#define CLOUD_REGION_TOP 64
+struct cloud_region_row {
+	uint8_t provider;
+	char name[CLOUD_REGION_MAX + 1];
+	struct cloud_stats stats;
 };
 
 /* A fixed list, so counts per provider are fixed arrays. */
@@ -34,6 +50,7 @@ enum cloud_provider {
 	CLOUD_LINODE,
 	CLOUD_PROVIDERS
 };
+#define CLOUD_REGION_ROWS ((CLOUD_PROVIDERS - 1) * CLOUD_REGION_TOP)
 
 struct cloud_entry {
 	uint8_t family; /* AF_INET or AF_INET6 */
@@ -41,6 +58,13 @@ struct cloud_entry {
 	uint8_t provider; /* enum cloud_provider */
 	uint8_t address[16]; /* the network, host bits zero */
 	uint32_t region; /* offset into the table's pool */
+	uint32_t region_id; /* index into the table's regions */
+};
+
+/* A provider's region, numbered at load: counts are kept per region. */
+struct cloud_region {
+	uint8_t provider;
+	uint32_t name; /* offset into the pool */
 };
 
 struct cloud_table {
@@ -51,6 +75,13 @@ struct cloud_table {
 	/* Prefix lengths present: bit n of lengths[0] for IPv4, [1] IPv6. */
 	uint64_t lengths[2][3];
 	size_t providers[CLOUD_PROVIDERS]; /* prefixes of each */
+	/*
+	 * Regions, ordered by provider then name, so a provider's regions are
+	 * region_first[p] up to region_first[p + 1].
+	 */
+	struct cloud_region *regions;
+	size_t region_count;
+	size_t region_first[CLOUD_PROVIDERS + 1];
 	char fetched[11]; /* YYYY-MM-DD from the file, or "" */
 };
 
@@ -64,6 +95,8 @@ const struct cloud_entry *cloud_table_lookup(const struct cloud_table *,
     const struct sockaddr *);
 const char *cloud_table_region(const struct cloud_table *,
     const struct cloud_entry *);
+const char *cloud_table_region_name(const struct cloud_table *,
+    size_t region_id);
 /* "AWS", "Google Cloud", ...; "" for none. */
 const char *cloud_provider_name(int);
 /* The file's key: "aws", "google", ... */

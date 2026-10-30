@@ -170,7 +170,7 @@ check_ui(struct analysis_result *r, int bucket_view)
 	render_live_population_page(&test_render, r);
 	live_frame_finish(&test_render, &frame);
 	test_render.frame = NULL;
-	assert(!frame.failed && strstr(frame.data, "Page 5/6") != NULL);
+	assert(!frame.failed && strstr(frame.data, "Page 5/7") != NULL);
 	if (bucket_view) {
 		assert(strstr(frame.data, "Request bucket") != NULL ||
 		    strstr(frame.data, "Addresses kept with no requests") !=
