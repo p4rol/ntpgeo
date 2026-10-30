@@ -4,7 +4,8 @@
 /*
  * The main process's final pledge(2)/unveil(2) state. Capture mode may read
  * the GeoIP and ASN files and write the database directory; report mode may
- * only read the database directory.
+ * only read the database directory. With a control socket, capture also
+ * pledges unix, to accept on it; unveil leaves no socket path reachable.
  */
 struct sandbox_paths {
 	const char *database; /* the database file; its directory is unveiled */
@@ -12,6 +13,8 @@ struct sandbox_paths {
 	const char *asn; /* TSV path or "off" */
 	/* Reports: a private directory for SQLite's temporary data, or NULL. */
 	const char *temp_dir;
+	/* Capture: accepts ntpgeoctl connections on its control socket. */
+	int control;
 };
 
 /*

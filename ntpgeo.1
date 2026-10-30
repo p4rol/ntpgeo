@@ -10,17 +10,21 @@
 .Op Fl dNv
 .Op Fl i Ar interface Oo Fl b Ar size Oc | Fl F Ar file
 .Op Fl M Ar size
+.Op Fl K Ar time
 .Op Fl D Ar database
 .Op Fl g Ar geoip
 .Op Fl a Ar tsv | Cm off
 .Op Fl U
 .Op Fl u Ar url
 .Op Fl p Ar tsv | Cm off
+.Op Fl S Ar socket
+.Op Fl f Ar file
 .Nm
 .Cm live
 .Op Fl Nv
 .Op Fl i Ar interface Oo Fl b Ar size Oc | Fl F Ar file
 .Op Fl M Ar size
+.Op Fl K Ar time
 .Op Fl o Ar mode
 .Op Fl r Ar seconds
 .Op Fl D Ar database
@@ -29,43 +33,55 @@
 .Op Fl U
 .Op Fl u Ar url
 .Op Fl p Ar tsv | Cm off
+.Op Fl S Ar socket
+.Op Fl f Ar file
 .Nm
 .Cm top
 .Op Fl s Ar hours
-.Op Fl n Ar count
+.Op Fl l Ar count
 .Op Fl D Ar database
+.Op Fl f Ar file
 .Nm
 .Cm countries
 .Op Fl s Ar hours
 .Op Fl D Ar database
+.Op Fl f Ar file
 .Nm
 .Cm country
 .Ar code
 .Op Fl s Ar hours
 .Op Fl D Ar database
+.Op Fl f Ar file
 .Nm
 .Cm rate
 .Op Fl s Ar hours
 .Op Fl D Ar database
+.Op Fl f Ar file
 .Nm
 .Cm stats
 .Ar window
+.Op Fl 4 | 6
 .Op Fl c Ar country
 .Op Fl A Ar asn
-.Op Fl f Cm 4 | 6
 .Op Fl D Ar database
+.Op Fl f Ar file
 .Nm
 .Cm population
+.Op Fl 4 | 6
 .Op Fl s Ar hours
 .Op Fl c Ar country
 .Op Fl A Ar asn
-.Op Fl f Cm 4 | 6
 .Op Fl R Ar session-id
-.Op Fl n Ar count
+.Op Fl l Ar count
 .Op Fl D Ar database
+.Op Fl f Ar file
 .Nm
 .Cm status
 .Op Fl D Ar database
+.Op Fl f Ar file
+.Nm
+.Fl n
+.Op Fl f Ar file
 .Nm
 .Fl V
 .Sh DESCRIPTION
@@ -96,7 +112,15 @@ Both
 and
 .Cm capture
 save one set of counts per minute in an SQLite database, which keeps the
-last seven days.
+last seven days unless
+.Xr ntpgeo.conf 5
+or
+.Fl K
+says otherwise.
+Settings can come from
+.Pa /etc/ntpgeo.conf ;
+a running capture is shown and changed with
+.Xr ntpgeoctl 8 .
 .Pp
 .Nm
 needs a country database in MaxMind format, such as MaxMind GeoLite2 Country
@@ -442,7 +466,24 @@ or with
 When standard output is not a terminal, frames are written as plain text,
 which suits logging.
 .Sh OPTIONS
+Every setting of
+.Xr ntpgeo.conf 5
+has an option here; an option given overrides the file.
 .Bl -tag -width Ds
+.It Fl 4
+Only count IPv4 traffic.
+For
+.Cm stats
+and
+.Cm population .
+Before 3.35.0 this was
+.Fl f Cm 4 .
+.It Fl 6
+Only count IPv6 traffic.
+For
+.Cm stats
+and
+.Cm population .
 .It Fl A Ar asn
 Only count traffic from network
 .Ar asn .
@@ -504,12 +545,16 @@ Not with
 .Fl i
 or
 .Fl b .
-.It Fl f Cm 4 | 6
-Only count IPv4 or IPv6 traffic.
-For
-.Cm stats
-and
-.Cm population .
+.It Fl f Ar file
+Read the configuration from
+.Ar file
+instead of
+.Pa /etc/ntpgeo.conf ,
+which may be missing; a
+.Ar file
+named here must exist.
+.Xr ntpgeo.conf 5
+describes it.
 .It Fl g Ar geoip
 The country database, in MaxMind DB format; the default is
 .Pa /var/db/ntpgeo-dbip/dbip-country-lite.mmdb ,
@@ -519,6 +564,29 @@ when that is missing.
 .It Fl i Ar interface
 The interface to capture from; the default is
 .Dq pppoe0 .
+.It Fl K Ar time
+How long the database keeps its history: a number of days with a
+.Ql d
+suffix, or of hours with an
+.Ql h
+suffix, from 1 day to 400 days; the default is 7 days
+.Pq Ql 7d .
+Older rows are deleted a little each minute, so after a cut it takes a
+while; Health shows the deletion as behind until it has caught up.
+The file does not shrink.
+A report asking for more hours than are kept says so.
+For
+.Cm capture
+and
+.Cm live .
+.It Fl l Ar count
+How many rows to show: countries for
+.Cm top ,
+addresses for
+.Cm population .
+The default is 15.
+Before 3.35.0 this was
+.Fl n .
 .It Fl M Ar size
 The memory for keeping individual client addresses, with a K, M or G
 suffix; the default is half of the machine's memory.
@@ -553,12 +621,10 @@ For
 .Cm capture
 and
 .Cm live .
-.It Fl n Ar count
-How many rows to show: countries for
-.Cm top ,
-addresses for
-.Cm population .
-The default is 15.
+.It Fl n
+Check the configuration file and the options, print
+.Dq configuration OK
+and exit.
 .It Fl o Ar mode
 The live layout:
 .Cm auto
@@ -589,6 +655,21 @@ and
 .Cm live .
 .It Fl r Ar seconds
 How often the live display redraws; the default is 2 seconds.
+.It Fl S Ar socket
+The control socket for
+.Xr ntpgeoctl 8 .
+Started as root,
+.Cm capture
+and
+.Cm live
+make
+.Pa /var/run/ntpgeo.sock
+without this option, unless another capture already answers there;
+without root there is none unless one is named here.
+For
+.Cm capture
+and
+.Cm live .
 .It Fl s Ar hours
 The report period: 1, 6, 12, 24, 48 or 72 hours.
 .It Fl U
@@ -682,8 +763,12 @@ The default database, with its
 and
 .Pa \-shm
 files beside it.
-It keeps seven days: older history is deleted a little at a time after
-each minute is saved.
+It keeps seven days unless
+.Ic capture retention
+or
+.Fl K
+says otherwise: older history is deleted a little at a time after each
+minute is saved.
 Most of its size is one row per address per hour, about 100 bytes each.
 On a server receiving about 2,300 requests per second from about 520,000
 addresses an hour, that is about 1.5 GB a day, or about 11 GB for seven
@@ -719,6 +804,21 @@ It downloads the whole PeeringDB network list in one request; nothing about
 your traffic is sent.
 PeeringDB's acceptable use policy allows this kind of operational use but
 not passing the data on.
+.It Pa /etc/ntpgeo.conf
+The configuration file, read by every command; see
+.Xr ntpgeo.conf 5 .
+The package installs a copy of
+.Pa /usr/local/share/examples/ntpgeo/ntpgeo.conf
+here, with every setting commented out.
+.It Pa /var/run/ntpgeo.sock
+The control socket for
+.Xr ntpgeoctl 8 ,
+made by
+.Cm capture
+and
+.Cm live
+when started as root; owner root, group wheel, mode 0660.
+It stays after capture stops and is replaced at the next start.
 .It Pa /etc/rc.d/ntpgeo
 The service script, installed from
 .Pa ntpgeo.rc .
@@ -749,7 +849,7 @@ Collect on em0 from boot:
 .Pp
 The ten busiest countries today:
 .Pp
-.Dl # ntpgeo top -s 24 -n 10
+.Dl # ntpgeo top -s 24 -l 10
 .Pp
 How traffic from Germany changed over three days:
 .Pp
@@ -765,7 +865,7 @@ The protocol mix of one network over a day:
 .Pp
 IPv6 clients only:
 .Pp
-.Dl # ntpgeo population -s 24 -f 6
+.Dl # ntpgeo population -s 24 -6
 .Pp
 Check that collection is working:
 .Pp
@@ -880,6 +980,8 @@ then replace the database with the copy and give it the same owner.
 .Xr unveil 2 ,
 .Xr pcap_open_live 3 ,
 .Xr bpf 4 ,
+.Xr ntpgeo.conf 5 ,
+.Xr ntpgeoctl 8 ,
 .Xr rcctl 8
 .Pp
 In the source tree:
@@ -947,5 +1049,7 @@ Files are created readable by their owner only.
 Because only inbound packets are seen, the host's own queries to its
 upstream NTP servers are not counted.
 .Pp
-The database holds client IP addresses for seven days.
+The database holds client IP addresses for seven days, or as long as
+.Ic capture retention
+says.
 Consider whether that needs to be declared or limited where you operate.

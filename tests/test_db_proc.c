@@ -113,12 +113,12 @@ main(void)
 
 	/* A file in place of the directory: the writer says so and exits. */
 	error[0] = '\0';
-	assert(db_proc_start(&proc, missing, error, sizeof(error)) == -1);
+	assert(db_proc_start(&proc, missing, 0, error, sizeof(error)) == -1);
 	assert(strstr(error, "database") != NULL);
 	assert(proc.pid == -1 && proc.fd == -1 && !proc.running);
 
 	/* A job larger than one imsg is committed in full. */
-	assert(db_proc_start(&proc, path, error, sizeof(error)) == 0);
+	assert(db_proc_start(&proc, path, 0, error, sizeof(error)) == 0);
 	make_job(&job, 600);
 	assert(db_proc_process(&proc, &job, &losses, 0) == 0);
 	/* The answer carries the oldest minute kept, for Health. */
@@ -129,7 +129,7 @@ main(void)
 		   "minute=600") == ROWS);
 
 	/* Cancel: the writer sees end of file and the job is not written. */
-	assert(db_proc_start(&proc, path, error, sizeof(error)) == 0);
+	assert(db_proc_start(&proc, path, 0, error, sizeof(error)) == 0);
 	db_proc_cancel(&proc);
 	make_job(&job, 660);
 	assert(db_proc_process(&proc, &job, &losses, 0) == -1);
@@ -139,7 +139,7 @@ main(void)
 		   "minute=660") == 0);
 
 	/* Data without a job is malformed: the writer stops. */
-	assert(db_proc_start(&proc, path, error, sizeof(error)) == 0);
+	assert(db_proc_start(&proc, path, 0, error, sizeof(error)) == 0);
 	assert(imsg_compose(&proc.ibuf, DB_PROC_DATA, 0, 0, -1, "x", 1) != -1);
 	assert(imsgbuf_flush(&proc.ibuf) != -1);
 	make_job(&job, 720);

@@ -431,7 +431,7 @@ guessing missing traffic. New completeness is separate from legacy
 
 ```sh
 ./ntpgeo stats 5m -D /path/to/collector.sqlite
-./ntpgeo stats 1h -c US -A 64500 -f 4 -D /path/to/collector.sqlite
+./ntpgeo stats 1h -c US -A 64500 -4 -D /path/to/collector.sqlite
 ./ntpgeo stats 7d -D /path/to/collector.sqlite
 ```
 
@@ -633,13 +633,16 @@ substantial even with the larger cache.
 
 The coordinator, `ntpgeo.c`, owns one instance of each subsystem, wires them
 together through explicit hooks and pointers, runs the capture loop and
-dispatches report commands. It is kept under 1,200 lines by a guard in
+dispatches report commands. It is kept under 1,650 lines by a guard in
 `tests/test_ownership.sh`; the same test keeps each concern below in its
 module.
 
 | Module | Owns |
 |---|---|
 | `options.c` | Command line: defaults, parsing, which options apply to which command |
+| `parse.y` | `/etc/ntpgeo.conf`, read into the options before the command line (yacc, as ntpd's) |
+| `settings.c` | Settings that change while capture runs: the memory budget, the live keys `i` and `M`, retention, and the answers to `ntpgeoctl` |
+| `control.c`, `ntpgeoctl.c` | The control socket in the main process's poll loop; `ntpgeoctl`, the same program under that name |
 | `sandbox.c` | The main process's final pledge(2) and unveil(2) |
 | `capture_io.c`, `capture_child.c`, `capture_channel.c`, `capture_record.c` | The capture device, the unprivileged capture process, the imsg(3) channel between them, and the record format with its checks |
 | `capture_session.c` | The main process's side of capture: separation, channel statistics, delivery lag, kernel drops, the capture report, dropping root |

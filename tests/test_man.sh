@@ -11,8 +11,8 @@ man=ntpgeo.1
 fail=0
 problem() { printf 'man page check failed: %s\n' "$*" >&2; fail=1; }
 
-# Lint, including style warnings.
-lint=$(mandoc -Tlint -Wstyle "$man" 2>&1 || true)
+# Lint, including style warnings, for this page and its two companions.
+lint=$(mandoc -Tlint -Wstyle "$man" ntpgeo.conf.5 ntpgeoctl.8 2>&1 || true)
 [ -z "$lint" ] || problem "mandoc -Tlint -Wstyle reports:
 $lint"
 
@@ -20,9 +20,9 @@ $lint"
 section() { awk -v s=".Sh $1" '$0 == s { on = 1; next } /^\.Sh / { on = 0 } on' "$man"; }
 
 # Options: the getopt string and the OPTIONS entries name the same letters.
-getopt_letters=$(tr '\n' ' ' <options.c | sed -n 's/.*getopt([[:space:]]*argc,[[:space:]]*argv,[[:space:]]*"\([^"]*\)").*/\1/p' |
+getopt_letters=$(sed -n 's/^#define OPTIONS_GETOPT "\([^"]*\)"$/\1/p' options.c |
     tr -d ':' | fold -w1 | sort | tr -d '\n')
-man_letters=$(section OPTIONS | sed -n 's/^\.It Fl \([A-Za-z]\).*/\1/p' | sort | tr -d '\n')
+man_letters=$(section OPTIONS | sed -n 's/^\.It Fl \([A-Za-z0-9]\).*/\1/p' | sort | tr -d '\n')
 [ "$getopt_letters" = "$man_letters" ] || problem "options: getopt has '$getopt_letters', OPTIONS has '$man_letters'"
 
 # Commands: options_parse and the COMMANDS entries name the same commands.
@@ -48,7 +48,7 @@ for key in $listed; do
 done
 
 # Defaults in options.h appear in the page.
-for name in DEFAULT_DB DEFAULT_GEOIP DEFAULT_ASN_MODE DEFAULT_ASN_URL DEFAULT_PEERINGDB DEFAULT_IFACE; do
+for name in DEFAULT_DB DEFAULT_GEOIP DEFAULT_ASN_MODE DEFAULT_ASN_URL DEFAULT_PEERINGDB DEFAULT_IFACE DEFAULT_CONF DEFAULT_CONTROL; do
 	value=$(sed -n "s/^#define $name \"\(.*\)\"/\1/p" options.h)
 	grep -qF -- "$value" "$man" || problem "default $name ($value) is not in the page"
 done

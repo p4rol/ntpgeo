@@ -38,7 +38,12 @@ sandbox_apply(const struct sandbox_paths *paths, enum sandbox_mode mode,
 		promises = "stdio rpath wpath cpath fattr flock";
 		break;
 	case SANDBOX_CAPTURE:
-		promises = terminal_needed ? "stdio rpath tty" : "stdio rpath";
+		if (paths->control)
+			promises = terminal_needed ? "stdio rpath unix tty" :
+						     "stdio rpath unix";
+		else
+			promises = terminal_needed ? "stdio rpath tty" :
+						     "stdio rpath";
 		break;
 	default:
 		/* SQLite's temporary files, in their private directory only. */

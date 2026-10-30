@@ -91,6 +91,8 @@ struct ui_health_view {
 	/* Minutes since the oldest kept; deletion of old data behind. */
 	uint64_t oldest_age_minutes;
 	int oldest_known, purge_behind;
+	/* History kept: capture retention. */
+	unsigned int retention_minutes;
 	/*
 	 * The capture descriptor takes inbound packets only, rejects writes and
 	 * is locked against changes.

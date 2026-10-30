@@ -56,6 +56,7 @@
 #include "association_model.h"
 #include "capture_schedule.h"
 #include "capture_session.h"
+#include "control.h"
 #include "geoip.h"
 #include "historical_stats.h"
 #include "live_terminal.h"
@@ -199,5 +200,18 @@ void collect_ui_health(struct ui_health_view *);
 
 /* Reports */
 struct report_context report_context_from_options(void);
+
+/* Settings while capture runs, and ntpgeoctl: settings.c */
+extern struct control control;
+/* capture retention or -K, else HISTORY_RETENTION_MINUTES. */
+unsigned int retention_minutes(void);
+/* The address memory budget and the most it may become; as root first. */
+void memory_budget_setup(void);
+/* Applies the live keys i and M and tells the display the state. */
+void live_requests(void);
+/* The control socket, while still root. 0, or -1 when capture must stop. */
+int control_setup(void);
+/* A report asking for more hours than are kept says so. */
+void report_retention_note(void);
 
 #endif

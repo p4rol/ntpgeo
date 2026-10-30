@@ -70,26 +70,30 @@ under GETTING STARTED.
 doas ntpgeo live -i em0            # watch the traffic now
 ntpgeo live -F trace.pcap -D /tmp/t.db   # try it on a recorded file, no root
 doas ntpgeo capture -i em0         # collect into the database
-doas ntpgeo top -s 24 -n 10        # the ten busiest countries today
+doas ntpgeo top -s 24 -l 10        # the ten busiest countries today
 doas ntpgeo status                 # check that collection is working
 ```
 
 ## Documentation
 
 - `man ntpgeo`: how to install, run and read ntpgeo. Start here.
+- `man ntpgeo.conf`: the configuration file; `man ntpgeoctl`: showing and
+  changing a running capture.
 - `?` in the live display: what every page and column means.
 - [CHANGELOG.md](CHANGELOG.md): what changed in each release.
 - [docs/](docs/README.md): how it works inside, for developers and reviewers.
 
 ## Things to know
 
-- The database keeps client IP addresses for seven days. Consider whether that
+- The database keeps client IP addresses for seven days, or as long as
+  `capture retention` in `/etc/ntpgeo.conf` says. Consider whether that
   needs to be declared or limited where you operate.
 - It can grow large on a busy server: about 1.5 GB a day, or 11 GB for
   seven days, at 2,300 requests per second. FILES in the manual has the
   details; Health shows when the disk will be full.
 - Individual addresses are kept in memory up to a budget (`-M`, by default
   half of the machine's memory); beyond it the least recently seen go.
+  `ntpgeoctl memory SIZE` changes it while capture runs.
 - Countries come from a database and are a best guess. An address is not a
   device: NAT merges many devices into one address, and addresses can be forged.
 

@@ -1,0 +1,95 @@
+.Dd $Mdocdate: October 30 2026 $
+.Dt NTPGEOCTL 8
+.Os
+.Sh NAME
+.Nm ntpgeoctl
+.Nd control a running ntpgeo capture
+.Sh SYNOPSIS
+.Nm
+.Op Fl S Ar socket
+.Fl s Cm status | memory | all
+.Nm
+.Op Fl S Ar socket
+.Cm tracking on | off
+.Nm
+.Op Fl S Ar socket
+.Cm memory Ar size
+.Sh DESCRIPTION
+.Nm
+shows and changes the state of a running
+.Xr ntpgeo 1
+.Cm capture
+or
+.Cm live
+through its control socket.
+It is the same program as
+.Xr ntpgeo 1 ,
+run under this name.
+.Pp
+The options are as follows:
+.Bl -tag -width Ds
+.It Fl S Ar socket
+Use
+.Ar socket
+instead of
+.Pa /var/run/ntpgeo.sock .
+.It Fl s Cm status | memory | all
+Show the capture's state:
+.Bl -tag -width "memory"
+.It Cm status
+The version, uptime and Health's verdict; packets counted per second and
+in all, and dropped by the kernel; minutes saved and failed; the
+database's size, the free disk space and when the disk will be full;
+the retention, the oldest data kept and whether deletion keeps up; and
+whether addresses are kept, how many, and how many were seen in the last
+24 hours.
+.It Cm memory
+The address memory budget and the most it may be raised to, the addresses
+kept and how far back they reach, the addresses dropped over the budget
+and not kept, and the 24-hour record.
+.It Cm all
+Both.
+.El
+.El
+.Pp
+The commands are as follows:
+.Bl -tag -width Ds
+.It Cm tracking on | off
+Keep individual client addresses or stop keeping them, as the
+.Ic i
+key in
+.Cm live
+does, without asking first.
+Turning tracking off frees the addresses kept; counts by country and
+network go on.
+.It Cm memory Ar size
+Set the address memory budget, 16M or more with a K, M or G suffix, as the
+.Ic M
+key in
+.Cm live
+does.
+A size over the most allowed, fixed when capture started, is reduced to
+it.
+The change lasts until capture restarts;
+.Ic address max-memory
+in
+.Xr ntpgeo.conf 5
+sets it for good.
+.El
+.Pp
+Changes are logged by
+.Xr ntpgeo 1 .
+.Sh FILES
+.Bl -tag -width "/var/run/ntpgeo.sock" -compact
+.It Pa /var/run/ntpgeo.sock
+The control socket: owner root, group wheel, mode 0660.
+.El
+.Sh EXIT STATUS
+.Ex -std
+A change that was refused also exits with 1.
+.Sh EXAMPLES
+.Dl $ ntpgeoctl -s status
+.Dl # ntpgeoctl memory 8G
+.Sh SEE ALSO
+.Xr ntpgeo 1 ,
+.Xr ntpgeo.conf 5

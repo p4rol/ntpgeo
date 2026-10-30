@@ -92,7 +92,7 @@ run_report()
 before=$(sha256 -q "$work/capture.db")
 run_report status status
 expect status 'rows:     2'
-run_report top top -s 1 -n 5
+run_report top top -s 1 -l 5
 expect top 'Total packets: 1001'
 run_report rate rate -s 1
 expect rate 'Total packets (legacy rows untyped): 1001'

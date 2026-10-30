@@ -48,6 +48,8 @@ struct db_writer_sql {
 	/* After each job: the oldest minute kept, and deletion left over. */
 	uint64_t oldest_minute;
 	int purge_behind;
+	/* History kept, set after attach; 0 is HISTORY_RETENTION_MINUTES. */
+	unsigned int retention_minutes;
 };
 
 /* Attach initializes fresh/detached storage and borrows both arguments. */

@@ -56,9 +56,12 @@ struct db_proc_job {
 	int history_tainted;
 };
 
-/* Forks and waits for the writer to start. 0, or -1 with a message. */
-int db_proc_start(struct db_proc *, const char *db_path, char *error,
-    size_t size);
+/*
+ * Forks and waits for the writer to start; it keeps retention minutes of
+ * history. 0, or -1 with a message.
+ */
+int db_proc_start(struct db_proc *, const char *db_path,
+    unsigned int retention, char *error, size_t size);
 /* Sends one job and waits for its result: 0 written, -1 not. */
 int db_proc_process(struct db_proc *, const struct flush_job *,
     const struct db_writer_sql_losses *, int history_tainted);
@@ -69,6 +72,6 @@ void db_proc_abandon(struct db_proc *);
 /* Closes the channel and waits for the writer to finish and exit. */
 int db_proc_stop(struct db_proc *);
 /* The writer's main loop; fd is its end of the channel. Does not return. */
-__dead void db_proc_main(int fd, const char *db_path);
+__dead void db_proc_main(int fd, const char *db_path, unsigned int retention);
 
 #endif

@@ -13,8 +13,15 @@ work=$(mktemp -d "${TMPDIR:-/tmp}/ntpgeo-pkg.XXXXXXXX")
 trap 'rm -rf "$work"' 0
 
 fake=$work/fake
-install -d "$fake/usr/local/sbin" "$fake/usr/local/man/man1" "$fake/etc/rc.d" "$fake/usr/local/libexec/ntpgeo"
+install -d "$fake/usr/local/sbin" "$fake/usr/local/man/man1" "$fake/usr/local/man/man5" \
+    "$fake/usr/local/man/man8" "$fake/etc/rc.d" "$fake/usr/local/libexec/ntpgeo" \
+    "$fake/usr/local/share/examples/ntpgeo"
 install -c -s -m 555 "$prog" "$fake/usr/local/sbin/ntpgeo"
+# ntpgeoctl is the same program, as ntpctl is ntpd.
+ln "$fake/usr/local/sbin/ntpgeo" "$fake/usr/local/sbin/ntpgeoctl"
+install -c -m 444 ntpgeo.conf.5 "$fake/usr/local/man/man5/ntpgeo.conf.5"
+install -c -m 444 ntpgeoctl.8 "$fake/usr/local/man/man8/ntpgeoctl.8"
+install -c -m 644 pkg/ntpgeo.conf "$fake/usr/local/share/examples/ntpgeo/ntpgeo.conf"
 install -c -m 555 pkg/ntpgeo-peeringdb "$fake/usr/local/libexec/ntpgeo/ntpgeo-peeringdb"
 install -c -m 555 pkg/ntpgeo-dbip "$fake/usr/local/libexec/ntpgeo/ntpgeo-dbip"
 install -c -m 444 ntpgeo.1 "$fake/usr/local/man/man1/ntpgeo.1"
@@ -33,6 +40,7 @@ rm -f "$package"
 pkg_create -x -B "$fake" -p /usr/local -d pkg/DESCR -f pkg/PLIST \
     -D COMMENT="NTP client geography and traffic analysis" \
     -D FULLPKGPATH=local/ntpgeo -D PORTSDIR=/nonexistent -D RCDIR=/etc/rc.d \
+    -D SYSCONFDIR=/etc \
     "$@" "$work/$package"
 
 if [ -n "$key" ] && [ -f "$key" ]; then

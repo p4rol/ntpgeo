@@ -20,10 +20,18 @@
 #define DEFAULT_ASN_URL "https://iptoasn.com/data/ip2asn-combined.tsv.gz"
 #define DEFAULT_PEERINGDB "/var/db/ntpgeo-peeringdb/networks.tsv"
 #define DEFAULT_IFACE "pppoe0"
+#define DEFAULT_CONF "/etc/ntpgeo.conf"
+/* ntpgeoctl's socket, made by capture and live when run as root. */
+#define DEFAULT_CONTROL "/var/run/ntpgeo.sock"
 #define DEFAULT_UPDATE_INTERVAL 2
 #define DEFAULT_BPF_BUFFER (16U * 1024U * 1024U)
 #define OPTIONS_COUNTRY_LEN 3
 #define OPTIONS_LIMIT_MAX 256
+/* Below 16M the address budget would not hold one busy minute. */
+#define OPTIONS_MEMORY_MIN (16LL * 1024 * 1024)
+/* Retention: a day (the reports' default window) to 400 days. */
+#define OPTIONS_RETENTION_MIN (24 * 60)
+#define OPTIONS_RETENTION_MAX (400 * 24 * 60)
 
 enum output_mode {
 	OUTPUT_AUTO,
@@ -58,6 +66,12 @@ struct options {
 	uint64_t memory_budget;
 	int no_tracking; /* -N: count packets, keep no addresses */
 	int geoip_set; /* -g given: no fallback to FALLBACK_GEOIP */
+	/* -K: minutes of history kept; 0 is HISTORY_RETENTION_MINUTES */
+	unsigned int retention_minutes;
+	/* -S: the control socket; empty is CONTROL_SOCKET when root */
+	char control_path[PATH_MAX];
+	char conf_path[PATH_MAX]; /* -f; empty is DEFAULT_CONF */
+	int conf_check; /* -n: check the configuration and exit */
 	enum output_mode output_mode;
 	int update_interval;
 	int verbose;
@@ -97,5 +111,16 @@ void options_usage(FILE *);
  */
 int options_parse(struct options *, int argc, char **argv, const char *version,
     int *status);
+/* Bytes, or a number with one K, M or G suffix, from 1 to max: 0 or -1. */
+int options_size(const char *, long long max, long long *);
+/* number days ('d') or hours ('h') as minutes, within range: 0 or -1. */
+int options_retention(long long number, int unit, unsigned int *minutes);
+
+/*
+ * parse.y: reads a configuration file into the options. A missing file is
+ * not an error unless must_exist. Errors are logged as file:line; -1 after
+ * the whole file is read if there were any.
+ */
+int parse_config(const char *path, int must_exist, struct options *);
 
 #endif

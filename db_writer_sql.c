@@ -774,8 +774,11 @@ db_writer_sql_process(void *context, struct flush_job *job)
 {
 	struct db_writer_sql *sql = context;
 	int rc, result;
+	uint64_t retention;
 	if (sql == NULL || sql->database == NULL)
 		return -1;
+	retention = sql->retention_minutes != 0 ? sql->retention_minutes :
+						  HISTORY_RETENTION_MINUTES;
 	db_sql_context_reset_error(sql->context);
 	rc = sqlite3_busy_timeout(sql->database, 100);
 	if (rc != SQLITE_OK)
@@ -783,9 +786,8 @@ db_writer_sql_process(void *context, struct flush_job *job)
 	sqlite3_progress_handler(sql->database, 1000,
 	    db_writer_sql_cancel_progress, sql);
 	result = db_writer_sql_write_job(sql, job);
-	if (result == 0 && job->minute > HISTORY_RETENTION_MINUTES)
-		db_writer_sql_purge_due(sql,
-		    job->minute - HISTORY_RETENTION_MINUTES);
+	if (result == 0 && job->minute > retention)
+		db_writer_sql_purge_due(sql, job->minute - retention);
 	sqlite3_progress_handler(sql->database, 0, NULL, NULL);
 	if (sql->context != NULL)
 		sql->context->last_result =

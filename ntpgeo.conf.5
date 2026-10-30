@@ -1,0 +1,118 @@
+.Dd $Mdocdate: October 30 2026 $
+.Dt NTPGEO.CONF 5
+.Os
+.Sh NAME
+.Nm ntpgeo.conf
+.Nd ntpgeo configuration file
+.Sh DESCRIPTION
+.Xr ntpgeo 1
+reads its settings from
+.Nm
+before its options; an option given on the command line overrides the
+setting here.
+Every command reads it: the reports take the database path from it.
+A missing
+.Nm
+is not an error, and every setting is optional; what is not set keeps its
+default.
+.Pp
+There is one setting per line.
+A line may be continued with a backslash at its end.
+Text from
+.Ql #
+to the end of the line is a comment.
+Paths may be quoted with double quotes and must be when they contain
+spaces.
+Sizes are bytes, or a number with one K, M or G suffix.
+Each setting may be given once.
+.Pp
+Errors are reported with the file name and line number, and stop
+.Xr ntpgeo 1
+from starting;
+.Ql ntpgeo -n
+checks the file.
+.Bl -tag -width Ds
+.It Ic capture on Ar interface
+The interface to capture from; the default is
+.Dq pppoe0 .
+The same as
+.Fl i .
+.It Ic capture buffer Ar size
+The capture buffer; the default is 16M.
+The same as
+.Fl b .
+.It Ic capture database Ar path
+The SQLite database; the default is
+.Pa /var/db/ntpgeo/ntpgeo.db .
+The same as
+.Fl D .
+.It Ic capture retention Ar number Ic days | hours
+How long the database keeps its history, from 1 day to 400 days; the
+default is 7 days.
+Older rows are deleted a little each minute, so after a cut it takes a
+while; the file does not shrink.
+The same as
+.Fl K .
+.It Ic country database Ar path
+The country database, in MaxMind DB format; the default is
+.Pa /var/db/ntpgeo-dbip/dbip-country-lite.mmdb ,
+or
+.Pa /var/db/GeoIP/GeoLite2-Country.mmdb
+when that is missing.
+A file set here is used even when missing: capture then does not start.
+The same as
+.Fl g .
+.It Ic network database Ar path | Cm off
+The IPtoASN network database, or
+.Cm off
+to skip network lookups; the default is
+.Pa /var/db/ntpgeo/ip2asn-combined.tsv ,
+downloaded when it is missing or a day old.
+The same as
+.Fl a .
+.It Ic network database from Ar url
+Where the default network database is downloaded from; the default is
+.Lk https://iptoasn.com/data/ip2asn-combined.tsv.gz .
+Only
+.Ql https://
+addresses are accepted.
+The same as
+.Fl u .
+.It Ic network names Ar path | Cm off
+The PeeringDB network names file, or
+.Cm off ;
+the default is
+.Pa /var/db/ntpgeo-peeringdb/networks.tsv .
+The same as
+.Fl p .
+.It Ic address tracking yes | no
+Whether individual client addresses are kept; the default is
+.Ic yes .
+.Ic no
+is the same as
+.Fl N .
+.It Ic address max-memory Ar size
+The memory for keeping individual client addresses, 16M or more; the
+default is half of the machine's memory.
+.Xr ntpgeoctl 8
+can change it while capture runs, until the next start.
+The same as
+.Fl M .
+.El
+.Sh FILES
+.Bl -tag -width Ds
+.It Pa /etc/ntpgeo.conf
+The configuration file.
+.It Pa /usr/local/share/examples/ntpgeo/ntpgeo.conf
+An example, with every setting commented out.
+.El
+.Sh EXAMPLES
+Capture on em0, keep 30 days of history and at most 4 GB of addresses:
+.Bd -literal -offset indent
+capture on em0
+capture retention 30 days
+address max-memory 4G
+.Ed
+.Sh SEE ALSO
+.Xr ntpgeo 1 ,
+.Xr ntpgeoctl 8

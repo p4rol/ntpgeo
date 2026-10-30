@@ -143,18 +143,18 @@ for run in 1 2 3; do
 			status_exit=0
 			case $scenario in legacy|malformed) status_exit=1 ;; esac
 			capture status "$status_exit" "$prog" status -D fixture.db
-			capture top 0 "$prog" top -s 1 -n 5 -D fixture.db
+			capture top 0 "$prog" top -s 1 -l 5 -D fixture.db
 			capture countries 0 "$prog" countries -D fixture.db
 			capture country 0 "$prog" country -D fixture.db US
 			capture rate 0 "$prog" rate -s 1 -D fixture.db
 			population_exit=0
 			case $scenario in malformed) population_exit=1 ;; esac
 			capture stats 0 "$prog" stats 5m -D fixture.db
-			capture stats-filter 0 "$prog" stats 1h -D fixture.db -c US -A 100 -f 4
+			capture stats-filter 0 "$prog" stats 1h -D fixture.db -c US -A 100 -4
 			capture population "$population_exit" "$prog" population -s 1 -D fixture.db
-			capture population-filter "$population_exit" "$prog" population -s 1 -D fixture.db -c US -A 100 -f 4
-			capture population-v6 "$population_exit" "$prog" population -s 1 -D fixture.db -c GB -A 200 -f 6
-			capture population-session 0 "$prog" population -s 1 -D fixture.db -c US -A 100 -f 4 -R aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+			capture population-filter "$population_exit" "$prog" population -s 1 -D fixture.db -c US -A 100 -4
+			capture population-v6 "$population_exit" "$prog" population -s 1 -D fixture.db -c GB -A 200 -6
+			capture population-session 0 "$prog" population -s 1 -D fixture.db -c US -A 100 -4 -R aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
 			# Reports must never migrate or mutate their source database.
 			sha256 -q fixture.db >db.after
 			cmp db.sha256 db.after

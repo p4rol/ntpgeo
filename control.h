@@ -1,0 +1,108 @@
+#ifndef NTPGEO_CONTROL_H
+#define NTPGEO_CONTROL_H
+
+#include <sys/types.h>
+#include <sys/queue.h>
+
+#include <poll.h>
+#include <stddef.h>
+#include <stdint.h>
+#include <imsg.h>
+
+/*
+ * The control socket, as ntpd's: ntpgeoctl, a hard link to ntpgeo,
+ * connects, sends fixed-size imsg(3) requests and reads each one's replies
+ * up to CONTROL_END. Capture makes the socket as root before dropping
+ * privileges, mode 0660, owner root, group wheel, and the main process
+ * accepts on it in its poll(2) loop. A malformed request closes only that
+ * connection.
+ */
+#define CONTROL_CLIENTS 8
+/* A connection silent this long is closed. */
+#define CONTROL_IDLE_NS (10ULL * 1000000000ULL)
+
+enum control_message {
+	CONTROL_SHOW_STATUS = 1, /* empty; reply struct control_status */
+	CONTROL_SHOW_MEMORY, /* empty; reply struct control_memory */
+	CONTROL_TRACKING, /* struct control_set: 0 off, 1 on */
+	CONTROL_MEMORY, /* struct control_set: address max-memory, bytes */
+	CONTROL_END /* reply struct control_end, after each request's */
+};
+
+struct control_set {
+	uint64_t value;
+};
+
+struct control_status {
+	char version[16];
+	char health[24]; /* Health's verdict */
+	char source[64]; /* the interface, or the capture file's name */
+	uint64_t uptime_s;
+	double packets_per_second;
+	uint64_t packets, kernel_drops;
+	uint64_t writes_ok, writes_failed, packets_lost, backlog;
+	uint64_t db_bytes, wal_bytes, disk_free, disk_total;
+	/* Free space falls this fast, over disk_window seconds (0 unknown). */
+	double disk_rate;
+	int64_t disk_window;
+	uint64_t oldest_age_minutes;
+	uint32_t retention_minutes;
+	int db_known, disk_known, oldest_known, purge_behind;
+	int tracking_off;
+	uint64_t addresses_kept, addresses_24h;
+};
+
+struct control_memory {
+	uint64_t budget, budget_max, budget_count;
+	uint64_t kept, covers_s, evictions, refused;
+	uint64_t seen_count, seen_bytes;
+	int tracking_off, budget_short;
+};
+
+struct control_end {
+	int result; /* 0 done, -1 refused: message says why */
+	char message[128];
+};
+
+/* What the coordinator answers with; each fills or acts and returns. */
+struct control_handlers {
+	void (*status)(void *, struct control_status *);
+	void (*memory)(void *, struct control_memory *);
+	void (*tracking)(void *, int on, struct control_end *);
+	void (*budget)(void *, uint64_t bytes, struct control_end *);
+	void *context;
+};
+
+struct control_client {
+	int fd; /* -1: free */
+	struct imsgbuf ibuf;
+	uint64_t active_ns; /* accepted, or its last request */
+};
+
+struct control {
+	int fd; /* listening, or -1 */
+	struct control_client clients[CONTROL_CLIENTS];
+	struct control_handlers handlers;
+	uint64_t requests, refused; /* refused: malformed or no room */
+};
+
+void control_init(struct control *, const struct control_handlers *);
+/*
+ * As root, before the privilege drop. Another capture already answering
+ * at path: 1 and nothing is made. A stale socket is replaced; anything
+ * else at path is an error. 0, or -1 with a message logged.
+ */
+int control_open(struct control *, const char *path);
+/* The descriptors to poll: the socket, then each client; how many. */
+size_t control_pollfds(const struct control *, struct pollfd *, size_t room);
+/* After poll(2), with the same pollfds; nothing without a socket. */
+void control_dispatch(struct control *, const struct pollfd *, size_t count,
+    uint64_t now_ns);
+void control_close(struct control *);
+/* A request's type and length are well formed (no I/O; for tests). */
+int control_request_valid(uint32_t type, size_t length);
+
+/* ntpgeoctl. */
+int ctl_main(int argc, char **argv);
+
+#endif

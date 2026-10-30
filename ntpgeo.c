@@ -10,7 +10,7 @@
 #include "coordinator.h"
 #include "log.h"
 
-#define VERSION "3.34.0"
+#define VERSION "3.35.0"
 
 struct coordinator_clock coordinator_clock = {clock_gettime, time};
 const char coordinator_version[] = VERSION;
@@ -183,8 +183,8 @@ db_open_writer(void)
 {
 	char error[256];
 
-	if (db_proc_start(&db_writer_process, options.db_path, error,
-		sizeof(error)) == -1) {
+	if (db_proc_start(&db_writer_process, options.db_path,
+		retention_minutes(), error, sizeof(error)) == -1) {
 		log_warnx("%s", error);
 		return -1;
 	}
@@ -210,11 +210,14 @@ db_shutdown_with_result(unsigned int timeout_ms,
 	return session_flush_shutdown(&history_session, timeout_ms, result);
 }
 
+/* ntpgeoctl's socket; fd -1 when there is none. */
+struct control control = {.fd = -1};
+
 static int
 apply_sandbox(enum sandbox_mode capture, int terminal_needed)
 {
 	const struct sandbox_paths paths = {options.db_path, options.geoip_path,
-	    options.asn_mode, NULL};
+	    options.asn_mode, NULL, control.fd != -1};
 	return sandbox_apply(&paths, capture, terminal_needed);
 }
 
@@ -536,8 +539,8 @@ capture_close(void)
 int
 capture_poll_ready(int live)
 {
-	struct pollfd pollfds[3];
-	nfds_t poll_count = 0;
+	struct pollfd pollfds[3 + 1 + CONTROL_CLIENTS];
+	nfds_t poll_count = 0, control_index, control_count;
 	int stdin_index = -1, pcap_index = -1, stdout_index = -1;
 	int timeout, result;
 	if (live && terminal.tty_enabled) {
@@ -557,6 +560,10 @@ capture_poll_ready(int live)
 		stdout_index = (int)poll_count;
 		poll_count++;
 	}
+	control_index = poll_count;
+	control_count = (nfds_t)control_pollfds(&control, &pollfds[poll_count],
+	    sizeof(pollfds) / sizeof(pollfds[0]) - poll_count);
+	poll_count += control_count;
 	timeout = capture_schedule_timeout(&capture_schedule, monotonic_ns(),
 	    live && !terminal.output_disabled,
 	    !terminal.output_disabled &&
@@ -590,6 +597,8 @@ capture_poll_ready(int live)
 		log_warnx("live input disconnected; disabling keyboard");
 		terminal.tty_enabled = 0;
 	}
+	control_dispatch(&control, &pollfds[control_index], control_count,
+	    monotonic_ns());
 	if (stop_requested)
 		return 0;
 	if (stdout_index != -1)
@@ -695,74 +704,6 @@ finish_capture_state(int capture_failed, unsigned int timeout_ms)
 }
 
 /*
- * The address memory budget: -M, or half of physical memory. Still root, the
- * process raises its own data size limit to the budget plus room for the
- * rest (tables, writer jobs, analysis copies); the processes forked later
- * inherit it. Otherwise the budget shrinks to fit the limit.
- */
-/* The most -M or the live prompt may ask for, fixed at startup. */
-static uint64_t memory_budget_max;
-
-static void
-memory_budget_setup(void)
-{
-	int mib[2] = {CTL_HW, HW_PHYSMEM64};
-	int64_t physmem = 0;
-	size_t length = sizeof(physmem);
-	struct rlimit rl;
-	uint64_t budget = options.memory_budget, room, need;
-
-	if (sysctl(mib, 2, &physmem, &length, NULL, 0) == -1 || physmem <= 0)
-		physmem = 4LL << 30;
-	if (budget == 0) {
-		budget = (uint64_t)physmem / 2;
-		if (budget < MEMORY_BUDGET_MIN)
-			budget = MEMORY_BUDGET_MIN;
-	}
-	room = MEMORY_BUDGET_ROOM + budget / 10;
-	need = budget + room;
-	/*
-	 * Once sandboxed the process cannot raise its own limit, so root sets
-	 * it for the largest budget the live prompt may ask for: three
-	 * quarters of physical memory, or the budget if that is more.
-	 */
-	if (geteuid() == 0 && physmem > 0 && (uint64_t)physmem / 4 * 3 > need)
-		need = (uint64_t)physmem / 4 * 3;
-	if (getrlimit(RLIMIT_DATA, &rl) == 0 && rl.rlim_cur != RLIM_INFINITY &&
-	    rl.rlim_cur < need) {
-		if (geteuid() == 0) {
-			rl.rlim_cur = need;
-			if (rl.rlim_max != RLIM_INFINITY && rl.rlim_max < need)
-				rl.rlim_max = need;
-			if (setrlimit(RLIMIT_DATA, &rl) == -1)
-				log_warn("setrlimit datasize");
-		}
-		if (getrlimit(RLIMIT_DATA, &rl) == 0 &&
-		    rl.rlim_cur != RLIM_INFINITY && rl.rlim_cur < need) {
-			budget = rl.rlim_cur > 2 * MEMORY_BUDGET_ROOM ?
-			    (rl.rlim_cur - MEMORY_BUDGET_ROOM) / 11 * 10 :
-			    rl.rlim_cur / 4;
-			log_warnx("address memory budget reduced to %llu MB to "
-				  "fit the data size limit",
-			    (unsigned long long)(budget >> 20));
-		}
-	}
-	if (getrlimit(RLIMIT_DATA, &rl) == 0 && rl.rlim_cur != RLIM_INFINITY)
-		memory_budget_max = rl.rlim_cur > 2 * MEMORY_BUDGET_ROOM ?
-		    (rl.rlim_cur - MEMORY_BUDGET_ROOM) / 11 * 10 :
-		    budget;
-	else
-		memory_budget_max = budget * 2;
-	if (memory_budget_max < budget)
-		memory_budget_max = budget;
-	owned_lock_acquire(&state_lock);
-	accounting_set_source_budget(&accounting, budget);
-	log_info("address memory budget %llu MB, %zu addresses",
-	    (unsigned long long)(budget >> 20), accounting.source_budget_count);
-	owned_lock_release(&state_lock);
-}
-
-/*
  * A step of the capture loop that held it up for a second or more: the
  * dispatch gap and processing lag on Health show such pauses; this says
  * which step it was.
@@ -784,44 +725,10 @@ loop_slow(const char *step, uint64_t start)
 		    (double)elapsed / 1e9);
 }
 
-/*
- * Applies what the live display asked for (i, M) and tells it the current
- * state. Turning tracking off frees every kept address, so the polling
- * scan forgets its place in them.
- */
-static void
-live_requests(void)
-{
-	time_t now = coordinator_clock.time(NULL);
-	uint64_t budget;
-
-	owned_lock_acquire(&state_lock);
-	if (ui_context.request_tracking != 0) {
-		accounting_set_tracking(&accounting,
-		    ui_context.request_tracking == 2, now);
-		if (ui_context.request_tracking == 1)
-			poll_scheduler_forget_sources(&polls);
-		ui_context.request_tracking = 0;
-		terminal.redraw_requested = 1;
-	}
-	if (ui_context.request_budget != 0) {
-		budget = ui_context.request_budget < memory_budget_max ?
-		    ui_context.request_budget :
-		    memory_budget_max;
-		accounting_set_source_budget(&accounting, budget);
-		ui_context.request_budget = 0;
-		terminal.redraw_requested = 1;
-	}
-	ui_context.tracking_off = accounting.tracking_disabled;
-	ui_context.budget_now = accounting.source_budget_bytes;
-	ui_context.budget_max = memory_budget_max;
-	owned_lock_release(&state_lock);
-}
-
 int
 run_capture(int live)
 {
-	time_t last_stats;
+	time_t last_stats, last_disk = 0;
 	uint64_t accounted;
 	live_mode = live;
 	capture_report_style = shutdown_report_detect_style(stderr, 0);
@@ -838,13 +745,14 @@ run_capture(int live)
 		accounting_set_tracking(&accounting, 0,
 		    coordinator_clock.time(NULL));
 		owned_lock_release(&state_lock);
-		log_info("address tracking off (-N)");
+		log_info("address tracking off");
 	}
 	log_info("opening packet capture");
 	if (capture_open() == -1)
 		return 1;
 	if (capture_session_separate(&capture_state,
 		options.capture_file[0] != '\0', packet_record, NULL) == -1 ||
+	    control_setup() == -1 ||
 	    capture_session_drop_privileges(options.db_path) == -1) {
 		capture_close();
 		return 1;
@@ -1118,6 +1026,16 @@ run_capture(int live)
 				capture_stats("periodic");
 			last_stats = now;
 		}
+		/*
+		 * The live display samples free space as it draws Health;
+		 * without it, once a minute, for ntpgeoctl.
+		 */
+		if (!live && now - last_disk >= 60) {
+			struct ui_health_view sample;
+
+			collect_ui_health(&sample);
+			last_disk = now;
+		}
 	}
 
 	if (live && !terminal.output_disabled)
@@ -1134,6 +1052,7 @@ run_capture(int live)
 	diagnostic_flush(&diagnostic_events, log_stream());
 	diagnostic_destroy(&diagnostic_events);
 	db_writer_context_destroy(&history_session.db_writer_context);
+	control_close(&control);
 	capture_close();
 	geoip_close(&geoip);
 	db_close();
@@ -1278,6 +1197,7 @@ collect_ui_health(struct ui_health_view *result)
 		(uint64_t)now / 60 - oldest_minute :
 		0,
 	    .purge_behind = atomic_load(&history_session.db_purge_behind),
+	    .retention_minutes = retention_minutes(),
 	    .db_directory_shared = usage.directory_shared,
 	    .bpf_locked = capture_io_locked(&capture_state.io),
 	    .ipv6 = capture_io_datalink(&capture_state.io) == DLT_PPP_ETHER ||
@@ -1515,6 +1435,9 @@ main(int argc, char **argv)
 	const char *source_limit_env;
 	int status;
 
+	/* ntpgeoctl is a hard link to this program, as ntpctl is to ntpd. */
+	if (strcmp(getprogname(), "ntpgeoctl") == 0)
+		return ctl_main(argc, argv);
 	/*
 	 * The database holds client addresses: owner-only files from the start.
 	 */
@@ -1546,6 +1469,7 @@ main(int argc, char **argv)
 		strlcpy(options.geoip_path, FALLBACK_GEOIP,
 		    sizeof(options.geoip_path));
 	reports = report_context_from_options();
+	report_retention_note();
 
 	switch (options.command) {
 	case COMMAND_CAPTURE:

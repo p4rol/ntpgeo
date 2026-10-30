@@ -1,0 +1,142 @@
+#!/bin/sh
+# ntpgeoctl against a running capture, without root: a capture file read
+# through a FIFO that stays open keeps capture running after its packets.
+# The capture process sends full batches of 256 until the file ends, so the
+# file holds a multiple of 256.
+# The settings come from a configuration file; ntpgeoctl shows and changes
+# them over the control socket named with -S. Then the reports read the
+# database the file names, and -n checks files.
+set -eu
+umask 077
+prog=${1:?usage: test_control.sh PROGRAM}
+case $prog in /*) ;; *) prog=$PWD/$prog ;; esac
+helper=$(dirname "$prog")/tests/test_capture_channel
+geoip=${NTPGEO_TEST_GEOIP-}
+for candidate in "$geoip" /var/db/dbip/dbip-country-lite.mmdb /var/db/GeoIP/GeoLite2-Country.mmdb; do
+	if [ -n "$candidate" ] && [ -f "$candidate" ]; then geoip=$candidate; break; fi
+	geoip=
+done
+if [ -z "$geoip" ] || [ ! -x "$helper" ]; then
+	echo "control end-to-end test skipped: no GeoIP database or capture helper"
+	exit 0
+fi
+work=$(mktemp -d "${TMPDIR:-/tmp}/ntpgeo-control.XXXXXXXX")
+capture=
+feeder=
+finish()
+{
+	status=$?
+	trap - 0
+	[ -z "$capture" ] || kill "$capture" 2>/dev/null || :
+	[ -z "$feeder" ] || kill "$feeder" 2>/dev/null || :
+	wait 2>/dev/null || :
+	if [ "$status" -ne 0 ]; then
+		printf 'control end-to-end evidence retained: %s\n' "$work" >&2
+		tail -20 "$work/capture.stderr" >&2 2>/dev/null || :
+	else
+		rm -rf "$work"
+	fi
+	exit "$status"
+}
+trap finish 0
+trap 'exit 129' HUP
+trap 'exit 130' INT
+trap 'exit 143' TERM
+fail() { printf 'control test failed: %s\n' "$*" >&2; exit 1; }
+
+ctl=$work/ntpgeoctl
+ln -s "$prog" "$ctl"
+sock=$work/control.sock
+conf=$work/ntpgeo.conf
+cat >"$conf" <<EOF
+# Test configuration
+capture database "$work/capture.db"
+capture retention 2 days
+country database "$geoip"
+network database off
+network names off
+address max-memory 128M
+EOF
+
+# -n checks the file.
+"$prog" -n -f "$conf" 2>"$work/check.err" || fail "valid configuration refused"
+grep -qx 'configuration OK' "$work/check.err" || fail "-n did not say configuration OK"
+printf 'capture database "%s"\nwhat is this\n' "$work/x.db" >"$work/bad.conf"
+if "$prog" -n -f "$work/bad.conf" 2>"$work/check.err"; then fail "bad configuration accepted"; fi
+grep -qF "$work/bad.conf:2: syntax error" "$work/check.err" || fail "no line number for the error"
+
+"$helper" --write-pcap "$work/input.pcap" 1024
+mkfifo "$work/input.fifo"
+(cat "$work/input.pcap"; exec sleep 60) >"$work/input.fifo" &
+feeder=$!
+"$prog" capture -f "$conf" -F "$work/input.fifo" -S "$sock" >"$work/capture.stdout" 2>"$work/capture.stderr" &
+capture=$!
+
+# Wait for the requests to be counted (the helper adds a few other packets).
+counted()
+{
+	n=$(sed -n 's/^capture .*, \([0-9,]*\) packets, .*/\1/p' "$work/status" | tr -d ,)
+	[ "${n:-0}" -ge 1024 ]
+}
+i=0
+until "$ctl" -S "$sock" -s status >"$work/status" 2>/dev/null && counted; do
+	i=$((i + 1))
+	[ "$i" -lt 100 ] || fail "capture did not answer with 1,024 packets"
+	kill -0 "$capture" 2>/dev/null || fail "capture exited"
+	sleep 0.2
+done
+[ "$(stat -f %Lp "$sock")" = 660 ] || fail "socket mode is not 660"
+grep -q '^ntpgeo [0-9.]*, up ' "$work/status" || fail "no version line"
+grep -qF 'capture input.fifo: ' "$work/status" || fail "no capture line"
+grep -qF 'retention: 2 days, ' "$work/status" || fail "configured retention not in force"
+grep -qF 'addresses: tracking on, ' "$work/status" || fail "tracking not on"
+
+"$ctl" -S "$sock" -s memory >"$work/memory"
+grep -qF 'address max-memory: 128.0 MiB' "$work/memory" || fail "configured budget not in force"
+
+# Changes, and what is refused. Without root the data size limit may keep
+# the most allowed at the starting budget, so lower it, then ask for more.
+[ "$("$ctl" -S "$sock" memory 64M)" = 'address max-memory 64.0 MiB' ] || fail "memory change"
+"$ctl" -S "$sock" -s memory | grep -qF 'address max-memory: 64.0 MiB' || fail "memory change not shown"
+"$ctl" -S "$sock" memory 1024G | grep -qF ', the most allowed: ' || fail "no cap reported"
+if "$ctl" -S "$sock" memory 1M 2>/dev/null; then fail "1M accepted"; fi
+[ "$("$ctl" -S "$sock" tracking off)" = 'address tracking off' ] || fail "tracking off"
+"$ctl" -S "$sock" -s status | grep -qx 'addresses: tracking off' || fail "tracking off not shown"
+[ "$("$ctl" -S "$sock" tracking on)" = 'address tracking on' ] || fail "tracking on"
+"$ctl" -S "$sock" -s all >"$work/all"
+grep -q '^ntpgeo ' "$work/all" && grep -q '^address max-memory: ' "$work/all" || fail "-s all"
+grep -qF 'ntpgeoctl: address tracking off' "$work/capture.stderr" || fail "change not logged"
+
+# Usage errors, and no capture at a socket.
+for args in "" "-s bogus" "tracking maybe" "memory" "-s status extra"; do
+	# shellcheck disable=SC2086
+	if "$ctl" -S "$sock" $args >/dev/null 2>&1; then fail "ntpgeoctl $args accepted"; fi
+done
+if "$ctl" -S "$work/none.sock" -s status >/dev/null 2>&1; then fail "connected to nothing"; fi
+
+# A second capture naming the same socket is refused.
+if "$prog" capture -f "$conf" -F "$work/input.pcap" -D "$work/second.db" -S "$sock" \
+    >/dev/null 2>"$work/second.stderr"; then
+	fail "second capture on the same socket started"
+fi
+grep -qF "control socket $sock is in use" "$work/second.stderr" || fail "no in-use message"
+
+# Closing the FIFO ends the capture file: capture stops by itself.
+kill "$feeder"
+wait "$feeder" 2>/dev/null || :
+feeder=
+wait "$capture" || fail "capture exited with an error"
+capture=
+grep -qF 'capture file complete' "$work/capture.stderr" || fail "capture did not reach the end of the file"
+
+# The reports take the database from the file; -D still wins.
+"$prog" status -f "$conf" >"$work/report" 2>&1 || fail "status with the configuration file"
+grep -qxF "database: $work/capture.db" "$work/report" || fail "status did not use the configured database"
+cp "$work/capture.db" "$work/other.db"
+[ ! -f "$work/capture.db-wal" ] || cp "$work/capture.db-wal" "$work/other.db-wal"
+"$prog" status -f "$conf" -D "$work/other.db" 2>&1 | grep -qxF "database: $work/other.db" || fail "-D did not override"
+# More hours than are kept: a note.
+"$prog" rate -s 72 -f "$conf" >/dev/null 2>"$work/rate.err" || :
+grep -qF 'note: capture retention keeps 48 hours' "$work/rate.err" || fail "no retention note"
+
+printf 'control end-to-end tests passed: configuration, status, memory, tracking, refusals, socket, reports\n'

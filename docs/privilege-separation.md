@@ -4,6 +4,35 @@ Status: the capture/parse split (1.1.0), the ASN download child (1.2.0)
 and the database writer process (3.26.0) are implemented. Analysis still
 runs on a thread in the main process; see "Process boundaries".
 
+## Implemented in 3.35.0: the control socket
+
+Modelled on ntpd and ntpctl (checked against the OpenBSD source):
+
+- `ntpgeoctl` is a hard link to `ntpgeo`; `main()` runs `ctl_main()` when
+  `getprogname()` is `ntpgeoctl`. It connects, pledges `stdio`, sends
+  fixed-size imsg requests and reads each one's replies up to
+  `CONTROL_END`.
+- `capture` and `live` started as root make `/var/run/ntpgeo.sock` after
+  forking the capture process and before dropping privileges
+  (`control_open`: umask, bind, chmod 0660, chown root:wheel, listen), as
+  ntpd's engine does before its chroot. Without root there is a socket only
+  when `-S` names one. A socket another capture answers on is left alone
+  (`-S`: an error); a stale one is replaced; anything else at the path is
+  an error. The file stays after exit, as ntpd's: the unprivileged process
+  cannot remove it.
+- The main process accepts in its `poll()` loop with
+  `accept4(SOCK_NONBLOCK)`, up to 8 connections, one imsgbuf each. Its
+  pledge gains `unix` only when there is a socket; unveil leaves no socket
+  path reachable. The database writer closes the inherited listening
+  descriptor with every other one at its start.
+- Requests: `CONTROL_SHOW_STATUS` and `CONTROL_SHOW_MEMORY` (empty),
+  `CONTROL_TRACKING` and `CONTROL_MEMORY` (one `uint64_t`). The type and
+  exact length are checked (`control_request_valid`, no I/O); a wrong one,
+  an unknown type, a tracking value other than 0 or 1, or a header over the
+  imsg limit closes only that connection. A connection silent for 10 s is
+  closed. Changes go through the same function as the `i` and `M` keys and
+  are logged.
+
 ## Implemented in 3.27.0
 
 - The capture channel uses imsg(3) on a `SOCK_STREAM` socketpair, like the

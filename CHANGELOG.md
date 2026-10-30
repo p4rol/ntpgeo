@@ -3,6 +3,33 @@
 What changed for people who run ntpgeo. Each release adds an entry here;
 `make test` checks that the current version has one.
 
+## 3.35.0
+
+- **A configuration file, `/etc/ntpgeo.conf`,** in the style of
+  `ntpd.conf`: one setting per line, `#` comments, and errors reported with
+  their line number. It has a setting for every capture option (`capture
+  on`, `capture buffer`, `capture database`, `capture retention`, `country
+  database`, `network database`, `network database from`, `network names`,
+  `address tracking`, `address max-memory`), and the command line still
+  overrides it. Every command reads it, so the reports use the database it
+  names. `ntpgeo -n` checks it, as `ntpd -n` does; `-f` names another file.
+  The package installs an example with every setting commented out, so
+  nothing changes until you edit it. `ntpgeo.conf(5)` describes it.
+- **`ntpgeoctl`, like `ntpctl`:** the same program under another name,
+  talking to a running capture over `/var/run/ntpgeo.sock` (root and the
+  wheel group). `ntpgeoctl -s status|memory|all` shows the state;
+  `ntpgeoctl tracking on|off` and `ntpgeoctl memory SIZE` do what the `i`
+  and `M` keys do in `live`, also for the daemon. `ntpgeoctl(8)` describes
+  it.
+- **How long history is kept is a setting:** `capture retention` or `-K`,
+  1 day to 400 days, 7 days by default. Shortening it deletes the excess a
+  little each minute, as before. Health shows the setting, and a report
+  asking for more hours than are kept says so.
+- **Changed options of the reports:** `-f 4|6` is now `-4` or `-6`, and
+  `-n COUNT` is now `-l COUNT`, because `-f` and `-n` mean the
+  configuration file and its check, as in ntpd. The old spellings say what
+  replaced them. Update scripts that use them.
+
 ## 3.34.0
 
 - Fix: the fall back to the GeoLite2 file when the DB-IP file is not there

@@ -37,7 +37,7 @@ check_writable_database(void)
 	if (child == 0) {
 		int database_fd;
 		struct database database;
-		const struct sandbox_paths paths = {path, geo, "off", NULL};
+		const struct sandbox_paths paths = {path, geo, "off", NULL, 0};
 		database_init(&database, path);
 		assert(database_open(&database) == 0);
 		database_fd = open(path, O_RDONLY);
@@ -85,7 +85,7 @@ check_report_mode(void)
 	assert(child >= 0);
 	if (child == 0) {
 		const struct sandbox_paths paths = {path, "/nonexistent", "off",
-		    NULL};
+		    NULL, 0};
 		assert(sandbox_apply(&paths, SANDBOX_REPORT, 0) == 0);
 		assert(open("/etc/passwd", O_RDONLY) == -1);
 		_exit(0);
@@ -118,7 +118,7 @@ check_report_temp_dir(void)
 	assert(child >= 0);
 	if (child == 0) {
 		const struct sandbox_paths paths = {path, "/nonexistent", "off",
-		    temp};
+		    temp, 0};
 		int fd;
 		assert(sandbox_apply(&paths, SANDBOX_REPORT, 0) == 0);
 		fd = open(scratch, O_CREAT | O_EXCL | O_RDWR, 0600);
@@ -154,7 +154,7 @@ check_capture_mode(int terminal_needed)
 	child = fork();
 	assert(child >= 0);
 	if (child == 0) {
-		const struct sandbox_paths paths = {path, geo, "off", NULL};
+		const struct sandbox_paths paths = {path, geo, "off", NULL, 0};
 		assert(sandbox_apply(&paths, SANDBOX_CAPTURE,
 			   terminal_needed) == 0);
 		fd = open(geo, O_RDONLY);

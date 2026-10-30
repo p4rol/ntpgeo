@@ -11,7 +11,11 @@ deploys a release.
 | `@newgroup`/`@newuser _ntpgeo:990` | capture and ASN download processes; home `/var/empty`, shell `/sbin/nologin`, class `daemon` |
 | `@newgroup`/`@newuser _ntpgeodb:991` | the main process; owns the database directory |
 | `@bin sbin/ntpgeo` | `/usr/local/sbin/ntpgeo`, stripped |
+| `@bin sbin/ntpgeoctl` | a hard link to it, as `ntpctl` is to `ntpd` |
 | `@man man/man1/ntpgeo.1` | the manual |
+| `@man man/man5/ntpgeo.conf.5`, `@man man/man8/ntpgeoctl.8` | the configuration file and `ntpgeoctl` manuals |
+| `share/examples/ntpgeo/ntpgeo.conf` | the example configuration, every setting commented out |
+| `@sample ${SYSCONFDIR}/ntpgeo.conf` | copied to `/etc/ntpgeo.conf` when there is none; kept on upgrade and removal if changed |
 | `@rcscript ${RCDIR}/ntpgeo` | `/etc/rc.d/ntpgeo`, from `ntpgeo.rc` |
 | `libexec/ntpgeo/ntpgeo-peeringdb` | the PeeringDB names helper (python3), `docs/peeringdb.md` |
 | `libexec/ntpgeo/ntpgeo-dbip` | the DB-IP country database helper (python3, mmdblookup) |
@@ -32,7 +36,8 @@ or 991, `pkg_add` stops before changing anything; pick new ids in
 `pkg/PLIST`, the manual and `tests/test_package.sh` together.
 
 `pkg_create` wants `PORTSDIR` defined but does not use it here;
-`pkg/build.sh` passes `/nonexistent`. `RCDIR` is `/etc/rc.d`.
+`pkg/build.sh` passes `/nonexistent`. `RCDIR` is `/etc/rc.d` and
+`SYSCONFDIR` is `/etc`.
 
 ## Building
 

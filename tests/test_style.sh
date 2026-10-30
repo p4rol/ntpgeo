@@ -20,7 +20,9 @@
 set -eu
 mode=${1:-check}
 baseline=tests/style-baseline
-files=$(ls ./*.c ./*.h tests/*.c tests/*.h 2>/dev/null | sed 's|^\./||' | sort)
+# parse.c is yacc's output from parse.y.
+files=$(ls ./*.c ./*.h tests/*.c tests/*.h 2>/dev/null | sed 's|^\./||' |
+    grep -vx 'parse\.c' | sort)
 current=$(mktemp "${TMPDIR:-/tmp}/ntpgeo-style.XXXXXXXX")
 trap 'rm -f "$current"' 0
 

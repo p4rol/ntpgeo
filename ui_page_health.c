@@ -640,9 +640,18 @@ static void
 health_section_database(struct ui_render_context *ctx,
     const struct ui_health_view *view)
 {
-	char cells[16][8][64], value[64], other[64];
+	char cells[16][8][64], value[64], other[64], kept[48];
+	unsigned int retention = view->retention_minutes != 0 ?
+	    view->retention_minutes :
+	    7 * 24 * 60;
 	int n;
 
+	/* capture retention, as the configuration file says it. */
+	if (retention % (24 * 60) == 0)
+		snprintf(kept, sizeof(kept), "%u day%s kept",
+		    retention / (24 * 60), retention == 24 * 60 ? "" : "s");
+	else
+		snprintf(kept, sizeof(kept), "%u hours kept", retention / 60);
 	n = 0;
 	ui_format_bytes(value, sizeof(value), view->db_file_bytes);
 	health_value_row(cells[n++], "File", view->db_known ? value : "N/A",
@@ -667,8 +676,7 @@ health_section_database(struct ui_render_context *ctx,
 	if (view->oldest_known) {
 		ui_format_duration(value, sizeof(value),
 		    (double)view->oldest_age_minutes * 60.0, UI_TIME_S, 1);
-		health_value_row(cells[n++], "Oldest data", value,
-		    "seven days are kept");
+		health_value_row(cells[n++], "Oldest data", value, kept);
 	} else
 		health_value_row(cells[n++], "Oldest data", "N/A",
 		    "after the first minute");

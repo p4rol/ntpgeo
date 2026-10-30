@@ -19,6 +19,8 @@ mkdir "$tmpdir/tests"
 cd "$tmpdir"
 touch -t 200001010000 ntpgeo.c $headers
 for object in $objects; do
+	# A yacc source is older than the C file made from it.
+	[ ! -f "$root/${object%.o}.y" ] || touch -t 199901010000 "${object%.o}.y"
 	touch -t 200001010000 "${object%.o}.c"
 	touch -t 200101010000 "$object"
 done

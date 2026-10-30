@@ -14,12 +14,12 @@ db=$(mktemp "${TMPDIR:-/tmp}/ntpgeo-test.XXXXXX")
 asn=$(mktemp "${TMPDIR:-/tmp}/ntpgeo-asn.XXXXXX")
 trap 'rm -f "$db" "$db-wal" "$db-shm" "$asn"' EXIT HUP INT TERM
 
-test "$("$prog" -V 2>/dev/null)" = "ntpgeo 3.34.0"
+test "$("$prog" -V 2>/dev/null)" = "ntpgeo 3.35.0"
 # Usage names every command once, in the man page's order, with no tabs, and
 # lists the capture-only options on the capture lines.
 usage=$("$prog" -h 2>&1 || true)
 test "$(printf '%s\n' "$usage" | grep -o '^  ntpgeo [A-Za-z-]*' | awk '{print $2}' | tr '\n' ' ')" = \
-    "capture live top countries country rate stats population status -V "
+    "capture live top countries country rate stats population status -n -V "
 if printf '%s\n' "$usage" | grep -q "$(printf '\t')"; then
 	echo "usage text contains a tab" >&2
 	exit 1
@@ -177,16 +177,16 @@ done
 "$prog" countries -D "$db" >/dev/null
 "$prog" country -D "$db" US >/dev/null
 "$prog" population -s 1 -D "$db" >/dev/null
-"$prog" population -s 1 -D "$db" -c US -A 64500 -f 4 -n 5 >/dev/null
+"$prog" population -s 1 -D "$db" -c US -A 64500 -4 -l 5 >/dev/null
 for window in 5m 1h 6h 24h 72h 7d; do
-	"$prog" stats "$window" -D "$db" -c US -A 64500 -f 4 | grep -F 'Request QPS: N/A' >/dev/null
+	"$prog" stats "$window" -D "$db" -c US -A 64500 -4 | grep -F 'Request QPS: N/A' >/dev/null
 done
 if "$prog" stats 15m -D "$db" >/dev/null 2>&1; then
 	echo "unsupported historical window accepted" >&2
 	exit 1
 fi
-if "$prog" population -s 1 -f 5 -D "$db" >/dev/null 2>&1; then
-	echo "invalid population family accepted" >&2
+if "$prog" population -s 1 -f 4 -D "$db" >/dev/null 2>&1; then
+	echo "old -f 4 family spelling accepted" >&2
 	exit 1
 fi
 # Source text checks ignore layout: line breaks, runs of blanks and the

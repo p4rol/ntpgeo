@@ -1,0 +1,276 @@
+/*
+ * ntpgeoctl: a hard link to ntpgeo, run when started under that name, as
+ * ntpctl is to ntpd. It connects to the control socket, pledges stdio,
+ * sends its requests and prints the replies.
+ */
+
+#include <sys/types.h>
+#include <sys/socket.h>
+#include <sys/un.h>
+
+#include <err.h>
+#include <limits.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <unistd.h>
+
+#include "control.h"
+#include "options.h"
+#include "ui_format.h"
+
+__dead static void
+ctl_usage(void)
+{
+	fprintf(stderr,
+	    "usage: ntpgeoctl [-S socket] -s status|memory|all\n"
+	    "       ntpgeoctl [-S socket] tracking on|off\n"
+	    "       ntpgeoctl [-S socket] memory size\n");
+	exit(1);
+}
+
+static void
+ctl_retention(char *text, size_t size, uint32_t minutes)
+{
+	if (minutes % (24 * 60) == 0)
+		snprintf(text, size, "%u day%s", minutes / (24 * 60),
+		    minutes == 24 * 60 ? "" : "s");
+	else
+		snprintf(text, size, "%u hours", minutes / 60);
+}
+
+/* A length of time in seconds; under a second is 0s, not 0ns. */
+static void
+ctl_age(char *text, size_t size, uint64_t seconds)
+{
+	if (seconds == 0)
+		strlcpy(text, "0s", size);
+	else
+		ui_format_duration(text, size, (double)seconds, UI_TIME_S, 1);
+}
+
+static void
+ctl_status(const struct control_status *s)
+{
+	char a[48], b[48], c[48], d[48];
+
+	ui_format_uptime(a, sizeof(a), s->uptime_s);
+	printf("ntpgeo %s, up %s, health %s\n", s->version, a, s->health);
+	ui_format_rate(a, sizeof(a), s->packets_per_second, 1);
+	ui_format_count(b, sizeof(b), s->packets);
+	ui_format_count(c, sizeof(c), s->kernel_drops);
+	printf("capture %s: %s, %s packets, %s dropped by the kernel\n",
+	    s->source, a, b, c);
+	ui_format_count(a, sizeof(a), s->writes_ok);
+	ui_format_count(b, sizeof(b), s->writes_failed);
+	ui_format_count(c, sizeof(c), s->packets_lost);
+	ui_format_count(d, sizeof(d), s->backlog);
+	printf("database: %s minutes saved, %s failed, %s packets lost, "
+	       "%s waiting\n",
+	    a, b, c, d);
+	if (s->db_known) {
+		ui_format_bytes(a, sizeof(a), s->db_bytes);
+		ui_format_bytes(b, sizeof(b), s->wal_bytes);
+		printf("database file: %s, write-ahead log %s\n", a, b);
+	}
+	if (s->disk_known) {
+		ui_format_bytes(a, sizeof(a), s->disk_free);
+		ui_format_bytes(b, sizeof(b), s->disk_total);
+		if (s->disk_window == 0)
+			strlcpy(d, "measuring growth", sizeof(d));
+		else if (s->disk_rate <= 0)
+			strlcpy(d, "not growing", sizeof(d));
+		else {
+			ui_format_duration(c, sizeof(c),
+			    (double)s->disk_free / s->disk_rate, UI_TIME_S, 1);
+			snprintf(d, sizeof(d), "full in %s", c);
+		}
+		printf("disk: %s free of %s, %s\n", a, b, d);
+	}
+	ctl_retention(a, sizeof(a), s->retention_minutes);
+	if (s->oldest_known)
+		ctl_age(b, sizeof(b), s->oldest_age_minutes * 60);
+	else
+		strlcpy(b, "none yet", sizeof(b));
+	printf("retention: %s, oldest data %s, deletion %s\n", a, b,
+	    s->purge_behind ? "behind" : "up to date");
+	if (s->tracking_off)
+		printf("addresses: tracking off\n");
+	else {
+		ui_format_count(a, sizeof(a), s->addresses_kept);
+		ui_format_count(b, sizeof(b), s->addresses_24h);
+		printf("addresses: tracking on, %s kept, %s in the last 24 "
+		       "hours\n",
+		    a, b);
+	}
+}
+
+static void
+ctl_memory(const struct control_memory *m)
+{
+	char a[48], b[48], c[48];
+
+	ui_format_bytes(a, sizeof(a), m->budget);
+	ui_format_bytes(b, sizeof(b), m->budget_max);
+	ui_format_count(c, sizeof(c), m->budget_count);
+	printf("address max-memory: %s (%s addresses), at most %s\n", a, c,
+	    b);
+	if (m->tracking_off) {
+		printf("address tracking: off\n");
+		return;
+	}
+	ui_format_count(a, sizeof(a), m->kept);
+	ctl_age(b, sizeof(b), m->covers_s);
+	if (m->kept == 0)
+		printf("kept: 0 addresses\n");
+	else
+		printf("kept: %s addresses, the oldest seen %s ago%s\n", a, b,
+		    m->budget_short ? " (budget full)" : "");
+	ui_format_count(a, sizeof(a), m->evictions);
+	ui_format_count(b, sizeof(b), m->refused);
+	printf("dropped: %s over the budget, %s not kept\n", a, b);
+	ui_format_count(a, sizeof(a), m->seen_count);
+	ui_format_bytes(b, sizeof(b), m->seen_bytes);
+	printf("last 24 hours: %s addresses, %s\n", a, b);
+}
+
+/* Prints one reply. 1 when it ends a request, 0 otherwise. */
+static int
+ctl_reply(struct imsg *imsg, int *failed)
+{
+	struct control_status status;
+	struct control_memory memory;
+	struct control_end end;
+
+	switch (imsg_get_type(imsg)) {
+	case CONTROL_SHOW_STATUS:
+		if (imsg_get_data(imsg, &status, sizeof(status)) == -1)
+			errx(1, "invalid status reply");
+		status.version[sizeof(status.version) - 1] = '\0';
+		status.health[sizeof(status.health) - 1] = '\0';
+		status.source[sizeof(status.source) - 1] = '\0';
+		ctl_status(&status);
+		return 0;
+	case CONTROL_SHOW_MEMORY:
+		if (imsg_get_data(imsg, &memory, sizeof(memory)) == -1)
+			errx(1, "invalid memory reply");
+		ctl_memory(&memory);
+		return 0;
+	case CONTROL_END:
+		if (imsg_get_data(imsg, &end, sizeof(end)) == -1)
+			errx(1, "invalid reply");
+		end.message[sizeof(end.message) - 1] = '\0';
+		if (end.result != 0) {
+			warnx("%s", end.message);
+			*failed = 1;
+		} else if (end.message[0] != '\0')
+			printf("%s\n", end.message);
+		return 1;
+	default:
+		errx(1, "unexpected reply %u", imsg_get_type(imsg));
+	}
+}
+
+static size_t
+ctl_requests(int argc, char **argv, const char *show, uint32_t *requests,
+    struct control_set *set)
+{
+	size_t n = 0;
+	long long bytes;
+
+	if (show != NULL) {
+		if (argc != 0)
+			ctl_usage();
+		if (strcmp(show, "status") == 0 || strcmp(show, "all") == 0)
+			requests[n++] = CONTROL_SHOW_STATUS;
+		if (strcmp(show, "memory") == 0 || strcmp(show, "all") == 0)
+			requests[n++] = CONTROL_SHOW_MEMORY;
+		if (n == 0) {
+			warnx("unknown show modifier '%s'", show);
+			ctl_usage();
+		}
+	} else if (argc == 2 && strcmp(argv[0], "tracking") == 0) {
+		if (strcmp(argv[1], "on") == 0)
+			set->value = 1;
+		else if (strcmp(argv[1], "off") != 0)
+			ctl_usage();
+		requests[n++] = CONTROL_TRACKING;
+	} else if (argc == 2 && strcmp(argv[0], "memory") == 0) {
+		if (options_size(argv[1], LLONG_MAX, &bytes) == -1 ||
+		    bytes < OPTIONS_MEMORY_MIN)
+			errx(1, "invalid size: %s (16M or more, with K/M/G)",
+			    argv[1]);
+		set->value = (uint64_t)bytes;
+		requests[n++] = CONTROL_MEMORY;
+	} else
+		ctl_usage();
+	return n;
+}
+
+int
+ctl_main(int argc, char **argv)
+{
+	struct sockaddr_un sun;
+	struct imsgbuf ibuf;
+	struct imsg imsg;
+	struct control_set set = {0};
+	const char *path = DEFAULT_CONTROL, *show = NULL;
+	uint32_t requests[2];
+	size_t count, ends = 0, i;
+	int ch, fd, failed = 0;
+	ssize_t n;
+
+	while ((ch = getopt(argc, argv, "s:S:")) != -1) {
+		switch (ch) {
+		case 's':
+			show = optarg;
+			break;
+		case 'S':
+			path = optarg;
+			break;
+		default:
+			ctl_usage();
+		}
+	}
+	count = ctl_requests(argc - optind, argv + optind, show, requests,
+	    &set);
+
+	memset(&sun, 0, sizeof(sun));
+	sun.sun_family = AF_UNIX;
+	if (strlcpy(sun.sun_path, path, sizeof(sun.sun_path)) >=
+	    sizeof(sun.sun_path))
+		errx(1, "socket name too long");
+	if ((fd = socket(AF_UNIX, SOCK_STREAM, 0)) == -1)
+		err(1, "socket");
+	if (connect(fd, (struct sockaddr *)&sun, sizeof(sun)) == -1)
+		err(1, "connect: %s", path);
+	if (pledge("stdio", NULL) == -1)
+		err(1, "pledge");
+	if (imsgbuf_init(&ibuf, fd) == -1)
+		err(1, NULL);
+	for (i = 0; i < count; i++)
+		if (imsg_compose(&ibuf, requests[i], 0, 0, -1,
+			requests[i] >= CONTROL_TRACKING ? &set : NULL,
+			requests[i] >= CONTROL_TRACKING ? sizeof(set) : 0) ==
+		    -1)
+			err(1, "imsg_compose");
+	if (imsgbuf_flush(&ibuf) == -1)
+		err(1, "write");
+	while (ends < count) {
+		if ((n = imsgbuf_read(&ibuf)) == -1)
+			err(1, "read");
+		if (n == 0)
+			errx(1, "connection closed");
+		for (;;) {
+			if ((n = imsgbuf_get(&ibuf, &imsg)) == -1)
+				err(1, "imsgbuf_get");
+			if (n == 0)
+				break;
+			ends += (size_t)ctl_reply(&imsg, &failed);
+			imsg_free(&imsg);
+		}
+	}
+	imsgbuf_clear(&ibuf);
+	close(fd);
+	return failed;
+}

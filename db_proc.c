@@ -49,7 +49,8 @@ db_proc_wait(struct db_proc *p, struct imsg *imsg)
 }
 
 int
-db_proc_start(struct db_proc *p, const char *db_path, char *error, size_t size)
+db_proc_start(struct db_proc *p, const char *db_path, unsigned int retention,
+    char *error, size_t size)
 {
 	struct imsg imsg;
 	int sv[2];
@@ -72,7 +73,7 @@ db_proc_start(struct db_proc *p, const char *db_path, char *error, size_t size)
 		return -1;
 	case 0:
 		close(sv[0]);
-		db_proc_main(sv[1], db_path);
+		db_proc_main(sv[1], db_path, retention);
 	}
 	close(sv[1]);
 	p->fd = sv[0];
@@ -371,12 +372,12 @@ writer_reply_job(struct imsgbuf *ibuf, struct db_writer_sql *sql,
 }
 
 void
-db_proc_main(int fd, const char *db_path)
+db_proc_main(int fd, const char *db_path, unsigned int retention)
 {
 	struct database database;
 	struct db_writer_sql sql;
 	struct db_writer_sql_runtime runtime;
-	struct sandbox_paths paths = {db_path, NULL, "off", NULL};
+	struct sandbox_paths paths = {db_path, NULL, "off", NULL, 0};
 	struct imsgbuf ibuf;
 	struct imsg imsg;
 	struct writer_job w;
@@ -390,6 +391,7 @@ db_proc_main(int fd, const char *db_path)
 		writer_fail(&ibuf, "cannot open the database");
 	memset(&sql, 0, sizeof(sql));
 	db_writer_sql_attach(&sql, database.handle, &database.status);
+	sql.retention_minutes = retention;
 	memset(&runtime, 0, sizeof(runtime));
 	runtime.history_tainted = &writer_tainted;
 	runtime.snapshot_losses = writer_loss_snapshot;
