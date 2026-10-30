@@ -49,7 +49,8 @@ enum options_command {
 	COMMAND_RATE,
 	COMMAND_STATUS,
 	COMMAND_POPULATION,
-	COMMAND_STATS
+	COMMAND_STATS,
+	COMMAND_VACUUM
 };
 
 struct options {

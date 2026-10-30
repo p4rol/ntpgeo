@@ -55,6 +55,7 @@ db_proc_start(struct db_proc *p, const char *db_path, unsigned int retention,
 	struct imsg imsg;
 	int sv[2];
 	char text[256];
+	size_t length;
 
 	memset(p, 0, sizeof(*p));
 	p->fd = -1;
@@ -93,8 +94,11 @@ db_proc_start(struct db_proc *p, const char *db_path, unsigned int retention,
 		imsg_free(&imsg);
 		return 0;
 	}
-	if (imsg_get_type(&imsg) == DB_PROC_FAILED &&
-	    imsg_get_strbuf(&imsg, text, sizeof(text)) == 0)
+	/* imsg_get_strbuf reads exactly its size: take the message's own. */
+	length = imsg_get_len(&imsg);
+	if (imsg_get_type(&imsg) == DB_PROC_FAILED && length != 0 &&
+	    length <= sizeof(text) &&
+	    imsg_get_strbuf(&imsg, text, length) == 0)
 		snprintf(error, size, "%s", text);
 	else
 		snprintf(error, size, "database writer failed to start");
@@ -386,6 +390,13 @@ db_proc_main(int fd, const char *db_path, unsigned int retention)
 	writer_fd = fd = writer_setup(fd);
 	if (imsgbuf_init(&ibuf, fd) == -1)
 		_exit(1);
+	/* Held until this process exits: one capture at a time, no vacuum. */
+	if (database_mkdir_parent(db_path) == -1 ||
+	    database_lock(db_path) == -1)
+		writer_fail(&ibuf, errno == EWOULDBLOCK ?
+			"the database is in use by another capture or by "
+			"ntpgeo vacuum" :
+			"cannot lock the database");
 	database_init(&database, db_path);
 	if (database_open(&database) == -1)
 		writer_fail(&ibuf, "cannot open the database");

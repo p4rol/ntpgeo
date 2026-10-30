@@ -630,6 +630,22 @@ test_queue_and_shutdown(void)
 	    history_session.db_jobs_dropped == 1 &&
 	    history_session.db_packets_lost == 5 &&
 	    scalar("SELECT COUNT(*) FROM capture_minute") == 0);
+	/*
+	 * A job still being written when the drain timeout runs out gets
+	 * drain_busy_ms more, and is saved.
+	 */
+	reset_db();
+	assert(db_exec("CREATE TRIGGER slow_sql BEFORE INSERT ON "
+		       "capture_session BEGIN SELECT sum(x) FROM (WITH "
+		       "RECURSIVE n(x) AS(VALUES(1) UNION ALL SELECT x+1 FROM "
+		       "n WHERE x<3000000) SELECT x FROM n); END;") == 0);
+	push_job(job_at("slow-final", 1050, 1));
+	history_session.drain_busy_ms = 20000;
+	start_worker();
+	assert(db_shutdown(20) == 0);
+	history_session.drain_busy_ms = 0;
+	assert(history_session.db_jobs_dropped == 0 &&
+	    scalar("SELECT COUNT(*) FROM capture_minute") == 1);
 	reset_db();
 	assert(db_exec("CREATE TRIGGER long_sql BEFORE INSERT ON "
 		       "capture_session BEGIN SELECT sum(x) FROM (WITH "

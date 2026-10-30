@@ -57,6 +57,7 @@
 #include "capture_schedule.h"
 #include "capture_session.h"
 #include "control.h"
+#include "vacuum.h"
 #include "geoip.h"
 #include "historical_stats.h"
 #include "live_terminal.h"

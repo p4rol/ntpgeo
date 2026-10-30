@@ -1,10 +1,14 @@
+#include <sys/types.h>
+#include <sys/file.h>
 #include <sys/stat.h>
 #include <sys/statvfs.h>
 
 #include <errno.h>
+#include <fcntl.h>
 #include <limits.h>
 #include <stdio.h>
 #include <string.h>
+#include <unistd.h>
 
 #include "database.h"
 #include "historical_stats.h"
@@ -88,6 +92,43 @@ database_disk_low(const struct database_usage *usage)
 	    (usage->free_bytes < UINT64_C(1000000000) ||
 		(usage->total_bytes != 0 &&
 		    usage->free_bytes < usage->total_bytes / 10));
+}
+
+int
+database_lock(const char *path)
+{
+	char lock[PATH_MAX];
+	int fd, saved;
+
+	if (snprintf(lock, sizeof(lock), "%s.lock", path) >=
+	    (int)sizeof(lock)) {
+		errno = ENAMETOOLONG;
+		return -1;
+	}
+	if ((fd = open(lock, O_RDWR | O_CREAT | O_CLOEXEC, 0600)) == -1)
+		return -1;
+	if (flock(fd, LOCK_EX | LOCK_NB) == -1) {
+		saved = errno;
+		close(fd);
+		errno = saved;
+		return -1;
+	}
+	return fd;
+}
+
+int
+database_vacuum_into(struct database *database, const char *dest)
+{
+	char *sql;
+	int rc;
+
+	if (database_exec(database, "PRAGMA wal_checkpoint(TRUNCATE);") == -1)
+		return -1;
+	if ((sql = sqlite3_mprintf("VACUUM INTO %Q;", dest)) == NULL)
+		return -1;
+	rc = database_exec(database, sql);
+	sqlite3_free(sql);
+	return rc;
 }
 
 int

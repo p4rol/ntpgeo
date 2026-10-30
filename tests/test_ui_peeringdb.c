@@ -159,7 +159,7 @@ check_networks(void)
 	ui_context.asn_detail_scroll = 0;
 	ui_context.asn_row_offset = 1;
 	data = render(&snapshot, UI_PAGE_NETWORKS);
-	assert(strstr(data, "PeeringDB China Telecom | Type NSP") != NULL);
+	assert(strstr(data, "PeeringDB China Telecom | Declared type NSP") != NULL);
 	assert(strstr(data, "Also known as ChinaNet") != NULL &&
 	    strstr(data, "Scope Global | Page peeringdb.com/net/308") != NULL);
 	free(data);

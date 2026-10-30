@@ -103,6 +103,25 @@ ctl_status(const struct control_status *s)
 		       "hours\n",
 		    a, b);
 	}
+	if (s->analysis_peak_ms > 0) {
+		ui_format_duration(a, sizeof(a), s->analysis_ms, UI_TIME_MS, 1);
+		ui_format_duration(b, sizeof(b), s->analysis_peak_ms,
+		    UI_TIME_MS, 1);
+		ui_format_duration(c, sizeof(c), s->analysis_peak_polling_ms,
+		    UI_TIME_MS, 1);
+		ui_format_duration(d, sizeof(d), s->analysis_peak_copy_ms,
+		    UI_TIME_MS, 1);
+		printf("analysis: last %s, peak %s (polling %s, copy %s)\n", a,
+		    b, c, d);
+	}
+	ui_format_duration(a, sizeof(a), (double)s->gap_max_ns, UI_TIME_NS, 1);
+	ui_format_duration(b, sizeof(b), (double)s->lock_hold_max_ns,
+	    UI_TIME_NS, 1);
+	ui_format_duration(c, sizeof(c), (double)s->lock_wait_max_ns,
+	    UI_TIME_NS, 1);
+	printf("capture loop: longest gap %s; state lock held at most %s, "
+	       "waited for at most %s\n",
+	    a, b, c);
 }
 
 static void

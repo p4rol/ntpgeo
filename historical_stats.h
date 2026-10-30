@@ -18,6 +18,8 @@
 #define HISTORY_GROUP_LIMIT 3072
 #define DB_DRAIN_TIMEOUT_MS 5000
 #define DB_CANCEL_TIMEOUT_MS 1000
+/* Under rc.d's 30 s stop timeout, with the drain timeout before it. */
+#define DB_DRAIN_BUSY_MS 20000
 #define HISTORY_ERROR_SOURCE_TRACKING 128ULL
 /* Set by the schema-4 upgrade where old per-row format tags were not 1. */
 #define HISTORY_ERROR_INCOMPATIBLE 256ULL

@@ -254,6 +254,23 @@ session_flush_wait_worker(struct session_flush *s, struct ts_mutex *lock,
 	}
 }
 
+/*
+ * After the drain timeout: more time, drain_busy_ms, while the writer is
+ * still writing a job, such as a large final minute.
+ */
+static void
+session_flush_wait_busy(struct session_flush *s, struct ts_mutex *lock)
+    REQUIRES(lock)
+{
+	if (s->db_writer_context.queue.worker_exited ||
+	    !s->db_writer_context.queue.worker_busy || s->drain_busy_ms == 0)
+		return;
+	log_info("database shutdown: still writing; waiting up to %u s more",
+	    s->drain_busy_ms / 1000);
+	session_flush_wait_worker(s, lock,
+	    s->monotonic_ns() + (uint64_t)s->drain_busy_ms * 1000000ULL);
+}
+
 int
 session_flush_shutdown(struct session_flush *s, unsigned int timeout_ms,
     struct db_writer_result *result)
@@ -270,6 +287,7 @@ session_flush_shutdown(struct session_flush *s, unsigned int timeout_ms,
 	ts_mutex_lock(&s->db_writer_context.queue.lock);
 	session_flush_wait_worker(s, &s->db_writer_context.queue.lock,
 	    deadline);
+	session_flush_wait_busy(s, &s->db_writer_context.queue.lock);
 	int cancelled = !s->db_writer_context.queue.worker_exited;
 	if (cancelled) {
 		s->db_writer_context.queue.cancel_requested = 1;

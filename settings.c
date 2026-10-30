@@ -169,6 +169,13 @@ control_status(void *context, struct control_status *s)
 	s->retention_minutes = retention_minutes();
 	s->addresses_kept = health.retained_sources;
 	s->addresses_24h = health.seen_count;
+	s->analysis_ms = health.analysis_ms;
+	s->analysis_peak_ms = health.analysis_peak_ms;
+	s->analysis_peak_polling_ms = health.analysis_peak_polling_ms;
+	s->analysis_peak_copy_ms = health.analysis_peak_copy_ms;
+	s->gap_max_ns = health.gap_max_ns;
+	s->lock_hold_max_ns = health.lock_hold_max_ns;
+	s->lock_wait_max_ns = health.lock_wait_max_ns;
 	owned_lock_acquire(&state_lock);
 	s->tracking_off = accounting.tracking_disabled;
 	owned_lock_release(&state_lock);

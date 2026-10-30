@@ -3,6 +3,25 @@
 What changed for people who run ntpgeo. Each release adds an entry here;
 `make test` checks that the current version has one.
 
+## 3.36.0
+
+- **`ntpgeo vacuum`** gives the space freed by retention back to the disk:
+  it writes a compact copy beside the database, puts it in its place and
+  reports the size before and after. It needs free space for one copy and
+  refuses while a capture uses the database. Useful after shortening
+  `capture retention`.
+- **One capture per database.** The database writer now holds a lock,
+  `ntpgeo.db.lock` beside the database, for as long as it runs; a second
+  capture on the same database stops at startup with "the database is in
+  use by another capture or by ntpgeo vacuum" instead of competing for it.
+- **`ntpgeoctl -s status`** also shows how long analysis passes take and
+  the capture loop's longest gap, the figures Health shows.
+- Network detail labels PeeringDB's type as "Declared type": networks
+  choose it themselves. The record's page, linked there, lists contacts.
+- Fix: when the database writer could not start, its reason (for example
+  "cannot open the database") was replaced by "database writer failed to
+  start".
+
 ## 3.35.0
 
 - **A configuration file, `/etc/ntpgeo.conf`,** in the style of

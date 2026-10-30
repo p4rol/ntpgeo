@@ -10,7 +10,7 @@
 #include "coordinator.h"
 #include "log.h"
 
-#define VERSION "3.35.0"
+#define VERSION "3.36.0"
 
 struct coordinator_clock coordinator_clock = {clock_gettime, time};
 const char coordinator_version[] = VERSION;
@@ -758,6 +758,8 @@ run_capture(int live)
 		return 1;
 	}
 	log_info("starting database writer");
+	/* A large final minute may take longer than the drain timeout. */
+	history_session.drain_busy_ms = DB_DRAIN_BUSY_MS;
 	if (db_open_writer() == -1) {
 		capture_close();
 		return 1;
@@ -1504,6 +1506,8 @@ main(int argc, char **argv)
 		return report_rate(&reports, options.hours);
 	case COMMAND_STATUS:
 		return report_status(&reports);
+	case COMMAND_VACUUM:
+		return vacuum_run(options.db_path);
 	}
 	return 1;
 }

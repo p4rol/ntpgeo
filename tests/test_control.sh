@@ -120,6 +120,14 @@ if "$prog" capture -f "$conf" -F "$work/input.pcap" -D "$work/second.db" -S "$so
 	fail "second capture on the same socket started"
 fi
 grep -qF "control socket $sock is in use" "$work/second.stderr" || fail "no in-use message"
+# So is a second capture on the same database, and vacuum while it runs.
+if "$prog" capture -f "$conf" -F "$work/input.pcap" -S "$work/other.sock" \
+    >/dev/null 2>"$work/second.stderr"; then
+	fail "second capture on the same database started"
+fi
+grep -qF 'in use by another capture or by ntpgeo vacuum' "$work/second.stderr" || fail "no database in-use message"
+if "$prog" vacuum -f "$conf" >/dev/null 2>"$work/vacuum.err"; then fail "vacuum ran during capture"; fi
+grep -qF 'is in use by a capture; stop it first' "$work/vacuum.err" || fail "no vacuum refusal message"
 
 # Closing the FIFO ends the capture file: capture stops by itself.
 kill "$feeder"
@@ -139,4 +147,14 @@ cp "$work/capture.db" "$work/other.db"
 "$prog" rate -s 72 -f "$conf" >/dev/null 2>"$work/rate.err" || :
 grep -qF 'note: capture retention keeps 48 hours' "$work/rate.err" || fail "no retention note"
 
-printf 'control end-to-end tests passed: configuration, status, memory, tracking, refusals, socket, reports\n'
+# vacuum once capture has stopped: the same minutes, an owner-only file,
+# no copy or write-ahead log left behind.
+"$prog" status -f "$conf" 2>/dev/null | grep -v '^size:' >"$work/before"
+"$prog" vacuum -f "$conf" >"$work/vacuum.out" 2>"$work/vacuum.err" || fail "vacuum failed: $(cat "$work/vacuum.err")"
+grep -qF "$work/capture.db: " "$work/vacuum.out" && grep -qF ' returned to the disk' "$work/vacuum.out" || fail "vacuum report"
+"$prog" status -f "$conf" 2>/dev/null | grep -v '^size:' >"$work/after"
+cmp -s "$work/before" "$work/after" || fail "vacuum changed the stored minutes"
+[ "$(stat -f %Lp "$work/capture.db")" = 600 ] || fail "vacuumed database is not 600"
+[ ! -e "$work/capture.db.vacuum" ] && [ ! -e "$work/capture.db-wal" ] || fail "vacuum left files behind"
+
+printf 'control end-to-end tests passed: configuration, status, memory, tracking, refusals, socket, reports, lock, vacuum\n'

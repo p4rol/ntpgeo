@@ -51,6 +51,7 @@ options_usage(FILE *f)
 	    "[-f file]\n",
 	    p);
 	fprintf(f, "  %s status [-D database] [-f file]\n", p);
+	fprintf(f, "  %s vacuum [-D database] [-f file]\n", p);
 	fprintf(f, "  %s -n [-f file]\n", p);
 	fprintf(f, "  %s -V\n", p);
 	fprintf(f,
@@ -697,6 +698,12 @@ options_command(struct options *o, const struct seen *s, const char *cmd,
 		if (optind != argc)
 			USAGE_FAIL();
 		o->command = COMMAND_STATUS;
+		return 0;
+	}
+	if (strcmp(cmd, "vacuum") == 0) {
+		if (optind != argc)
+			USAGE_FAIL();
+		o->command = COMMAND_VACUUM;
 		return 0;
 	}
 	USAGE_FAIL();

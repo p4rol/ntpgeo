@@ -585,8 +585,9 @@ ui_peeringdb_rows(struct ui_render_context *ctx, uint32_t asn)
 		   *aka = peeringdb_aka(table, entry);
 	const char *type = peeringdb_type_name(entry->type),
 		   *scope = peeringdb_scope_name(entry->scope);
-	ui_pair(ctx, "PeeringDB", name[0] ? name : "(no ASCII name)", "Type",
-	    type[0] ? type : "not given");
+	/* The network chose its type itself; nobody checks it. */
+	ui_pair(ctx, "PeeringDB", name[0] ? name : "(no ASCII name)",
+	    "Declared type", type[0] ? type : "not given");
 	if (aka[0] != '\0')
 		ui_pair(ctx, "Also known as", aka, NULL, NULL);
 	snprintf(page, sizeof(page), "peeringdb.com/net/%u",

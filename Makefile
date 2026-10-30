@@ -34,10 +34,10 @@ APPLICATION_HEADERS+= db_proc.h disk_trend.h seen_store.h log.h peeringdb.h data
 APPLICATION_HEADERS+= tests/ui_application_fixture.h tests/source_store_faults.h
 APPLICATION_OBJECTS+= database.o analysis.o packet_parse.o capture_record.o capture_channel.o capture_child.o asn_table.o asn_fetch.o packet_counters.o owned_lock.o options.o sandbox.o reports.o live_terminal.o live_view.o accounting.o state_lock.o geoip.o poll_scheduler.o session_flush.o asn_source.o capture_session.o analysis_bridge.o db_proc.o seen_store.o
 # The configuration file (yacc) and the control socket with ntpgeoctl.
-SRCS+= parse.y control.c ntpgeoctl.c settings.c
-APPLICATION_HEADERS+= control.h
-APPLICATION_OBJECTS+= parse.o control.o ntpgeoctl.o settings.o
-STANDALONE_HEADERS+= control.h
+SRCS+= parse.y control.c ntpgeoctl.c settings.c vacuum.c
+APPLICATION_HEADERS+= control.h vacuum.h
+APPLICATION_OBJECTS+= parse.o control.o ntpgeoctl.o settings.o vacuum.o
+STANDALONE_HEADERS+= control.h vacuum.h
 # yacc's skeleton keeps parser states in shorts.
 parse.o: parse.c options.h log.h
 	${CC} ${CFLAGS} ${CPPFLAGS} -Wno-implicit-int-conversion -c -o ${.TARGET} parse.c

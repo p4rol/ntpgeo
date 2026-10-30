@@ -44,6 +44,11 @@ struct session_flush {
 	uint64_t (*monotonic_ns)(void);
 	uint64_t (*realtime_us)(void);
 	time_t (*wall)(void);
+	/*
+	 * At shutdown, more time while the writer is still writing a job when
+	 * the drain timeout runs out: a large final minute. 0: none.
+	 */
+	unsigned int drain_busy_ms;
 	/* The open minute */
 	struct history_state session_history GUARDED_BY(state_lock);
 	uint64_t flush_attempts GUARDED_BY(state_lock);

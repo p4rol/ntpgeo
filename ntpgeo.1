@@ -80,6 +80,10 @@
 .Op Fl D Ar database
 .Op Fl f Ar file
 .Nm
+.Cm vacuum
+.Op Fl D Ar database
+.Op Fl f Ar file
+.Nm
 .Fl n
 .Op Fl f Ar file
 .Nm
@@ -314,6 +318,20 @@ Addresses are not devices; see
 Is collection working?
 Shows the version, the database path and size, the number of stored
 minutes, and the oldest and newest of them.
+.It Cm vacuum
+Give the space freed by retention back to the disk.
+The database file never shrinks by itself: deleted rows leave space that
+new rows reuse.
+.Cm vacuum
+writes a compact copy beside the database and puts it in its place, then
+reports the size before and after.
+It needs free space for the copy on the same file system, and refuses while
+a capture uses the database; stop capture first.
+Run as root, it works as the owner of the database directory, so the file
+keeps its owner.
+Useful after shortening
+.Ic capture retention ,
+once Health shows the deletion as up to date.
 .El
 .Sh LIVE DISPLAY
 The display has six pages.
@@ -341,8 +359,9 @@ shows the IPtoASN text only.
 On a terminal wide enough for every column and both names in full, a
 Registry name column shows the IPtoASN text next to the name shown, where
 they differ.
-Network detail shows what PeeringDB says about the network: its name, type,
-scope and page.
+Network detail shows what PeeringDB says about the network: its name, the
+type it declares for itself (nobody checks it), its scope, and its page,
+where its contacts are listed.
 .It Sy 3 Sources
 The busiest individual addresses, with their network, country, packets,
 requests and when they were last seen.
@@ -804,6 +823,10 @@ It downloads the whole PeeringDB network list in one request; nothing about
 your traffic is sent.
 PeeringDB's acceptable use policy allows this kind of operational use but
 not passing the data on.
+.It Pa /var/db/ntpgeo/ntpgeo.db.lock
+Locked by the capture's database writer while it runs, and by
+.Cm vacuum :
+one at a time on a database.
 .It Pa /etc/ntpgeo.conf
 The configuration file, read by every command; see
 .Xr ntpgeo.conf 5 .
@@ -970,10 +993,8 @@ The live display warns on every page when less than 1 GB or less than 10%
 of it is free; the Health page shows the file, WAL and free space.
 The file never shrinks by itself: space freed by expiry or by the upgrade
 is reused for new rows.
-To return it to the disk, stop capture and write a compact copy elsewhere
-with
-.Ic sqlite3 Ar database Qq VACUUM INTO 'copy'
-then replace the database with the copy and give it the same owner.
+To return it to the disk, stop capture and run
+.Ql ntpgeo vacuum .
 .El
 .Sh SEE ALSO
 .Xr pledge 2 ,

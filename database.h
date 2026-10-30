@@ -40,5 +40,17 @@ void database_usage(const char *path, struct database_usage *);
 int database_disk_low(const struct database_usage *);
 int database_open_readonly(struct database *);
 int database_close(struct database *);
+/*
+ * path.lock beside the database, locked exclusively with flock(2) without
+ * waiting: the capture's writer process holds it while it runs, ntpgeo
+ * vacuum while it works. The descriptor, or -1 (errno EWOULDBLOCK when
+ * someone holds it).
+ */
+int database_lock(const char *path);
+/*
+ * Moves the WAL into the file, then writes a compact copy of the database
+ * to dest, which must not exist. 0, or -1 with a message logged.
+ */
+int database_vacuum_into(struct database *, const char *dest);
 
 #endif

@@ -94,7 +94,7 @@ scalar(const char *path, const char *query)
 int
 main(void)
 {
-	struct db_proc proc;
+	struct db_proc proc, second;
 	struct db_writer_sql_losses losses;
 	struct flush_job job;
 	char directory[] = "/tmp/ntpgeo-dbproc.XXXXXXXX", path[256],
@@ -114,7 +114,7 @@ main(void)
 	/* A file in place of the directory: the writer says so and exits. */
 	error[0] = '\0';
 	assert(db_proc_start(&proc, missing, 0, error, sizeof(error)) == -1);
-	assert(strstr(error, "database") != NULL);
+	assert(strstr(error, "cannot lock the database") != NULL);
 	assert(proc.pid == -1 && proc.fd == -1 && !proc.running);
 
 	/* A job larger than one imsg is committed in full. */
@@ -127,6 +127,13 @@ main(void)
 	assert(scalar(path,
 		   "SELECT count(*) FROM source_rows WHERE "
 		   "minute=600") == ROWS);
+
+	/* One writer per database: a second is refused while one runs. */
+	assert(db_proc_start(&proc, path, 0, error, sizeof(error)) == 0);
+	error[0] = '\0';
+	assert(db_proc_start(&second, path, 0, error, sizeof(error)) == -1);
+	assert(strstr(error, "in use by another capture") != NULL);
+	assert(db_proc_stop(&proc) == 0);
 
 	/* Cancel: the writer sees end of file and the job is not written. */
 	assert(db_proc_start(&proc, path, 0, error, sizeof(error)) == 0);
@@ -155,8 +162,10 @@ main(void)
 	(void)unlink(sidecar);
 	(void)snprintf(sidecar, sizeof(sidecar), "%s-shm", path);
 	(void)unlink(sidecar);
+	(void)snprintf(sidecar, sizeof(sidecar), "%s.lock", path);
+	assert(unlink(sidecar) == 0);
 	assert(rmdir(directory) == 0);
 	puts("database writer process tests passed: start failure, chunked "
-	     "job, cancel, malformed message");
+	     "job, one writer per database, cancel, malformed message");
 	return 0;
 }

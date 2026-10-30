@@ -50,6 +50,11 @@ struct control_status {
 	int db_known, disk_known, oldest_known, purge_behind;
 	int tracking_off;
 	uint64_t addresses_kept, addresses_24h;
+	/* Analysis passes, ms: the last, the peak and the peak's parts. */
+	double analysis_ms, analysis_peak_ms, analysis_peak_polling_ms,
+	    analysis_peak_copy_ms;
+	/* The capture loop's longest gap; the state lock's longest hold. */
+	uint64_t gap_max_ns, lock_hold_max_ns, lock_wait_max_ns;
 };
 
 struct control_memory {
