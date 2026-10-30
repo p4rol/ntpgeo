@@ -14,6 +14,11 @@
 .Nm
 .Op Fl S Ar socket
 .Cm memory Ar size
+.Nm
+.Op Fl S Ar socket
+.Cm live
+.Op Fl o Ar mode
+.Op Fl r Ar seconds
 .Sh DESCRIPTION
 .Nm
 shows and changes the state of a running
@@ -75,6 +80,39 @@ The change lasts until capture restarts;
 in
 .Xr ntpgeo.conf 5
 sets it for good.
+.It Cm live Op Fl o Ar mode Op Fl r Ar seconds
+Show the live display of the running capture, as
+.Xr ntpgeo 1
+.Cm live
+does, with the same pages and keys; the header says
+.Dq attached .
+It works on the capture started by
+.Xr rcctl 8
+too.
+.Ic i
+and
+.Ic M
+change the capture, as
+.Cm tracking
+and
+.Cm memory
+do.
+.Ic q
+and Ctrl-C detach at once: capture keeps running.
+When capture stops, the display ends with
+.Dq capture stopped .
+.Fl o
+is the layout, as for
+.Xr ntpgeo 1 :
+.Cm auto ,
+.Cm compact ,
+.Cm full
+or
+.Cm plain .
+.Fl r
+is how often the display is redrawn, 1 to 5 seconds; the default is 2.
+The capture sends the whole view each time, about 5 MB with ten thousand
+networks; a view from another version of ntpgeo is refused.
 .El
 .Pp
 Changes are logged by
@@ -89,6 +127,7 @@ The control socket: owner root, group wheel, mode 0660.
 A change that was refused also exits with 1.
 .Sh EXAMPLES
 .Dl $ ntpgeoctl -s status
+.Dl $ ntpgeoctl live
 .Dl # ntpgeoctl memory 8G
 .Sh SEE ALSO
 .Xr ntpgeo 1 ,

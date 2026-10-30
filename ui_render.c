@@ -48,9 +48,10 @@ live_page_header(struct ui_render_context *ctx, const char *name, time_t now,
 	if (available)
 		ui_format_uptime(elapsed, sizeof(elapsed), uptime);
 	ctx->frame->chrome = 1;
-	live_frame_printf(ctx, "ntpgeo %s | local %s | runtime %s%s\n",
+	live_frame_printf(ctx, "ntpgeo %s | local %s | runtime %s%s%s\n",
 	    ctx->view->environment.version, clock, elapsed,
-	    ctx->ui->tracking_off ? " | addresses off" : "");
+	    ctx->ui->tracking_off ? " | addresses off" : "",
+	    ctx->ui->attached ? " | attached" : "");
 	line[0] = '\0';
 	for (page = 1; page <= UI_PAGE_COUNT; page++) {
 		snprintf(tab, sizeof(tab),
@@ -185,8 +186,8 @@ live_frame_finish(struct ui_render_context *ctx, struct live_frame *frame)
 	int colors = ctx->view->environment.colors;
 	char *row, *start, *end, footer[128], now[32], max[32];
 	int asking;
-	snprintf(footer, sizeof(footer), "1-%d Pages  Tab Next  ? Help  q Quit",
-	    UI_PAGE_COUNT);
+	snprintf(footer, sizeof(footer), "1-%d Pages  Tab Next  ? Help  q %s",
+	    UI_PAGE_COUNT, ctx->ui->attached ? "Detach" : "Quit");
 	if (frame->failed || !frame->chrome)
 		return;
 	row = malloc((size_t)width + 1);

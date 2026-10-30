@@ -57,6 +57,7 @@
 #include "capture_schedule.h"
 #include "capture_session.h"
 #include "control.h"
+#include "control_view.h"
 #include "vacuum.h"
 #include "geoip.h"
 #include "historical_stats.h"
@@ -197,6 +198,7 @@ void live_source_dispose(void);
 
 /* Live view */
 void live_redraw(void);
+void live_sample_collect(struct live_view_sample *);
 void collect_ui_health(struct ui_health_view *);
 
 /* Reports */

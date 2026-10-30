@@ -34,10 +34,10 @@ APPLICATION_HEADERS+= db_proc.h disk_trend.h seen_store.h log.h peeringdb.h data
 APPLICATION_HEADERS+= tests/ui_application_fixture.h tests/source_store_faults.h
 APPLICATION_OBJECTS+= database.o analysis.o packet_parse.o capture_record.o capture_channel.o capture_child.o asn_table.o asn_fetch.o packet_counters.o owned_lock.o options.o sandbox.o reports.o live_terminal.o live_view.o accounting.o state_lock.o geoip.o poll_scheduler.o session_flush.o asn_source.o capture_session.o analysis_bridge.o db_proc.o seen_store.o
 # The configuration file (yacc) and the control socket with ntpgeoctl.
-SRCS+= parse.y control.c ntpgeoctl.c settings.c vacuum.c
-APPLICATION_HEADERS+= control.h vacuum.h hll.h
-APPLICATION_OBJECTS+= parse.o control.o ntpgeoctl.o settings.o vacuum.o
-STANDALONE_HEADERS+= control.h vacuum.h hll.h
+SRCS+= parse.y control.c ntpgeoctl.c settings.c vacuum.c control_view.c attach.c
+APPLICATION_HEADERS+= control.h vacuum.h hll.h control_view.h
+APPLICATION_OBJECTS+= parse.o control.o ntpgeoctl.o settings.o vacuum.o control_view.o attach.o
+STANDALONE_HEADERS+= control.h vacuum.h hll.h control_view.h
 # yacc's skeleton keeps parser states in shorts.
 parse.o: parse.c options.h log.h
 	${CC} ${CFLAGS} ${CPPFLAGS} -Wno-implicit-int-conversion -c -o ${.TARGET} parse.c
@@ -762,6 +762,17 @@ test-control-e2e: ${PROG} tests/test_capture_channel
 CLEANFILES+= tests/test_control
 test: test-control test-control-e2e
 .PHONY: test-control test-control-e2e
+
+# The live display's view as sent to ntpgeoctl live.
+tests/test_control_view: tests/test_control_view.c control_view.o control_view.h
+	${CC} ${CFLAGS} ${CPPFLAGS} -o ${.TARGET} tests/test_control_view.c control_view.o
+
+test-control-view: tests/test_control_view
+	@./tests/test_control_view
+
+CLEANFILES+= tests/test_control_view
+test: test-control-view
+.PHONY: test-control-view
 
 # Distinct-address estimates while tracking is off.
 tests/test_hll: tests/test_hll.c hll.h

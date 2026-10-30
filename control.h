@@ -26,7 +26,10 @@ enum control_message {
 	CONTROL_SHOW_MEMORY, /* empty; reply struct control_memory */
 	CONTROL_TRACKING, /* struct control_set: 0 off, 1 on */
 	CONTROL_MEMORY, /* struct control_set: address max-memory, bytes */
-	CONTROL_END /* reply struct control_end, after each request's */
+	CONTROL_END, /* reply struct control_end, after each request's */
+	CONTROL_VIEW, /* empty; reply VIEW_SIZE, VIEW_DATA pieces, END */
+	CONTROL_VIEW_SIZE, /* uint64_t: the view's length (control_view.h) */
+	CONTROL_VIEW_DATA /* the next piece of the view */
 };
 
 struct control_set {
@@ -75,6 +78,8 @@ struct control_handlers {
 	void (*memory)(void *, struct control_memory *);
 	void (*tracking)(void *, int on, struct control_end *);
 	void (*budget)(void *, uint64_t bytes, struct control_end *);
+	/* The live display's input, encoded and allocated: 0 or -1. */
+	int (*view)(void *, void **buffer, size_t *length);
 	void *context;
 };
 
@@ -82,6 +87,7 @@ struct control_client {
 	int fd; /* -1: free */
 	struct imsgbuf ibuf;
 	uint64_t active_ns; /* accepted, or its last request */
+	int view_queued; /* a view not yet written out */
 };
 
 struct control {
@@ -107,7 +113,11 @@ void control_close(struct control *);
 /* A request's type and length are well formed (no I/O; for tests). */
 int control_request_valid(uint32_t type, size_t length);
 
-/* ntpgeoctl. */
+/* This program's version: a view from another one is refused. */
+extern const char coordinator_version[];
+
+/* ntpgeoctl, and ntpgeoctl live (attach.c). */
 int ctl_main(int argc, char **argv);
+int ctl_live(const char *socket_path, int argc, char **argv);
 
 #endif

@@ -209,6 +209,34 @@ control_memory(void *context, struct control_memory *m)
 	owned_lock_release(&state_lock);
 }
 
+_Static_assert(LIVE_SOURCE_CACHE_MAX <= CONTROL_VIEW_SOURCES_MAX,
+    "every top source fits a view");
+
+/* ntpgeoctl live: what the live display would draw, encoded. */
+static int
+control_view_handler(void *context, void **buffer, size_t *length)
+{
+	struct live_view_sample sample;
+	struct ui_health_view health;
+	struct control_view_settings settings;
+	const struct analysis_result *snapshot;
+	int rc;
+
+	(void)context;
+	live_sample_collect(&sample);
+	collect_ui_health(&health);
+	owned_lock_acquire(&state_lock);
+	settings.tracking_off = accounting.tracking_disabled;
+	settings.budget_now = accounting.source_budget_bytes;
+	owned_lock_release(&state_lock);
+	settings.budget_max = memory_budget_max;
+	snapshot = analysis_bridge_acquire(&analysis_state);
+	rc = control_view_encode(coordinator_version, &sample, &health,
+	    snapshot, &settings, buffer, length);
+	analysis_bridge_release((struct analysis_result *)snapshot);
+	return rc;
+}
+
 static void
 control_tracking(void *context, int on, struct control_end *end)
 {
@@ -252,7 +280,8 @@ int
 control_setup(void)
 {
 	static const struct control_handlers handlers = {control_status,
-	    control_memory, control_tracking, control_budget, NULL};
+	    control_memory, control_tracking, control_budget,
+	    control_view_handler, NULL};
 	const char *path =
 	    options.control_path[0] ? options.control_path : DEFAULT_CONTROL;
 	int rc;

@@ -53,6 +53,8 @@ struct ui_context {
 	int page, help_visible, monochrome, escape_help;
 	/* q asked "Quit ntpgeo and stop capture? y/n"; the next key answers. */
 	int quit_confirm;
+	/* ntpgeoctl live: q detaches at once; the capture runs on. */
+	int attached;
 	/*
 	 * Address tracking (i) and the memory budget (M). The coordinator sets
 	 * tracking_off, budget_now and budget_max every pass and applies a

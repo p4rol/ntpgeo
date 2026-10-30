@@ -10,7 +10,7 @@
 #include "coordinator.h"
 #include "log.h"
 
-#define VERSION "3.38.0"
+#define VERSION "3.39.0"
 
 struct coordinator_clock coordinator_clock = {clock_gettime, time};
 const char coordinator_version[] = VERSION;
@@ -1345,10 +1345,32 @@ collect_ui_health(struct ui_health_view *result)
 void
 live_redraw(void)
 {
-	struct live_view_sample sample_storage = {0}, *sample = &sample_storage;
+	struct live_view_sample sample_storage, *sample = &sample_storage;
 	struct ui_health_view health;
 	const struct analysis_result *snapshot;
 
+	live_sample_collect(sample);
+	/*
+	 * Every page shows a loss warning in its header, so health is always
+	 * collected.
+	 */
+	collect_ui_health(&health);
+	sample->monotonic_now = monotonic_ns();
+
+	/*
+	 * Hold an immutable snapshot reference; rendering does not hold
+	 * analysis_state.analysis_lock.
+	 */
+	snapshot = analysis_bridge_acquire(&analysis_state);
+	live_view_render(&terminal, sample, snapshot, &health);
+	analysis_bridge_release((struct analysis_result *)snapshot);
+}
+
+/* The live display's sample of the live state, for live and ntpgeoctl. */
+void
+live_sample_collect(struct live_view_sample *sample)
+{
+	memset(sample, 0, sizeof(*sample));
 	sample->wall_now = coordinator_clock.time(NULL);
 	/*
 	 * Capture one short-lived live snapshot; never format while state_lock
@@ -1382,20 +1404,7 @@ live_redraw(void)
 	sample->compact_layout = options.output_mode == OUTPUT_COMPACT ||
 	    options.output_mode == OUTPUT_PLAIN;
 	sample->version = VERSION;
-	/*
-	 * Every page shows a loss warning in its header, so health is always
-	 * collected.
-	 */
-	collect_ui_health(&health);
 	sample->monotonic_now = monotonic_ns();
-
-	/*
-	 * Hold an immutable snapshot reference; rendering does not hold
-	 * analysis_state.analysis_lock.
-	 */
-	snapshot = analysis_bridge_acquire(&analysis_state);
-	live_view_render(&terminal, sample, snapshot, &health);
-	analysis_bridge_release((struct analysis_result *)snapshot);
 }
 
 /* What the report commands need from the command line. */

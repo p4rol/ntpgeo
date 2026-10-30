@@ -72,6 +72,7 @@ ntpgeo live -F trace.pcap -D /tmp/t.db   # try it on a recorded file, no root
 doas ntpgeo capture -i em0         # collect into the database
 doas ntpgeo top -s 24 -l 10        # the ten busiest countries today
 doas ntpgeo status                 # check that collection is working
+ntpgeoctl live                     # the live display of the running capture (wheel)
 ```
 
 ## Documentation

@@ -363,6 +363,8 @@ static const char *const moving_help[] = {"# Moving around",
     "- C: switch colour on or off.",
     "- q: quit ntpgeo (y confirms); here q closes help.",
     "- Ctrl-C: quit ntpgeo at once.",
+    "- Attached with ntpgeoctl live, q and Ctrl-C detach at once; capture "
+    "keeps running.",
     "- i: turn address tracking off (asks first) or on again.",
     "- M: set the memory for addresses; lowering it asks first.", NULL};
 

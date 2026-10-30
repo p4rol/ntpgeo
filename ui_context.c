@@ -1003,6 +1003,8 @@ ui_context_key(struct ui_context *cxt, unsigned char c)
 		/* On the help page q closes help, like Esc. */
 		if (cxt->help_visible)
 			cxt->help_visible = 0;
+		else if (cxt->attached)
+			return UI_ACTION_STOP;
 		else
 			cxt->quit_confirm = 1;
 		return UI_ACTION_REDRAW;

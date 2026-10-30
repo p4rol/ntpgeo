@@ -436,6 +436,13 @@ test_live_controls(void)
 	assert(ui_context_key(&ui, 'i') == UI_ACTION_REDRAW &&
 	    !ui.tracking_confirm && ui.request_tracking == 2);
 	ui.request_tracking = ui.tracking_off = 0;
+	/* Attached (ntpgeoctl live), q detaches at once; help still first. */
+	ui.attached = 1;
+	ui.help_visible = 1;
+	assert(ui_context_key(&ui, 'q') == UI_ACTION_REDRAW &&
+	    !ui.help_visible && !ui.quit_confirm);
+	assert(ui_context_key(&ui, 'q') == UI_ACTION_STOP && !ui.quit_confirm);
+	ui.attached = 0;
 	/* M: a size, raised at once; lowered after y; checked against max. */
 	ui.budget_now = 8ULL << 30;
 	ui.budget_max = 24ULL << 30;
@@ -550,9 +557,13 @@ test_estimated_addresses(void)
 	free(frame.data);
 	memset(&frame, 0, sizeof(frame));
 	ui.tracking_off = 0;
+	ui.attached = 1;
 	render(&ui, &view, &frame);
 	assert(strstr(frame.data, "~1,234") == NULL &&
 	    strstr(frame.data, "1,234") != NULL);
+	/* Attached: the header says so, q detaches. */
+	assert(strstr(frame.data, "| attached") != NULL &&
+	    strstr(frame.data, "q Detach") != NULL);
 	free(frame.data);
 	ui_context_destroy(&ui);
 }

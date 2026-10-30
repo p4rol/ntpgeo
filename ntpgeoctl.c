@@ -25,7 +25,8 @@ ctl_usage(void)
 	fprintf(stderr,
 	    "usage: ntpgeoctl [-S socket] -s status|memory|all\n"
 	    "       ntpgeoctl [-S socket] tracking on|off\n"
-	    "       ntpgeoctl [-S socket] memory size\n");
+	    "       ntpgeoctl [-S socket] memory size\n"
+	    "       ntpgeoctl [-S socket] live [-o mode] [-r seconds]\n");
 	exit(1);
 }
 
@@ -256,6 +257,9 @@ ctl_main(int argc, char **argv)
 			ctl_usage();
 		}
 	}
+	/* ntpgeoctl live: the live display, attached to the capture. */
+	if (show == NULL && optind < argc && strcmp(argv[optind], "live") == 0)
+		return ctl_live(path, argc - optind, argv + optind);
 	count = ctl_requests(argc - optind, argv + optind, show, requests,
 	    &set);
 

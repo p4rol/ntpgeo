@@ -4,11 +4,15 @@
 #include <sys/un.h>
 
 #include <errno.h>
+#include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
 
 #include "control.h"
 #include "log.h"
+
+/* The most of a view one imsg carries. */
+#define CONTROL_PIECE (MAX_IMSGSIZE - IMSG_HEADER_SIZE)
 
 void
 control_init(struct control *c, const struct control_handlers *handlers)
@@ -151,6 +155,7 @@ control_accept(struct control *c, uint64_t now_ns)
 	}
 	cl->fd = fd;
 	cl->active_ns = now_ns;
+	cl->view_queued = 0;
 }
 
 int
@@ -159,6 +164,7 @@ control_request_valid(uint32_t type, size_t length)
 	switch (type) {
 	case CONTROL_SHOW_STATUS:
 	case CONTROL_SHOW_MEMORY:
+	case CONTROL_VIEW:
 		return length == 0;
 	case CONTROL_TRACKING:
 	case CONTROL_MEMORY:
@@ -166,6 +172,49 @@ control_request_valid(uint32_t type, size_t length)
 	default:
 		return 0;
 	}
+}
+
+/*
+ * The view in pieces of one imsg each. Only one view is in flight per
+ * client: asking for another before the last is written closes it, so a
+ * client holds at most one view's memory here.
+ */
+static int
+control_view(struct control *c, struct control_client *cl,
+    struct control_end *end)
+{
+	unsigned char *buffer;
+	size_t length, offset, piece;
+	uint64_t size;
+	void *encoded;
+
+	if (cl->view_queued)
+		return -1;
+	if (c->handlers.view == NULL ||
+	    c->handlers.view(c->handlers.context, &encoded, &length) == -1) {
+		end->result = -1;
+		strlcpy(end->message, "no view to send", sizeof(end->message));
+		return 0;
+	}
+	buffer = encoded;
+	size = length;
+	if (imsg_compose(&cl->ibuf, CONTROL_VIEW_SIZE, 0, 0, -1, &size,
+		sizeof(size)) == -1) {
+		free(buffer);
+		return -1;
+	}
+	cl->view_queued = 1;
+	for (offset = 0; offset < length; offset += piece) {
+		piece = length - offset < CONTROL_PIECE ? length - offset :
+							  CONTROL_PIECE;
+		if (imsg_compose(&cl->ibuf, CONTROL_VIEW_DATA, 0, 0, -1,
+			buffer + offset, piece) == -1) {
+			free(buffer);
+			return -1;
+		}
+	}
+	free(buffer);
+	return 0;
 }
 
 /* Answers one request: its reply, if any, then CONTROL_END. 0 or -1. */
@@ -208,6 +257,10 @@ control_request(struct control *c, struct control_client *cl,
 	case CONTROL_MEMORY:
 		c->handlers.budget(c->handlers.context, set.value, &end);
 		break;
+	case CONTROL_VIEW:
+		if (control_view(c, cl, &end) == -1)
+			return -1;
+		break;
 	}
 	end.message[sizeof(end.message) - 1] = '\0';
 	return imsg_compose(&cl->ibuf, CONTROL_END, 0, 0, -1, &end,
@@ -226,6 +279,9 @@ control_client_ready(struct control *c, struct control_client *cl,
 			control_drop(cl);
 			return;
 		}
+		/* Written out: the client may ask for the next view. */
+		if (imsgbuf_queuelen(&cl->ibuf) == 0)
+			cl->view_queued = 0;
 	}
 	if (revents & (POLLIN | POLLHUP | POLLERR | POLLNVAL)) {
 		/* 0: the client closed; -1: an error or an oversized one. */
@@ -256,6 +312,8 @@ control_client_ready(struct control *c, struct control_client *cl,
 		/* Small replies usually go at once; the rest on POLLOUT. */
 		if (imsgbuf_write(&cl->ibuf) == -1)
 			control_drop(cl);
+		else if (imsgbuf_queuelen(&cl->ibuf) == 0)
+			cl->view_queued = 0;
 	}
 }
 

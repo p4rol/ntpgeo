@@ -3,6 +3,19 @@
 What changed for people who run ntpgeo. Each release adds an entry here;
 `make test` checks that the current version has one.
 
+## 3.39.0
+
+- **`ntpgeoctl live`: the live display of a running capture**, also of the
+  one `rcctl` started, like `tmux attach` for a session. The same pages,
+  keys, sorting, search and help as `ntpgeo live`; the header says
+  "attached". `i` and `M` change the capture's tracking and memory budget;
+  `q` and Ctrl-C detach at once and capture keeps running. `-o` and `-r`
+  (1 to 5 seconds) as for `live`. When capture stops, the display ends with
+  "capture stopped". Access as for `ntpgeoctl`: root and the wheel group.
+- The capture sends the whole view each time, about 5 MB with ten thousand
+  networks, one view in flight per display. The receiving side checks the
+  version and every length, and rebuilds every pointer itself.
+
 ## 3.38.0
 
 - **Analysis runs in the capture loop, once a second, instead of on a

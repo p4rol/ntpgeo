@@ -23,12 +23,14 @@ fi
 work=$(mktemp -d "${TMPDIR:-/tmp}/ntpgeo-control.XXXXXXXX")
 capture=
 feeder=
+attached=
 finish()
 {
 	status=$?
 	trap - 0
 	[ -z "$capture" ] || kill "$capture" 2>/dev/null || :
 	[ -z "$feeder" ] || kill "$feeder" 2>/dev/null || :
+	[ -z "$attached" ] || kill "$attached" 2>/dev/null || :
 	wait 2>/dev/null || :
 	if [ "$status" -ne 0 ]; then
 		printf 'control end-to-end evidence retained: %s\n' "$work" >&2
@@ -129,6 +131,25 @@ grep -qF 'in use by another capture or by ntpgeo vacuum' "$work/second.stderr" |
 if "$prog" vacuum -f "$conf" >/dev/null 2>"$work/vacuum.err"; then fail "vacuum ran during capture"; fi
 grep -qF 'is in use by a capture; stop it first' "$work/vacuum.err" || fail "no vacuum refusal message"
 
+# ntpgeoctl live: the live display drawn from the capture, plain, once a
+# second; SIGTERM detaches cleanly.
+"$ctl" -S "$sock" live -o plain -r 1 >"$work/live.out" 2>"$work/live.err" &
+attached=$!
+sleep 3
+kill -TERM "$attached"
+wait "$attached" || fail "ntpgeoctl live exited with an error: $(cat "$work/live.err")"
+[ "$(grep -c '| attached$' "$work/live.out")" -ge 2 ] || fail "attached display not redrawn"
+grep -qF 'Country ranking' "$work/live.out" || fail "attached display has no Country page"
+grep -q '^Packets 1,0[0-9][0-9] ' "$work/live.out" || fail "attached display lacks the capture's packets"
+for args in "-r 0" "-r 6" "-o bogus" "extra"; do
+	# shellcheck disable=SC2086
+	if "$ctl" -S "$sock" live $args >/dev/null 2>&1; then fail "ntpgeoctl live $args accepted"; fi
+done
+# Still attached when capture stops: the display ends and says so.
+"$ctl" -S "$sock" live -o plain -r 1 >/dev/null 2>"$work/live.err" &
+attached=$!
+sleep 2
+
 # Closing the FIFO ends the capture file: capture stops by itself.
 kill "$feeder"
 wait "$feeder" 2>/dev/null || :
@@ -136,6 +157,8 @@ feeder=
 wait "$capture" || fail "capture exited with an error"
 capture=
 grep -qF 'capture file complete' "$work/capture.stderr" || fail "capture did not reach the end of the file"
+wait "$attached" || fail "ntpgeoctl live failed when capture stopped"
+grep -qF 'ntpgeoctl: capture stopped' "$work/live.err" || fail "no capture stopped message"
 
 # The reports take the database from the file; -D still wins.
 "$prog" status -f "$conf" >"$work/report" 2>&1 || fail "status with the configuration file"
@@ -157,4 +180,4 @@ cmp -s "$work/before" "$work/after" || fail "vacuum changed the stored minutes"
 [ "$(stat -f %Lp "$work/capture.db")" = 600 ] || fail "vacuumed database is not 600"
 [ ! -e "$work/capture.db.vacuum" ] && [ ! -e "$work/capture.db-wal" ] || fail "vacuum left files behind"
 
-printf 'control end-to-end tests passed: configuration, status, memory, tracking, refusals, socket, reports, lock, vacuum\n'
+printf 'control end-to-end tests passed: configuration, status, memory, tracking, refusals, socket, live attach, reports, lock, vacuum\n'

@@ -67,8 +67,27 @@ fake_budget(void *context, uint64_t bytes, struct control_end *end)
 	budget = bytes;
 }
 
+/* A view of view_size bytes, each its offset's low byte. */
+static size_t view_size = 40000;
+
+static int
+fake_view(void *context, void **buffer, size_t *length)
+{
+	unsigned char *p;
+	size_t i;
+
+	(void)context;
+	if ((p = malloc(view_size)) == NULL)
+		return -1;
+	for (i = 0; i < view_size; i++)
+		p[i] = (unsigned char)i;
+	*buffer = p;
+	*length = view_size;
+	return 0;
+}
+
 static const struct control_handlers handlers = {fake_status, fake_memory,
-    fake_tracking, fake_budget, &control};
+    fake_tracking, fake_budget, fake_view, &control};
 
 /* Runs the server until nothing more is ready. */
 static void
@@ -263,6 +282,76 @@ test_malformed(void)
 	serve();
 }
 
+/* A view comes as its size, pieces of one imsg each, then CONTROL_END. */
+static void
+test_view(void)
+{
+	struct imsgbuf ibuf;
+	struct imsg imsg;
+	struct control_end end;
+	unsigned char *view;
+	uint64_t size = 0;
+	size_t used = 0, i, pieces = 0, piece;
+	uint64_t refused = control.refused;
+	int fd = connect_client(), other;
+	ssize_t n;
+
+	assert(imsgbuf_init(&ibuf, fd) == 0);
+	send_request(&ibuf, CONTROL_VIEW, NULL, 0);
+	assert(reply(&ibuf, &size, sizeof(size)) == CONTROL_VIEW_SIZE &&
+	    size == view_size);
+	assert((view = malloc(view_size)) != NULL);
+	for (;;) {
+		while ((n = imsgbuf_get(&ibuf, &imsg)) == 0) {
+			serve();
+			assert(imsgbuf_read(&ibuf) == 1);
+		}
+		assert(n == 1);
+		if (imsg_get_type(&imsg) == CONTROL_END) {
+			assert(imsg_get_data(&imsg, &end, sizeof(end)) == 0 &&
+			    end.result == 0);
+			imsg_free(&imsg);
+			break;
+		}
+		/* imsg_get_data consumes: the length first. */
+		piece = imsg_get_len(&imsg);
+		assert(imsg_get_type(&imsg) == CONTROL_VIEW_DATA &&
+		    used + piece <= view_size);
+		assert(imsg_get_data(&imsg, view + used, piece) == 0);
+		used += piece;
+		pieces++;
+		imsg_free(&imsg);
+	}
+	assert(used == view_size && pieces >= 3);
+	for (i = 0; i < view_size; i++)
+		assert(view[i] == (unsigned char)i);
+	free(view);
+	/* Done reading: the next view may be asked for. */
+	send_request(&ibuf, CONTROL_VIEW, NULL, 0);
+	assert(reply(&ibuf, &size, sizeof(size)) == CONTROL_VIEW_SIZE);
+	imsgbuf_clear(&ibuf);
+	close(fd);
+	serve();
+
+	/*
+	 * Two views asked for at once, the first unread: that client is
+	 * closed, the other is not.
+	 */
+	view_size = 4U << 20;
+	other = connect_client();
+	fd = connect_client();
+	assert(imsgbuf_init(&ibuf, fd) == 0);
+	assert(imsg_compose(&ibuf, CONTROL_VIEW, 0, 0, -1, NULL, 0) != -1);
+	send_request(&ibuf, CONTROL_VIEW, NULL, 0);
+	serve();
+	assert(control.refused == refused + 1 && clients() == 1);
+	imsgbuf_clear(&ibuf);
+	close(fd);
+	close(other);
+	serve();
+	view_size = 40000;
+}
+
 static void
 test_room_and_idle(void)
 {
@@ -343,6 +432,8 @@ main(void)
 	    sizeof(struct control_set)));
 	assert(!control_request_valid(CONTROL_END, sizeof(struct control_end)));
 	assert(!control_request_valid(0, 0));
+	assert(control_request_valid(CONTROL_VIEW, 0) &&
+	    !control_request_valid(CONTROL_VIEW_DATA, 1));
 
 	assert(mkdtemp(dir) != NULL);
 	snprintf(path, sizeof(path), "%s/control.sock", dir);
@@ -350,6 +441,7 @@ main(void)
 	assert(control_open(&control, path) == 0 && control.fd != -1);
 	test_requests();
 	test_malformed();
+	test_view();
 	test_room_and_idle();
 	test_open();
 	unlink(path);
