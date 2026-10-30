@@ -14,9 +14,11 @@
 #include "association_model.h"
 #include "cloud_table.h"
 #include "database.h"
+#include "geoip.h"
 #include "history_query.h"
 #include "observability_stats.h"
 #include "polling_stats.h"
+#include "registry_table.h"
 #include "reports.h"
 #include "sandbox.h"
 #include "ui_format.h"
@@ -103,6 +105,125 @@ report_top(const struct report_context *ctx, int hours, int limit)
 	return 0;
 }
 
+/*
+ * The countries report's registration section: each stored address row of
+ * the last 24 hours located with the country database and looked up in the
+ * registration ranges, both as they are now.
+ */
+struct registry_report {
+	struct registry_table table;
+	struct geoip geoip;
+	char codes[NCOUNTRY][3];
+	uint64_t known[NCOUNTRY], elsewhere[NCOUNTRY];
+	size_t count;
+};
+
+/* 1 with both files open, 0 when there is no registration to show. */
+static int
+registry_report_open(const struct report_context *ctx,
+    struct registry_report *r)
+{
+	char error[256];
+
+	memset(r, 0, sizeof(*r));
+	if (ctx->registry_path == NULL ||
+	    strcmp(ctx->registry_path, "off") == 0 ||
+	    access(ctx->registry_path, R_OK) == -1)
+		return 0;
+	if (registry_table_load(&r->table, ctx->registry_path, error,
+		sizeof(error)) == -1) {
+		log_warnx("registration ranges %s", error);
+		return 0;
+	}
+	if (geoip_open(&r->geoip, ctx->geoip_path) == -1) {
+		registry_table_clear(&r->table);
+		return 0;
+	}
+	return 1;
+}
+
+static void
+registry_report_close(struct registry_report *r)
+{
+	geoip_close(&r->geoip);
+	registry_table_clear(&r->table);
+}
+
+static int
+registry_report_each(void *context, const unsigned char *address,
+    size_t length, uint64_t packets, uint64_t requests)
+{
+	struct registry_report *r = context;
+	struct sockaddr_storage ss;
+	char located[3];
+	const char *registered;
+	size_t i;
+
+	(void)requests;
+	memset(&ss, 0, sizeof(ss));
+	if (length == 4) {
+		ss.ss_family = AF_INET;
+		memcpy(&((struct sockaddr_in *)&ss)->sin_addr, address, 4);
+	} else {
+		ss.ss_family = AF_INET6;
+		memcpy(&((struct sockaddr_in6 *)&ss)->sin6_addr, address, 16);
+	}
+	registered = registry_table_country(&r->table,
+	    registry_table_lookup(&r->table, (struct sockaddr *)&ss));
+	if (registered[0] == '\0' || strcmp(registered, "EU") == 0 ||
+	    strcmp(registered, "AP") == 0 || strcmp(registered, "ZZ") == 0 ||
+	    !geoip_country(&r->geoip, (struct sockaddr *)&ss, located))
+		return 0;
+	for (i = 0; i < r->count && strcmp(r->codes[i], located) != 0; i++)
+		;
+	if (i == r->count) {
+		if (r->count == NCOUNTRY)
+			return 0;
+		memcpy(r->codes[r->count++], located, 3);
+	}
+	r->known[i] += packets;
+	if (strcmp(registered, located) != 0)
+		r->elsewhere[i] += packets;
+	return 0;
+}
+
+/*
+ * The 15 countries with the most located packets in the last day's address
+ * rows, and the part of those registered in another country; nothing when
+ * no row could be compared.
+ */
+static void
+registry_report_print(struct history_query *query, struct registry_report *r)
+{
+	uint64_t newest = 0, start;
+	size_t k, best;
+	int printed;
+
+	if (history_query_latest_minute(query, &newest) == -1 || newest == 0)
+		return;
+	start = newest + 1 > 24 * 60 ? newest + 1 - 24 * 60 : 0;
+	if (history_query_source_rows(query, start, newest + 1,
+		registry_report_each, r) == -1 ||
+	    r->count == 0)
+		return;
+	printf("\nRegistered elsewhere (address rows of the last 24h, located "
+	       "and registered as now)\n%-8s %14s %11s\n",
+	    "Country", "Packets", "Elsewhere%");
+	for (printed = 0; printed < 15; printed++) {
+		for (best = r->count, k = 0; k < r->count; k++)
+			if (r->known[k] != 0 &&
+			    (best == r->count || r->known[k] > r->known[best]))
+				best = k;
+		if (best == r->count)
+			break;
+		printf("%-8s %14llu %10.2f%%\n", r->codes[best],
+		    (unsigned long long)r->known[best],
+		    100.0 * (double)r->elsewhere[best] /
+			(double)r->known[best]);
+		r->known[best] = 0;
+	}
+}
+
 int
 report_countries(const struct report_context *ctx)
 {
@@ -116,17 +237,25 @@ report_countries(const struct report_context *ctx)
 	static const int periods[] = {1, 6, 12, 24, 48, 72};
 	static const char *const names[] = {"1h", "6h", "12h", "24h", "48h",
 	    "72h"};
-	int sort_period = -1, printed = 0;
+	int sort_period = -1, printed = 0, registry;
 	uint64_t totals[6] = {0};
+	static struct registry_report reg;
+	/* Before the sandbox: the ranges file is outside its view. */
+	registry = registry_report_open(ctx, &reg);
 	if ((database_init(&database, ctx->db_path),
-		database_open_readonly(&database)) == -1)
+		database_open_readonly(&database)) == -1) {
+		if (registry)
+			registry_report_close(&reg);
 		return 1;
+	}
 	history_query_attach(&query, database.handle);
 	if (report_sandbox(ctx) == -1 ||
 	    history_query_countries(&query, &result) == -1) {
 		log_warnx("countries query: %s", history_query_error(&query));
 		history_query_close(&query);
 		(void)database_close(&database);
+		if (registry)
+			registry_report_close(&reg);
 		return 1;
 	}
 	for (j = 0; j < 6; j++)
@@ -150,6 +279,10 @@ report_countries(const struct report_context *ctx)
 		    "No complete reporting windows available yet.\n\nThe 1h "
 		    "window requires 60 consecutive minute buckets.\nContinue "
 		    "collecting data until a complete window is available.\n");
+		if (registry) {
+			registry_report_print(&query, &reg);
+			registry_report_close(&reg);
+		}
 		history_query_close(&query);
 		(void)database_close(&database);
 		return 0;
@@ -206,6 +339,10 @@ report_countries(const struct report_context *ctx)
 					    result.grand_totals[j] - totals[j] :
 					    0));
 		printf("\n");
+	}
+	if (registry) {
+		registry_report_print(&query, &reg);
+		registry_report_close(&reg);
 	}
 	history_query_close(&query);
 	(void)database_close(&database);

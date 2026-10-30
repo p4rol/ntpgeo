@@ -251,6 +251,8 @@ group_add(struct live_asn *to, const struct live_asn *from)
 	to->packets += from->packets;
 	to->active5 += from->active5;
 	to->cloud_packets += from->cloud_packets;
+	to->registry_known += from->registry_known;
+	to->registry_elsewhere += from->registry_elsewhere;
 	for (i = 0; i < NTP_VERSION_MAX; i++) {
 		to->versions.packets[i] += from->versions.packets[i];
 		to->versions.sources[i] += from->versions.sources[i];

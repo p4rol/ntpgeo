@@ -431,6 +431,7 @@ accounting_registry_packet(struct accounting *a, const struct sockaddr *sa,
 	const char *code;
 	size_t id;
 
+	a->packet_registry = 0;
 	if (a->registry_count == 0 || a->hooks.registry == NULL ||
 	    !global_address(sa))
 		return;
@@ -447,8 +448,10 @@ accounting_registry_packet(struct accounting *a, const struct sockaddr *sa,
 	    strcmp(code, "ZZ") == 0)
 		return;
 	r->known++;
+	a->packet_registry = 1;
 	if (memcmp(code, country, 2) == 0)
 		return;
+	a->packet_registry = 2;
 	r->elsewhere++;
 	a->live_registry_pairs[(size_t)live_slot * a->registry_count + id -
 	    1]++;
@@ -1259,6 +1262,8 @@ accounting_track_source(struct accounting *a, const struct sockaddr *sa,
 			asn->packets++;
 			if (a->packet_cloud != CLOUD_NONE)
 				asn->cloud_packets++;
+			asn->registry_known += a->packet_registry != 0;
+			asn->registry_elsewhere += a->packet_registry == 2;
 			asn->versions.packets[version]++;
 		}
 	}

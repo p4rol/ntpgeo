@@ -117,6 +117,8 @@ struct accounting {
 	 */
 	uint64_t registry_checked GUARDED_BY(state_lock);
 	uint64_t registry_unallocated GUARDED_BY(state_lock);
+	/* The packet's registration: 0 not compared, 1 same, 2 elsewhere. */
+	int packet_registry GUARDED_BY(state_lock);
 	int packet_cloud GUARDED_BY(state_lock);
 	size_t packet_cloud_region GUARDED_BY(state_lock); /* + 1; 0 none */
 	struct phase4_stats live_phase4 GUARDED_BY(state_lock);

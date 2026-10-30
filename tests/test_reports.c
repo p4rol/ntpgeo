@@ -18,6 +18,8 @@
 
 static char directory[] = "/tmp/ntpgeo-reports.XXXXXXXX";
 static char path[PATH_MAX];
+/* The countries report's registration section reads these two. */
+static const char *run_geoip = "/nonexistent", *run_registry;
 
 static void
 fixture(void)
@@ -47,7 +49,8 @@ run(int (*report)(const struct report_context *, const char *),
 {
 	pid_t child;
 	const struct report_context ctx = {.db_path = db,
-	    .geoip_path = "/nonexistent",
+	    .geoip_path = run_geoip,
+	    .registry_path = run_registry,
 	    .asn_mode = "off",
 	    .version = "test-version",
 	    .filters = {"", -1, 0, ""}};
@@ -108,6 +111,60 @@ population(const struct report_context *c, const char *a)
 	return report_population(c, 1);
 }
 
+/*
+ * The countries report's registration section: 8.8.8.8, located in the
+ * United States, registered (here) in Canada. Needs a country database.
+ */
+static void
+registration(void)
+{
+	static const char *const databases[] = {
+	    "/var/db/ntpgeo-dbip/dbip-country-lite.mmdb",
+	    "/var/db/dbip/dbip-country-lite.mmdb",
+	    "/var/db/GeoIP/GeoLite2-Country.mmdb"};
+	struct database database;
+	char sql[1024], registry[PATH_MAX], text[8192];
+	uint64_t minute = (uint64_t)time(NULL) / 60;
+	FILE *f;
+	size_t i;
+
+	for (i = 0; i < 3 && access(databases[i], R_OK) == -1; i++)
+		;
+	if (i == 3) {
+		printf("countries registration skipped: no country database\n");
+		return;
+	}
+	database_init(&database, path);
+	assert(database_open(&database) == 0);
+	/* One minute of a capture run, and one address row in it. */
+	assert(snprintf(sql, sizeof(sql),
+		   "INSERT INTO capture_minute VALUES(%llu,1,0,0,0,1,1,0,50,0,"
+		   "0,0,50,50,50,0,0,0,0,0,0,0,0);"
+		   "INSERT INTO source_history VALUES(1,%llu,2,X'08080808',"
+		   "'US',0,50,50,%llu.0,NULL,NULL,NULL,0,0,0,'',0,0,0,NULL);",
+		   (unsigned long long)minute, (unsigned long long)minute,
+		   (unsigned long long)minute * 60) > 0);
+	assert(database_exec(&database, sql) == 0);
+	assert(database_close(&database) == 0);
+	assert(snprintf(registry, sizeof(registry), "%s/registry.tsv",
+		   directory) > 0);
+	assert((f = fopen(registry, "w")) != NULL);
+	fputs("# ntpgeo-registry 1\n8.8.8.0\t8.8.8.255\tCA\n", f);
+	fclose(f);
+	run_geoip = databases[i];
+	run_registry = registry;
+	assert(run(countries, NULL, path, text, sizeof(text)) == 0);
+	assert(strstr(text, "Registered elsewhere (address rows") != NULL);
+	assert(strstr(text, "US                   50     100.00%") != NULL);
+	/* Off: no section. */
+	run_registry = "off";
+	assert(run(countries, NULL, path, text, sizeof(text)) == 0);
+	assert(strstr(text, "Registered elsewhere") == NULL);
+	run_geoip = "/nonexistent";
+	run_registry = NULL;
+	unlink(registry);
+}
+
 int
 main(void)
 {
@@ -156,6 +213,7 @@ main(void)
 	    text[0] == '\0');
 	assert(access(missing, F_OK) == -1);
 
+	registration();
 	assert(unlink(path) == 0);
 	(void)rmdir(directory);
 	puts("report module tests passed: top, country, countries, status, "

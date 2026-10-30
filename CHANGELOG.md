@@ -3,6 +3,15 @@
 What changed for people who run ntpgeo. Each release adds an entry here;
 `make test` checks that the current version has one.
 
+## 3.49.0
+
+- `ntpgeo countries` adds a table, with the registration ranges loaded:
+  for the countries with the most located packets in the last day's
+  address rows, the share registered in another country (located and
+  looked up as the files are now).
+- Network detail gives the network's share of located packets registered
+  in another country; grouped organizations sum it.
+
 ## 3.48.0
 
 - **More kinds** on page 7, each from its owner's own list: Vultr

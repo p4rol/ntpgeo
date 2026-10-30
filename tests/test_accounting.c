@@ -402,6 +402,12 @@ test_registry(void)
 	/* 203.0.113.1 is global and in no delegation here: unallocated. */
 	assert(accounting.registry_checked == 5 &&
 	    accounting.registry_unallocated == 1);
+	/* Per network too: 192.0.2.0/24 is AS64500. */
+	{
+		struct live_asn *n = accounting_asn(&accounting, 64500);
+		assert(n != NULL && n->registry_known == 3 &&
+		    n->registry_elsewhere == 2);
+	}
 	us = accounting_live_country_slot(&accounting, "US");
 	assert(us >= 0 && accounting.live_registry[us].known == 3 &&
 	    accounting.live_registry[us].elsewhere == 2);

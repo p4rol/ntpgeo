@@ -150,6 +150,8 @@ networks_detail_window(struct ui_render_context *ctx, struct live_frame *parent,
 }
 
 static void networks_kinds(struct ui_render_context *, const struct live_asn *);
+static void networks_registry_share(struct ui_render_context *,
+    const struct live_asn *);
 
 static int
 member_order(const void *a, const void *b)
@@ -247,6 +249,7 @@ networks_detail(struct ui_render_context *ctx,
 	ui_pair(ctx, "Packets", cells[6], "Share", cells[8]);
 	ui_pair(ctx, "Pkts/addr", cells[7], NULL, NULL);
 	networks_kinds(ctx, asn);
+	networks_registry_share(ctx, asn);
 	live_text(ctx,
 	    "Pkts/addr = tracked packets / addresses; Share = part of all "
 	    "counted packets.");
@@ -435,6 +438,24 @@ networks_kinds(struct ui_render_context *ctx, const struct live_asn *asn)
 			   0.0,
 	    asn->packets != 0);
 	ui_pair(ctx, "From address kinds", share, NULL, NULL);
+}
+
+/* The network's located packets registered in another country. */
+static void
+networks_registry_share(struct ui_render_context *ctx,
+    const struct live_asn *asn)
+{
+	const struct analysis_result *snapshot = ctx->view->analysis;
+	char share[32];
+
+	if (snapshot == NULL || !snapshot->registry_loaded)
+		return;
+	ui_format_percent(share, sizeof(share),
+	    asn->registry_known ? 100.0 * (double)asn->registry_elsewhere /
+		    (double)asn->registry_known :
+				  0.0,
+	    asn->registry_known != 0);
+	ui_pair(ctx, "Registered elsewhere", share, NULL, NULL);
 }
 
 /* The registry (IPtoASN) text of a row, or "" when it is the name shown. */

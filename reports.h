@@ -21,6 +21,8 @@ struct report_filters {
 struct report_context {
 	const char *db_path;
 	const char *geoip_path; /* sandbox paths */
+	/* countries: the registration ranges, or "off"; NULL reads as off. */
+	const char *registry_path;
 	const char *asn_mode;
 	const char *version; /* for status */
 	struct report_filters filters;

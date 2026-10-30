@@ -8,7 +8,7 @@
 #include "../capture_schedule.h"
 #include "../ui_render.h"
 
-#define VERSION "3.48.0"
+#define VERSION "3.49.0"
 enum output_mode {
 	OUTPUT_AUTO,
 	OUTPUT_FULL,
@@ -24,7 +24,7 @@ static struct ui_render_context test_render
     __attribute__((unused)) = {NULL, &ui_context, &test_view};
 
 _Static_assert(sizeof(struct live_source) == 576, "source footprint changed");
-_Static_assert(sizeof(struct live_asn) == 304, "ASN footprint changed");
+_Static_assert(sizeof(struct live_asn) == 320, "ASN footprint changed");
 _Static_assert(sizeof(struct phase4_stats) == 2704,
     "protocol footprint changed");
 _Static_assert(sizeof(struct analysis_result) == 204720,

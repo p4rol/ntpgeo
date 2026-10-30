@@ -10,7 +10,7 @@
 #include "coordinator.h"
 #include "log.h"
 
-#define VERSION "3.48.0"
+#define VERSION "3.49.0"
 
 struct coordinator_clock coordinator_clock = {clock_gettime, time};
 const char coordinator_version[] = VERSION;
@@ -1447,6 +1447,7 @@ report_context_from_options(void)
 {
 	return (struct report_context){.db_path = options.db_path,
 	    .geoip_path = options.geoip_path,
+	    .registry_path = options.registry_path,
 	    .asn_mode = options.asn_mode,
 	    .version = VERSION,
 	    .filters = {options.population_country, options.population_asn,

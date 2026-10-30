@@ -137,6 +137,8 @@ struct live_asn {
 	struct obs_bin *activity;
 	uint64_t active5;
 	uint64_t cloud_packets; /* from addresses in a cloud provider's range */
+	/* Located packets whose registration is known, and is elsewhere. */
+	uint64_t registry_known, registry_elsewhere;
 	struct version_stats versions;
 	struct validation_stats validation;
 };

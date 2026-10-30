@@ -307,6 +307,11 @@ of them
 How has each country's traffic changed?
 Shows totals for the 1, 6, 12, 24, 48 and 72 hour windows; a window is
 shown only once it is complete.
+With the registration ranges
+.Pq Ic registry database ,
+a second table gives, for the countries with the most located packets in
+the last day's address rows, the share registered in another country; the
+addresses are located and looked up as the files are now.
 .It Cm country Ar code
 The same windows for one country, given as a two-letter code such as
 .Ql US .
@@ -468,7 +473,9 @@ Content, an approximate measure of hosting.
 shows a provider's busiest regions, in the provider's own names, and the
 countries its addresses are located in.
 Country detail gives each provider's share of the country's packets, and
-network detail the share of the network's packets from address kinds.
+network detail the share of the network's packets from address kinds,
+and, with the registration ranges, the share registered in another
+country.
 .El
 .Pp
 Press
