@@ -3,6 +3,23 @@
 What changed for people who run ntpgeo. Each release adds an entry here;
 `make test` checks that the current version has one.
 
+## 3.45.0
+
+- **Registration beside location**: each packet's address is looked up in
+  the five regional registries' delegations (AFRINIC, APNIC, ARIN, LACNIC,
+  RIPE NCC) as well as located. Health's summary gains a Registration
+  line, the share of located packets registered in another country, and
+  its Checks section a row; country detail gives the country's share and
+  the busiest other registered countries. It measures how far to trust
+  the country figures; it is not an error. `ntpgeoctl -s status` has a
+  registration line.
+- The helper `ntpgeo-registry` merges the delegation files into
+  `/var/db/ntpgeo-registry/registry.tsv` (about 213,000 ranges, 4 MB of
+  memory); run `doas sh pkg/setup-registry.sh` once to fetch it now and
+  daily at 06:13. `registry database` in ntpgeo.conf names another file,
+  or `off`.
+- Loading the reference files moved out of ntpgeo.c into reference.c.
+
 ## 3.44.0
 
 - **Organizations**: `g` on the Networks page groups the networks by the

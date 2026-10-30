@@ -27,6 +27,9 @@ struct analysis_result {
 	struct cloud_stats clouds[CLOUD_PROVIDERS];
 	/* By provider and country slot (as countries[]). */
 	struct cloud_country_stats cloud_countries[CLOUD_PROVIDERS][NCOUNTRY];
+	/* Registration beside location, by located country slot. */
+	int registry_loaded;
+	struct registry_located registry[NCOUNTRY];
 	/* Each provider's busiest regions, provider by provider. */
 	struct cloud_region_row cloud_regions[CLOUD_REGION_ROWS];
 	size_t cloud_region_rows;

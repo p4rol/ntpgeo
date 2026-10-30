@@ -25,6 +25,7 @@ install -c -m 644 pkg/ntpgeo.conf "$fake/usr/local/share/examples/ntpgeo/ntpgeo.
 install -c -m 555 pkg/ntpgeo-peeringdb "$fake/usr/local/libexec/ntpgeo/ntpgeo-peeringdb"
 install -c -m 555 pkg/ntpgeo-dbip "$fake/usr/local/libexec/ntpgeo/ntpgeo-dbip"
 install -c -m 555 pkg/ntpgeo-kinds "$fake/usr/local/libexec/ntpgeo/ntpgeo-kinds"
+install -c -m 555 pkg/ntpgeo-registry "$fake/usr/local/libexec/ntpgeo/ntpgeo-registry"
 install -c -m 444 ntpgeo.8 "$fake/usr/local/man/man8/ntpgeo.8"
 install -c -m 555 ntpgeo.rc "$fake/etc/rc.d/ntpgeo"
 

@@ -94,6 +94,16 @@ the default is
 .Pa /var/db/ntpgeo-peeringdb/networks.tsv .
 The same as
 .Fl p .
+.It Ic registry database Ar path | Cm off
+Where each address block is registered, merged from the five regional
+registries' delegation files by
+.Pa /usr/local/libexec/ntpgeo/ntpgeo-registry ,
+or
+.Cm off ;
+the default is
+.Pa /var/db/ntpgeo-registry/registry.tsv .
+The default file missing means no registration figures; a file named here
+must load.
 .It Ic address tracking yes | no
 Whether individual client addresses are kept; the default is
 .Ic yes .

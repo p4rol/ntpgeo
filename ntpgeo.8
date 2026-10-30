@@ -369,6 +369,10 @@ The bottom line lists the keys that work on the current page.
 Which countries are asking, and how much.
 A ranking with packets, packets by NTP version, addresses, requests per
 address and share.
+With the registration ranges loaded, country detail gives the share of the
+country's located packets whose addresses are registered in another
+country, and which ones: a measure of how far to trust the location, not
+an error.
 .It Sy 2 Networks
 The same traffic grouped by network
 .Pq ASN .
@@ -406,10 +410,12 @@ Whether
 .Nm
 is seeing every packet, keeping up, and saving its results: capture drops,
 the database file and WAL size, free disk space, writes, address memory,
-the lookup data (MaxMind, IPtoASN and PeeringDB, with their dates; stale
-when older than 45 days for the country database or 3 days for the
-others),
+the lookup data (MaxMind, IPtoASN, PeeringDB, the address kinds and the
+registration ranges, with their dates; stale when older than 45 days for
+the country database or 3 days for the others),
 internal checks and timings.
+A Registration line gives the share of located packets registered in
+another country.
 .Ic d
 shows every counter in nine sections, side by side on a wide terminal.
 On a terminal at least 126 columns wide this technical view is shown
@@ -886,6 +892,18 @@ set up once with
 .Ql doas sh pkg/setup-kinds.sh .
 A provider whose list cannot be fetched keeps its earlier ranges; nothing
 about your traffic is sent.
+.It Pa /var/db/ntpgeo-registry/registry.tsv
+Where each address block is registered: one line per range with its first
+and last address and country, merged from the delegation files of AFRINIC,
+APNIC, ARIN, LACNIC and the RIPE NCC.
+Written daily at 06:13 by
+.Pa /usr/local/libexec/ntpgeo/ntpgeo-registry
+running as
+.Dq _ntpgeo ,
+set up once with
+.Ql doas sh pkg/setup-registry.sh .
+Nothing is replaced unless every registry's file was read; nothing about
+your traffic is sent.
 .It Pa /var/db/ntpgeo/ip2asn-combined.tsv
 The default network database, refreshed daily.
 Before 3.14.0 it was in

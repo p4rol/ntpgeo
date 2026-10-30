@@ -639,6 +639,74 @@ test_kinds_page(void)
 	cloud_table_clear(&clouds);
 }
 
+/*
+ * Registration beside location: country detail gives the share and the
+ * busiest other registered countries, Health the share of all; nothing
+ * without the ranges.
+ */
+static void
+test_registration(void)
+{
+	static struct analysis_result snapshot;
+	struct row rows[1];
+	struct ui_context ui;
+	struct ui_view_input view = {0};
+	struct live_frame frame = {0};
+
+	memset(&snapshot, 0, sizeof(snapshot));
+	memset(rows, 0, sizeof(rows));
+	snapshot.requests = 5000;
+	strlcpy(snapshot.countries[0].code, "DE", CODELEN);
+	snapshot.countries[0].total = 5000;
+	snapshot.registry_loaded = 1;
+	snapshot.registry[0] = (struct registry_located){4000, 400,
+	    {"NL", "US", ""}, {300, 100, 0}};
+	strlcpy(rows[0].country, "DE", CODELEN);
+	rows[0].count = 5000;
+	rows[0].pct = 100.0;
+	ui_context_init(&ui);
+	ui.page = UI_PAGE_COUNTRY;
+	ui.traffic_detail_view = 1;
+	view.environment = (struct ui_environment){.width = 120,
+	    .height = 60,
+	    .version = "test",
+	    .monotonic_now = 1000000000};
+	view.health = (struct ui_health_view){.health = "OK",
+	    .ipv6 = "enabled",
+	    .filter = "udp dst 123",
+	    .wait_mode = "timer",
+	    .registry = "loaded",
+	    .registry_ranges = 212719,
+	    .registry_fetched = "2026-10-30"};
+	view.traffic.rows = rows;
+	view.traffic.nrows = 1;
+	view.traffic.total = 5000;
+	view.analysis = &snapshot;
+	render(&ui, &view, &frame);
+	assert(strstr(frame.data,
+		   "Registered elsewhere: 10.0% (NL 7.5%, US 2.5%)") != NULL);
+	free(frame.data);
+	memset(&frame, 0, sizeof(frame));
+	ui.page = UI_PAGE_HEALTH;
+	ui.health_view_auto = 0;
+	ui.health_detail_visible = 0;
+	render(&ui, &view, &frame);
+	assert(strstr(frame.data, "10.0% of located packets registered in "
+				  "another country") != NULL &&
+	    strstr(frame.data, "Registry 212,719 ranges") != NULL);
+	free(frame.data);
+	/* Without the ranges: neither line. */
+	memset(&frame, 0, sizeof(frame));
+	snapshot.registry_loaded = 0;
+	view.health.registry = "not found";
+	view.health.registry_ranges = 0;
+	render(&ui, &view, &frame);
+	assert(strstr(frame.data, "located packets registered") == NULL &&
+	    strstr(frame.data, "Registry not found") != NULL);
+	free(frame.data);
+	ui_context_destroy(&ui);
+}
+
 int
 main(void)
 {
@@ -650,6 +718,7 @@ main(void)
 	test_live_controls();
 	test_estimated_addresses();
 	test_kinds_page();
+	test_registration();
 	puts("ntpgeo real page dispatch/context tests passed");
 	return 0;
 }

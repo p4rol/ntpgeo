@@ -1,0 +1,158 @@
+#!/usr/local/bin/python3
+"""Write where each address block is registered, as the file ntpgeo reads.
+
+Fetches, over HTTPS, the five regional registries' delegation files
+(delegated-*-extended-latest: every block they have allocated or assigned,
+with the country it is registered to) and writes one tab-separated file:
+first address, last address, country. Neighbouring blocks of one country
+are merged; where two registries list the same addresses, the first block
+keeps them. Regional codes (EU, AP) and ZZ are left out. Nothing is
+replaced unless every registry's file was read; the file is replaced
+atomically. Standard library only. Run daily as _ntpgeo (cron). Nothing
+about the traffic is sent: each file is one plain download.
+"""
+
+import argparse
+import datetime
+import ipaddress
+import os
+import re
+import sys
+import tempfile
+import urllib.request
+
+HEADER = "# ntpgeo-registry 1"
+REGISTRIES = {
+    "afrinic": "https://ftp.afrinic.net/pub/stats/afrinic/delegated-afrinic-extended-latest",
+    "apnic": "https://ftp.apnic.net/stats/apnic/delegated-apnic-extended-latest",
+    "arin": "https://ftp.arin.net/pub/stats/arin/delegated-arin-extended-latest",
+    "lacnic": "https://ftp.lacnic.net/pub/stats/lacnic/delegated-lacnic-extended-latest",
+    "ripencc": "https://ftp.ripe.net/pub/stats/ripencc/delegated-ripencc-extended-latest",
+}
+MAX_BYTES = 100 * 1024 * 1024
+MIN_BLOCKS = 1000
+NOT_COUNTRIES = ("EU", "AP", "ZZ")
+COUNTRY = re.compile(r"^[A-Z]{2}$")
+
+
+class Failure(Exception):
+    pass
+
+
+def fetch(name, url, timeout, saved):
+    if saved is not None:
+        with open(os.path.join(saved, name + ".txt"), "rb") as f:
+            body = f.read(MAX_BYTES + 1)
+    else:
+        request = urllib.request.Request(
+            url, headers={"User-Agent": "ntpgeo-registry/1"})
+        with urllib.request.urlopen(request, timeout=timeout) as response:
+            body = response.read(MAX_BYTES + 1)
+    if len(body) > MAX_BYTES:
+        raise Failure("%s: larger than %d bytes" % (name, MAX_BYTES))
+    return body.decode("ascii", "replace")
+
+
+def blocks(name, text, minimum):
+    """[(version, first, last, country)] of one registry's file."""
+    found = []
+    for line in text.splitlines():
+        fields = line.split("|")
+        if line.startswith("#") or len(fields) < 7:
+            continue
+        country, kind, start, value, status = (fields[1], fields[2],
+                                               fields[3], fields[4],
+                                               fields[6])
+        if kind not in ("ipv4", "ipv6") or \
+                status not in ("allocated", "assigned") or \
+                not COUNTRY.match(country) or country in NOT_COUNTRIES:
+            continue
+        try:
+            if kind == "ipv4":
+                first = int(ipaddress.IPv4Address(start))
+                count = int(value)
+                if not 1 <= count or first + count - 1 > 0xffffffff:
+                    continue
+                found.append((4, first, first + count - 1, country))
+            else:
+                network = ipaddress.IPv6Network("%s/%s" % (start, value))
+                found.append((6, int(network.network_address),
+                              int(network.broadcast_address), country))
+        except ValueError:
+            continue
+    if len(found) < minimum:
+        raise Failure("%s: only %d blocks" % (name, len(found)))
+    return found
+
+
+def merge(found):
+    """Sorted, no address twice, neighbours of one country joined."""
+    merged = []
+    for version, first, last, country in sorted(found):
+        if merged and merged[-1][0] == version:
+            previous = merged[-1]
+            if first <= previous[2]:            # listed already
+                if last <= previous[2]:
+                    continue
+                first = previous[2] + 1
+            if previous[3] == country and first == previous[2] + 1:
+                merged[-1] = (version, previous[1], last, country)
+                continue
+        merged.append((version, first, last, country))
+    return merged
+
+
+def text_address(version, value):
+    if version == 4:
+        return str(ipaddress.IPv4Address(value))
+    return str(ipaddress.IPv6Address(value))
+
+
+def write(path, merged, now):
+    directory = os.path.dirname(os.path.abspath(path))
+    fd, temp = tempfile.mkstemp(prefix=".registry.", dir=directory)
+    try:
+        with os.fdopen(fd, "w", encoding="ascii", newline="\n") as f:
+            f.write(HEADER + "\n")
+            f.write("# fetched %s ranges %d registries %d\n" %
+                    (now.strftime("%Y-%m-%dT%H:%M:%SZ"), len(merged),
+                     len(REGISTRIES)))
+            for version, first, last, country in merged:
+                f.write("%s\t%s\t%s\n" % (text_address(version, first),
+                                          text_address(version, last),
+                                          country))
+        os.chmod(temp, 0o644)
+        os.rename(temp, path)
+    except BaseException:
+        os.unlink(temp)
+        raise
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("-o", dest="output", required=True)
+    parser.add_argument("-t", dest="timeout", type=int, default=120)
+    parser.add_argument("--input", help="read saved files (NAME.txt) from "
+                        "this directory instead of downloading (tests)")
+    parser.add_argument("--minimum", type=int, default=MIN_BLOCKS,
+                        help=argparse.SUPPRESS)
+    args = parser.parse_args()
+    found = []
+    try:
+        for name, url in sorted(REGISTRIES.items()):
+            try:
+                text = fetch(name, url, args.timeout, args.input)
+            except (OSError, ValueError) as error:
+                raise Failure("%s: %s" % (name, error))
+            found.extend(blocks(name, text, args.minimum))
+        write(args.output, merge(found),
+              datetime.datetime.now(datetime.timezone.utc))
+    except (Failure, OSError) as error:
+        print("ntpgeo-registry: %s; the earlier file is kept" % error,
+              file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

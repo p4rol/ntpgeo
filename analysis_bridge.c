@@ -100,6 +100,45 @@ copy_cloud_regions(struct analysis_bridge *b, struct analysis_result *r)
 	}
 }
 
+/*
+ * Registration beside location per located country, with its three
+ * busiest other registered countries; under state_lock.
+ */
+static void
+copy_registry(const struct accounting *a, struct analysis_result *r)
+    REQUIRES(state_lock)
+{
+	const uint64_t *row;
+	size_t slot, c;
+	int k, j;
+
+	r->registry_loaded = a->registry_count != 0;
+	memcpy(r->registry, a->live_registry, sizeof(r->registry));
+	for (slot = 0; slot < NCOUNTRY; slot++) {
+		struct registry_located *located = &r->registry[slot];
+
+		memset(located->top, 0, sizeof(located->top));
+		memset(located->top_packets, 0, sizeof(located->top_packets));
+		if (a->live_registry_pairs == NULL || located->elsewhere == 0)
+			continue;
+		row = a->live_registry_pairs + slot * a->registry_count;
+		for (c = 0; c < a->registry_count; c++) {
+			if (row[c] <= located->top_packets[2])
+				continue;
+			for (k = 2;
+			    k > 0 && row[c] > located->top_packets[k - 1]; k--)
+				;
+			for (j = 2; j > k; j--) {
+				located->top_packets[j] =
+				    located->top_packets[j - 1];
+				memcpy(located->top[j], located->top[j - 1], 3);
+			}
+			located->top_packets[k] = row[c];
+			memcpy(located->top[k], a->registry_codes + c * 3, 3);
+		}
+	}
+}
+
 static int
 copy_adapter(void *context, struct analysis_result *r,
     struct obs_observation *observation, size_t source_buffer_capacity,
@@ -131,6 +170,7 @@ copy_adapter(void *context, struct analysis_result *r,
 	memcpy(r->cloud_countries, b->accounting->live_cloud_countries,
 	    sizeof(r->cloud_countries));
 	copy_cloud_regions(b, r);
+	copy_registry(b->accounting, r);
 	accounting_phase4_copy(b->accounting, &r->phase4);
 	r->requests = b->accounting->packets_accounted;
 	r->source_total = b->accounting->live_source_store.count;

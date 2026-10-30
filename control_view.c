@@ -45,6 +45,11 @@ control_view_encode(const char *version, const struct live_view_sample *sample,
 	    sizeof(head->geoip_type));
 	strlcpy(head->clouds, health->clouds ? health->clouds : "",
 	    sizeof(head->clouds));
+	strlcpy(head->registry, health->registry ? health->registry : "",
+	    sizeof(head->registry));
+	strlcpy(head->registry_fetched,
+	    health->registry_fetched ? health->registry_fetched : "",
+	    sizeof(head->registry_fetched));
 	head->settings = *settings;
 	if (snapshot != NULL) {
 		head->has_snapshot = 1;
@@ -177,6 +182,10 @@ control_view_decode(const char *version, void *buffer, size_t length,
 		view->health.geoip_type = NULL;
 	view->health.clouds =
 	    control_view_text(head->clouds, sizeof(head->clouds));
+	view->health.registry =
+	    control_view_text(head->registry, sizeof(head->registry));
+	view->health.registry_fetched = control_view_text(
+	    head->registry_fetched, sizeof(head->registry_fetched));
 	view->settings = head->settings;
 	if (head->has_snapshot &&
 	    (rc = control_view_rewire(view, head, p)) != CONTROL_VIEW_OK) {

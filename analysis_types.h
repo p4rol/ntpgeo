@@ -141,6 +141,17 @@ struct live_asn {
 	struct validation_stats validation;
 };
 
+/*
+ * Registration beside location for one located country: packets whose
+ * registered country is known, and those registered in another; the
+ * snapshot adds the busiest other registered countries.
+ */
+struct registry_located {
+	uint64_t known, elsewhere;
+	char top[3][3];
+	uint64_t top_packets[3];
+};
+
 struct obs_country {
 	uint64_t sources, requests_mode3;
 	struct version_stats versions;

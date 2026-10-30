@@ -106,6 +106,13 @@ struct ui_health_view {
 	const char *clouds;
 	time_t cloud_file_time;
 	/*
+	 * Registration ranges, the same words; how many, their date and the
+	 * file's time.
+	 */
+	const char *registry, *registry_fetched;
+	uint64_t registry_ranges;
+	time_t registry_file_time;
+	/*
 	 * Lookup data: the MaxMind database's type and build time (0 unknown),
 	 * the IPtoASN ranges loaded and its file's time, and the PeeringDB
 	 * file's time; all read at startup.

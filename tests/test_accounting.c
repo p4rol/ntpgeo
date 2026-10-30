@@ -355,6 +355,68 @@ test_clouds(void)
 }
 
 /*
+ * For these tests 192.0.2.0/25 is registered in Canada (country 1) and
+ * 192.0.2.128/25 in the United States (2), where all of 192.0.2.0/24 is
+ * located; 198.51.100.0/24 is registered in Canada but not located.
+ */
+static size_t
+registry(void *c, const struct sockaddr *sa)
+{
+	const struct sockaddr_in *in = (const struct sockaddr_in *)sa;
+	const unsigned char *b = (const unsigned char *)&in->sin_addr;
+
+	(void)c;
+	if (sa->sa_family != AF_INET)
+		return 0;
+	if (b[0] == 198 && b[1] == 51 && b[2] == 100)
+		return 1;
+	if (b[0] != 192 || b[1] != 0 || b[2] != 2)
+		return 0;
+	return b[3] < 128 ? 1 : 2;
+}
+
+/*
+ * Registration beside location: counted when both are known, and by the
+ * other registered country when they differ; reset clears it.
+ */
+static void
+test_registry(void)
+{
+	static const char codes[2][3] = {"CA", "US"};
+	int us;
+
+	rollover_result = 0;
+	accounting.hooks.registry = registry;
+	owned_lock_acquire(&state_lock);
+	accounting.mem_minute = (uint64_t)now / 60;
+	assert(accounting_set_registry_countries(&accounting, codes, 2) == 0);
+	owned_lock_release(&state_lock);
+	assert(apply("192.0.2.10", PACKET_DATA, 3) == PACKET_DATA);
+	assert(apply("192.0.2.11", PACKET_DATA, 3) == PACKET_DATA);
+	assert(apply("192.0.2.200", PACKET_DATA, 3) == PACKET_DATA);
+	assert(apply("198.51.100.1", PACKET_DATA, 3) == PACKET_DATA);
+	assert(apply("203.0.113.1", PACKET_DATA, 3) == PACKET_DATA);
+	owned_lock_acquire(&state_lock);
+	us = accounting_live_country_slot(&accounting, "US");
+	assert(us >= 0 && accounting.live_registry[us].known == 3 &&
+	    accounting.live_registry[us].elsewhere == 2);
+	assert(accounting.live_registry_pairs[(size_t)us * 2] == 2 &&
+	    accounting.live_registry_pairs[(size_t)us * 2 + 1] == 0);
+	/* Not located ("??"): not counted. */
+	us = accounting_live_country_slot(&accounting, "??");
+	assert(us >= 0 && accounting.live_registry[us].known == 0);
+	accounting_dispose_sources(&accounting);
+	accounting_reset(&accounting);
+	us = accounting_live_country_slot(&accounting, "US");
+	assert(us < 0 || (accounting.live_registry[us].known == 0 &&
+			     accounting.live_registry_pairs[(size_t)us * 2] ==
+				 0));
+	assert(accounting_set_registry_countries(&accounting, NULL, 0) == 0);
+	owned_lock_release(&state_lock);
+	accounting.hooks.registry = NULL;
+}
+
+/*
  * Tracking off: kept addresses and every count built from them go, packets
  * are still counted and the kept-address check still adds up; on again
  * starts from nothing.
@@ -531,6 +593,7 @@ main(void)
 	test_seen_window();
 	test_tracking_switch();
 	test_clouds();
+	test_registry();
 	puts("accounting module tests passed: hooks, attribution, tracking, "
 	     "rollover, reconciliation, memory budget");
 	return 0;

@@ -183,6 +183,11 @@ control_status(void *context, struct control_status *s)
 	s->tracking_off = accounting.tracking_disabled;
 	for (p = 0; p < CLOUD_PROVIDERS; p++)
 		s->cloud_packets[p] = accounting.live_clouds[p].packets;
+	s->registry = accounting.registry_count != 0;
+	for (p = 0; p < NCOUNTRY; p++) {
+		s->registry_known += accounting.live_registry[p].known;
+		s->registry_elsewhere += accounting.live_registry[p].elsewhere;
+	}
 	owned_lock_release(&state_lock);
 }
 

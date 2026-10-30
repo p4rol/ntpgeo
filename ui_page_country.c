@@ -190,6 +190,42 @@ country_kinds(struct ui_render_context *ctx, const char *code)
 	live_text(ctx, line);
 }
 
+/*
+ * The country's located packets registered in another country, as a share
+ * of those whose registration is known, with the busiest of the others.
+ */
+static void
+country_registry(struct ui_render_context *ctx, const char *code)
+{
+	const struct analysis_result *snapshot = ctx->view->analysis;
+	const struct registry_located *r;
+	char line[256], part[64], share[32];
+	int slot, k;
+
+	if (snapshot == NULL || !snapshot->registry_loaded)
+		return;
+	for (slot = 0; slot < NCOUNTRY; slot++)
+		if (snapshot->countries[slot].total != 0 &&
+		    strcmp(snapshot->countries[slot].code, code) == 0)
+			break;
+	if (slot == NCOUNTRY || snapshot->registry[slot].known == 0)
+		return;
+	r = &snapshot->registry[slot];
+	ui_format_percent(share, sizeof(share),
+	    100.0 * (double)r->elsewhere / (double)r->known, 1);
+	snprintf(line, sizeof(line), "Registered elsewhere: %s", share);
+	for (k = 0; k < 3 && r->top_packets[k] != 0; k++) {
+		ui_format_percent(share, sizeof(share),
+		    100.0 * (double)r->top_packets[k] / (double)r->known, 1);
+		snprintf(part, sizeof(part), "%s%s %s", k == 0 ? " (" : ", ",
+		    r->top[k], share);
+		strlcat(line, part, sizeof(line));
+	}
+	if (k > 0)
+		strlcat(line, ")", sizeof(line));
+	live_text(ctx, line);
+}
+
 static void
 country_detail(struct ui_render_context *ctx, const struct row *rows, int nrows,
     uint64_t total, int sources_complete)
@@ -229,6 +265,7 @@ country_detail(struct ui_render_context *ctx, const struct row *rows, int nrows,
 	    "Reqs/addr = requests / addresses; Share = part of all counted "
 	    "packets.");
 	country_kinds(ctx, country->country);
+	country_registry(ctx, country->country);
 	ui_version_rows(ctx, "By NTP version:", &country->versions,
 	    sources_complete);
 	ui_outcome_rows(ctx,

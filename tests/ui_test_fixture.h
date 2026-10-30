@@ -8,7 +8,7 @@
 #include "../capture_schedule.h"
 #include "../ui_render.h"
 
-#define VERSION "3.44.0"
+#define VERSION "3.45.0"
 enum output_mode {
 	OUTPUT_AUTO,
 	OUTPUT_FULL,
@@ -27,7 +27,7 @@ _Static_assert(sizeof(struct live_source) == 576, "source footprint changed");
 _Static_assert(sizeof(struct live_asn) == 304, "ASN footprint changed");
 _Static_assert(sizeof(struct phase4_stats) == 2704,
     "protocol footprint changed");
-_Static_assert(sizeof(struct analysis_result) == 134920,
+_Static_assert(sizeof(struct analysis_result) == 149264,
     "snapshot footprint changed");
 
 static inline void

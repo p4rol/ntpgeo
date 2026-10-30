@@ -232,6 +232,56 @@ health_lookups(struct ui_render_context *ctx, const struct ui_health_view *view,
 		strlcat(text, " | Kinds ", size);
 		strlcat(text, view->clouds, size);
 	}
+	if (view->registry_ranges != 0) {
+		ui_format_count(count, sizeof(count), view->registry_ranges);
+		health_age(ctx, view->registry_file_time, DAILY_STALE_DAYS,
+		    age, sizeof(age));
+		strlcat(text, " | Registry ", size);
+		strlcat(text, count, size);
+		strlcat(text, " ranges, file ", size);
+		strlcat(text, age, size);
+	} else if (view->registry != NULL) {
+		strlcat(text, " | Registry ", size);
+		strlcat(text, view->registry, size);
+	}
+}
+
+/*
+ * The located packets whose registration is known, and the part of them
+ * registered in another country; 0 without the registration ranges.
+ */
+static int
+health_registration_share(const struct analysis_result *snapshot,
+    double *share)
+{
+	uint64_t known = 0, elsewhere = 0;
+	int slot;
+
+	if (snapshot == NULL || !snapshot->registry_loaded)
+		return 0;
+	for (slot = 0; slot < NCOUNTRY; slot++) {
+		known += snapshot->registry[slot].known;
+		elsewhere += snapshot->registry[slot].elsewhere;
+	}
+	*share = known != 0 ? 100.0 * (double)elsewhere / (double)known : 0.0;
+	return known != 0;
+}
+
+/* Where location and registration disagree: how far to trust countries. */
+static void
+health_registration(struct ui_render_context *ctx)
+{
+	char text[160], share[32];
+	double value;
+
+	if (!health_registration_share(ctx->view->analysis, &value))
+		return;
+	ui_format_percent(share, sizeof(share), value, 1);
+	snprintf(text, sizeof(text),
+	    "%s of located packets registered in another country (not an "
+	    "error)",
+	    share);
+	health_line(ctx, "Registration", text);
 }
 
 /*
@@ -450,6 +500,7 @@ health_main(struct ui_render_context *ctx, const struct ui_health_view *view)
 		    "address tracking incomplete; packet totals are still "
 		    "complete");
 	health_checks(ctx, view);
+	health_registration(ctx);
 	live_text(ctx, "");
 	live_text(ctx, "PERFORMANCE");
 	health_performance(ctx, view);
@@ -642,6 +693,12 @@ health_section_checks(struct ui_render_context *ctx,
 		ui_format_count(value, sizeof(value), view->phase4_gaps[i]);
 		health_value_row(cells[n++], snapshot_names[i], value,
 		    snapshot_meanings[i]);
+	}
+	double share;
+	if (health_registration_share(ctx->view->analysis, &share)) {
+		ui_format_percent(value, sizeof(value), share, 1);
+		health_value_row(cells[n++], "Registered elsewhere", value,
+		    "location vs. registration");
 	}
 	static const char *const check_headers[] = {"Check", "Gap", "Meaning"};
 	health_table(ctx, check_headers, cells, n, 3);
@@ -957,12 +1014,38 @@ health_cloud_rows(struct ui_render_context *ctx,
 	return n;
 }
 
+/* The registration ranges: how many, from when, and the file's age. */
+static int
+health_registry_rows(struct ui_render_context *ctx,
+    const struct ui_health_view *view, char cells[][8][64], int n)
+{
+	char value[64], other[64];
+
+	if (view->registry_ranges != 0) {
+		ui_format_count(other, sizeof(other), view->registry_ranges);
+		snprintf(value, sizeof(value), "%s ranges", other);
+		snprintf(other, sizeof(other), "5 registries, fetched %s",
+		    view->registry_fetched != NULL &&
+			    view->registry_fetched[0] ?
+			view->registry_fetched :
+			"date unknown");
+		health_value_row(cells[n++], "Registration", value, other);
+		health_age(ctx, view->registry_file_time, DAILY_STALE_DAYS,
+		    other, sizeof(other));
+		health_value_row(cells[n++], "Registry file", other,
+		    "refreshed daily at 06:13");
+	} else if (view->registry != NULL)
+		health_value_row(cells[n++], "Registration", view->registry,
+		    "see setup-registry.sh");
+	return n;
+}
+
 /* Lookups and the data they use. */
 static void
 health_section_lookups(struct ui_render_context *ctx,
     const struct ui_health_view *view)
 {
-	char cells[16][8][64], value[64], other[64];
+	char cells[20][8][64], value[64], other[64];
 	int n;
 
 	static const char *const lookup_headers[] = {"Lookup", "Count",
@@ -1034,6 +1117,7 @@ health_section_lookups(struct ui_render_context *ctx,
 		    view->peeringdb != NULL ? view->peeringdb : "off",
 		    "names from IPtoASN only");
 	n = health_cloud_rows(ctx, view, cells, n);
+	n = health_registry_rows(ctx, view, cells, n);
 	health_table(ctx, lookup_headers, cells, n, 3);
 }
 

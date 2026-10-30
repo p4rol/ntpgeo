@@ -11,6 +11,7 @@ libexec/ntpgeo/
 libexec/ntpgeo/ntpgeo-dbip
 libexec/ntpgeo/ntpgeo-kinds
 libexec/ntpgeo/ntpgeo-peeringdb
+libexec/ntpgeo/ntpgeo-registry
 @man man/man8/ntpgeo.8
 @man man/man5/ntpgeo.conf.5
 @man man/man8/ntpgeoctl.8
@@ -24,6 +25,7 @@ share/examples/ntpgeo/ntpgeo.conf
 @sample /var/db/ntpgeo-peeringdb/
 @sample /var/db/ntpgeo-dbip/
 @sample /var/db/ntpgeo-kinds/
+@sample /var/db/ntpgeo-registry/
 @mode 0700
 @owner _ntpgeodb
 @group _ntpgeodb

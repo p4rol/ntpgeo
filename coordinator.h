@@ -52,6 +52,7 @@
 
 #include "accounting.h"
 #include "analysis_bridge.h"
+#include "reference.h"
 #include "asn_source.h"
 #include "association_model.h"
 #include "capture_schedule.h"

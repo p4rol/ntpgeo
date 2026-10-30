@@ -67,6 +67,27 @@ ctl_clouds(const struct control_status *s)
 	printf("%s\n", line);
 }
 
+/* Where location and registration disagree. */
+static void
+ctl_registry(const struct control_status *s)
+{
+	printf("registration: %.2f%% of located packets registered in "
+	       "another country\n",
+	    s->registry_known ? 100.0 * (double)s->registry_elsewhere /
+		    (double)s->registry_known :
+				0.0);
+}
+
+/* The address kinds and the registration, when loaded. */
+static void
+ctl_reference(const struct control_status *s)
+{
+	if (s->clouds)
+		ctl_clouds(s);
+	if (s->registry)
+		ctl_registry(s);
+}
+
 /* A length of time in seconds; under a second is 0s, not 0ns. */
 static void
 ctl_age(char *text, size_t size, uint64_t seconds)
@@ -136,8 +157,7 @@ ctl_status(const struct control_status *s)
 		       "hours\n",
 		    a, b);
 	}
-	if (s->clouds)
-		ctl_clouds(s);
+	ctl_reference(s);
 	if (s->analysis_peak_ms > 0) {
 		ui_format_duration(a, sizeof(a), s->analysis_ms, UI_TIME_MS, 1);
 		ui_format_duration(b, sizeof(b), s->analysis_peak_ms,

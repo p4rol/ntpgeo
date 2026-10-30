@@ -10,7 +10,7 @@
 #include "coordinator.h"
 #include "log.h"
 
-#define VERSION "3.44.0"
+#define VERSION "3.45.0"
 
 struct coordinator_clock coordinator_clock = {clock_gettime, time};
 const char coordinator_version[] = VERSION;
@@ -36,7 +36,6 @@ static int accounting_history_hook(void *, const char *, uint32_t, int,
 static int accounting_rollover_hook(void *) REQUIRES(state_lock);
 static void accounting_poll_hook(void *, struct live_source *)
     REQUIRES(state_lock);
-static size_t accounting_cloud_hook(void *, const struct sockaddr *);
 /*
  * accounting, history_session and polls are large (about 1.6 MB together)
  * and mostly zero: they get their few set fields in coordinator_globals(), so
@@ -55,10 +54,11 @@ struct asn_table asn_table;
 /* PeeringDB names for the live display; read-only after startup. */
 struct peeringdb_table peeringdb_table;
 static const char *peeringdb_status = "off";
-/* Cloud providers' address ranges; read-only after startup. */
+/* Address kinds and registration ranges; read-only after startup. */
 struct cloud_table cloud_table;
-static const char *cloud_status = "off";
-static time_t cloud_file_time;
+static struct registry_table registry_table;
+static struct reference_file cloud_file = {"off", 0},
+			     registry_file = {"off", 0};
 /* Modification times of the lookup files as loaded, for Health. */
 static time_t asn_file_time, peeringdb_file_time;
 
@@ -104,7 +104,6 @@ coordinator_globals(void)
 	accounting.hooks.history = accounting_history_hook;
 	accounting.hooks.rollover = accounting_rollover_hook;
 	accounting.hooks.poll_client = accounting_poll_hook;
-	accounting.hooks.cloud = accounting_cloud_hook;
 	polls.monotonic_ns = monotonic_ns;
 	history_session.accounting = &accounting;
 	history_session.polls = &polls;
@@ -342,72 +341,6 @@ peeringdb_provision(void)
 	    peeringdb_table.fetched[0] ? ", fetched " : "",
 	    peeringdb_table.fetched);
 	return 0;
-}
-
-/*
- * The cloud providers' ranges, as the PeeringDB names: the default file
- * missing is quietly off, a broken one a warning; a file given with -C or
- * in ntpgeo.conf must load. Read once, before the sandbox.
- */
-static int
-cloud_provision(void)
-{
-	char error[256];
-	int explicit_path = strcmp(options.cloud_path, DEFAULT_CLOUDS) != 0;
-
-	if (strcmp(options.cloud_path, "off") == 0) {
-		cloud_status = "off";
-		return 0;
-	}
-	if (!explicit_path && access(options.cloud_path, F_OK) == -1 &&
-	    errno == ENOENT) {
-		cloud_status = "not found";
-		return 0;
-	}
-	if (cloud_table_load(&cloud_table, options.cloud_path, error,
-		sizeof(error)) == -1) {
-		log_warnx("%saddress kinds %s",
-		    explicit_path ? "" : "warning: ", error);
-		cloud_status = "unreadable";
-		return explicit_path ? -1 : 0;
-	}
-	cloud_status = "loaded";
-	cloud_file_time = file_time(options.cloud_path);
-	log_info("address kinds: %zu prefixes%s%s", cloud_table.count,
-	    cloud_table.fetched[0] ? ", fetched " : "", cloud_table.fetched);
-	return 0;
-}
-
-static size_t
-accounting_cloud_hook(void *context, const struct sockaddr *sa)
-{
-	const struct cloud_entry *e = cloud_table_lookup(&cloud_table, sa);
-
-	(void)context;
-	return e != NULL ? (size_t)e->region_id + 1 : 0;
-}
-
-/* Accounting counts per cloud region: it learns which provider each is. */
-static void
-cloud_regions_setup(void)
-{
-	uint8_t *providers;
-	size_t i;
-
-	if (cloud_table.region_count == 0)
-		return;
-	if ((providers = malloc(cloud_table.region_count)) == NULL) {
-		log_warnx("no memory for cloud region counts");
-		return;
-	}
-	for (i = 0; i < cloud_table.region_count; i++)
-		providers[i] = cloud_table.regions[i].provider;
-	owned_lock_acquire(&state_lock);
-	if (accounting_set_cloud_regions(&accounting, providers,
-		cloud_table.region_count) == -1)
-		log_warnx("no memory for cloud region counts");
-	owned_lock_release(&state_lock);
-	free(providers);
 }
 
 static const struct asn_range *
@@ -884,13 +817,19 @@ run_capture(int live)
 	}
 	if (strcmp(options.asn_mode, "off") != 0)
 		asn_file_time = file_time(options.asn_mode);
-	if (peeringdb_provision() == -1 || cloud_provision() == -1) {
+	if (peeringdb_provision() == -1 ||
+	    reference_clouds_load(&cloud_table, options.cloud_path,
+		DEFAULT_CLOUDS, &cloud_file) == -1 ||
+	    reference_registry_load(&registry_table, options.registry_path,
+		DEFAULT_REGISTRY, &registry_file) == -1) {
 		capture_close();
 		geoip_close(&geoip);
 		db_close();
 		return 1;
 	}
-	cloud_regions_setup();
+	owned_lock_acquire(&state_lock);
+	reference_accounting_setup(&accounting, &cloud_table, &registry_table);
+	owned_lock_release(&state_lock);
 	history_session.last_flush = (uint64_t)coordinator_clock.time(NULL);
 	owned_lock_acquire(&state_lock);
 	accounting.mem_minute = now_minute();
@@ -1339,8 +1278,13 @@ collect_ui_health(struct ui_health_view *result)
 	    .asn_file_time = asn_file_time,
 	    .asn_off = strcmp(options.asn_mode, "off") == 0,
 	    .peeringdb_file_time = peeringdb_file_time,
-	    .clouds = cloud_status,
-	    .cloud_file_time = cloud_file_time,
+	    .clouds = cloud_file.status,
+	    .cloud_file_time = cloud_file.time,
+	    .registry = registry_file.status,
+	    .registry_file_time = registry_file.time,
+	    .registry_ranges =
+		registry_table.v4_count + registry_table.v6_count,
+	    .registry_fetched = registry_table.fetched,
 	    .backlog = backlog,
 	    .flush_ms = flush_ms,
 	    .dropped = dropped,

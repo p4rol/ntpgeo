@@ -1,0 +1,40 @@
+#ifndef NTPGEO_REFERENCE_H
+#define NTPGEO_REFERENCE_H
+
+#include <sys/types.h>
+#include <sys/socket.h>
+
+#include <stddef.h>
+#include <time.h>
+
+#include "accounting.h"
+#include "cloud_table.h"
+#include "registry_table.h"
+
+/*
+ * The address kinds and the registration ranges: read once at startup,
+ * before the sandbox, like the PeeringDB names. The default file missing
+ * is quietly off and a broken one a warning; a file named in ntpgeo.conf or
+ * on the command line must load. Afterwards the tables are read-only, and
+ * the accounting hooks look addresses up in them.
+ */
+
+struct reference_file {
+	const char *status; /* "loaded", "off", "not found" or "unreadable" */
+	time_t time; /* the file's modification time when loaded */
+};
+
+/* 0, or -1 when a file named explicitly did not load. */
+int reference_clouds_load(struct cloud_table *, const char *path,
+    const char *default_path, struct reference_file *);
+int reference_registry_load(struct registry_table *, const char *path,
+    const char *default_path, struct reference_file *);
+/*
+ * Accounting counts per kinds region and per registered country: it learns
+ * the regions' providers and the countries' codes, and gets the hooks.
+ */
+void reference_accounting_setup(struct accounting *,
+    const struct cloud_table *, const struct registry_table *)
+    REQUIRES(state_lock);
+
+#endif

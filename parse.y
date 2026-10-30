@@ -47,7 +47,8 @@ enum {
 	SET_NAMES = 1 << 7,
 	SET_TRACKING = 1 << 8,
 	SET_MEMORY = 1 << 9,
-	SET_CLOUD = 1 << 10
+	SET_CLOUD = 1 << 10,
+	SET_REGISTRY = 1 << 11
 };
 static unsigned int conf_set;
 static int setting(unsigned int, const char *);
@@ -64,7 +65,7 @@ typedef struct {
 %}
 
 %token ADDRESS BUFFER CAPTURE CLOUD COUNTRY DATABASE DAYS FROM HOURS KIND
-%token MAXMEMORY
+%token MAXMEMORY REGISTRY
 %token NAMES NETWORK NO ON RETENTION TRACKING YES
 %token ERROR
 %token <v.string> STRING
@@ -115,6 +116,13 @@ main		: CAPTURE ON STRING {
 			    sizeof(conf->cloud_path), $3,
 			    "kind database") == -1 ||
 			    setting(SET_CLOUD, "kind database") == -1)
+				YYERROR;
+		}
+		| REGISTRY DATABASE STRING {
+			if (conf_path(conf->registry_path,
+			    sizeof(conf->registry_path), $3,
+			    "registry database") == -1 ||
+			    setting(SET_REGISTRY, "registry database") == -1)
 				YYERROR;
 		}
 		| COUNTRY DATABASE STRING {
@@ -281,6 +289,7 @@ lookup(char *s)
 		{ "network",		NETWORK},
 		{ "no",			NO},
 		{ "on",			ON},
+		{ "registry",		REGISTRY},
 		{ "retention",		RETENTION},
 		{ "tracking",		TRACKING},
 		{ "yes",		YES}

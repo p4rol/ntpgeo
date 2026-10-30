@@ -50,7 +50,9 @@ database is DB-IP's free country file, fetched and kept current monthly by
 [DB-IP](https://db-ip.com), CC BY 4.0); a MaxMind GeoLite2 file kept by
 `geoipupdate` also works. `doas sh pkg/setup-kinds.sh` fetches the cloud
 providers' published address ranges, iCloud Private Relay's and the Tor
-exits daily, for the Kinds page.
+exits daily, for the Kinds page, and `doas sh pkg/setup-registry.sh` the
+regional registries' delegations, to compare where addresses are located
+with where they are registered.
 
 ```sh
 doas pkg_add libmaxminddb sqlite3 curl

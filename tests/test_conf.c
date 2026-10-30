@@ -88,7 +88,8 @@ test_settings(void)
 		     "network names \"/var/db/names.tsv\"\n"
 		     "address tracking no\n"
 		     "address max-memory 2G\n"
-		     "kind database off\n",
+		     "kind database off\n"
+		     "registry database off\n",
 	    &o) == 0);
 	assert(strcmp(o.iface_name, "em0") == 0);
 	assert(o.bpf_buffer_size == 32U * 1024 * 1024 && o.bpf_buffer_set);
@@ -102,6 +103,7 @@ test_settings(void)
 	assert(o.no_tracking == 1);
 	assert(o.memory_budget == 2ULL << 30);
 	assert(strcmp(o.cloud_path, "off") == 0);
+	assert(strcmp(o.registry_path, "off") == 0);
 
 	/* Defaults stay for what is not set; hours, a plain byte count. */
 	assert(parse("capture retention 36 hours\n"

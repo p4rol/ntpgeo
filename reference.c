@@ -1,0 +1,139 @@
+#include <sys/types.h>
+#include <sys/stat.h>
+
+#include <errno.h>
+#include <stdlib.h>
+#include <string.h>
+#include <unistd.h>
+
+#include "log.h"
+#include "reference.h"
+
+/* The tables the hooks read; set once, before any thread starts. */
+static const struct cloud_table *hook_clouds;
+static const struct registry_table *hook_registry;
+
+static time_t
+file_time(const char *path)
+{
+	struct stat st;
+
+	return stat(path, &st) == 0 ? st.st_mtime : 0;
+}
+
+/*
+ * "off", or the default file absent: nothing to load (1). 0 to load it.
+ */
+static int
+nothing_to_load(const char *path, const char *default_path,
+    struct reference_file *file)
+{
+	if (strcmp(path, "off") == 0) {
+		file->status = "off";
+		return 1;
+	}
+	if (strcmp(path, default_path) == 0 && access(path, F_OK) == -1 &&
+	    errno == ENOENT) {
+		file->status = "not found";
+		return 1;
+	}
+	return 0;
+}
+
+/* A load failed: an error for a named file, else a warning. */
+static int
+not_loaded(const char *what, const char *error, int explicit_path,
+    struct reference_file *file)
+{
+	log_warnx("%s%s %s", explicit_path ? "" : "warning: ", what, error);
+	file->status = "unreadable";
+	return explicit_path ? -1 : 0;
+}
+
+int
+reference_clouds_load(struct cloud_table *t, const char *path,
+    const char *default_path, struct reference_file *file)
+{
+	char error[256];
+
+	if (nothing_to_load(path, default_path, file))
+		return 0;
+	if (cloud_table_load(t, path, error, sizeof(error)) == -1)
+		return not_loaded("address kinds", error,
+		    strcmp(path, default_path) != 0, file);
+	file->status = "loaded";
+	file->time = file_time(path);
+	log_info("address kinds: %zu prefixes%s%s", t->count,
+	    t->fetched[0] ? ", fetched " : "", t->fetched);
+	return 0;
+}
+
+int
+reference_registry_load(struct registry_table *t, const char *path,
+    const char *default_path, struct reference_file *file)
+{
+	char error[256];
+
+	if (nothing_to_load(path, default_path, file))
+		return 0;
+	if (registry_table_load(t, path, error, sizeof(error)) == -1)
+		return not_loaded("registration ranges", error,
+		    strcmp(path, default_path) != 0, file);
+	file->status = "loaded";
+	file->time = file_time(path);
+	log_info("registration ranges: %zu%s%s", t->v4_count + t->v6_count,
+	    t->fetched[0] ? ", fetched " : "", t->fetched);
+	return 0;
+}
+
+static size_t
+cloud_hook(void *context, const struct sockaddr *sa)
+{
+	const struct cloud_entry *e = cloud_table_lookup(hook_clouds, sa);
+
+	(void)context;
+	return e != NULL ? (size_t)e->region_id + 1 : 0;
+}
+
+static size_t
+registry_hook(void *context, const struct sockaddr *sa)
+{
+	(void)context;
+	return registry_table_lookup(hook_registry, sa);
+}
+
+/* Accounting counts per kinds region: it learns which provider each is. */
+static void
+clouds_setup(struct accounting *a, const struct cloud_table *t)
+    REQUIRES(state_lock)
+{
+	uint8_t *providers;
+	size_t i;
+
+	if (t->region_count == 0)
+		return;
+	if ((providers = malloc(t->region_count)) == NULL) {
+		log_warnx("no memory for cloud region counts");
+		return;
+	}
+	for (i = 0; i < t->region_count; i++)
+		providers[i] = t->regions[i].provider;
+	if (accounting_set_cloud_regions(a, providers, t->region_count) == -1)
+		log_warnx("no memory for cloud region counts");
+	free(providers);
+}
+
+void
+reference_accounting_setup(struct accounting *a, const struct cloud_table *c,
+    const struct registry_table *r)
+{
+	hook_clouds = c;
+	hook_registry = r;
+	a->hooks.cloud = cloud_hook;
+	a->hooks.registry = registry_hook;
+	clouds_setup(a, c);
+	if (r->country_count != 0 &&
+	    accounting_set_registry_countries(a, r->countries,
+		r->country_count) == -1)
+		log_warnx("no memory for registration counts");
+}

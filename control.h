@@ -61,6 +61,12 @@ struct control_status {
 	/* Packets per cloud provider (cloud_table.h); clouds: ranges loaded. */
 	int clouds;
 	uint64_t cloud_packets[16];
+	/*
+	 * Located packets whose registration is known, and those registered
+	 * in another country; registry: ranges loaded.
+	 */
+	int registry;
+	uint64_t registry_known, registry_elsewhere;
 };
 
 struct control_memory {

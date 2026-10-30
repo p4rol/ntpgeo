@@ -89,6 +89,9 @@ static void accounting_cloud_packet(struct accounting *a,
     REQUIRES(state_lock);
 static void accounting_cloud_sources_clear(struct accounting *a)
     REQUIRES(state_lock);
+static void accounting_registry_packet(struct accounting *a,
+    const struct sockaddr *sa, const char *country, int live_slot)
+    REQUIRES(state_lock);
 static int account_packet(struct accounting *a, const struct sockaddr *sa,
     int request, unsigned int version, unsigned int mode) REQUIRES(state_lock);
 
@@ -367,6 +370,54 @@ accounting_set_cloud_regions(struct accounting *a, const uint8_t *providers,
 	memcpy(a->cloud_region_provider, providers, count);
 	a->cloud_region_count = count;
 	return 0;
+}
+
+int
+accounting_set_registry_countries(struct accounting *a,
+    const char (*codes)[3], size_t count)
+{
+	free(a->registry_codes);
+	free(a->live_registry_pairs);
+	a->registry_codes = NULL;
+	a->live_registry_pairs = NULL;
+	a->registry_count = 0;
+	if (count == 0)
+		return 0;
+	if ((a->registry_codes = calloc(count, 3)) == NULL ||
+	    (a->live_registry_pairs = calloc((size_t)NCOUNTRY * count,
+		 sizeof(*a->live_registry_pairs))) == NULL) {
+		free(a->registry_codes);
+		a->registry_codes = NULL;
+		return -1;
+	}
+	memcpy(a->registry_codes, codes, count * 3);
+	a->registry_count = count;
+	return 0;
+}
+
+/*
+ * The packet's registered country beside its located one: counted when
+ * both are known, and by registered country when they differ.
+ */
+static void
+accounting_registry_packet(struct accounting *a, const struct sockaddr *sa,
+    const char *country, int live_slot)
+{
+	struct registry_located *r = &a->live_registry[live_slot];
+	size_t id = a->hooks.registry != NULL ?
+	    a->hooks.registry(a->hooks.context, sa) :
+	    0;
+
+	if (id == 0 || id > a->registry_count || country[0] < 'A' ||
+	    country[0] > 'Z' || country[1] < 'A' || country[1] > 'Z' ||
+	    country[2] != '\0')
+		return;
+	r->known++;
+	if (memcmp(a->registry_codes + (id - 1) * 3, country, 2) == 0)
+		return;
+	r->elsewhere++;
+	a->live_registry_pairs[(size_t)live_slot * a->registry_count + id -
+	    1]++;
 }
 
 /*
@@ -1252,6 +1303,8 @@ account_packet(struct accounting *a, const struct sockaddr *sa, int request,
 		a->mem[slot].v6++;
 	accounting_cloud_packet(a, (const struct sockaddr *)&ss, live_slot,
 	    request);
+	accounting_registry_packet(a, (const struct sockaddr *)&ss, country,
+	    live_slot);
 	a->live_mem[live_slot].total++;
 	a->live_country_stats[live_slot].versions.packets[version]++;
 	if (request)
@@ -1428,6 +1481,11 @@ accounting_reset(struct accounting *a)
 	memset(a->live_country_stats, 0, sizeof(a->live_country_stats));
 	memset(a->live_clouds, 0, sizeof(a->live_clouds));
 	memset(a->live_cloud_countries, 0, sizeof(a->live_cloud_countries));
+	memset(a->live_registry, 0, sizeof(a->live_registry));
+	if (a->live_registry_pairs != NULL)
+		memset(a->live_registry_pairs, 0,
+		    (size_t)NCOUNTRY * a->registry_count *
+			sizeof(*a->live_registry_pairs));
 	if (a->live_cloud_regions != NULL)
 		memset(a->live_cloud_regions, 0,
 		    a->cloud_region_count * sizeof(*a->live_cloud_regions));
