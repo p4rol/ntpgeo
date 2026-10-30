@@ -10,10 +10,14 @@ void
 traffic_country_cells(struct ui_render_context *ctx, const struct row *row,
     uint64_t total, int sources_complete, char cells[5][128])
 {
-	(void)ctx;
 	ui_format_sanitize(cells[0], 128, row->country);
 	ui_format_count(cells[1], 128, row->count);
-	ui_format_count(cells[2], 128, row->sources);
+	/* With tracking off the count is an estimate (hll.h). */
+	if (ctx->ui->tracking_off && row->sources != 0) {
+		cells[2][0] = '~';
+		ui_format_count(cells[2] + 1, 127, row->sources);
+	} else
+		ui_format_count(cells[2], 128, row->sources);
 	ui_format_ratio(cells[3], 128,
 	    row->sources ? (double)row->requests_mode3 / (double)row->sources :
 			   0.0,
@@ -264,6 +268,10 @@ render_country_page(struct ui_render_context *ctx, const struct row *rows,
 		live_text(ctx,
 		    "N/A: address tracking incomplete; Reqs/addr unavailable; "
 		    "packet totals are complete.");
+	if (ctx->ui->tracking_off)
+		live_text(ctx,
+		    "~ Addresses: tracking is off; an estimate of the last 24 "
+		    "hours, within about 3%.");
 	for (int i = 0; i < nrows; i++) {
 		int c;
 		int v;

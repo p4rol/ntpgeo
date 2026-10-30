@@ -520,6 +520,43 @@ test_help_scroll(void)
 	ui_context_destroy(&ui);
 }
 
+/* With tracking off, country addresses are estimates and marked so. */
+static void
+test_estimated_addresses(void)
+{
+	struct ui_context ui;
+	struct ui_view_input view = {0};
+	struct live_frame frame = {0};
+	struct row rows[1] = {{.country = "DE", .count = 5000,
+	    .sources = 1234, .pct = 100.0}};
+
+	ui_context_init(&ui);
+	ui.page = UI_PAGE_COUNTRY;
+	view.environment = (struct ui_environment){.width = 100,
+	    .height = 30,
+	    .version = "test",
+	    .monotonic_now = 1000000000};
+	view.health = (struct ui_health_view){.health = "OK",
+	    .ipv6 = "enabled",
+	    .filter = "udp dst 123",
+	    .wait_mode = "timer"};
+	view.traffic = (struct ui_traffic_view){.rows = rows,
+	    .nrows = 1,
+	    .total = 5000};
+	ui.tracking_off = 1;
+	render(&ui, &view, &frame);
+	assert(strstr(frame.data, "~1,234") != NULL &&
+	    strstr(frame.data, "~ Addresses: tracking is off") != NULL);
+	free(frame.data);
+	memset(&frame, 0, sizeof(frame));
+	ui.tracking_off = 0;
+	render(&ui, &view, &frame);
+	assert(strstr(frame.data, "~1,234") == NULL &&
+	    strstr(frame.data, "1,234") != NULL);
+	free(frame.data);
+	ui_context_destroy(&ui);
+}
+
 int
 main(void)
 {
@@ -529,6 +566,7 @@ main(void)
 	test_scroll_every_view();
 	test_help_scroll();
 	test_live_controls();
+	test_estimated_addresses();
 	puts("ntpgeo real page dispatch/context tests passed");
 	return 0;
 }

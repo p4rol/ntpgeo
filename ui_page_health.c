@@ -771,6 +771,31 @@ health_section_capture(struct ui_render_context *ctx,
 	health_table(ctx, value_headers, cells, n, 3);
 }
 
+/*
+ * The 24-hour record: addresses counted and its memory, or with tracking
+ * off the estimate (hll.h).
+ */
+static void
+health_seen_row(char cells[8][64], const struct ui_health_view *view)
+{
+	char value[64], other[64];
+
+	if (view->seen_estimate != 0) {
+		value[0] = '~';
+		ui_format_count(value + 1, sizeof(value) - 1,
+		    view->seen_estimate);
+		health_value_row(cells, "Last 24 h", value,
+		    "addresses, estimated: tracking off");
+		return;
+	}
+	ui_format_count(value, sizeof(value), view->seen_count);
+	ui_format_bytes(other, sizeof(other), view->seen_bytes);
+	strlcat(value, " / ", sizeof(value));
+	strlcat(value, other, sizeof(value));
+	health_value_row(cells, "Last 24 h", value,
+	    "addresses counted / memory");
+}
+
 /* Address storage. */
 static void
 health_section_memory(struct ui_render_context *ctx,
@@ -814,12 +839,7 @@ health_section_memory(struct ui_render_context *ctx,
 			    "budget full of this minute's");
 		}
 	}
-	ui_format_count(value, sizeof(value), view->seen_count);
-	ui_format_bytes(other, sizeof(other), view->seen_bytes);
-	strlcat(value, " / ", sizeof(value));
-	strlcat(value, other, sizeof(value));
-	health_value_row(cells[n++], "Last 24 h", value,
-	    "addresses counted / memory");
+	health_seen_row(cells[n++], view);
 	ui_format_count(value, sizeof(value), view->blocks);
 	health_value_row(cells[n++], "Blocks", value, "32 addresses each");
 	ui_format_bytes(value, sizeof(value), view->index_bytes);

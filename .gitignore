@@ -4,6 +4,7 @@ ntpgeo
 /y.tab.h
 /tests/test_conf
 /tests/test_control
+/tests/test_hll
 /tests/test_capture_schedule
 /tests/test_health_layout
 /tests/test_parser

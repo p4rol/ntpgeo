@@ -285,6 +285,7 @@ static void
 test_tracking_switch(void)
 {
 	uint64_t gaps[8], before[8], accounted, untracked;
+	int rounds;
 
 	rollover_result = 0;
 	owned_lock_acquire(&state_lock);
@@ -313,8 +314,20 @@ test_tracking_switch(void)
 	owned_lock_release(&state_lock);
 	accounting_discrepancies(&accounting, gaps);
 	assert(gaps[5] == before[5]);
+	/*
+	 * Untracked addresses are estimated: .3 twice and .4 are two, once a
+	 * round of the service has gone through every country.
+	 */
+	assert(apply("203.0.113.3", PACKET_DATA, 3) == PACKET_DATA);
+	assert(apply("203.0.113.4", PACKET_DATA, 3) == PACKET_DATA);
+	for (rounds = 0; rounds < NCOUNTRY / 16 + 1; rounds++)
+		accounting_service_sources(&accounting);
 	owned_lock_acquire(&state_lock);
+	assert(accounting.estimate != NULL && accounting.estimate_total == 2 &&
+	    distinct_sources() == 2);
+	/* On again: exact counts from nothing, the estimates gone. */
 	accounting_set_tracking(&accounting, 1, now);
+	assert(accounting.estimate == NULL && distinct_sources() == 0);
 	owned_lock_release(&state_lock);
 	assert(apply("203.0.113.3", PACKET_DATA, 3) == PACKET_DATA);
 	owned_lock_acquire(&state_lock);

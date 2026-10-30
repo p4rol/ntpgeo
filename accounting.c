@@ -8,6 +8,15 @@
 #include "accounting.h"
 #include "log.h"
 
+/* hll.h sketches for the last day while tracking is off: 6.4 MB. */
+struct accounting_estimate {
+	struct hll_day total;
+	struct hll_day country[NCOUNTRY];
+};
+/* Countries refreshed per service call, and how often a round starts. */
+#define ESTIMATE_SLICE 16
+#define ESTIMATE_ROUND_S 60
+
 struct source_address_key {
 	int family;
 	const void *address;
@@ -69,6 +78,10 @@ static void seen_attach(struct accounting *a, struct live_source *src,
 static void seen_uncount(struct accounting *a, const struct seen_record *record)
     REQUIRES(state_lock);
 static void seen_expire(struct accounting *a, time_t now, size_t limit)
+    REQUIRES(state_lock);
+static void accounting_estimate_add(struct accounting *a,
+    const struct sockaddr *sa, int live_slot) REQUIRES(state_lock);
+static void accounting_estimate_service(struct accounting *a)
     REQUIRES(state_lock);
 static int account_packet(struct accounting *a, const struct sockaddr *sa,
     int request, unsigned int version, unsigned int mode) REQUIRES(state_lock);
@@ -311,6 +324,75 @@ accounting_evict_oldest(struct accounting *a)
 }
 
 void
+accounting_estimate_free(struct accounting *a)
+{
+	free(a->estimate);
+	a->estimate = NULL;
+	a->estimate_total = 0;
+	a->estimate_next = 0;
+	a->estimate_round = 0;
+}
+
+/* One untracked packet's address, in its hour's sketches. */
+static void
+accounting_estimate_add(struct accounting *a, const struct sockaddr *sa,
+    int live_slot)
+{
+	const void *address;
+	size_t length;
+	uint64_t hash;
+	int64_t hour;
+
+	if (a->estimate == NULL)
+		return;
+	if (sa->sa_family == AF_INET) {
+		address = &((const struct sockaddr_in *)sa)->sin_addr;
+		length = sizeof(struct in_addr);
+	} else if (sa->sa_family == AF_INET6) {
+		address = &((const struct sockaddr_in6 *)sa)->sin6_addr;
+		length = sizeof(struct in6_addr);
+	} else
+		return;
+	hash = live_source_hash(sa->sa_family, address, length);
+	hour = (int64_t)a->hooks.wall(a->hooks.context) / 3600;
+	hll_add(hll_day_hour(&a->estimate->total, hour), hash);
+	hll_add(hll_day_hour(&a->estimate->country[live_slot], hour), hash);
+}
+
+/*
+ * A slice of countries' estimates into their address counts; after the
+ * last, the total. A round starts at most once a minute, so the lock is
+ * held for a few countries' merges at a time.
+ */
+static void
+accounting_estimate_service(struct accounting *a)
+{
+	time_t now;
+	int64_t hour;
+	size_t end;
+
+	if (a->estimate == NULL)
+		return;
+	now = a->hooks.wall(a->hooks.context);
+	if (a->estimate_next == 0 && now - a->estimate_round < ESTIMATE_ROUND_S)
+		return;
+	if (a->estimate_next == 0)
+		a->estimate_round = now;
+	hour = (int64_t)now / 3600;
+	end = a->estimate_next + ESTIMATE_SLICE;
+	for (; a->estimate_next < end && a->estimate_next < NCOUNTRY;
+	    a->estimate_next++)
+		if (a->live_mem[a->estimate_next].total != 0)
+			a->live_country_stats[a->estimate_next].sources =
+			    hll_day_estimate(
+				&a->estimate->country[a->estimate_next], hour);
+	if (a->estimate_next == NCOUNTRY) {
+		a->estimate_total = hll_day_estimate(&a->estimate->total, hour);
+		a->estimate_next = 0;
+	}
+}
+
+void
 accounting_set_tracking(struct accounting *a, int on, time_t now)
 {
 	size_t i;
@@ -319,9 +401,16 @@ accounting_set_tracking(struct accounting *a, int on, time_t now)
 	a->source_capacity.tracking_incomplete = 1;
 	if (on) {
 		a->tracking_disabled = 0;
+		/* The estimates give way to exact counts, from zero. */
+		accounting_estimate_free(a);
+		for (i = 0; i < NCOUNTRY; i++)
+			a->live_country_stats[i].sources = 0;
 		return;
 	}
 	a->tracking_disabled = 1;
+	if (a->estimate == NULL &&
+	    (a->estimate = calloc(1, sizeof(*a->estimate))) == NULL)
+		log_warnx("no memory for address estimates");
 	accounting_dispose_sources(a);
 	/* Everything counted per address goes with the addresses. */
 	for (i = 0; i < NCOUNTRY; i++) {
@@ -379,6 +468,7 @@ accounting_service_sources(struct accounting *a)
 	seen_expire(a, a->seen_now, 256);
 	if (a->seen != NULL)
 		seen_store_service(a->seen);
+	accounting_estimate_service(a);
 	owned_lock_release(&state_lock);
 	owned_lock_acquire(&state_lock);
 	if (a->live_source_store.retired != NULL) {
@@ -1076,9 +1166,10 @@ account_packet(struct accounting *a, const struct sockaddr *sa, int request,
 	 * Source tracking is part of capture persistence, not just live
 	 * display.
 	 */
-	if (a->tracking_disabled)
+	if (a->tracking_disabled) {
 		a->packets_untracked++;
-	else if (a->hooks.tracking(a->hooks.context))
+		accounting_estimate_add(a, sa, live_slot);
+	} else if (a->hooks.tracking(a->hooks.context))
 		accounting_track_source(a, sa, country,
 		    a->hooks.wall(a->hooks.context), request, version);
 	a->packets_accounted++;
@@ -1233,6 +1324,8 @@ void
 accounting_reset(struct accounting *a)
 {
 	size_t i;
+	/* Its country slots are about to be forgotten. */
+	accounting_estimate_free(a);
 	memset(&a->live_observation, 0, sizeof(a->live_observation));
 	memset(a->live_country_stats, 0, sizeof(a->live_country_stats));
 	memset(&a->live_phase4, 0, sizeof(a->live_phase4));

@@ -10,7 +10,7 @@
 #include "coordinator.h"
 #include "log.h"
 
-#define VERSION "3.36.0"
+#define VERSION "3.37.0"
 
 struct coordinator_clock coordinator_clock = {clock_gettime, time};
 const char coordinator_version[] = VERSION;
@@ -1089,7 +1089,7 @@ collect_ui_health(struct ui_health_view *result)
 	size_t source_limit;
 	uint64_t source_rejections, source_failures;
 	uint64_t source_budget, source_evictions, source_covers, source_refused;
-	uint64_t seen_count, seen_bytes, seen_expired;
+	uint64_t seen_count, seen_bytes, seen_expired, seen_estimate;
 	const struct live_source *oldest;
 	int source_budget_short;
 	uint64_t valid;
@@ -1136,6 +1136,9 @@ collect_ui_health(struct ui_health_view *result)
 	seen_bytes =
 	    accounting.seen != NULL ? seen_store_bytes(accounting.seen) : 0;
 	seen_expired = accounting.seen_expired;
+	seen_estimate = accounting.tracking_disabled ?
+	    accounting.estimate_total :
+	    0;
 	oldest = source_store_oldest(&accounting.live_source_store);
 	source_covers = oldest != NULL && now >= oldest->last_seen ?
 	    (uint64_t)(now - oldest->last_seen) :
@@ -1272,6 +1275,7 @@ collect_ui_health(struct ui_health_view *result)
 	    .seen_count = seen_count,
 	    .seen_bytes = seen_bytes,
 	    .seen_expired = seen_expired,
+	    .seen_estimate = seen_estimate,
 	    .blocks = source_blocks,
 	    .index_bytes = index_bytes,
 	    .retired_bytes = retired_bytes,

@@ -630,8 +630,11 @@ and
 .Cm live .
 .It Fl N
 Count packets by country, network and protocol, but keep no individual
-addresses: no address rows are saved, address-based figures are N/A and
-memory stays small.
+addresses: no address rows are saved and memory stays small.
+How many different addresses were seen in the last 24 hours, per country
+and in all, is then estimated within about 3%, shown with a
+.Ql ~ ,
+in about 6 MB; other address figures, and addresses per network, are N/A.
 In
 .Cm live ,
 .Ic i

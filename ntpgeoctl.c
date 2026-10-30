@@ -94,7 +94,12 @@ ctl_status(const struct control_status *s)
 		strlcpy(b, "none yet", sizeof(b));
 	printf("retention: %s, oldest data %s, deletion %s\n", a, b,
 	    s->purge_behind ? "behind" : "up to date");
-	if (s->tracking_off)
+	if (s->tracking_off && s->addresses_24h != 0) {
+		ui_format_count(a, sizeof(a), s->addresses_24h);
+		printf("addresses: tracking off, about %s in the last 24 hours "
+		       "(estimated)\n",
+		    a);
+	} else if (s->tracking_off)
 		printf("addresses: tracking off\n");
 	else {
 		ui_format_count(a, sizeof(a), s->addresses_kept);

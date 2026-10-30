@@ -18,6 +18,7 @@
 #undef ACCOUNTING_DEFINED_SOURCE_STORE_VALUE
 #endif
 #include "asn_table.h"
+#include "hll.h"
 #include "packet_counters.h"
 #include "packet_parse.h"
 #include "seen_store.h"
@@ -90,6 +91,16 @@ struct accounting {
 	int tracking_disabled GUARDED_BY(state_lock);
 	time_t tracking_changed GUARDED_BY(state_lock);
 	uint64_t packets_untracked GUARDED_BY(state_lock);
+	/*
+	 * While tracking is off: different addresses in the last 24 hours,
+	 * estimated (hll.h, about 3% error) per country and in all. The
+	 * country estimates go into live_country_stats[].sources a slice at
+	 * a time; estimate_total after each round. NULL while tracking is on.
+	 */
+	struct accounting_estimate *estimate GUARDED_BY(state_lock);
+	uint64_t estimate_total GUARDED_BY(state_lock);
+	size_t estimate_next GUARDED_BY(state_lock);
+	time_t estimate_round GUARDED_BY(state_lock);
 	uint64_t packets_ipv4 GUARDED_BY(state_lock);
 	uint64_t packets_ipv6 GUARDED_BY(state_lock);
 	uint64_t packets_unknown GUARDED_BY(state_lock);
@@ -208,6 +219,8 @@ void accounting_set_tracking(struct accounting *, int on, time_t now)
 void accounting_set_source_budget(struct accounting *, uint64_t bytes)
     REQUIRES(state_lock);
 void accounting_dispose_sources(struct accounting *) REQUIRES(state_lock);
+/* Drops the address estimates kept while tracking is off. */
+void accounting_estimate_free(struct accounting *) REQUIRES(state_lock);
 void accounting_reset(struct accounting *) REQUIRES(state_lock);
 
 /* Views */

@@ -168,7 +168,8 @@ control_status(void *context, struct control_status *s)
 	s->purge_behind = health.purge_behind;
 	s->retention_minutes = retention_minutes();
 	s->addresses_kept = health.retained_sources;
-	s->addresses_24h = health.seen_count;
+	s->addresses_24h = health.seen_estimate != 0 ? health.seen_estimate :
+						       health.seen_count;
 	s->analysis_ms = health.analysis_ms;
 	s->analysis_peak_ms = health.analysis_peak_ms;
 	s->analysis_peak_polling_ms = health.analysis_peak_polling_ms;

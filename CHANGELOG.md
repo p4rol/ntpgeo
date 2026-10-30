@@ -3,6 +3,16 @@
 What changed for people who run ntpgeo. Each release adds an entry here;
 `make test` checks that the current version has one.
 
+## 3.37.0
+
+- **Address counts while tracking is off.** With `-N`, `address tracking
+  no`, `i` in `live` or `ntpgeoctl tracking off`, the number of different
+  addresses seen in the last 24 hours, per country and in all, is now
+  estimated (HyperLogLog, within about 3%) instead of shown as 0: marked
+  `~` on the Country page and on Health, and given by `ntpgeoctl -s
+  status`. It takes about 6 MB while tracking is off and nothing while it
+  is on. Addresses per network and other address figures stay N/A.
+
 ## 3.36.0
 
 - **`ntpgeo vacuum`** gives the space freed by retention back to the disk:
