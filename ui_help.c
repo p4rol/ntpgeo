@@ -362,7 +362,9 @@ static const char *const moving_help[] = {"# Moving around",
     "- ?: show or hide this help. Esc also closes it.",
     "- C: switch colour on or off.",
     "- q: quit ntpgeo (y confirms); here q closes help.",
-    "- Ctrl-C: quit ntpgeo at once.", NULL};
+    "- Ctrl-C: quit ntpgeo at once.",
+    "- i: turn address tracking off (asks first) or on again.",
+    "- M: set the memory for addresses; lowering it asks first.", NULL};
 
 struct help_writer {
 	struct live_frame *frame;

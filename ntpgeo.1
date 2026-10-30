@@ -7,7 +7,7 @@
 .Sh SYNOPSIS
 .Nm
 .Cm capture
-.Op Fl dv
+.Op Fl dNv
 .Op Fl i Ar interface Oo Fl b Ar size Oc | Fl F Ar file
 .Op Fl M Ar size
 .Op Fl D Ar database
@@ -18,7 +18,7 @@
 .Op Fl p Ar tsv | Cm off
 .Nm
 .Cm live
-.Op Fl v
+.Op Fl Nv
 .Op Fl i Ar interface Oo Fl b Ar size Oc | Fl F Ar file
 .Op Fl M Ar size
 .Op Fl o Ar mode
@@ -359,9 +359,18 @@ closes help instead.
 .It Ic Ctrl-C
 Quit at once.
 .It Ic y , Y
-Confirm quitting, when
-.Ic q
-asks.
+Confirm quitting, turning address tracking off or lowering the memory for
+addresses, when asked.
+.It Ic i
+Turn address tracking off, after
+.Ic y
+to confirm: kept addresses are discarded and address-based figures become
+N/A; press it again to start tracking from nothing.
+.It Ic M
+Set the memory for addresses: type a size with a K, M or G suffix and press
+Enter, or Esc to cancel.
+Raising it applies at once; lowering it asks, and the oldest addresses go.
+The maximum was fixed when capture started.
 .It Ic C
 Turn colour on or off.
 .It Ic Up , Down
@@ -510,6 +519,18 @@ Started as root,
 .Nm
 raises its own data size limit to fit the budget; otherwise the budget is
 reduced to fit the limit.
+For
+.Cm capture
+and
+.Cm live .
+.It Fl N
+Count packets by country, network and protocol, but keep no individual
+addresses: no address rows are saved, address-based figures are N/A and
+memory stays small.
+In
+.Cm live ,
+.Ic i
+turns tracking back on.
 For
 .Cm capture
 and

@@ -10,7 +10,7 @@
 #include "coordinator.h"
 #include "log.h"
 
-#define VERSION "3.31.0"
+#define VERSION "3.32.0"
 
 struct coordinator_clock coordinator_clock = {clock_gettime, time};
 const char coordinator_version[] = VERSION;
@@ -676,6 +676,9 @@ finish_capture_state(int capture_failed, unsigned int timeout_ms)
  * rest (tables, writer jobs, analysis copies); the processes forked later
  * inherit it. Otherwise the budget shrinks to fit the limit.
  */
+/* The most -M or the live prompt may ask for, fixed at startup. */
+static uint64_t memory_budget_max;
+
 static void
 memory_budget_setup(void)
 {
@@ -685,16 +688,22 @@ memory_budget_setup(void)
 	struct rlimit rl;
 	uint64_t budget = options.memory_budget, room, need;
 
+	if (sysctl(mib, 2, &physmem, &length, NULL, 0) == -1 || physmem <= 0)
+		physmem = 4LL << 30;
 	if (budget == 0) {
-		if (sysctl(mib, 2, &physmem, &length, NULL, 0) == -1 ||
-		    physmem <= 0)
-			physmem = 4LL << 30;
 		budget = (uint64_t)physmem / 2;
 		if (budget < MEMORY_BUDGET_MIN)
 			budget = MEMORY_BUDGET_MIN;
 	}
 	room = MEMORY_BUDGET_ROOM + budget / 10;
 	need = budget + room;
+	/*
+	 * Once sandboxed the process cannot raise its own limit, so root sets
+	 * it for the largest budget the live prompt may ask for: three
+	 * quarters of physical memory, or the budget if that is more.
+	 */
+	if (geteuid() == 0 && physmem > 0 && (uint64_t)physmem / 4 * 3 > need)
+		need = (uint64_t)physmem / 4 * 3;
 	if (getrlimit(RLIMIT_DATA, &rl) == 0 && rl.rlim_cur != RLIM_INFINITY &&
 	    rl.rlim_cur < need) {
 		if (geteuid() == 0) {
@@ -714,6 +723,14 @@ memory_budget_setup(void)
 			    (unsigned long long)(budget >> 20));
 		}
 	}
+	if (getrlimit(RLIMIT_DATA, &rl) == 0 && rl.rlim_cur != RLIM_INFINITY)
+		memory_budget_max = rl.rlim_cur > 2 * MEMORY_BUDGET_ROOM ?
+		    (rl.rlim_cur - MEMORY_BUDGET_ROOM) / 11 * 10 :
+		    budget;
+	else
+		memory_budget_max = budget * 2;
+	if (memory_budget_max < budget)
+		memory_budget_max = budget;
 	owned_lock_acquire(&state_lock);
 	accounting_set_source_budget(&accounting, budget);
 	log_info("address memory budget %llu MB, %zu addresses",
@@ -743,6 +760,40 @@ loop_slow(const char *step, uint64_t start)
 		    (double)elapsed / 1e9);
 }
 
+/*
+ * Applies what the live display asked for (i, M) and tells it the current
+ * state. Turning tracking off frees every kept address, so the polling
+ * scan forgets its place in them.
+ */
+static void
+live_requests(void)
+{
+	time_t now = coordinator_clock.time(NULL);
+	uint64_t budget;
+
+	owned_lock_acquire(&state_lock);
+	if (ui_context.request_tracking != 0) {
+		accounting_set_tracking(&accounting,
+		    ui_context.request_tracking == 2, now);
+		if (ui_context.request_tracking == 1)
+			poll_scheduler_forget_sources(&polls);
+		ui_context.request_tracking = 0;
+		terminal.redraw_requested = 1;
+	}
+	if (ui_context.request_budget != 0) {
+		budget = ui_context.request_budget < memory_budget_max ?
+		    ui_context.request_budget :
+		    memory_budget_max;
+		accounting_set_source_budget(&accounting, budget);
+		ui_context.request_budget = 0;
+		terminal.redraw_requested = 1;
+	}
+	ui_context.tracking_off = accounting.tracking_disabled;
+	ui_context.budget_now = accounting.source_budget_bytes;
+	ui_context.budget_max = memory_budget_max;
+	owned_lock_release(&state_lock);
+}
+
 int
 run_capture(int live)
 {
@@ -758,6 +809,13 @@ run_capture(int live)
 	terminal.stdout_tty = isatty(STDOUT_FILENO);
 	terminal.plain = options.output_mode == OUTPUT_PLAIN;
 	memory_budget_setup();
+	if (options.no_tracking) {
+		owned_lock_acquire(&state_lock);
+		accounting_set_tracking(&accounting, 0,
+		    coordinator_clock.time(NULL));
+		owned_lock_release(&state_lock);
+		log_info("address tracking off (-N)");
+	}
 	log_info("opening packet capture");
 	if (capture_open() == -1)
 		return 1;
@@ -991,6 +1049,8 @@ run_capture(int live)
 			loop_slow("live redraw", step);
 			terminal.redraw_requested = 0;
 		}
+		if (live)
+			live_requests();
 
 		owned_lock_acquire(&state_lock);
 		old_minute = accounting.mem_minute;

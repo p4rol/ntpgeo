@@ -310,6 +310,42 @@ accounting_evict_oldest(struct accounting *a)
 	return 0;
 }
 
+void
+accounting_set_tracking(struct accounting *a, int on, time_t now)
+{
+	size_t i;
+
+	a->tracking_changed = now;
+	a->source_capacity.tracking_incomplete = 1;
+	if (on) {
+		a->tracking_disabled = 0;
+		return;
+	}
+	a->tracking_disabled = 1;
+	accounting_dispose_sources(a);
+	/* Everything counted per address goes with the addresses. */
+	for (i = 0; i < NCOUNTRY; i++) {
+		a->live_country_stats[i].sources = 0;
+		memset(a->live_country_stats[i].versions.sources, 0,
+		    sizeof(a->live_country_stats[i].versions.sources));
+	}
+	for (i = 0; i < a->live_asn_count; i++) {
+		a->live_asns[i].sources = 0;
+		memset(a->live_asns[i].versions.sources, 0,
+		    sizeof(a->live_asns[i].versions.sources));
+	}
+	memset(a->live_phase4.population.distinct, 0,
+	    sizeof(a->live_phase4.population.distinct));
+	memset(a->live_phase4.population.only, 0,
+	    sizeof(a->live_phase4.population.only));
+	a->live_phase4.population.mixed = 0;
+	a->asn_unknown = 0;
+	memset(a->live_request_buckets, 0, sizeof(a->live_request_buckets));
+	memset(a->live_bucket_requests, 0, sizeof(a->live_bucket_requests));
+	memset(a->live_bucket_packets, 0, sizeof(a->live_bucket_packets));
+	memset(a->live_lifetime, 0, sizeof(a->live_lifetime));
+}
+
 size_t
 accounting_source_record_bytes(void)
 {
@@ -1030,7 +1066,9 @@ account_packet(struct accounting *a, const struct sockaddr *sa, int request,
 	 * Source tracking is part of capture persistence, not just live
 	 * display.
 	 */
-	if (a->hooks.tracking(a->hooks.context))
+	if (a->tracking_disabled)
+		a->packets_untracked++;
+	else if (a->hooks.tracking(a->hooks.context))
 		accounting_track_source(a, sa, country,
 		    a->hooks.wall(a->hooks.context), request, version);
 	a->packets_accounted++;
@@ -1111,7 +1149,7 @@ accounting_discrepancies(struct accounting *a, uint64_t gaps[8])
 	gaps[4] = accounting_counter_gap(a->packets_accounted,
 	    a->packets_ipv4 + a->packets_ipv6);
 	gaps[5] = accounting_counter_gap(a->packets_accounted,
-	    a->live_tracked_packets);
+	    a->live_tracked_packets + a->packets_untracked);
 	gaps[6] =
 	    accounting_counter_gap(a->packet_counts.data +
 		    a->packet_counts.control + a->packet_counts.private_msgs,

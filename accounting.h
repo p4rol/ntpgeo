@@ -82,6 +82,14 @@ struct accounting {
 	struct packet_counters packet_counts GUARDED_BY(state_lock);
 	uint64_t packets_accounted GUARDED_BY(state_lock);
 	uint64_t packets_accounting_failed GUARDED_BY(state_lock);
+	/*
+	 * Address tracking switched off (-N, or i in live): packets are
+	 * counted in every total but no address is kept; packets_untracked
+	 * counts them so the kept-address check still adds up.
+	 */
+	int tracking_disabled GUARDED_BY(state_lock);
+	time_t tracking_changed GUARDED_BY(state_lock);
+	uint64_t packets_untracked GUARDED_BY(state_lock);
 	uint64_t packets_ipv4 GUARDED_BY(state_lock);
 	uint64_t packets_ipv6 GUARDED_BY(state_lock);
 	uint64_t packets_unknown GUARDED_BY(state_lock);
@@ -187,6 +195,13 @@ void accounting_reset_minute_sources(struct accounting *) REQUIRES(state_lock);
 void accounting_service_sources(struct accounting *) EXCLUDES(state_lock);
 /* Memory one address record costs, store and index; for the budget. */
 size_t accounting_source_record_bytes(void);
+/*
+ * Switches address tracking. Off discards every kept address and its
+ * 24-hour record and empties the counts built from them; on starts again
+ * from nothing. Either way address figures are marked incomplete.
+ */
+void accounting_set_tracking(struct accounting *, int on, time_t now)
+    REQUIRES(state_lock);
 /* Sets the address memory budget in bytes; 0 is no budget. */
 void accounting_set_source_budget(struct accounting *, uint64_t bytes)
     REQUIRES(state_lock);

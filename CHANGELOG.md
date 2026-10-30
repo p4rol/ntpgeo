@@ -3,6 +3,21 @@
 What changed for people who run ntpgeo. Each release adds an entry here;
 `make test` checks that the current version has one.
 
+## 3.32.0
+
+- **Address tracking can be switched off.** `-N` starts capture without
+  keeping individual addresses: packets are still counted by country,
+  network and protocol, no address rows are saved (minutes stay complete,
+  with no address coverage), address-based figures are N/A and memory stays
+  small. In `live`, `i` turns tracking off (after y; kept addresses are
+  discarded) or back on, starting from nothing. The header says "addresses
+  off" while it is.
+- **The memory for addresses can be changed in `live`.** `M` asks for a
+  size (K/M/G): raising it applies at once, lowering it asks first and the
+  oldest addresses go. The maximum is fixed at startup: root sets the data
+  size limit for three quarters of physical memory, since the sandboxed
+  process cannot raise it later.
+
 ## 3.31.0
 
 - **Leaner addresses.** Each kept address takes 576 bytes instead of 752:

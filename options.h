@@ -54,6 +54,7 @@ struct options {
 	int bpf_buffer_set; /* -b given: report the effective size */
 	/* -M: memory for address records, bytes; 0 is half of memory */
 	uint64_t memory_budget;
+	int no_tracking; /* -N: count packets, keep no addresses */
 	enum output_mode output_mode;
 	int update_interval;
 	int verbose;

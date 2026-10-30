@@ -54,6 +54,17 @@ struct ui_context {
 	/* q asked "Quit ntpgeo and stop capture? y/n"; the next key answers. */
 	int quit_confirm;
 	/*
+	 * Address tracking (i) and the memory budget (M). The coordinator sets
+	 * tracking_off, budget_now and budget_max every pass and applies a
+	 * request: request_tracking 1 off, 2 on; request_budget in bytes.
+	 */
+	int tracking_off, tracking_confirm;
+	int budget_editing, budget_confirm, budget_invalid;
+	char budget_text[16];
+	uint64_t budget_now, budget_max, budget_pending;
+	int request_tracking;
+	uint64_t request_budget;
+	/*
 	 * Per ranked table: the sorted column (an index into its headers; -1 is
 	 * the packet ranking of a table with no Packets column), whether it is
 	 * reversed, and the columns the last frame showed, which s and S visit.

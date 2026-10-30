@@ -884,6 +884,74 @@ static int (*const page_keys[UI_PAGE_COUNT + 1])(struct ui_context *,
     [UI_PAGE_POPULATION] = population_key,
 };
 
+/* Bytes from "8G", "512M", "65536K" or plain bytes; 0 if malformed. */
+static uint64_t
+budget_parse(const char *text)
+{
+	uint64_t value = 0, multiplier = 1;
+	const char *p;
+
+	for (p = text; *p >= '0' && *p <= '9'; p++) {
+		if (value > (UINT64_MAX - 9) / 10)
+			return 0;
+		value = value * 10 + (uint64_t)(*p - '0');
+	}
+	if (p == text)
+		return 0;
+	if (*p == 'K' || *p == 'k')
+		multiplier = 1ULL << 10;
+	else if (*p == 'M' || *p == 'm')
+		multiplier = 1ULL << 20;
+	else if (*p == 'G' || *p == 'g')
+		multiplier = 1ULL << 30;
+	else if (*p != '\0')
+		return 0;
+	if (multiplier != 1 && p[1] != '\0')
+		return 0;
+	if (value > UINT64_MAX / multiplier)
+		return 0;
+	return value * multiplier;
+}
+
+/*
+ * The budget prompt: digits and one K/M/G suffix, Backspace, Enter to apply
+ * (lowering asks first), Esc to cancel. From 16M up to budget_max.
+ */
+static int
+budget_key(struct ui_context *cxt, unsigned char c)
+{
+	size_t length = strlen(cxt->budget_text);
+	uint64_t value;
+
+	if (c == 0x1b) {
+		cxt->budget_editing = 0;
+		return UI_ACTION_REDRAW;
+	}
+	if (c == '\r' || c == '\n') {
+		value = budget_parse(cxt->budget_text);
+		if (value < (16ULL << 20) || value > cxt->budget_max) {
+			cxt->budget_invalid = 1;
+			return UI_ACTION_REDRAW;
+		}
+		cxt->budget_editing = 0;
+		if (value < cxt->budget_now) {
+			cxt->budget_pending = value;
+			cxt->budget_confirm = 1;
+		} else
+			cxt->request_budget = value;
+		return UI_ACTION_REDRAW;
+	}
+	if ((c == 0x7f || c == 0x08) && length > 0)
+		cxt->budget_text[length - 1] = '\0';
+	else if (((c >= '0' && c <= '9') || strchr("KkMmGg", c) != NULL) &&
+	    c != '\0' && length + 1 < sizeof(cxt->budget_text)) {
+		cxt->budget_text[length] = (char)c;
+		cxt->budget_text[length + 1] = '\0';
+	}
+	cxt->budget_invalid = 0;
+	return UI_ACTION_REDRAW;
+}
+
 int
 ui_context_key(struct ui_context *cxt, unsigned char c)
 {
@@ -902,6 +970,34 @@ ui_context_key(struct ui_context *cxt, unsigned char c)
 	if (cxt->quit_confirm) {
 		cxt->quit_confirm = 0;
 		return c == 'y' || c == 'Y' ? UI_ACTION_STOP : UI_ACTION_REDRAW;
+	}
+	if (cxt->tracking_confirm) {
+		cxt->tracking_confirm = 0;
+		if (c == 'y' || c == 'Y')
+			cxt->request_tracking = 1;
+		return UI_ACTION_REDRAW;
+	}
+	if (cxt->budget_confirm) {
+		cxt->budget_confirm = 0;
+		if (c == 'y' || c == 'Y')
+			cxt->request_budget = cxt->budget_pending;
+		return UI_ACTION_REDRAW;
+	}
+	if (cxt->budget_editing)
+		return budget_key(cxt, c);
+	if (c == 'i') {
+		/* Off discards data, so it asks; on does not. */
+		if (!cxt->tracking_off)
+			cxt->tracking_confirm = 1;
+		else
+			cxt->request_tracking = 2;
+		return UI_ACTION_REDRAW;
+	}
+	if (c == 'M') {
+		cxt->budget_editing = 1;
+		cxt->budget_invalid = 0;
+		cxt->budget_text[0] = '\0';
+		return UI_ACTION_REDRAW;
 	}
 	if (c == 'q') {
 		/* On the help page q closes help, like Esc. */

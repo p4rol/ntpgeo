@@ -23,14 +23,14 @@ options_usage(FILE *f)
 	fprintf(f, "Usage:\n");
 	fprintf(f,
 	    "  %s capture [-dv] [-i interface [-b size] | -F file] "
-	    "[-M size]\n"
+	    "[-M size] [-N]\n"
 	    "                 [-D database] [-g geoip] [-a tsv|off] [-U] "
 	    "[-u url]\n"
 	    "                 [-p tsv|off]\n",
 	    p);
 	fprintf(f,
 	    "  %s live [-v] [-i interface [-b size] | -F file] [-M size] "
-	    "[-o mode]\n"
+	    "[-N] [-o mode]\n"
 	    "              [-r seconds] [-D database] [-g geoip] "
 	    "[-a tsv|off] [-U]\n"
 	    "              [-u url] [-p tsv|off]\n",
@@ -61,6 +61,7 @@ options_usage(FILE *f)
 	    "  -b SIZE    capture buffer size, bytes or K/M/G (default: 16M)\n"
 	    "  -M SIZE    memory for address records, K/M/G (default: half "
 	    "of RAM)\n"
+	    "  -N         count packets but keep no individual addresses\n"
 	    "  -o MODE    live layout: auto, compact, full or plain (default: "
 	    "auto)\n"
 	    "  -r SECONDS live display refresh interval (default: 2)\n"
@@ -208,7 +209,7 @@ parse_output_mode(const char *s, enum output_mode *mode)
 /* Which options were given, for the per-command rules below. */
 struct seen {
 	int iface, refresh, geoip, bpf, output, asn, asn_update, peeringdb,
-	    debug, memory;
+	    debug, memory, tracking;
 };
 
 #define USAGE_FAIL()                   \
@@ -230,7 +231,7 @@ parse_flags(struct options *o, struct seen *seen, int argc, char **argv,
 	int ch;
 
 	while ((ch = getopt(argc, argv,
-		    "i:r:dD:g:a:u:p:b:M:o:F:Us:n:c:A:f:R:vV")) != -1) {
+		    "i:r:dD:g:a:u:p:b:M:No:F:Us:n:c:A:f:R:vV")) != -1) {
 		switch (ch) {
 		case 'i':
 			seen->iface = 1;
@@ -278,6 +279,10 @@ parse_flags(struct options *o, struct seen *seen, int argc, char **argv,
 			o->bpf_buffer_set = 1;
 			if (parse_bpf_size(optarg, &o->bpf_buffer_size) == -1)
 				FAIL();
+			break;
+		case 'N':
+			seen->tracking = 1;
+			o->no_tracking = 1;
 			break;
 		case 'M':
 			seen->memory = 1;
@@ -492,13 +497,13 @@ options_parse(struct options *o, int argc, char **argv, const char *version,
 			o->stats_window = argv[optind++];
 		if (!o->stats_window || optind != argc || seen.iface ||
 		    seen.refresh || seen.geoip || seen.bpf || seen.output ||
-		    seen.memory)
+		    seen.memory || seen.tracking)
 			USAGE_FAIL();
 		o->command = COMMAND_STATS;
 		return 0;
 	}
-	if (seen.bpf || seen.output || seen.memory) {
-		log_warnx("-b, -M and -o apply only to capture and live");
+	if (seen.bpf || seen.output || seen.memory || seen.tracking) {
+		log_warnx("-b, -M, -N and -o apply only to capture and live");
 		FAIL();
 	}
 	if (strcmp(cmd, "top") == 0) {

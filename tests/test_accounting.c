@@ -270,6 +270,54 @@ test_seen_window(void)
 	owned_lock_release(&state_lock);
 }
 
+/*
+ * Tracking off: kept addresses and every count built from them go, packets
+ * are still counted and the kept-address check still adds up; on again
+ * starts from nothing.
+ */
+static void
+test_tracking_switch(void)
+{
+	uint64_t gaps[8], before[8], accounted;
+
+	rollover_result = 0;
+	owned_lock_acquire(&state_lock);
+	accounting.mem_minute = (uint64_t)now / 60;
+	owned_lock_release(&state_lock);
+	assert(apply("203.0.113.1", PACKET_DATA, 3) == PACKET_DATA);
+	assert(apply("203.0.113.2", PACKET_DATA, 3) == PACKET_DATA);
+	owned_lock_acquire(&state_lock);
+	assert(
+	    accounting.live_source_store.count == 2 && distinct_sources() == 2);
+	accounting_set_tracking(&accounting, 0, now);
+	assert(accounting.live_source_store.count == 0 &&
+	    accounting.seen == NULL && distinct_sources() == 0 &&
+	    accounting.live_phase4.population.only[4] == 0 &&
+	    accounting.source_capacity.tracking_incomplete);
+	accounted = accounting.packets_accounted;
+	owned_lock_release(&state_lock);
+	/* An untracked packet leaves the kept-address check unchanged. */
+	accounting_discrepancies(&accounting, before);
+	assert(apply("203.0.113.3", PACKET_DATA, 3) == PACKET_DATA);
+	owned_lock_acquire(&state_lock);
+	assert(accounting.packets_accounted == accounted + 1 &&
+	    accounting.packets_untracked == 1 &&
+	    accounting.live_source_store.count == 0);
+	owned_lock_release(&state_lock);
+	accounting_discrepancies(&accounting, gaps);
+	assert(gaps[5] == before[5]);
+	owned_lock_acquire(&state_lock);
+	accounting_set_tracking(&accounting, 1, now);
+	owned_lock_release(&state_lock);
+	assert(apply("203.0.113.3", PACKET_DATA, 3) == PACKET_DATA);
+	owned_lock_acquire(&state_lock);
+	assert(
+	    accounting.live_source_store.count == 1 && distinct_sources() == 1);
+	accounting_dispose_sources(&accounting);
+	accounting_reset(&accounting);
+	owned_lock_release(&state_lock);
+}
+
 int
 main(void)
 {
@@ -383,6 +431,7 @@ main(void)
 	owned_lock_release(&state_lock);
 	test_budget();
 	test_seen_window();
+	test_tracking_switch();
 	puts("accounting module tests passed: hooks, attribution, tracking, "
 	     "rollover, reconciliation, memory budget");
 	return 0;

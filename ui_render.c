@@ -48,8 +48,9 @@ live_page_header(struct ui_render_context *ctx, const char *name, time_t now,
 	if (available)
 		ui_format_uptime(elapsed, sizeof(elapsed), uptime);
 	ctx->frame->chrome = 1;
-	live_frame_printf(ctx, "ntpgeo %s | local %s | runtime %s\n",
-	    ctx->view->environment.version, clock, elapsed);
+	live_frame_printf(ctx, "ntpgeo %s | local %s | runtime %s%s\n",
+	    ctx->view->environment.version, clock, elapsed,
+	    ctx->ui->tracking_off ? " | addresses off" : "");
 	line[0] = '\0';
 	for (page = 1; page <= UI_PAGE_COUNT; page++) {
 		snprintf(tab, sizeof(tab),
@@ -182,7 +183,8 @@ live_frame_finish(struct ui_render_context *ctx, struct live_frame *frame)
 	    24;
 	int limit = height > 1 ? height - 2 : 0, rows = 0;
 	int colors = ctx->view->environment.colors;
-	char *row, *start, *end, footer[128];
+	char *row, *start, *end, footer[128], now[32], max[32];
+	int asking;
 	snprintf(footer, sizeof(footer), "1-%d Pages  Tab Next  ? Help  q Quit",
 	    UI_PAGE_COUNT);
 	if (frame->failed || !frame->chrome)
@@ -314,11 +316,33 @@ live_frame_finish(struct ui_render_context *ctx, struct live_frame *frame)
 	if (ctx->ui->quit_confirm)
 		strlcpy(footer, "Quit ntpgeo and stop capture? y/n",
 		    sizeof(footer));
+	else if (ctx->ui->tracking_confirm)
+		strlcpy(footer,
+		    "Turn off address tracking? Kept addresses are "
+		    "discarded. y/n",
+		    sizeof(footer));
+	else if (ctx->ui->budget_confirm) {
+		ui_format_bytes(now, sizeof(now), ctx->ui->budget_pending);
+		snprintf(footer, sizeof(footer),
+		    "Lower the address memory to %s? The oldest addresses "
+		    "go. y/n",
+		    now);
+	} else if (ctx->ui->budget_editing) {
+		ui_format_bytes(now, sizeof(now), ctx->ui->budget_now);
+		ui_format_bytes(max, sizeof(max), ctx->ui->budget_max);
+		snprintf(footer, sizeof(footer),
+		    "Address memory (now %s, max %s): %s_%s", now, max,
+		    ctx->ui->budget_text,
+		    ctx->ui->budget_invalid ? "  16M to max, K/M/G" :
+					      "  Enter, Esc");
+	}
+	asking = ctx->ui->quit_confirm || ctx->ui->tracking_confirm ||
+	    ctx->ui->budget_confirm || ctx->ui->budget_editing;
 	ui_format_layout(row, (size_t)width + 1, footer, (size_t)width, 0, 0);
 	if (height > 1)
 		live_styled_row(ctx, &laid_out, row,
-		    ctx->ui->quit_confirm ? UI_STYLE_FAILURE : UI_STYLE_NONE,
-		    ctx->ui->quit_confirm ? colors : 0);
+		    asking ? UI_STYLE_FAILURE : UI_STYLE_NONE,
+		    asking ? colors : 0);
 	free(row);
 	free(frame->data);
 	*frame = laid_out;

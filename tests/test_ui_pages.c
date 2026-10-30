@@ -416,6 +416,60 @@ test_scroll_every_view(void)
 	ui_context_destroy(&ui);
 }
 
+/* i asks before tracking goes off; M takes a size and asks before lowering. */
+static void
+test_live_controls(void)
+{
+	struct ui_context ui;
+
+	ui_context_init(&ui);
+	/* i: off asks first and only y asks for it; on asks for it at once. */
+	assert(ui_context_key(&ui, 'i') == UI_ACTION_REDRAW &&
+	    ui.tracking_confirm && ui.request_tracking == 0);
+	assert(ui_context_key(&ui, 'n') == UI_ACTION_REDRAW &&
+	    !ui.tracking_confirm && ui.request_tracking == 0);
+	assert(ui_context_key(&ui, 'i') == UI_ACTION_REDRAW &&
+	    ui_context_key(&ui, 'y') == UI_ACTION_REDRAW &&
+	    ui.request_tracking == 1);
+	ui.request_tracking = 0;
+	ui.tracking_off = 1;
+	assert(ui_context_key(&ui, 'i') == UI_ACTION_REDRAW &&
+	    !ui.tracking_confirm && ui.request_tracking == 2);
+	ui.request_tracking = ui.tracking_off = 0;
+	/* M: a size, raised at once; lowered after y; checked against max. */
+	ui.budget_now = 8ULL << 30;
+	ui.budget_max = 24ULL << 30;
+	assert(
+	    ui_context_key(&ui, 'M') == UI_ACTION_REDRAW && ui.budget_editing);
+	(void)ui_context_key(&ui, '1');
+	(void)ui_context_key(&ui, '6');
+	(void)ui_context_key(&ui, 'G');
+	assert(strcmp(ui.budget_text, "16G") == 0);
+	(void)ui_context_key(&ui, '\r');
+	assert(!ui.budget_editing && ui.request_budget == 16ULL << 30);
+	ui.request_budget = 0;
+	(void)ui_context_key(&ui, 'M');
+	(void)ui_context_key(&ui, '4');
+	(void)ui_context_key(&ui, 'G');
+	(void)ui_context_key(&ui, '\r');
+	assert(ui.budget_confirm && ui.request_budget == 0);
+	(void)ui_context_key(&ui, 'y');
+	assert(ui.request_budget == 4ULL << 30);
+	ui.request_budget = 0;
+	(void)ui_context_key(&ui, 'M');
+	(void)ui_context_key(&ui, '9');
+	(void)ui_context_key(&ui, '9');
+	(void)ui_context_key(&ui, 'G');
+	(void)ui_context_key(&ui, '\r');
+	assert(
+	    ui.budget_editing && ui.budget_invalid && ui.request_budget == 0);
+	(void)ui_context_key(&ui, 0x7f);
+	assert(strcmp(ui.budget_text, "99") == 0);
+	(void)ui_context_key(&ui, 0x1b);
+	assert(!ui.budget_editing && ui.request_budget == 0);
+	ui_context_destroy(&ui);
+}
+
 static void
 test_help_scroll(void)
 {
@@ -474,6 +528,7 @@ main(void)
 	test_search();
 	test_scroll_every_view();
 	test_help_scroll();
+	test_live_controls();
 	puts("ntpgeo real page dispatch/context tests passed");
 	return 0;
 }
