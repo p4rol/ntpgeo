@@ -20,6 +20,7 @@
 #include <time.h>
 #include <unistd.h>
 
+#include "cloud_table.h"
 #include "control.h"
 #include "control_view.h"
 #include "diagnostics.h"
@@ -363,6 +364,7 @@ ctl_live(const char *path, int argc, char **argv)
 	struct ui_context ui;
 	struct diagnostic_sink diagnostics;
 	struct peeringdb_table names;
+	struct cloud_table kinds;
 	struct sigaction action;
 	char error[256];
 	int fd, mode = OUTPUT_AUTO, refresh = 2;
@@ -380,6 +382,11 @@ ctl_live(const char *path, int argc, char **argv)
 	ui_context_init(&ui);
 	ui.attached = 1;
 	ui.peeringdb = names.count != 0 ? &names : NULL;
+	/* The kinds file too: the display looks providers and regions up. */
+	if (cloud_table_load(&kinds, DEFAULT_CLOUDS, error, sizeof(error)) ==
+	    -1)
+		cloud_table_clear(&kinds);
+	ui.clouds = kinds.count != 0 ? &kinds : NULL;
 	diagnostic_init(&diagnostics);
 	live_terminal_attach(&t, &ui, &diagnostics, attach_stop_key,
 	    mode == OUTPUT_PLAIN);

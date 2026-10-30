@@ -3,6 +3,12 @@
 What changed for people who run ntpgeo. Each release adds an entry here;
 `make test` checks that the current version has one.
 
+## 3.46.0
+
+- `ntpgeoctl live` loads the address kinds file too: its Kinds page said
+  to run setup-kinds.sh even when the capture had the file, and its
+  Sources and Country detail left out the kinds (since 3.42.0).
+
 ## 3.45.0
 
 - **Registration beside location**: each packet's address is looked up in
