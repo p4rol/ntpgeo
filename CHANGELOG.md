@@ -3,6 +3,15 @@
 What changed for people who run ntpgeo. Each release adds an entry here;
 `make test` checks that the current version has one.
 
+## 3.38.0
+
+- **Analysis runs in the capture loop, once a second, instead of on a
+  thread of its own.** Measured at real traffic (2,500 requests a
+  second, about 10,000 networks a day), a pass takes under 10 ms, so a
+  thread is not needed; one fewer thread shares the live state. Health's
+  timings stay as they were, and a pass that holds up the loop for a
+  second or more is reported like the other steps.
+
 ## 3.37.0
 
 - **Address counts while tracking is off.** With `-N`, `address tracking
