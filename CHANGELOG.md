@@ -3,6 +3,13 @@
 What changed for people who run ntpgeo. Each release adds an entry here;
 `make test` checks that the current version has one.
 
+## 3.34.0
+
+- Fix: the fall back to the GeoLite2 file when the DB-IP file is not there
+  yet happened only for `capture` as a daemon; `capture -d`, `capture -F`
+  and `live` stopped with "cannot open GeoIP database". It now applies to
+  every command.
+
 ## 3.33.0
 
 - **A current country database.** The default is now DB-IP's free country

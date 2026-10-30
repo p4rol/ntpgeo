@@ -10,7 +10,7 @@
 #include "coordinator.h"
 #include "log.h"
 
-#define VERSION "3.33.0"
+#define VERSION "3.34.0"
 
 struct coordinator_clock coordinator_clock = {clock_gettime, time};
 const char coordinator_version[] = VERSION;
@@ -1489,11 +1489,6 @@ capture_preflight(void)
 		log_warnx("interface %s not found", options.iface_name);
 		return -1;
 	}
-	/* The DB-IP file appears with ntpgeo-dbip; until then the old one. */
-	if (!options.geoip_set && access(options.geoip_path, R_OK) == -1 &&
-	    access(FALLBACK_GEOIP, R_OK) == 0)
-		strlcpy(options.geoip_path, FALLBACK_GEOIP,
-		    sizeof(options.geoip_path));
 	if (access(options.geoip_path, R_OK) == -1) {
 		log_warn("cannot open GeoIP database %s", options.geoip_path);
 		return -1;
@@ -1542,6 +1537,14 @@ main(int argc, char **argv)
 	}
 	if (options_parse(&options, argc, argv, VERSION, &status) == -1)
 		return status;
+	/*
+	 * The DB-IP file appears with ntpgeo-dbip; until then the old one,
+	 * for every command (reports name it in their sandbox too).
+	 */
+	if (!options.geoip_set && access(options.geoip_path, R_OK) == -1 &&
+	    access(FALLBACK_GEOIP, R_OK) == 0)
+		strlcpy(options.geoip_path, FALLBACK_GEOIP,
+		    sizeof(options.geoip_path));
 	reports = report_context_from_options();
 
 	switch (options.command) {
