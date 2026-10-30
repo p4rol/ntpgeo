@@ -198,6 +198,9 @@ void
 render_country_page(struct ui_render_context *ctx, const struct row *rows,
     int nrows, uint64_t total, const uint64_t diagnostics[10])
 {
+	int c, i;
+	size_t d;
+
 	static const char *const headers[] = {"Rank", "Country", "CC",
 	    "Packets", "NTPv1", "NTPv2", "NTPv3", "NTPv4", "Addresses",
 	    "Reqs/addr", "Share"};
@@ -240,7 +243,7 @@ render_country_page(struct ui_render_context *ctx, const struct row *rows,
 	}
 	country_sort(ctx, UI_TABLE_COUNTRY, rows, nrows, sorted);
 	rows = sorted;
-	for (int c = 0; c < 11; c++) {
+	for (c = 0; c < 11; c++) {
 		ui_sort_header(ctx, UI_TABLE_COUNTRY, c, headers[c], marked[c],
 		    sizeof(marked[c]));
 		header_values[c] = marked[c];
@@ -272,8 +275,7 @@ render_country_page(struct ui_render_context *ctx, const struct row *rows,
 		live_text(ctx,
 		    "~ Addresses: tracking is off; an estimate of the last 24 "
 		    "hours, within about 3%.");
-	for (int i = 0; i < nrows; i++) {
-		int c;
+	for (i = 0; i < nrows; i++) {
 		int v;
 		traffic_country_cells(ctx, &rows[i], total, sources_complete,
 		    cells);
@@ -292,12 +294,12 @@ render_country_page(struct ui_render_context *ctx, const struct row *rows,
 		cw[1] = 32;
 	/* Narrow terminals drop the least important columns first. */
 	static const int drop[] = {9, 8, 2, 4, 5, 6, 7};
-	for (size_t i = 0; i < sizeof(drop) / sizeof(drop[0]) &&
+	for (d = 0; d < sizeof(drop) / sizeof(drop[0]) &&
 	    ui_columns_width(ctx, cw, 11) > width;
-	    i++) {
-		if (drop[i] == sort)
+	    d++) {
+		if (drop[d] == sort)
 			continue;
-		cw[drop[i]] = 0;
+		cw[drop[d]] = 0;
 		omitted = 1;
 	}
 	if (ui_columns_width(ctx, cw, 11) > width) {
@@ -324,7 +326,7 @@ render_country_page(struct ui_render_context *ctx, const struct row *rows,
 	live_text(ctx, line);
 	if (nrows == 0)
 		live_text(ctx, "No accounted country rows.");
-	for (int i = 0; i < shown; i++) {
+	for (i = 0; i < shown; i++) {
 		const char *name;
 		const struct row *row =
 		    &rows[ctx->ui->traffic_row_offset + (size_t)i];

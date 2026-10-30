@@ -7,6 +7,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <limits.h>
 
 #include "../packet_counters.h"
 #include "../packet_parse.h"
@@ -183,7 +184,7 @@ main(int argc, char **argv)
 	unsigned long counts[8] = {0};
 	struct packet_counters totals = {0};
 	if (argc > 2)
-		state = strtoull(argv[2], NULL, 0) | 1;
+		state = (uint64_t)strtonum(argv[2], 0, LLONG_MAX, NULL) | 1;
 	seed = state;
 	if (iterations == 0 || iterations > 100000000)
 		return 2;

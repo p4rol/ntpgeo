@@ -245,11 +245,11 @@ test_bins_and_cohorts(void)
 static void
 test_periodic_and_rollover(void)
 {
+	int i;
 	int p;
 	const unsigned int periods[] = {64, 128, 1024};
 	for (p = 0; p < 3; p++) {
 		int bin;
-		int i;
 		reset_case();
 		for (i = 0; i < 10; i++)
 			emit(1, 3, (double)i * periods[p], periods[p], 0);
@@ -275,7 +275,6 @@ test_periodic_and_rollover(void)
 	}
 	for (p = 0; p < 3; p++) {
 		double timestamp;
-		int i;
 		reset_case();
 		timestamp = 0;
 		for (i = 0; i < 7; i++) {
@@ -291,7 +290,7 @@ test_periodic_and_rollover(void)
 		    votes(1) == 1);
 	}
 	reset_case();
-	for (int i = 0; i < 5; i++)
+	for (i = 0; i < 5; i++)
 		emit(1, 3, (double)i * 16, 16, 0);
 	drain();
 	assert(votes(0) == 1 && votes(1) == 0);

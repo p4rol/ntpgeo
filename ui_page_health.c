@@ -1031,12 +1031,13 @@ health_render_sections(struct ui_render_context *ctx,
     const struct ui_health_view *view, struct live_frame parts[], int columns,
     int width)
 {
+	int i;
 	int band;
 	struct ui_view_input narrow = *ctx->view;
 	struct ui_render_context column = {.ui = ctx->ui, .view = &narrow};
 	int rows = 1;
 	narrow.environment.width = width;
-	for (int i = 0; i < UI_HEALTH_SECTIONS; i++) {
+	for (i = 0; i < UI_HEALTH_SECTIONS; i++) {
 		free(parts[i].data);
 		parts[i] = (struct live_frame){0};
 		column.frame = &parts[i];
@@ -1045,7 +1046,6 @@ health_render_sections(struct ui_render_context *ctx,
 			return -1;
 	}
 	for (band = 0; band < UI_HEALTH_SECTIONS; band += columns) {
-		int i;
 		int tallest = 0;
 		for (i = band; i < band + columns && i < UI_HEALTH_SECTIONS;
 		    i++)
@@ -1065,6 +1065,8 @@ static void
 health_technical(struct ui_render_context *ctx,
     const struct ui_health_view *view)
 {
+	int i;
+	size_t used;
 	struct live_frame parts[UI_HEALTH_SECTIONS] = {{0}};
 	int width = ctx->view->environment.width > 0 ?
 	    ctx->view->environment.width :
@@ -1108,7 +1110,7 @@ health_technical(struct ui_render_context *ctx,
 			    UI_HEALTH_SECTIONS,
 			    more = 1;
 			live_text(ctx, "");
-			for (int i = band; i < last; i++) {
+			for (i = band; i < last; i++) {
 				ctx->ui->health_sections[i] =
 				    (size_t)ui_rows(ctx, ctx->frame);
 				cursor[i] = parts[i].data;
@@ -1121,8 +1123,7 @@ health_technical(struct ui_render_context *ctx,
 				int styles[UI_HEALTH_SECTIONS] = {0};
 				size_t starts[UI_HEALTH_SECTIONS] = {0},
 				       lengths[UI_HEALTH_SECTIONS] = {0};
-				for (int i = band; i < last; i++) {
-					size_t used;
+				for (i = band; i < last; i++) {
 					const char *text =
 					    cursor[i] != NULL ? cursor[i] : "";
 					const char *end = strchr(text, '\n');
@@ -1157,11 +1158,10 @@ health_technical(struct ui_render_context *ctx,
 				}
 				if (!more)
 					break;
-				for (size_t used = strlen(line);
+				for (used = strlen(line);
 				    used > 0 && line[used - 1] == ' '; used--)
 					line[used - 1] = '\0';
 				if (columns > 1) {
-					int i;
 					ui_frame_span(ctx->frame, row, 0, 0,
 					    /* styled by parts */
 					    UI_STYLE_NONE);
@@ -1177,7 +1177,7 @@ health_technical(struct ui_render_context *ctx,
 			}
 		}
 	}
-	for (int i = 0; i < UI_HEALTH_SECTIONS; i++)
+	for (i = 0; i < UI_HEALTH_SECTIONS; i++)
 		free(parts[i].data);
 }
 
@@ -1204,7 +1204,7 @@ health_window(struct ui_render_context *ctx, struct live_frame *parent,
 	    24;
 	int detail = ctx->ui->health_detail_visible;
 	int count = ui_rows(ctx, body), shown = 0;
-	size_t offset = ctx->ui->health_row_offset;
+	size_t offset = ctx->ui->health_row_offset, n;
 	char *line = body->data, *end, first[32], last[32], all[32];
 	ctx->frame = parent;
 	if (body->failed) {
@@ -1250,14 +1250,14 @@ health_window(struct ui_render_context *ctx, struct live_frame *parent,
 			    first_section + 1, last_section + 1,
 			    UI_HEALTH_SECTIONS, names);
 	}
-	for (size_t i = 0; i < offset && line != NULL; i++) {
+	for (n = 0; n < offset && line != NULL; n++) {
 		end = strchr(line, '\n');
 		line = end != NULL ? end + 1 : NULL;
 	}
 	/* Spans move with their rows into the window. */
 	size_t base = (size_t)ui_rows(ctx, parent);
-	for (size_t i = 0; i < body->span_count; i++) {
-		const struct ui_frame_span *span = &body->spans[i];
+	for (n = 0; n < body->span_count; n++) {
+		const struct ui_frame_span *span = &body->spans[n];
 		if (span->row >= offset && span->row < offset + (size_t)limit)
 			ui_frame_span(parent, base + span->row - offset,
 			    span->start, span->length, span->style);

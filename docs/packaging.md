@@ -12,7 +12,7 @@ deploys a release.
 | `@newgroup`/`@newuser _ntpgeodb:991` | the main process; owns the database directory |
 | `@bin sbin/ntpgeo` | `/usr/local/sbin/ntpgeo`, stripped |
 | `@bin sbin/ntpgeoctl` | a hard link to it, as `ntpctl` is to `ntpd` |
-| `@man man/man1/ntpgeo.1` | the manual |
+| `@man man/man8/ntpgeo.8` | the manual |
 | `@man man/man5/ntpgeo.conf.5`, `@man man/man8/ntpgeoctl.8` | the configuration file and `ntpgeoctl` manuals |
 | `share/examples/ntpgeo/ntpgeo.conf` | the example configuration, every setting commented out |
 | `@sample ${SYSCONFDIR}/ntpgeo.conf` | copied to `/etc/ntpgeo.conf` when there is none; kept on upgrade and removal if changed |

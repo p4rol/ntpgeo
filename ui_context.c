@@ -400,6 +400,7 @@ ui_context_order_sources(struct ui_context *c, uint64_t stamp,
     const struct live_source *sources, int count,
     const struct live_source *const **out)
 {
+	size_t i;
 	int column;
 	const char *needle = ui_context_search(c, UI_PAGE_SOURCES);
 	size_t kept = 0, n = count > 0 && sources != NULL ? (size_t)count : 0;
@@ -418,7 +419,7 @@ ui_context_order_sources(struct ui_context *c, uint64_t stamp,
 		c->source_order = order;
 		c->source_order_capacity = n;
 	}
-	for (size_t i = 0; i < n; i++)
+	for (i = 0; i < n; i++)
 		if (needle == NULL || source_match(c, needle, &sources[i]))
 			c->source_order[kept++] = &sources[i];
 	column = c->sort_column[UI_TABLE_SOURCES];
@@ -426,7 +427,6 @@ ui_context_order_sources(struct ui_context *c, uint64_t stamp,
 	    ((column != 5 && column != 6) ||
 		c->sort_reverse[UI_TABLE_SOURCES])) {
 		const struct live_source **scratch;
-		size_t i;
 		if (reserve_entries(c, kept) == -1)
 			return -1;
 		for (i = 0; i < kept; i++)

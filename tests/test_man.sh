@@ -7,7 +7,7 @@ set -eu
 prog=$1
 fixture=${2:?usage: test_man.sh PROGRAM FIXTURE}
 case $fixture in /*) ;; *) fixture=$PWD/$fixture ;; esac
-man=ntpgeo.1
+man=ntpgeo.8
 fail=0
 problem() { printf 'man page check failed: %s\n' "$*" >&2; fail=1; }
 

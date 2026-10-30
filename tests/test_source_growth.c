@@ -566,6 +566,8 @@ test_source_capacity_limit(void)
 int
 main(void)
 {
+	size_t i;
+
 	assert(pledge("stdio", NULL) == 0);
 	struct source_store store = {0};
 	struct live_source *saved[900];
@@ -573,7 +575,7 @@ main(void)
 	assert(source_store_reserve(&store) == -1 && store.current == NULL &&
 	    store.count == 0);
 	assert(source_store_reserve(&store) == 0);
-	for (size_t i = 0; i < 769; i++) {
+	for (i = 0; i < 769; i++) {
 		if (i == 768)
 			fail_map = 1;
 		int rc = source_store_reserve(&store);
@@ -611,7 +613,7 @@ main(void)
 	assert(source_store_grow(&store, 4096) == -1 && store.old == NULL);
 	verify(&store, saved, 769);
 	/* Failure to allocate another record must not corrupt chains/census. */
-	for (size_t i = 769; i < 800; i++) {
+	for (i = 769; i < 800; i++) {
 		saved[i] = source_store_insert(&store, 1);
 		assert(saved[i]);
 		saved[i]->first_tick = i;

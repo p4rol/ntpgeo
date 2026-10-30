@@ -134,17 +134,17 @@ make_fixture(int family, uint32_t id, unsigned int version, unsigned int mode,
 static void
 reconcile(void)
 {
+	int i;
 	int kind;
 	uint64_t gaps[8], extra[5];
 	accounting_discrepancies(&accounting, gaps);
 	accounting_phase4_discrepancies(&accounting, extra);
-	for (int i = 0; i < 8; i++)
+	for (i = 0; i < 8; i++)
 		assert(gaps[i] == 0);
-	for (int i = 0; i < 5; i++)
+	for (i = 0; i < 5; i++)
 		assert(extra[i] == 0);
 	for (kind = 0; kind < ATTR_KINDS; kind++) {
 		size_t a;
-		int i;
 		int c;
 		uint64_t group_total[VALIDATION_OUTCOMES] = {0};
 		if (kind == ATTR_ASN)

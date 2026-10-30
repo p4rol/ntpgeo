@@ -10,7 +10,7 @@
 libexec/ntpgeo/
 libexec/ntpgeo/ntpgeo-dbip
 libexec/ntpgeo/ntpgeo-peeringdb
-@man man/man1/ntpgeo.1
+@man man/man8/ntpgeo.8
 @man man/man5/ntpgeo.conf.5
 @man man/man8/ntpgeoctl.8
 share/examples/ntpgeo/

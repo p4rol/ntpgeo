@@ -103,6 +103,7 @@ report_top(const struct report_context *ctx, int hours, int limit)
 int
 report_countries(const struct report_context *ctx)
 {
+	int j;
 	int have_other;
 	size_t i;
 	size_t k;
@@ -125,7 +126,7 @@ report_countries(const struct report_context *ctx)
 		(void)database_close(&database);
 		return 1;
 	}
-	for (int j = 0; j < 6; j++)
+	for (j = 0; j < 6; j++)
 		if (result.coverage[j] >= (uint64_t)periods[j] * 60 &&
 		    sort_period < 0)
 			sort_period = j;
@@ -160,20 +161,19 @@ report_countries(const struct report_context *ctx)
 				result.rows[k] = swap;
 			}
 	printf("Complete windows:");
-	for (int j = 0; j < 6; j++)
+	for (j = 0; j < 6; j++)
 		if (result.coverage[j] >= (uint64_t)periods[j] * 60)
 			printf(" %s", names[j]);
 	printf("\n\n%-8s", "Country");
-	for (int j = 0; j < 6; j++)
+	for (j = 0; j < 6; j++)
 		if (result.coverage[j] >= (uint64_t)periods[j] * 60)
 			printf(" %14s", names[j]);
 	printf("\n%-8s", "--------");
-	for (int j = 0; j < 6; j++)
+	for (j = 0; j < 6; j++)
 		if (result.coverage[j] >= (uint64_t)periods[j] * 60)
 			printf(" %14s", "--------------");
 	printf("\n");
 	for (i = 0; i < result.row_count && printed < 15; i++) {
-		int j;
 		if (result.rows[i].values[sort_period] == 0)
 			continue;
 		printf("%-8s", result.rows[i].code);
@@ -188,12 +188,11 @@ report_countries(const struct report_context *ctx)
 		printed++;
 	}
 	have_other = 0;
-	for (int j = 0; j < 6; j++)
+	for (j = 0; j < 6; j++)
 		if (result.coverage[j] >= (uint64_t)periods[j] * 60 &&
 		    result.grand_totals[j] > totals[j])
 			have_other = 1;
 	if (have_other) {
-		int j;
 		printf("%-8s", "Other");
 		for (j = 0; j < 6; j++)
 			if (result.coverage[j] >= (uint64_t)periods[j] * 60)
@@ -433,6 +432,7 @@ int
 report_source_population(const struct report_context *ctx, sqlite3 *db,
     int hours)
 {
+	int i;
 	int c;
 	uint64_t newest = 0;
 	int history_attached = 0, status = 1;
@@ -497,7 +497,7 @@ report_source_population(const struct report_context *ctx, sqlite3 *db,
 	    (unsigned long long)result.new_sources,
 	    (unsigned long long)result.preexisting);
 	printf("Request/source buckets (run-specific):\n");
-	for (int i = 0; i < OBS_REQUEST_BUCKETS; i++) {
+	for (i = 0; i < OBS_REQUEST_BUCKETS; i++) {
 		char source_share[24] = "N/A", data_share[24] = "N/A";
 		if (result.associations)
 			snprintf(source_share, sizeof(source_share), "%.2f%%",
@@ -520,7 +520,7 @@ report_source_population(const struct report_context *ctx, sqlite3 *db,
 	    "Observed lifetime buckets (run-specific data; not survival):\n");
 	uint64_t life[OBS_LIFETIME_BUCKETS] = {0};
 	memcpy(life, result.lifetime, sizeof(life));
-	for (int i = 0; i < OBS_LIFETIME_BUCKETS; i++) {
+	for (i = 0; i < OBS_LIFETIME_BUCKETS; i++) {
 		uint64_t lower = obs_lifetime_min[i];
 		if (life[i] == 0 && (!coverage || (end - start) * 60 < lower))
 			printf("  %s=N/A (incomplete or short observation)\n",
@@ -536,7 +536,7 @@ report_source_population(const struct report_context *ctx, sqlite3 *db,
 	    (unsigned long long)result.boundary_excluded,
 	    (unsigned long long)result.ambiguous_rows,
 	    (unsigned long long)result.incompatible_rows);
-	for (int i = 0; i < HIST_BINS; i++)
+	for (i = 0; i < HIST_BINS; i++)
 		printf("  %s: %llu\n", poll_ranges[i],
 		    (unsigned long long)result.hist[i]);
 	int median = poll_quantile(result.hist, result.intervals, 50);
@@ -544,7 +544,6 @@ report_source_population(const struct report_context *ctx, sqlite3 *db,
 	       "votes)\n",
 	    median < 0 ? "N/A" : poll_ranges[median]);
 	for (c = 0; c < POLL_COHORTS; c++) {
-		int i;
 		uint64_t sources = 0;
 		for (i = 0; i < HIST_BINS; i++)
 			sources += result.cohorts.votes[c][i];
@@ -570,7 +569,6 @@ report_source_population(const struct report_context *ctx, sqlite3 *db,
 			printf("Historical model: N/A (%s)\n",
 			    association_reasons[model.status]);
 		else {
-			int i;
 			printf("EXPERIMENTAL same-window qualified QPS=%.3g; "
 			       "scenarios not confidence intervals\n",
 			    model.qps);
@@ -615,6 +613,9 @@ print_legacy_population(int hours,
 		"5-30m", "30-60m", "1-6h", "6-12h", "12-24h",
 		"entire observation period"};
 	static const int top_ranks[4] = {10, 100, 1000, 10000};
+	size_t n;
+	int i;
+
 	if (!r->has_data) {
 		printf("SOURCE POPULATION - LAST %dh\n\nNo source-minute data "
 		       "available.\n",
@@ -630,7 +631,7 @@ print_legacy_population(int hours,
 	printf("Legacy database rows are untyped; not a mode-3 request count "
 	       "or proof of polling.\n");
 	printf("Packets/source buckets (sources,%%; packets,%%):\n");
-	for (int i = 0; i < HISTORY_LEGACY_PACKET_BUCKETS; i++) {
+	for (i = 0; i < HISTORY_LEGACY_PACKET_BUCKETS; i++) {
 		uint64_t ns = r->packet_sources[i], np = r->bucket_packets[i];
 		printf("  %s: %" PRIu64 " (%.2f%%), %" PRIu64 " (%.2f%%)\n",
 		    packet_names[i], ns,
@@ -639,13 +640,13 @@ print_legacy_population(int hours,
 		    r->packets ? 100.0 * (double)np / (double)r->packets : 0.0);
 	}
 	printf("Lifetime buckets:\n");
-	for (int i = 0; i < HISTORY_LEGACY_LIFETIME_BUCKETS; i++)
+	for (i = 0; i < HISTORY_LEGACY_LIFETIME_BUCKETS; i++)
 		printf("  %s: %llu\n", lifetime_names[i],
 		    (unsigned long long)r->lifetime[i]);
 	printf("Historical polling: N/A (legacy/mixed formats; compatible "
 	       "session-keyed client rows not stored).\n");
 	printf("Top-source concentration (packets,%%; QPS excluding top): ");
-	for (int i = 0; i < 4; i++) {
+	for (i = 0; i < 4; i++) {
 		uint64_t top = r->top_packets[i];
 		printf("top%d=%" PRIu64 " (%.2f%%), qps=%.3f%s", top_ranks[i],
 		    top,
@@ -657,8 +658,8 @@ print_legacy_population(int hours,
 	       "device identities).\n");
 	printf("Historical hourly source buckets (UTC hour: "
 	       "active/new/preexisting/absent-now/cumulative):\n");
-	for (size_t i = 0; i < r->hour_count; i++) {
-		const struct history_legacy_hour *h = &r->hours[i];
+	for (n = 0; n < r->hour_count; n++) {
+		const struct history_legacy_hour *h = &r->hours[n];
 		printf("  %llu: %llu/%llu/%llu/%llu/%llu\n",
 		    (unsigned long long)h->hour, (unsigned long long)h->active,
 		    (unsigned long long)h->new_sources,

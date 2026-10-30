@@ -83,6 +83,8 @@ for f in $files; do
 		}
 		if (depth != 0) return 0
 		rest = substr(s, i + 1)
+		# The line continuation of a macro is not a body.
+		sub(/\\[ \t]*$/, "", rest)
 		gsub(/^[ \t]+|[ \t]+$/, "", rest)
 		return rest != "" && rest != "{" && rest != ";"
 	}
@@ -97,7 +99,7 @@ for f in $files; do
 		if (statements(code) > 1 && code !~ /for[ \t]*\(/) count["multi"]++
 		if (code ~ /\{[^{}]*;[^{}]*\}/) count["oneline"]++
 		if (inline_body(code)) count["ifbody"]++
-		if (code ~ /for[ \t]*\([ \t]*(const[ \t]+)?(int|unsigned|size_t|ssize_t|long|char|double|uint[0-9]*_t|int[0-9]*_t|time_t|pid_t|struct[ \t]+[a-z_]+)[ \t*]/) count["c99for"]++
+		if (code ~ /(^|[^A-Za-z0-9_])for[ \t]*\([ \t]*(const[ \t]+)?(int|unsigned|size_t|ssize_t|long|char|double|uint[0-9]*_t|int[0-9]*_t|time_t|pid_t|struct[ \t]+[a-z_]+)[ \t*]/) count["c99for"]++
 		if (code ~ /realloc\([^;]*\*[ \t]*sizeof/) count["realloc"]++
 		if (code ~ /strto(l|ul|ll|ull)\(/) count["strtol"]++
 		if (file !~ /^tests\// && file !~ /^log\.[ch]$/ && raw ~ /"ntpgeo: /) count["stderr"]++

@@ -964,39 +964,30 @@ accounting_track_source(struct accounting *a, const struct sockaddr *sa,
 			a->source_capacity.tracking_incomplete = 1;
 			return;
 		}
-		{
-			memset(src, 0, sizeof(*src));
-			src->used = 1;
-			src->top_heap_index = SIZE_MAX;
-			src->family = sa->sa_family;
-			if (sa->sa_family == AF_INET)
-				memcpy(&src->addr4, address,
-				    sizeof(src->addr4));
-			else
-				memcpy(&src->addr6, address,
-				    sizeof(src->addr6));
-			strlcpy(src->country, country, sizeof(src->country));
-			src->first_seen = seen;
-			src->first_tick = a->packet_mono_tick;
-			new_source = 1;
-			if (a->hooks.asn_enabled(a->hooks.context)) {
-				const struct asn_range *range =
-				    a->hooks.asn(a->hooks.context, sa);
-				if (range != NULL) {
-					src->asn = range->asn;
-					src->asn_org = range->org;
-					if (src->asn != 0) {
-						struct live_asn *asn =
-						    live_asn_get_or_add(a,
-							src->asn,
-							range->country,
-							range->org);
-						if (asn == NULL) {
-							a->asn_tracking_alloc_failures++;
-							src->asn = 0;
-						}
-					}
-				}
+		memset(src, 0, sizeof(*src));
+		src->used = 1;
+		src->top_heap_index = SIZE_MAX;
+		src->family = sa->sa_family;
+		if (sa->sa_family == AF_INET)
+			memcpy(&src->addr4, address, sizeof(src->addr4));
+		else
+			memcpy(&src->addr6, address, sizeof(src->addr6));
+		strlcpy(src->country, country, sizeof(src->country));
+		src->first_seen = seen;
+		src->first_tick = a->packet_mono_tick;
+		new_source = 1;
+		if (a->hooks.asn_enabled(a->hooks.context)) {
+			const struct asn_range *range =
+			    a->hooks.asn(a->hooks.context, sa);
+			/* src->asn stays 0 without a range. */
+			if (range != NULL) {
+				src->asn = range->asn;
+				src->asn_org = range->org;
+			}
+			if (src->asn != 0 && live_asn_get_or_add(a, src->asn,
+			    range->country, range->org) == NULL) {
+				a->asn_tracking_alloc_failures++;
+				src->asn = 0;
 			}
 		}
 	}
@@ -1265,12 +1256,13 @@ accounting_discrepancies(struct accounting *a, uint64_t gaps[8])
 void
 accounting_phase4_discrepancies(struct accounting *a, uint64_t gaps[5])
 {
+	int v;
 	int s;
 	int kind;
 	owned_lock_acquire(&state_lock);
 	uint64_t vm = 0, sm = 0, sv = 0,
 		 sources = a->live_phase4.population.mixed, tracked = 0;
-	for (int v = 0; v < NTP_VERSION_MAX; v++) {
+	for (v = 0; v < NTP_VERSION_MAX; v++) {
 		int m;
 		for (m = 0; m < NTP_MODE_MAX; m++)
 			vm += a->live_phase4.cross.version_mode[v][m];
@@ -1279,7 +1271,6 @@ accounting_phase4_discrepancies(struct accounting *a, uint64_t gaps[5])
 	}
 	for (s = 0; s < 17; s++) {
 		int m;
-		int v;
 		for (m = 0; m < NTP_MODE_MAX; m++)
 			sm += a->live_phase4.cross.stratum_mode[s][m];
 		for (v = 0; v < NTP_VERSION_MAX; v++)

@@ -131,6 +131,9 @@ render_sources_page(struct ui_render_context *ctx,
     const struct live_source *const *sources, int nsources, uint64_t total,
     const uint64_t diagnostics[10])
 {
+	int c, i;
+	size_t d;
+
 	static const char *const headers[] = {"Rank", "Address", "Org", "ASN",
 	    "CC", "Packets", "Share", "Requests", "Last seen"};
 	char retained[32], rows_text[32], count[32], cells[6][128], rank[32],
@@ -197,15 +200,14 @@ render_sources_page(struct ui_render_context *ctx,
 		live_text(ctx,
 		    "N/A: address tracking incomplete; rows describe the "
 		    "addresses kept.");
-	for (int c = 0; c < 9; c++) {
+	for (c = 0; c < 9; c++) {
 		ui_sort_header(ctx, UI_TABLE_SOURCES, c, headers[c], marked[c],
 		    sizeof(marked[c]));
 		header_values[c] = marked[c];
 		if ((int)strlen(marked[c]) > sw[c])
 			sw[c] = (int)strlen(marked[c]);
 	}
-	for (int i = 0; i < nsources; i++) {
-		int c;
+	for (i = 0; i < nsources; i++) {
 		traffic_source_cells(ctx, sources[i], total, cells);
 		int fields[] = {1, 2, 3, 5, 6, 4};
 		for (c = 0; c < 6; c++)
@@ -224,12 +226,12 @@ render_sources_page(struct ui_render_context *ctx,
 	 * the rest.
 	 */
 	static const int drop[] = {8, 7, 0, 4, 3, 6, 2};
-	for (size_t i = 0; i < sizeof(drop) / sizeof(drop[0]) &&
+	for (d = 0; d < sizeof(drop) / sizeof(drop[0]) &&
 	    ui_columns_width(ctx, sw, 9) > width;
-	    i++) {
-		if (drop[i] == sort)
+	    d++) {
+		if (drop[d] == sort)
 			continue;
-		sw[drop[i]] = 0;
+		sw[drop[d]] = 0;
 		omitted = 1;
 	}
 	if (ui_columns_width(ctx, sw, 9) > width)
@@ -262,7 +264,7 @@ render_sources_page(struct ui_render_context *ctx,
 		live_text(ctx,
 		    snapshot == NULL ? "Addresses unavailable." :
 				       "No addresses yet.");
-	for (int i = 0; i < shown; i++) {
+	for (i = 0; i < shown; i++) {
 		const struct live_source *source =
 		    sources[ctx->ui->source_row_offset + (size_t)i];
 		ui_format_count(rank, sizeof(rank),

@@ -128,6 +128,7 @@ visible_lines(const char *output)
 static void
 test_redraw_backpressure(void)
 {
+	size_t tick;
 	unsigned int row;
 	int retry;
 	char frame[256] = "\033[2J\033[H";
@@ -144,7 +145,7 @@ test_redraw_backpressure(void)
 		struct ui_output_state state;
 		struct pressure_writer writer = {0};
 		ui_output_init(&state);
-		for (size_t tick = 0; tick < 20; tick++) {
+		for (tick = 0; tick < 20; tick++) {
 			writer.allowance = 140;
 			assert(ui_output_submit(&state, frame, length) == 0);
 			assert(ui_output_drain(&state, pressure_write,
@@ -165,7 +166,6 @@ test_redraw_backpressure(void)
 				    shrinking[tick]);
 		}
 		if (retry) {
-			size_t tick;
 			assert(writer.length == length * 20);
 			for (tick = 0; tick < 20; tick++)
 				assert(memcmp(writer.output + tick * length,

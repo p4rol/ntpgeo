@@ -2,6 +2,7 @@
 #define HISTORICAL_STATS_H
 
 #include <errno.h>
+#include <limits.h>
 #include <stddef.h>
 #include <stdint.h>
 #include <stdlib.h>
@@ -330,17 +331,19 @@ history_hist_parse_text(const char *text, uint64_t hist[HIST_BINS])
 	if (cursor == NULL)
 		return -1;
 	for (i = 0; i < HIST_BINS; i++) {
-		char *end;
-		unsigned long long value;
-		if (*cursor < '0' || *cursor > '9')
+		char digits[24];
+		const char *errstr;
+		size_t length = strspn(cursor, "0123456789");
+		if (length == 0 || length >= sizeof(digits) ||
+		    (i < HIST_BINS - 1 ? cursor[length] != ',' :
+					 cursor[length] != '\0'))
 			return -1;
-		errno = 0;
-		value = strtoull(cursor, &end, 10);
-		if (errno == ERANGE || value > UINT64_MAX || end == cursor ||
-		    (i < HIST_BINS - 1 ? *end != ',' : *end != '\0'))
+		memcpy(digits, cursor, length);
+		digits[length] = '\0';
+		hist[i] = (uint64_t)strtonum(digits, 0, LLONG_MAX, &errstr);
+		if (errstr != NULL)
 			return -1;
-		hist[i] = (uint64_t)value;
-		cursor = end + (i < HIST_BINS - 1);
+		cursor += length + (i < HIST_BINS - 1);
 	}
 	return 0;
 }

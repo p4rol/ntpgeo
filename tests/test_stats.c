@@ -1,3 +1,5 @@
+#include <sys/wait.h>
+
 #include <assert.h>
 
 /*
@@ -11,7 +13,6 @@
 MMDB_lookup_result_s __wrap_MMDB_lookup_sockaddr(const MMDB_s *,
     const struct sockaddr *, int *);
 int __wrap_MMDB_get_value(MMDB_entry_s *, MMDB_entry_data_s *, ...);
-#include <sys/wait.h>
 
 #include "ui_application_fixture.h"
 

@@ -44,14 +44,18 @@ diagnostic_flush(struct diagnostic_sink *sink, FILE *stream)
 {
 	char message[DIAGNOSTIC_MESSAGE_SIZE];
 	uint64_t dropped;
+	/* As log.c on standard error; syslog names the program itself. */
+	const char *prefix = stream == stderr ? "ntpgeo" : "";
+
 	for (;;) {
 		ts_mutex_lock(&sink->lock);
 		if (sink->count == 0) {
 			dropped = atomic_exchange(&sink->dropped, 0);
 			ts_mutex_unlock(&sink->lock);
 			if (dropped != 0)
-				fprintf(stream,
-				    "ntpgeo: diagnostic events dropped=%llu\n",
+				fprintf(stream, "%s%sdiagnostic events "
+						"dropped=%llu\n",
+				    prefix, prefix[0] ? ": " : "",
 				    (unsigned long long)dropped);
 			return;
 		}
@@ -59,6 +63,7 @@ diagnostic_flush(struct diagnostic_sink *sink, FILE *stream)
 		sink->head = (sink->head + 1) % DIAGNOSTIC_QUEUE_CAPACITY;
 		sink->count--;
 		ts_mutex_unlock(&sink->lock);
-		fprintf(stream, "%s\n", message);
+		fprintf(stream, "%s%s%s\n", prefix, prefix[0] ? ": " : "",
+		    message);
 	}
 }

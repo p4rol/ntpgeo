@@ -222,6 +222,7 @@ population_buckets(struct ui_render_context *ctx,
     const struct analysis_result *snapshot, uint64_t eligible,
     uint64_t requests, uint64_t age)
 {
+	int i;
 	char cells[11][8][64];
 	static const char *const headers[] = {"Request bucket", "Addresses",
 	    "Addr share", "Requests", "Req share", "Packets", "Share"};
@@ -230,7 +231,7 @@ population_buckets(struct ui_render_context *ctx,
 	live_text(ctx,
 	    "Addr share = part of addresses with requests; Req share = part of "
 	    "requests; Share = part of all packets.");
-	for (int i = 0; i < OBS_REQUEST_BUCKETS; i++) {
+	for (i = 0; i < OBS_REQUEST_BUCKETS; i++) {
 		strlcpy(cells[i][0], obs_request_labels[i],
 		    sizeof(cells[i][0]));
 		ui_format_count(cells[i][1], 64, snapshot->request_buckets[i]);
@@ -259,7 +260,7 @@ population_buckets(struct ui_render_context *ctx,
 	    "OBSERVED LIFETIME (last-first monotonic seconds, not survival)");
 	static const char *const lifetime[] = {"Lifetime", "Addresses",
 	    "Addr share"};
-	for (int i = 0; i < OBS_LIFETIME_BUCKETS; i++) {
+	for (i = 0; i < OBS_LIFETIME_BUCKETS; i++) {
 		strlcpy(cells[i][0], obs_lifetime_labels[i],
 		    sizeof(cells[i][0]));
 		if (age < obs_lifetime_min[i]) {
@@ -277,7 +278,6 @@ population_buckets(struct ui_render_context *ctx,
 	}
 	ui_table(ctx, lifetime, cells, OBS_LIFETIME_BUCKETS, 3, 6);
 	if (ctx->ui->population_detail_visible) {
-		int i;
 		live_text(ctx, "");
 		live_text(ctx,
 		    "RAW LIFETIME OBSERVATIONS (young cells remain N/A above)");
@@ -507,6 +507,8 @@ void
 render_live_population_page(struct ui_render_context *ctx,
     const struct analysis_result *snapshot)
 {
+	int i;
+
 	if (ctx->ui->population_model_view) {
 		render_live_model_page(ctx, snapshot);
 		return;
@@ -533,7 +535,6 @@ render_live_population_page(struct ui_render_context *ctx,
 	population_warnings(ctx, snapshot);
 	ctx->frame = &body;
 	if (ctx->ui->population_bucket_view) {
-		int i;
 		uint64_t eligible = 0, requests = 0;
 		for (i = 0; i < OBS_REQUEST_BUCKETS; i++) {
 			eligible += snapshot->request_buckets[i];
@@ -546,7 +547,7 @@ render_live_population_page(struct ui_render_context *ctx,
 		    (snapshot->start_ns % 1000000000ULL != 0);
 		uint64_t coverage = tick >= full_start ? tick - full_start : 0;
 		char activity[OBS_WINDOWS][8][64], shares[6][64];
-		for (int i = 0; i < OBS_WINDOWS; i++) {
+		for (i = 0; i < OBS_WINDOWS; i++) {
 			uint64_t union_count = snapshot->active_windows[i] +
 			    snapshot->departed_windows[i];
 			uint64_t returning = snapshot->active_windows[i] >=
@@ -604,7 +605,6 @@ render_live_population_page(struct ui_render_context *ctx,
 			    "RAW RATE WINDOWS (completed seconds; unchanged "
 			    "eligibility)");
 			for (lane = 0; lane < 2; lane++) {
-				int i;
 				const struct obs_rate_view *rate =
 				    &snapshot->rates[lane];
 				char rates[3][64], count[64], seconds[64],

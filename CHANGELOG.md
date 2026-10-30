@@ -3,6 +3,17 @@
 What changed for people who run ntpgeo. Each release adds an entry here;
 `make test` checks that the current version has one.
 
+## 3.40.0
+
+- **The manual is `ntpgeo(8)`**, as daemons' manuals are on OpenBSD
+  (`ntpd(8)`, `bgpd(8)`). `man ntpgeo` finds it as before.
+- Messages kept for later (the live display's diagnostics) no longer carry
+  the program name twice in syslog; on standard error they start with it,
+  as `err(3)` messages do.
+- Code brought closer to style(9), with no change in behaviour: loop
+  variables declared at the top of their function in the program (and
+  most tests), `strtonum(3)` instead of `strtoull`, includes in order.
+
 ## 3.39.0
 
 - **`ntpgeoctl live`: the live display of a running capture**, also of the

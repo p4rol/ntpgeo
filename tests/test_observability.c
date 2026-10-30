@@ -69,17 +69,18 @@ test_rates(void)
 static void
 test_activity(void)
 {
+	size_t i;
 	int w;
 	struct obs_bin bins[OBS_LAST_SLOTS] = {0};
 	uint64_t *last = calloc(100000, sizeof(*last));
 	assert(last != NULL);
-	for (size_t i = 0; i < 100000; i++) {
+	for (i = 0; i < 100000; i++) {
 		last[i] = 100;
 		obs_bin_add(bins, OBS_LAST_SLOTS, 100, 1);
 	}
 	assert(obs_bin_sum(bins, OBS_LAST_SLOTS, 399, 300) == 100000);
 	assert(obs_bin_sum(bins, OBS_LAST_SLOTS, 400, 300) == 0);
-	for (size_t i = 0; i < 50000; i++) {
+	for (i = 0; i < 50000; i++) {
 		obs_bin_remove(bins, OBS_LAST_SLOTS, last[i]);
 		obs_bin_add(bins, OBS_LAST_SLOTS, 400, 1);
 		last[i] = 400;
@@ -88,7 +89,6 @@ test_activity(void)
 	assert(obs_bin_sum(bins, OBS_LAST_SLOTS, 3700, 3600) == 50000);
 	for (w = 0; w < OBS_WINDOWS; w++) {
 		uint64_t measured;
-		size_t i;
 		uint64_t active = 0, departed = 0;
 		for (i = 0; i < 100000; i++) {
 			uint64_t age = 400 - last[i];

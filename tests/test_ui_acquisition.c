@@ -409,6 +409,7 @@ check_terminal_access(void)
 static void
 check_summary_viewport(void)
 {
+	int page;
 	int i;
 	int capped;
 	struct analysis_result snapshot = {0};
@@ -448,7 +449,6 @@ check_summary_viewport(void)
 	options.output_mode = OUTPUT_AUTO;
 	terminal.plain = options.output_mode == OUTPUT_PLAIN;
 	for (capped = 0; capped <= 1; capped++) {
-		int page;
 		snapshot.source_count = capped ? LIVE_SOURCE_CACHE_MAX : 10;
 		accounting.live_source_store.count =
 		    snapshot.source_count + (size_t)capped;
@@ -508,7 +508,7 @@ check_summary_viewport(void)
 	test_terminal_width = 120;
 	test_terminal_height = 40;
 	terminal.resize_requested = 1;
-	for (int page = UI_PAGE_COUNTRY; page <= UI_PAGE_SOURCES;
+	for (page = UI_PAGE_COUNTRY; page <= UI_PAGE_SOURCES;
 	    page += UI_PAGE_SOURCES - UI_PAGE_COUNTRY) {
 		ui_context.page = page;
 		terminal.resize_requested = 1;

@@ -231,6 +231,7 @@ protocol_matrix_value(struct ui_render_context *ctx,
 static void
 protocol_matrix(struct ui_render_context *ctx, const struct phase4_stats *stats)
 {
+	int col, row;
 	int rows;
 	rows = ctx->ui->ntp_view == 1 ? NTP_VERSION_MAX : 17;
 	int columns = ctx->ui->ntp_view == 3 ? NTP_VERSION_MAX : NTP_MODE_MAX;
@@ -240,8 +241,7 @@ protocol_matrix(struct ui_render_context *ctx, const struct phase4_stats *stats)
 	    widths[9] = {3};
 	char fields[9][64], line[1024], title[128];
 	const char *cells[9];
-	for (int col = 0; col < columns; col++) {
-		int row;
+	for (col = 0; col < columns; col++) {
 		widths[col + 1] = 2;
 		for (row = 0; row < rows; row++) {
 			ui_format_count(fields[0], 64,
@@ -271,7 +271,7 @@ protocol_matrix(struct ui_render_context *ctx, const struct phase4_stats *stats)
 	int shown_widths[9] = {3};
 	strlcpy(fields[0], ctx->ui->ntp_view == 1 ? "Ver" : "Str", 64);
 	cells[0] = fields[0];
-	for (int col = first; col < end; col++) {
+	for (col = first; col < end; col++) {
 		int slot = col - first + 1;
 		shown_widths[slot] = widths[col + 1];
 		snprintf(fields[slot], 64, "%c%d",
@@ -297,8 +297,7 @@ protocol_matrix(struct ui_render_context *ctx, const struct phase4_stats *stats)
 	int row_first = (int)ctx->ui->ntp_row_offset;
 	int row_end =
 	    row_first + available < rows ? row_first + available : rows;
-	for (int row = row_first; row < row_end; row++) {
-		int col;
+	for (row = row_first; row < row_end; row++) {
 		snprintf(fields[0], 64, "%c%d",
 		    ctx->ui->ntp_view == 1 ? 'v' : 's', row);
 		for (col = first; col < end; col++)
@@ -320,6 +319,7 @@ render_page3(struct ui_render_context *ctx, const struct phase4_stats *stats,
     uint64_t asof_ns, uint64_t start_ns, const uint64_t data[NTP_VERSION_MAX],
     uint64_t mode_total, uint64_t strata_total, int sources_complete)
 {
+	int i;
 	struct live_frame *parent = ctx->frame, body = {0}, panels[3] = {{0}};
 	struct protocol_table tables[3] = {{0}};
 	char value[32], second[32], third[32], line[1024], field[512];
@@ -365,7 +365,7 @@ render_page3(struct ui_render_context *ctx, const struct phase4_stats *stats,
 	int panel_widths[3], minimum[3], extra;
 	minimum[0] =
 	    tables[0].widths[0] + tables[0].widths[1] + tables[0].widths[2] + 2;
-	for (int i = 1; i < 3; i++)
+	for (i = 1; i < 3; i++)
 		minimum[i] = tables[i].widths[0] + tables[i].widths[1] + 1;
 	int wide = !ctx->ui->ntp_detail_visible && width >= 160 &&
 	    height >= 45 && minimum[0] + minimum[1] + minimum[2] + 6 <= width;
@@ -375,7 +375,7 @@ render_page3(struct ui_render_context *ctx, const struct phase4_stats *stats,
 		panel_widths[0] = minimum[0] + extra * 42 / 100;
 		panel_widths[1] = minimum[1] + (extra - extra * 42 / 100) / 2;
 		panel_widths[2] = width - 6 - panel_widths[0] - panel_widths[1];
-		for (int i = 0; i < 3; i++) {
+		for (i = 0; i < 3; i++) {
 			ctx->frame = &panels[i];
 			protocol_table_render(ctx, &tables[i], panel_widths[i],
 			    0);
@@ -388,7 +388,6 @@ render_page3(struct ui_render_context *ctx, const struct phase4_stats *stats,
 		while ((cursor[0] != NULL && *cursor[0] != '\0') ||
 		    (cursor[1] != NULL && *cursor[1] != '\0') ||
 		    (cursor[2] != NULL && *cursor[2] != '\0')) {
-			int i;
 			line[0] = '\0';
 			for (i = 0; i < 3; i++) {
 				char *end = cursor[i] != NULL ?
@@ -405,10 +404,9 @@ render_page3(struct ui_render_context *ctx, const struct phase4_stats *stats,
 			}
 			live_frame_printf(ctx, "%s\n", line);
 		}
-		for (int i = 0; i < 3; i++)
+		for (i = 0; i < 3; i++)
 			free(panels[i].data);
 	} else {
-		int i;
 		for (i = 0; i < 3; i++) {
 			protocol_table_render(ctx, &tables[i], width,
 			    ctx->ui->ntp_detail_visible);

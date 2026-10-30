@@ -5,7 +5,7 @@
 .Nm ntpgeo.conf
 .Nd ntpgeo configuration file
 .Sh DESCRIPTION
-.Xr ntpgeo 1
+.Xr ntpgeo 8
 reads its settings from
 .Nm
 before its options; an option given on the command line overrides the
@@ -27,7 +27,7 @@ Sizes are bytes, or a number with one K, M or G suffix.
 Each setting may be given once.
 .Pp
 Errors are reported with the file name and line number, and stop
-.Xr ntpgeo 1
+.Xr ntpgeo 8
 from starting;
 .Ql ntpgeo -n
 checks the file.
@@ -114,5 +114,5 @@ capture retention 30 days
 address max-memory 4G
 .Ed
 .Sh SEE ALSO
-.Xr ntpgeo 1 ,
+.Xr ntpgeo 8 ,
 .Xr ntpgeoctl 8

@@ -604,11 +604,13 @@ void
 ui_version_rows(struct ui_render_context *ctx, const char *label,
     const struct version_stats *stats, int ratio_available)
 {
+	int v;
+
 	static const char *const headers[] = {"Version", "Packets", "Addresses",
 	    "Pkts/addr"};
 	char cells[NTP_VERSION_MAX - 1][4][128], line[512];
 	int widths[] = {7, 7, 9, 9};
-	for (int v = 1; v < NTP_VERSION_MAX; v++) {
+	for (v = 1; v < NTP_VERSION_MAX; v++) {
 		int c;
 		snprintf(cells[v - 1][0], 128, "NTPv%d", v);
 		ui_format_count(cells[v - 1][1], 128, stats->packets[v]);
@@ -625,7 +627,6 @@ ui_version_rows(struct ui_render_context *ctx, const char *label,
 	if (label != NULL)
 		live_text(ctx, label);
 	if (ui_columns_width(ctx, widths, 4) <= ctx->view->environment.width) {
-		int v;
 		ui_table_row(ctx, line, sizeof(line), headers, widths, 4, 14);
 		live_text(ctx, line);
 		for (v = 1; v < NTP_VERSION_MAX; v++) {
@@ -636,7 +637,6 @@ ui_version_rows(struct ui_render_context *ctx, const char *label,
 			live_text(ctx, line);
 		}
 	} else {
-		int v;
 		/*
 		 * Keep complete fields, including UINT64_MAX, rather than clip
 		 * a row.
@@ -779,7 +779,7 @@ ui_ranked_table(struct ui_render_context *ctx,
     const struct ui_ranked_layout *layout, size_t count, size_t *offset)
 {
 	size_t r;
-	int i;
+	int c, i;
 	char cells[UI_RANKED_MAX][128], marked[UI_RANKED_MAX][48], line[2048],
 	    remaining[32];
 	const char *headers[UI_RANKED_MAX], *values[UI_RANKED_MAX];
@@ -793,14 +793,13 @@ ui_ranked_table(struct ui_render_context *ctx,
 	int height = ctx->view->environment.height > 0 ?
 	    ctx->view->environment.height :
 	    24;
-	for (int c = 0; c < columns; c++) {
+	for (c = 0; c < columns; c++) {
 		ui_sort_header(ctx, layout->table, c, layout->headers[c],
 		    marked[c], sizeof(marked[c]));
 		headers[c] = marked[c];
 		widths[c] = (int)strlen(headers[c]);
 	}
 	for (r = 0; r < count; r++) {
-		int c;
 		layout->row(ctx, layout->data, r, cells);
 		for (c = 0; c < columns; c++)
 			if ((int)strlen(cells[c]) > widths[c])
@@ -815,12 +814,12 @@ ui_ranked_table(struct ui_render_context *ctx,
 	if (layout->group_first >= 0 &&
 	    ui_columns_width(ctx, widths, columns) > width &&
 	    !(sort >= layout->group_first && sort <= layout->group_last))
-		for (int c = layout->group_first; c <= layout->group_last; c++)
+		for (c = layout->group_first; c <= layout->group_last; c++)
 			widths[c] = 0;
 	for (i = 0;
 	    i < layout->drops && ui_columns_width(ctx, widths, columns) > width;
 	    i++) {
-		int c = layout->drop[i];
+		c = layout->drop[i];
 		if (c < 0 || c == sort || widths[c] == 0)
 			continue;
 		widths[c] = 0;
@@ -854,7 +853,6 @@ ui_ranked_table(struct ui_render_context *ctx,
 	if (count == 0)
 		live_text(ctx, layout->empty);
 	for (i = 0; i < shown; i++) {
-		int c;
 		layout->row(ctx, layout->data, *offset + (size_t)i, cells);
 		for (c = 0; c < columns; c++)
 			values[c] = cells[c];
@@ -982,9 +980,10 @@ void
 ui_table(struct ui_render_context *ctx, const char *const headers[],
     char cells[][8][64], int rows, int columns, unsigned int numeric)
 {
+	int c;
 	int widths[8] = {0};
 	char line[1024];
-	for (int c = 0; c < columns; c++) {
+	for (c = 0; c < columns; c++) {
 		int r;
 		widths[c] = (int)strlen(headers[c]);
 		for (r = 0; r < rows; r++)
@@ -998,7 +997,6 @@ ui_table(struct ui_render_context *ctx, const char *const headers[],
 		    numeric);
 		live_text(ctx, line);
 		for (r = 0; r < rows; r++) {
-			int c;
 			const char *values[8];
 			for (c = 0; c < columns; c++)
 				values[c] = cells[r][c];
@@ -1009,7 +1007,6 @@ ui_table(struct ui_render_context *ctx, const char *const headers[],
 	} else {
 		int r;
 		for (r = 0; r < rows; r++) {
-			int c;
 			live_text(ctx, cells[r][0]);
 			for (c = 1; c < columns; c += 2)
 				ui_pair(ctx, headers[c], cells[r][c],

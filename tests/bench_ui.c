@@ -82,6 +82,7 @@ timer_ns(void)
 static void
 fixture_init(void)
 {
+	int w;
 	size_t j;
 	int kind;
 	static const char *const codes[BENCH_COUNTRIES] = {"US", "DE", "GB",
@@ -209,14 +210,13 @@ fixture_init(void)
 	qsort(source_rows, BENCH_SOURCES, sizeof(source_rows[0]),
 	    cmp_source_desc);
 	fixture.active = BENCH_SOURCES;
-	for (int w = 0; w < OBS_WINDOWS; w++) {
+	for (w = 0; w < OBS_WINDOWS; w++) {
 		fixture.active_windows[w] = BENCH_SOURCES;
 		fixture.departed_windows[w] = (uint64_t)(w + 1) * 7;
 	}
 	fixture.rates[0].total = fixture.mode3_requests;
 	fixture.rates[1].total = fixture.requests;
 	for (int r = 0; r < 2; r++) {
-		int w;
 		fixture.rates[r].current_count = (uint64_t)(r + 1) * 2500;
 		for (w = 0; w < 3; w++)
 			fixture.rates[r].counts[w] =
@@ -400,9 +400,10 @@ select_view(const struct bench_view *view)
 static size_t
 visible_rows(size_t *max_columns)
 {
+	size_t i;
 	size_t rows = 0, columns = 0;
 	*max_columns = 0;
-	for (size_t i = 0; i < sink_length; i++) {
+	for (i = 0; i < sink_length; i++) {
 		unsigned char ch = (unsigned char)sink[i];
 		if (ch == 0x1b) {
 			assert(i + 1 < sink_length && sink[++i] == '[');
@@ -598,6 +599,8 @@ preview_keys(const char *keys, size_t page_rows)
 int
 main(int argc, char **argv)
 {
+	size_t j, v, d;
+	int mode;
 	static const int sizes[][2] = {{80, 24}, {100, 30}, {120, 40},
 	    {160, 45}, {200, 60}, {237, 62}, {40, 24}};
 	int self_test = 0, extended = 0;
@@ -615,7 +618,7 @@ main(int argc, char **argv)
 		else if (strcmp(argv[i], "--extended") == 0)
 			extended = 1;
 		else if (strcmp(argv[i], "--preview") == 0 && i + 3 < argc) {
-			for (size_t j = 0; j < 3; j++) {
+			for (j = 0; j < 3; j++) {
 				const char *errstr;
 				preview[j] = (unsigned long)strtonum(argv[++i],
 				    0, 512, &errstr);
@@ -706,9 +709,9 @@ main(int argc, char **argv)
 		     "us,max_us,output_bytes,visible_lines,max_columns,asn_"
 		     "sorts,asn_comparisons,bpf_stats_calls");
 	}
-	for (size_t v = 0; v < view_count; v++)
-		for (int mode = 0; mode < 2; mode++)
-			for (size_t d = 0; d < sizeof(sizes) / sizeof(sizes[0]);
+	for (v = 0; v < view_count; v++)
+		for (mode = 0; mode < 2; mode++)
+			for (d = 0; d < sizeof(sizes) / sizeof(sizes[0]);
 			    d++) {
 				struct samples samples = {{0}, 0, 0};
 				size_t bytes = 0, lines = 0, columns = 0,
@@ -770,7 +773,7 @@ main(int argc, char **argv)
 						    ui_context
 							    .sort_cache_count ==
 							BENCH_ASNS);
-						for (size_t j = 0;
+						for (j = 0;
 						    j < BENCH_ASNS; j++) {
 							size_t original =
 							    (size_t)(ui_context

@@ -1003,6 +1003,7 @@ int
 history_query_countries(struct history_query *query,
     struct history_countries_result *result)
 {
+	size_t j;
 	uint64_t now;
 	size_t i;
 	sqlite3_stmt *statement = NULL;
@@ -1045,7 +1046,7 @@ history_query_countries(struct history_query *query,
 	sqlite3_finalize(statement);
 	if (rc != SQLITE_ROW)
 		return -1;
-	for (size_t j = 0; j < 6; j++) {
+	for (j = 0; j < 6; j++) {
 		uint64_t start = now > (uint64_t)periods[j] * 60 ?
 		    now - (uint64_t)periods[j] * 60 :
 		    0;
@@ -1084,7 +1085,6 @@ history_query_countries(struct history_query *query,
 	if (rc != SQLITE_DONE && rc != SQLITE_ROW)
 		return -1;
 	for (i = 0; i < result->row_count; i++) {
-		size_t j;
 		for (j = 0; j < 6; j++) {
 			uint64_t start = now > (uint64_t)periods[j] * 60 ?
 			    now - (uint64_t)periods[j] * 60 :
@@ -1110,7 +1110,7 @@ history_query_countries(struct history_query *query,
 				return -1;
 		}
 	}
-	for (size_t j = 0; j < 6; j++) {
+	for (j = 0; j < 6; j++) {
 		uint64_t start;
 		if (result->coverage[j] < (uint64_t)periods[j] * 60)
 			continue;

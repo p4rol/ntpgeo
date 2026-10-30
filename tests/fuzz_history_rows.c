@@ -5,6 +5,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <limits.h>
 
 #include "../history_query.h"
 #include "history_v2_schema.h"
@@ -198,7 +199,7 @@ main(int argc, char **argv)
 	    (unsigned long)strtonum(argv[1], 0, 10000000, NULL) :
 	    300;
 	if (argc > 2)
-		state = strtoull(argv[2], NULL, 0) | 1;
+		state = (uint64_t)strtonum(argv[2], 0, LLONG_MAX, NULL) | 1;
 	seed = state;
 	if (iterations == 0 || iterations > 1000000)
 		return 2;

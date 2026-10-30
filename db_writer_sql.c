@@ -486,7 +486,8 @@ db_writer_sql_write_history(struct db_writer_sql *sql,
     const struct flush_job *job, sqlite3_int64 run)
 {
 	sqlite3_stmt *st = NULL;
-	int rc, b, complete;
+	int rc, b, complete, i;
+	size_t n;
 	const struct history_period *h;
 	const char *statement;
 	if (sql == NULL || sql->database == NULL || job == NULL)
@@ -536,9 +537,9 @@ db_writer_sql_write_history(struct db_writer_sql *sql,
 	uint64_t values[] = {h->totals.seen, h->totals.rejected,
 	    h->totals.ignored, h->totals.pre_truncated, h->totals.accounted,
 	    h->protocol.requests};
-	for (size_t i = 0; i < sizeof(values) / sizeof(values[0]); i++)
-		SQL_TRY(sqlite3_bind_int64(st, b++, (sqlite3_int64)values[i]));
-	for (int i = 0; i < 5; i++)
+	for (n = 0; n < sizeof(values) / sizeof(values[0]); n++)
+		SQL_TRY(sqlite3_bind_int64(st, b++, (sqlite3_int64)values[n]));
+	for (i = 0; i < 5; i++)
 		SQL_TRY(sqlite3_bind_int64(st, b++,
 		    (sqlite3_int64)h->protocol.outcomes[i]));
 	SQL_TRY(
@@ -562,11 +563,11 @@ db_writer_sql_write_history(struct db_writer_sql *sql,
 	    "m1=m1+excluded.m1,m2=m2+excluded.m2,m3=m3+excluded.m3,m4=m4+"
 	    "excluded.m4,m5=m5+excluded.m5,m6=m6+excluded.m6,m7=m7+excluded.m7";
 	SQL_TRY(sqlite3_prepare_v2(sql->database, statement, -1, &st, NULL));
-	for (size_t i = 0; i < job->group_count; i++) {
+	for (n = 0; n < job->group_count; n++) {
 		int k;
 		int v;
 		int m;
-		const struct history_group *g = &job->groups[i];
+		const struct history_group *g = &job->groups[n];
 		SQL_TRY(sqlite3_reset(st));
 		SQL_TRY(sqlite3_clear_bindings(st));
 		b = 1;
@@ -597,7 +598,7 @@ db_writer_sql_write_history(struct db_writer_sql *sql,
 	    "INSERT INTO capture_interval VALUES(?,?,?,?) ON "
 	    "CONFLICT(minute,run,bin) DO UPDATE SET count=count+excluded.count",
 	    -1, &st, NULL));
-	for (int i = 0; i < 11; i++)
+	for (i = 0; i < 11; i++)
 		if (h->totals.hist[i]) {
 			SQL_TRY(sqlite3_reset(st));
 			SQL_TRY(sqlite3_clear_bindings(st));
@@ -622,6 +623,7 @@ fail:
 int
 db_writer_sql_write_job(struct db_writer_sql *sql, const struct flush_job *job)
 {
+	size_t i;
 	sqlite3_stmt *coverage = NULL;
 	sqlite3_int64 run = 0;
 	uint64_t row_packets = 0, row_requests = 0;
@@ -633,7 +635,7 @@ db_writer_sql_write_job(struct db_writer_sql *sql, const struct flush_job *job)
 	if (job->history.session[0] &&
 	    db_writer_sql_write_session(sql, job, &run) == -1)
 		goto rollback;
-	for (size_t i = 0; i < NCOUNTRY; i++) {
+	for (i = 0; i < NCOUNTRY; i++) {
 		if (job->countries[i].total == 0)
 			continue;
 		if (db_writer_sql_upsert(sql, job->minute,
@@ -646,7 +648,6 @@ db_writer_sql_write_job(struct db_writer_sql *sql, const struct flush_job *job)
 	}
 	/* Address rows exist only with a session: they are keyed by its run. */
 	if (job->persist_sources && job->history.session[0]) {
-		size_t i;
 		for (i = 0; i < job->source_count; i++) {
 			struct source_persist_row projected;
 			const struct source_persist_row *src;

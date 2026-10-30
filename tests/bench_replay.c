@@ -458,6 +458,7 @@ source_id(const struct live_source *src)
 static void
 reconcile(const struct reference *ref, int history)
 {
+	int c, n;
 	uint64_t gaps[8], extra[5], buckets[7] = {0}, requests[7] = {0},
 				    packets[7] = {0};
 	uint64_t lifetime[9] = {0}, total = 0, intervals = 0,
@@ -575,7 +576,7 @@ reconcile(const struct reference *ref, int history)
 				live_source_address_compare(src, worst) >= 0));
 		}
 #endif
-		for (int c = 0; c < POLL_COHORTS; c++)
+		for (c = 0; c < POLL_COHORTS; c++)
 			if (src->poll.vote_mask & (1U << c)) {
 				cohort_requests[c] += src->poll.vote_requests;
 				cohort_intervals[c] += src->poll.vote_intervals;
@@ -590,7 +591,7 @@ reconcile(const struct reference *ref, int history)
 			int common = 8;
 			static const unsigned int nominal[] = {16, 32, 64, 128,
 			    256, 512, 1024, 2048};
-			for (int n = 0; n < 8; n++)
+			for (n = 0; n < 8; n++)
 				if (mean >= 0.9 * nominal[n] &&
 				    mean <= 1.1 * nominal[n]) {
 					common = n;
@@ -663,11 +664,11 @@ reconcile(const struct reference *ref, int history)
 		assert(polls.live_polling.low_confidence[0] == oracle_low &&
 		    polls.live_polling.requests[0] == oracle_requests &&
 		    polls.live_polling.intervals[0] == oracle_intervals);
-		for (int c = 1; c < POLL_COHORTS; c++)
+		for (c = 1; c < POLL_COHORTS; c++)
 			assert(polls.live_polling.requests[c] == 0 &&
 			    polls.live_polling.intervals[c] == 0);
 	}
-	for (int c = 0; c < COUNTRIES; c++) {
+	for (c = 0; c < COUNTRIES; c++) {
 		int slot =
 		    accounting_live_country_slot(&accounting, country_codes[c]);
 		assert(slot >= 0);
@@ -716,6 +717,8 @@ reconcile(const struct reference *ref, int history)
 static void
 take_snapshot(const struct reference *ref, const char *label, int drained)
 {
+	int w, c;
+	size_t a;
 	uint64_t began = wall_ns();
 	clock_anchor = began;
 	atomic_store(&clock_runs, 1);
@@ -742,14 +745,14 @@ take_snapshot(const struct reference *ref, const char *label, int drained)
 				}
 			assert(r->rates[0].current_count == current_requests &&
 			    r->rates[1].current_count == current_data);
-			for (int w = 0; w < OBS_WINDOWS; w++) {
+			for (w = 0; w < OBS_WINDOWS; w++) {
 				assert(
 				    r->active_windows[w] == ref->population &&
 				    r->new_windows[w] == ref->population);
 				assert(r->departed_windows[w] == 0);
 			}
 			static const unsigned int widths[] = {60, 300, 900};
-			for (int w = 0; w < 3; w++) {
+			for (w = 0; w < 3; w++) {
 				uint64_t data = 0, requests = 0,
 					 asof = r->asof_ns / NS_SECOND;
 				for (int s = 0; s < 64; s++)
@@ -778,7 +781,7 @@ take_snapshot(const struct reference *ref, const char *label, int drained)
 			assert(memcmp(r->bucket_packets,
 				   accounting.live_bucket_packets,
 				   sizeof(r->bucket_packets)) == 0);
-			for (int c = 0; c < COUNTRIES; c++) {
+			for (c = 0; c < COUNTRIES; c++) {
 				int slot =
 				    accounting_live_country_slot(&accounting,
 					country_codes[c]);
@@ -790,7 +793,7 @@ take_snapshot(const struct reference *ref, const char *label, int drained)
 				assert(r->country_stats[slot].requests_mode3 ==
 				    ref->country_requests[c]);
 			}
-			for (size_t a = 0; a < r->asn_count; a++) {
+			for (a = 0; a < r->asn_count; a++) {
 				assert(r->asns[a].asn >= 64512 &&
 				    r->asns[a].asn < 64512 + GROUPS);
 				unsigned int group = r->asns[a].asn - 64512;
@@ -860,6 +863,7 @@ scalar(const char *sql)
 static void
 commit_snapshot(const struct reference *ref, unsigned int cache_kib)
 {
+	int i, b;
 	char path[] = "/tmp/ntpgeo-bench-replay.XXXXXX";
 	int fd = mkstemp(path);
 	assert(fd >= 0);
@@ -906,7 +910,7 @@ commit_snapshot(const struct reference *ref, unsigned int cache_kib)
 	static const int status[] = {SQLITE_DBSTATUS_CACHE_SPILL,
 	    SQLITE_DBSTATUS_CACHE_MISS, SQLITE_DBSTATUS_CACHE_WRITE};
 	int counts[3], highwater, cache_used;
-	for (int i = 0; i < 3; i++)
+	for (i = 0; i < 3; i++)
 		assert(sqlite3_db_status(history_session.database_state.handle,
 			   status[i], &counts[i], &highwater, 1) == SQLITE_OK);
 	struct rusage write_before, write_after;
@@ -914,7 +918,7 @@ commit_snapshot(const struct reference *ref, unsigned int cache_kib)
 	assert(db_write_job(&job) == 0);
 	uint64_t committed = wall_ns();
 	assert(getrusage(RUSAGE_SELF, &write_after) == 0);
-	for (int i = 0; i < 3; i++)
+	for (i = 0; i < 3; i++)
 		assert(sqlite3_db_status(history_session.database_state.handle,
 			   status[i], &counts[i], &highwater, 0) == SQLITE_OK);
 	assert(sqlite3_db_status(history_session.database_state.handle,
@@ -997,7 +1001,7 @@ commit_snapshot(const struct reference *ref, unsigned int cache_kib)
 		assert(sqlite3_column_type(rows, 6) == SQLITE_BLOB);
 		assert(history_hist_unpack(sqlite3_column_blob(rows, 6),
 			   (size_t)sqlite3_column_bytes(rows, 6), hist) == 0);
-		for (int b = 0; b < HIST_BINS; b++)
+		for (b = 0; b < HIST_BINS; b++)
 			assert(hist[b] == (b < 3 ? expected->hist[b] : 0));
 		assert(
 		    sqlite3_column_double(rows, 7) == expected->first_client);

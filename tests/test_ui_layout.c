@@ -1241,6 +1241,7 @@ test_country_display_names(void)
 static void
 test_page2(void)
 {
+	int i, v;
 	int extreme;
 	int kind;
 	static const int sizes[][2] = {{80, 24}, {100, 30}, {120, 40},
@@ -1264,14 +1265,14 @@ test_page2(void)
 	snapshot.asn_unknown = 1234;
 	snapshot.asn_malformed_rows = 3;
 	snapshot.asn_unrouted_rows = 4;
-	for (int i = 0; i < 8; i++) {
+	for (i = 0; i < 8; i++) {
 		asns[i].asn = ids[i];
 		strlcpy(asns[i].country, i == 7 ? "DE" : "NO",
 		    sizeof(asns[i].country));
 		snprintf(asns[i].org, sizeof(asns[i].org),
 		    "Stored organization %u", ids[i]);
 	}
-	for (int i = 0; i < 120; i += 2) {
+	for (i = 0; i < 120; i += 2) {
 		asns[0].org[i] = (char)0xc3;
 		asns[0].org[i + 1] = (char)0xa9;
 	}
@@ -1337,8 +1338,7 @@ test_page2(void)
 		snapshot.asn_concentration[0] = 100000;
 		snapshot.asn_concentration[1] = snapshot.asn_concentration[2] =
 		    snapshot.requests;
-		for (int i = 0; i < 8; i++) {
-			int v;
+		for (i = 0; i < 8; i++) {
 			asns[i].sources = extreme ? UINT64_MAX - (uint64_t)i :
 						    (uint64_t)(i + 1) * 1000;
 			asns[i].active5 = extreme ?
@@ -1362,7 +1362,6 @@ test_page2(void)
 		memcpy(&source_before, &source, sizeof(source));
 		for (sort = 0; sort < sizeof(sorts) / sizeof(sorts[0]);
 		    sort++) {
-			int i;
 			size_t size;
 			ui_context.asn_view = 0;
 			ui_context.sort_column[UI_TABLE_NETWORKS] = sorts[sort];
@@ -1614,10 +1613,10 @@ test_page2(void)
 	assert(strcmp(cells[8], "<0.01%") == 0);
 	networks_cells(&test_render, &asns[5], 5, 0, cells);
 	assert(strcmp(cells[7], "N/A") == 0 && strcmp(cells[8], "N/A") == 0);
-	for (int v = 1; v <= 4; v++)
+	for (v = 1; v <= 4; v++)
 		asns[7].versions.packets[v] = (uint64_t)v * 1000;
 	networks_cells(&test_render, &asns[7], 7, 1000000000, cells);
-	for (int v = 1; v <= 4; v++) {
+	for (v = 1; v <= 4; v++) {
 		char want[32];
 		snprintf(want, sizeof(want), "%d,000", v);
 		assert(strcmp(cells[8 + v], want) == 0);
@@ -1690,6 +1689,7 @@ test_page2(void)
 static void
 test_page3(void)
 {
+	int v, m, s;
 	int state;
 	static const int sizes[][2] = {{80, 24}, {100, 30}, {120, 40},
 	    {160, 45}, {200, 60}, {237, 62}};
@@ -1724,7 +1724,6 @@ test_page3(void)
 		struct phase4_stats *stats = &snapshot.phase4;
 		memset(stats, 0, sizeof(*stats));
 		if (state != 0) {
-			int s;
 			stats->seen = state == 2 ? UINT64_MAX : 10000;
 			stats->recognized = state == 2 ? UINT64_MAX : 9000;
 			stats->data = state == 2 ? UINT64_MAX : 7000;
@@ -1736,7 +1735,7 @@ test_page3(void)
 			stats->mode3 = 6000;
 			stats->ipv4 = 6000;
 			stats->ipv6 = 999;
-			for (int v = 1; v < NTP_VERSION_MAX; v++) {
+			for (v = 1; v < NTP_VERSION_MAX; v++) {
 				stats->header_versions[v] =
 				    state == 2 ? UINT64_MAX : (uint64_t)v * 100;
 				stats->population.distinct[v] =
@@ -1746,21 +1745,19 @@ test_page3(void)
 				stats->population.only[v] = (uint64_t)v;
 			}
 			stats->population.mixed = 7;
-			for (int m = 1; m < NTP_MODE_MAX; m++)
+			for (m = 1; m < NTP_MODE_MAX; m++)
 				stats->header_modes[m] =
 				    state == 2 ? UINT64_MAX : (uint64_t)m * 10;
 			for (s = 0; s < 17; s++)
 				stats->data_strata[s] =
 				    state == 2 ? UINT64_MAX : (uint64_t)s + 1;
-			for (int v = 1; v < NTP_VERSION_MAX; v++)
-				for (int m = 1; m <= 5; m++)
+			for (v = 1; v < NTP_VERSION_MAX; v++)
+				for (m = 1; m <= 5; m++)
 					stats->cross.version_mode[v][m] =
 					    state == 2 ?
 					    UINT64_MAX :
 					    (uint64_t)(100 * v + m);
 			for (s = 0; s < 17; s++) {
-				int m;
-				int v;
 				for (m = 1; m <= 5; m++)
 					stats->cross.stratum_mode[s][m] =
 					    state == 2 ?
@@ -1933,12 +1930,12 @@ test_page3(void)
 		 */
 		struct protocol_table tables[3] = {{0}};
 		uint64_t data[NTP_VERSION_MAX] = {0}, modes = 0, strata = 0;
-		for (int v = 1; v < NTP_VERSION_MAX; v++)
-			for (int m = 1; m <= 5; m++)
+		for (v = 1; v < NTP_VERSION_MAX; v++)
+			for (m = 1; m <= 5; m++)
 				data[v] += stats->cross.version_mode[v][m];
-		for (int m = 1; m < NTP_MODE_MAX; m++)
+		for (m = 1; m < NTP_MODE_MAX; m++)
 			modes += stats->header_modes[m];
-		for (int s = 0; s < 17; s++)
+		for (s = 0; s < 17; s++)
 			strata += stats->data_strata[s];
 		protocol_tables(&test_render, stats, data, modes, strata,
 		    tables);
@@ -1951,7 +1948,7 @@ test_page3(void)
 		if (state == 0)
 			assert(strcmp(tables[0].cells[0][5], "N/A") == 0 &&
 			    strcmp(tables[2].cells[0][2], "N/A") == 0);
-		for (int v = 0; v < NTP_VERSION_MAX; v++)
+		for (v = 0; v < NTP_VERSION_MAX; v++)
 			assert(stats->cross.version_mode[v][0] == 0 &&
 			    stats->cross.version_mode[v][6] == 0 &&
 			    stats->cross.version_mode[v][7] == 0);
@@ -2360,6 +2357,8 @@ ui_test_grouped_integer(const char *text)
 static void
 test_narrow_review_regressions(void)
 {
+	size_t size;
+	int col;
 	int v;
 	int view;
 	int mode;
@@ -2403,7 +2402,7 @@ test_narrow_review_regressions(void)
 	live_stdout_tty = 1;
 	output_mode = OUTPUT_AUTO;
 	assert(setenv("TERM", "xterm", 1) == 0 && unsetenv("NO_COLOR") == 0);
-	for (size_t size = 0; size < sizeof(sizes) / sizeof(sizes[0]); size++) {
+	for (size = 0; size < sizeof(sizes) / sizeof(sizes[0]); size++) {
 		int mono;
 		test_view.environment.width = sizes[size][0];
 		test_view.environment.height = sizes[size][1];
@@ -2513,13 +2512,12 @@ test_narrow_review_regressions(void)
 		}
 	}
 	for (view = 1; view <= 3; view++) {
-		size_t size;
 		memset(&protocol, 0, sizeof(protocol));
 		ui_context.ntp_view = view;
 		int rows = view == 1 ? NTP_VERSION_MAX : 17,
 		    columns = view == 3 ? NTP_VERSION_MAX : NTP_MODE_MAX;
 		for (int row = 0; row < rows; row++)
-			for (int col = 0; col < columns; col++) {
+			for (col = 0; col < columns; col++) {
 				uint64_t value = col % 2 == 0 ?
 				    UINT64_MAX - (uint64_t)(row * 10 + col) :
 				    (uint64_t)(100000000 + row * 10 + col);
@@ -2538,7 +2536,6 @@ test_narrow_review_regressions(void)
 		memcpy(&protocol_before, &protocol, sizeof(protocol));
 		for (size = 0; size < sizeof(sizes) / sizeof(sizes[0]);
 		    size++) {
-			int col;
 			int start;
 			test_view.environment.width = sizes[size][0];
 			test_view.environment.height = sizes[size][1];

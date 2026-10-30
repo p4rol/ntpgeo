@@ -323,6 +323,7 @@ test_dispatch(void)
 static void
 test_child_end_to_end(void)
 {
+	int i;
 	pcap_t *dead;
 	int scenario;
 	char path[] = "/tmp/ntpgeo-channel-test.XXXXXXXX";
@@ -343,7 +344,7 @@ test_child_end_to_end(void)
 	lengths[2] = frame(frames[2], 256, AF_INET, 0xc3, 2);
 	lengths[3] = frame(frames[3], 256, AF_INET, 0xe6, 0); /* control */
 	memset(frames[3] + 14 + 20 + 8 + 10, 0, 2);
-	for (int i = 0; i < 4; i++) {
+	for (i = 0; i < 4; i++) {
 		struct pcap_pkthdr h = {{(bpf_u_int32)(1700000000 + i),
 					    (bpf_u_int32)(1000 * i)},
 		    (bpf_u_int32)lengths[i], (bpf_u_int32)lengths[i]};
@@ -355,7 +356,6 @@ test_child_end_to_end(void)
 	pcap_close(dead);
 
 	for (scenario = 0; scenario < 2; scenario++) {
-		int i;
 		struct capture_io io;
 		struct capture_io_config config = {.savefile = path};
 		struct capture_channel ch;

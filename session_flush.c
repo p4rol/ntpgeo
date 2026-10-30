@@ -117,7 +117,7 @@ session_flush_process(void *context, struct flush_job *job)
 	ts_mutex_unlock(&s->db_writer_context.queue.lock);
 	if (result == -1)
 		diagnostic_emit(s->diagnostics,
-		    "ntpgeo: asynchronous flush failed minute=%llu",
+		    "asynchronous flush failed minute=%llu",
 		    (unsigned long long)job->minute);
 	return result;
 }

@@ -373,6 +373,8 @@ networks_primary(struct ui_render_context *ctx,
 	int sort = ctx->ui->sort_column[UI_TABLE_NETWORKS], omitted = 0,
 	    name_natural = 0, registry_natural = 0, registry = 0;
 	char registry_cell[128];
+	int c, i, r;
+	size_t d, row;
 	int width = ctx->view->environment.width > 0 ?
 	    ctx->view->environment.width :
 	    80,
@@ -390,7 +392,7 @@ networks_primary(struct ui_render_context *ctx,
 	    analysis_sources_complete(snapshot) &&
 	    snapshot->asn_tracking_alloc_failures == 0 &&
 	    snapshot->asn_count == snapshot->asn_total && total != 0;
-	for (int i = 0; i < 3; i++)
+	for (i = 0; i < 3; i++)
 		ui_format_percent(concentration[i], sizeof(concentration[i]),
 		    complete ? 100.0 * (double)snapshot->asn_concentration[i] /
 			    (double)total :
@@ -432,15 +434,14 @@ networks_primary(struct ui_render_context *ctx,
 		live_text(ctx,
 		    "N/A: address tracking incomplete; address-based network "
 		    "totals are a retained subset.");
-	for (int c = 0; c < 13; c++) {
+	for (c = 0; c < 13; c++) {
 		ui_sort_header(ctx, UI_TABLE_NETWORKS, c, labels[c], headers[c],
 		    sizeof(headers[c]));
 		header_values[c] = headers[c];
 		if ((int)strlen(headers[c]) > widths[c])
 			widths[c] = (int)strlen(headers[c]);
 	}
-	for (int i = 0; i < ctx->view->networks.count; i++) {
-		int c;
+	for (i = 0; i < ctx->view->networks.count; i++) {
 		networks_cells(ctx, &ctx->view->networks.rows[i], (size_t)i,
 		    total, cells);
 		for (c = 0; c < 13; c++)
@@ -457,12 +458,12 @@ networks_primary(struct ui_render_context *ctx,
 		name_natural = NETWORKS_NAME_MAX;
 	if (registry_natural > NETWORKS_NAME_MAX)
 		registry_natural = NETWORKS_NAME_MAX;
-	for (size_t i = 0; i < sizeof(drop) / sizeof(drop[0]) &&
+	for (d = 0; d < sizeof(drop) / sizeof(drop[0]) &&
 	    ui_columns_width(ctx, widths, 13) > width;
-	    i++) {
-		if (drop[i] == sort)
+	    d++) {
+		if (drop[d] == sort)
 			continue;
-		widths[drop[i]] = 0;
+		widths[drop[d]] = 0;
 		omitted = 1;
 	}
 	if (ui_columns_width(ctx, widths, 13) > width) {
@@ -520,7 +521,7 @@ networks_primary(struct ui_render_context *ctx,
 	memcpy(sort_widths, widths, sizeof(sort_widths));
 	if (registry)
 		sort_widths[3] += registry + 1;
-	for (int c = 0, r = 0; c < 13; c++) {
+	for (c = 0, r = 0; c < 13; c++) {
 		row_widths[r] = widths[c];
 		row_headers[r++] = header_values[c];
 		if (c == 3) {
@@ -542,15 +543,15 @@ networks_primary(struct ui_render_context *ctx,
 		available = 0;
 	ctx->frame->focus_row = (size_t)ui_rows(ctx, ctx->frame);
 	ctx->frame->focus_row_set = ctx->view->networks.count != 0;
-	for (size_t i = ctx->ui->asn_row_offset;
-	    i < (size_t)ctx->view->networks.count && shown < available;
-	    i++, shown++) {
+	for (row = ctx->ui->asn_row_offset;
+	    row < (size_t)ctx->view->networks.count && shown < available;
+	    row++, shown++) {
 		const char *name;
-		networks_cells(ctx, &ctx->view->networks.rows[i], i, total,
+		networks_cells(ctx, &ctx->view->networks.rows[row], row, total,
 		    cells);
 		name = ui_country_name(cells[2]);
 		if (registry)
-			networks_registry(ctx, &ctx->view->networks.rows[i],
+			networks_registry(ctx, &ctx->view->networks.rows[row],
 			    registry_cell, sizeof(registry_cell));
 		else
 			registry_cell[0] = '\0';

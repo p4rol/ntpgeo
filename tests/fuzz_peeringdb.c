@@ -2,6 +2,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <limits.h>
 
 #include "../peeringdb.h"
 
@@ -65,7 +66,7 @@ main(int argc, char **argv)
 	char field[512], error[256];
 	struct peeringdb_table table;
 	if (argc > 2)
-		state = strtoull(argv[2], NULL, 0) | 1;
+		state = (uint64_t)strtonum(argv[2], 0, LLONG_MAX, NULL) | 1;
 	seed = state;
 	if (iterations == 0 || iterations > 10000000)
 		return 2;

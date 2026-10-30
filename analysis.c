@@ -47,34 +47,36 @@ analysis_observability_finish(struct analysis_result *r,
 {
 	uint64_t tick = r->asof_ns / 1000000000ULL;
 	struct analysis_country_row countries[NCOUNTRY];
-	int ncountry = 0;
-	for (int i = 0; i < 2; i++)
-		r->rates[i] = obs_rate_read(&observation->rates[i], tick);
-	for (int i = 0; i < OBS_WINDOWS; i++) {
-		r->active_windows[i] = obs_bin_sum(observation->last,
-		    OBS_LAST_SLOTS, tick, obs_windows[i]);
-		r->departed_windows[i] =
+	int ncountry = 0, j;
+	size_t a;
+
+	for (j = 0; j < 2; j++)
+		r->rates[j] = obs_rate_read(&observation->rates[j], tick);
+	for (j = 0; j < OBS_WINDOWS; j++) {
+		r->active_windows[j] = obs_bin_sum(observation->last,
+		    OBS_LAST_SLOTS, tick, obs_windows[j]);
+		r->departed_windows[j] =
 		    obs_bin_sum(observation->last, OBS_LAST_SLOTS, tick,
-			(uint64_t)obs_windows[i] * 2) -
-		    r->active_windows[i];
-		r->new_windows[i] = obs_bin_sum(observation->first,
-		    OBS_SOURCE_SLOTS, tick, obs_windows[i]);
+			(uint64_t)obs_windows[j] * 2) -
+		    r->active_windows[j];
+		r->new_windows[j] = obs_bin_sum(observation->first,
+		    OBS_SOURCE_SLOTS, tick, obs_windows[j]);
 	}
 	r->active = r->active_windows[1];
 	r->country_top2 = r->country_top5 = 0;
-	for (int i = 0; i < NCOUNTRY; i++)
-		if (r->countries[i].total != 0 &&
-		    strcmp(r->countries[i].code, "??") != 0) {
+	for (j = 0; j < NCOUNTRY; j++)
+		if (r->countries[j].total != 0 &&
+		    strcmp(r->countries[j].code, "??") != 0) {
 			strlcpy(countries[ncountry].country,
-			    r->countries[i].code, CODELEN);
-			countries[ncountry++].count = r->countries[i].total;
+			    r->countries[j].code, CODELEN);
+			countries[ncountry++].count = r->countries[j].total;
 		}
 	qsort(countries, (size_t)ncountry, sizeof(countries[0]), country_desc);
 	r->country_count = (uint64_t)ncountry;
-	for (int i = 0; i < ncountry && i < 5; i++) {
-		r->country_top5 += countries[i].count;
-		if (i < 2)
-			r->country_top2 += countries[i].count;
+	for (j = 0; j < ncountry && j < 5; j++) {
+		r->country_top5 += countries[j].count;
+		if (j < 2)
+			r->country_top2 += countries[j].count;
 	}
 	if (r->source_count > 1)
 		qsort(r->sources, r->source_count, sizeof(*r->sources),
@@ -123,12 +125,12 @@ analysis_observability_finish(struct analysis_result *r,
 	memset(r->asn_concentration, 0, sizeof(r->asn_concentration));
 	if (r->asn_count > 1)
 		qsort(r->asns, r->asn_count, sizeof(*r->asns), asn_packets);
-	for (size_t i = 0; i < r->asn_count && i < 10; i++) {
-		if (i < 3)
-			r->asn_concentration[0] += r->asns[i].packets;
-		if (i < 5)
-			r->asn_concentration[1] += r->asns[i].packets;
-		r->asn_concentration[2] += r->asns[i].packets;
+	for (a = 0; a < r->asn_count && a < 10; a++) {
+		if (a < 3)
+			r->asn_concentration[0] += r->asns[a].packets;
+		if (a < 5)
+			r->asn_concentration[1] += r->asns[a].packets;
+		r->asn_concentration[2] += r->asns[a].packets;
 	}
 }
 

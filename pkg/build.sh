@@ -13,7 +13,7 @@ work=$(mktemp -d "${TMPDIR:-/tmp}/ntpgeo-pkg.XXXXXXXX")
 trap 'rm -rf "$work"' 0
 
 fake=$work/fake
-install -d "$fake/usr/local/sbin" "$fake/usr/local/man/man1" "$fake/usr/local/man/man5" \
+install -d "$fake/usr/local/sbin" "$fake/usr/local/man/man5" \
     "$fake/usr/local/man/man8" "$fake/etc/rc.d" "$fake/usr/local/libexec/ntpgeo" \
     "$fake/usr/local/share/examples/ntpgeo"
 install -c -s -m 555 "$prog" "$fake/usr/local/sbin/ntpgeo"
@@ -24,7 +24,7 @@ install -c -m 444 ntpgeoctl.8 "$fake/usr/local/man/man8/ntpgeoctl.8"
 install -c -m 644 pkg/ntpgeo.conf "$fake/usr/local/share/examples/ntpgeo/ntpgeo.conf"
 install -c -m 555 pkg/ntpgeo-peeringdb "$fake/usr/local/libexec/ntpgeo/ntpgeo-peeringdb"
 install -c -m 555 pkg/ntpgeo-dbip "$fake/usr/local/libexec/ntpgeo/ntpgeo-dbip"
-install -c -m 444 ntpgeo.1 "$fake/usr/local/man/man1/ntpgeo.1"
+install -c -m 444 ntpgeo.8 "$fake/usr/local/man/man8/ntpgeo.8"
 install -c -m 555 ntpgeo.rc "$fake/etc/rc.d/ntpgeo"
 
 set --

@@ -22,13 +22,13 @@
 .Sh DESCRIPTION
 .Nm
 shows and changes the state of a running
-.Xr ntpgeo 1
+.Xr ntpgeo 8
 .Cm capture
 or
 .Cm live
 through its control socket.
 It is the same program as
-.Xr ntpgeo 1 ,
+.Xr ntpgeo 8 ,
 run under this name.
 .Pp
 The options are as follows:
@@ -82,7 +82,7 @@ in
 sets it for good.
 .It Cm live Op Fl o Ar mode Op Fl r Ar seconds
 Show the live display of the running capture, as
-.Xr ntpgeo 1
+.Xr ntpgeo 8
 .Cm live
 does, with the same pages and keys; the header says
 .Dq attached .
@@ -103,7 +103,7 @@ When capture stops, the display ends with
 .Dq capture stopped .
 .Fl o
 is the layout, as for
-.Xr ntpgeo 1 :
+.Xr ntpgeo 8 :
 .Cm auto ,
 .Cm compact ,
 .Cm full
@@ -116,7 +116,7 @@ networks; a view from another version of ntpgeo is refused.
 .El
 .Pp
 Changes are logged by
-.Xr ntpgeo 1 .
+.Xr ntpgeo 8 .
 .Sh FILES
 .Bl -tag -width "/var/run/ntpgeo.sock" -compact
 .It Pa /var/run/ntpgeo.sock
@@ -130,5 +130,5 @@ A change that was refused also exits with 1.
 .Dl $ ntpgeoctl live
 .Dl # ntpgeoctl memory 8G
 .Sh SEE ALSO
-.Xr ntpgeo 1 ,
-.Xr ntpgeo.conf 5
+.Xr ntpgeo.conf 5 ,
+.Xr ntpgeo 8

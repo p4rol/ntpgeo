@@ -149,18 +149,18 @@ status_adapter(void *context, const struct analysis_status *status)
 	ts_mutex_unlock(&b->analysis_lock);
 	if (errors & ANALYSIS_ERROR_SCRATCH)
 		diagnostic_emit(b->diagnostics,
-		    "ntpgeo: analysis scratch allocation failed; polling "
+		    "analysis scratch allocation failed; polling "
 		    "inference unavailable");
 	else if (errors & ANALYSIS_ERROR_RESULT)
 		diagnostic_emit(b->diagnostics,
-		    "ntpgeo: analysis result allocation failed; analysis "
+		    "analysis result allocation failed; analysis "
 		    "worker stopped");
 	else if (errors & ANALYSIS_ERROR_CLOCK)
 		diagnostic_emit(b->diagnostics,
-		    "ntpgeo: analysis clock failed; analysis worker stopped");
+		    "analysis clock failed; analysis worker stopped");
 	else if (errors != 0)
 		diagnostic_emit(b->diagnostics,
-		    "ntpgeo: analysis runtime failed; analysis worker stopped "
+		    "analysis runtime failed; analysis worker stopped "
 		    "(errors=0x%x)",
 		    errors);
 }

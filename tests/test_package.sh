@@ -21,7 +21,7 @@ for line in "@name ntpgeo-$version" \
     "@newgroup _ntpgeo:990" "@newgroup _ntpgeodb:991" \
     "@newuser _ntpgeo:990:_ntpgeo:daemon:ntpgeo capture:/var/empty:/sbin/nologin" \
     "@newuser _ntpgeodb:991:_ntpgeodb:daemon:ntpgeo database:/var/empty:/sbin/nologin" \
-    "@cwd /usr/local" "@bin sbin/ntpgeo" "@bin sbin/ntpgeoctl" "@man man/man1/ntpgeo.1" \
+    "@cwd /usr/local" "@bin sbin/ntpgeo" "@bin sbin/ntpgeoctl" "@man man/man8/ntpgeo.8" \
     "@man man/man5/ntpgeo.conf.5" "@man man/man8/ntpgeoctl.8" "@rcscript /etc/rc.d/ntpgeo" \
     "share/examples/ntpgeo/ntpgeo.conf" "@sample /etc/ntpgeo.conf" \
     "libexec/ntpgeo/" "libexec/ntpgeo/ntpgeo-peeringdb" "@sample /var/db/ntpgeo-peeringdb/"; do
@@ -41,7 +41,7 @@ tail -4 "$contents" | tr '\n' ' ' | grep -qxF '@mode 0700 @owner _ntpgeodb @grou
     problem "database directory is not 0700 _ntpgeodb at the end: $(tail -4 "$contents" | tr '\n' ' ')"
 # Every file is one of the three; absolute paths only for the rc script and directory.
 files=$(grep -E '^@(file|bin|man|rcscript|lib|shell|so|static-lib|info) ' "$contents" | awk '{print $2}' | sort | tr '\n' ' ')
-[ "$files" = "/etc/rc.d/ntpgeo man/man1/ntpgeo.1 man/man5/ntpgeo.conf.5 man/man8/ntpgeoctl.8 sbin/ntpgeo sbin/ntpgeoctl " ] ||
+[ "$files" = "/etc/rc.d/ntpgeo man/man5/ntpgeo.conf.5 man/man8/ntpgeo.8 man/man8/ntpgeoctl.8 sbin/ntpgeo sbin/ntpgeoctl " ] ||
     problem "unexpected files: $files"
 [ "$(grep -c '^@sample ' "$contents")" = 4 ] || problem "expected three @sample directories and the configuration file"
 cmp -s "$work/share/examples/ntpgeo/ntpgeo.conf" pkg/ntpgeo.conf || problem "packaged example differs from pkg/ntpgeo.conf"
@@ -51,7 +51,7 @@ cmp -s "$work/share/examples/ntpgeo/ntpgeo.conf" pkg/ntpgeo.conf || problem "pac
 [ -f "$work/sbin/ntpgeo" ] || problem "sbin/ntpgeo not in the archive"
 [ -f "$work/sbin/ntpgeo" ] && [ "$("$work/sbin/ntpgeo" -V)" = "ntpgeo $version" ] || problem "packaged program is not $version"
 cmp -s "$work/etc/rc.d/ntpgeo" ntpgeo.rc || problem "packaged rc script differs from ntpgeo.rc"
-cmp -s "$work/man/man1/ntpgeo.1" ntpgeo.1 || problem "packaged manual differs from ntpgeo.1"
+cmp -s "$work/man/man8/ntpgeo.8" ntpgeo.8 || problem "packaged manual differs from ntpgeo.8"
 if [ -n "$pub" ]; then
 	signify -qVz -p "$pub" -x "$package" -m /dev/null || problem "signature does not verify with $pub"
 fi

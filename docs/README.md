@@ -1,7 +1,7 @@
 # ntpgeo developer documents
 
 These describe how ntpgeo works inside. To install, run and read ntpgeo, use
-the manual: `man ntpgeo` (source: `ntpgeo.1`).
+the manual: `man ntpgeo` (source: `ntpgeo.8`).
 
 | Document | What it is for |
 |---|---|

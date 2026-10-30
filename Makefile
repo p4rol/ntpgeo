@@ -18,7 +18,7 @@ GEOIP_WRAPS= -Wl,--wrap=MMDB_lookup_sockaddr -Wl,--wrap=MMDB_get_value
 
 LDADD+=		-L/usr/local/lib -lpcap -lmaxminddb -lsqlite3 -lcurl -lz -lutil -pthread
 
-MAN=		ntpgeo.1 ntpgeo.conf.5 ntpgeoctl.8
+MAN=		ntpgeo.8 ntpgeo.conf.5 ntpgeoctl.8
 # ntpgeoctl is the same program, as ntpctl is ntpd.
 LINKS=		${BINDIR}/ntpgeo ${BINDIR}/ntpgeoctl
 

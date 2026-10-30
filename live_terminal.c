@@ -51,7 +51,7 @@ live_terminal_output_dispatch(struct live_terminal *t, short events)
 		t->output_disabled = 1;
 		ui_output_destroy(&t->output);
 		diagnostic_emit(t->diagnostics,
-		    "ntpgeo: live output disconnected or failed; disabling "
+		    "live output disconnected or failed; disabling "
 		    "display");
 	}
 	return result;

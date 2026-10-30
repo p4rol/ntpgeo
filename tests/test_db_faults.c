@@ -466,6 +466,7 @@ static const struct fault_class classes[] = {{"nomem", SQLITE_NOMEM,
 static void
 test_matrix(int warm)
 {
+	int stage;
 	size_t c;
 	struct fixture f;
 	struct job_values values;
@@ -481,7 +482,7 @@ test_matrix(int warm)
 	assert(db_writer_sql_process(&f.sql, &values.job) == 0);
 	disarm();
 	memcpy(counts, fault.calls, sizeof(counts));
-	for (int stage = 0; stage < STAGES; stage++) {
+	for (stage = 0; stage < STAGES; stage++) {
 		printf("baseline %s %-11s %zu\n", warm ? "warm" : "cold",
 		    stage_names[stage], counts[stage]);
 		if (stage == ROLLBACK)
@@ -491,7 +492,6 @@ test_matrix(int warm)
 	}
 	fixture_close(&f);
 	for (c = 0; c < sizeof(classes) / sizeof(classes[0]); c++) {
-		int stage;
 		size_t class_expected = 0, class_tested = 0;
 		for (stage = 0; stage < STAGES; stage++)
 			if (classes[c].stages & BIT(stage))
