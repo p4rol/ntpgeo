@@ -126,7 +126,7 @@ network_key(const struct ui_context *c, int table, const struct live_asn *a,
 	}
 	if (column == 3) {
 		e->kind = UI_SORT_TEXT;
-		e->text = ui_context_network_name(c, a->asn, a->org);
+		e->text = ui_context_row_name(c, a);
 		return;
 	}
 	if (table == UI_TABLE_NETWORK_VERSIONS) {
@@ -189,12 +189,150 @@ search_offset(struct ui_context *c, int page)
 					  &c->traffic_row_offset;
 }
 
+int
+ui_context_network_shown(const struct ui_context *c, const struct live_asn *a)
+{
+	const char *needle = ui_context_search(c, UI_PAGE_NETWORKS);
+
+	return needle == NULL || asn_match(c, needle, a);
+}
+
+uint32_t
+ui_context_network_org(const struct ui_context *c, uint32_t asn)
+{
+	const struct peeringdb_entry *e =
+	    c->peeringdb != NULL ? peeringdb_find(c->peeringdb, asn) : NULL;
+
+	return e != NULL ? e->org : 0;
+}
+
+const char *
+ui_context_row_name(const struct ui_context *c, const struct live_asn *a)
+{
+	const struct peeringdb_entry *e;
+
+	if (c->asn_groups_shown &&
+	    (e = peeringdb_find(c->peeringdb, a->asn)) != NULL &&
+	    e->org != 0 && peeringdb_org_name(c->peeringdb, e)[0] != '\0')
+		return peeringdb_org_name(c->peeringdb, e);
+	return ui_context_network_name(c, a->asn, a->org);
+}
+
+uint32_t
+ui_context_group_size(const struct ui_context *c, size_t row)
+{
+	return c->asn_groups_shown && row < c->sort_cache_count ?
+	    c->group_sizes[row] :
+	    1;
+}
+
+/* An organization's networks together, its busiest first. */
+static int
+group_order(const void *a, const void *b)
+{
+	const struct ui_sort_entry *x = a, *y = b;
+
+	if (x->id != y->id)
+		return x->id < y->id ? -1 : 1;
+	if (x->count != y->count)
+		return x->count > y->count ? -1 : 1;
+	return x->index < y->index ? -1 : x->index > y->index;
+}
+
+/* One network's figures added to its organization's row. */
+static void
+group_add(struct live_asn *to, const struct live_asn *from)
+{
+	size_t i;
+
+	if (strcmp(to->country, from->country) != 0 || from->multi_country)
+		to->multi_country = 1;
+	to->sources += from->sources;
+	to->packets += from->packets;
+	to->active5 += from->active5;
+	to->cloud_packets += from->cloud_packets;
+	for (i = 0; i < NTP_VERSION_MAX; i++) {
+		to->versions.packets[i] += from->versions.packets[i];
+		to->versions.sources[i] += from->versions.sources[i];
+	}
+	for (i = 0; i < VALIDATION_OUTCOMES; i++)
+		to->validation.outcomes[i] += from->validation.outcomes[i];
+	to->activity = NULL;
+}
+
+/*
+ * One row per organization, summed over its networks (an address is in one
+ * network, so the sums are exact) and keeping its busiest network's ASN;
+ * a network without one stays alone. The number of rows.
+ */
+static size_t
+group_networks(struct ui_context *c, size_t count)
+{
+	struct ui_sort_entry *e = c->sort_entries;
+	size_t i, n = 0;
+
+	for (i = 0; i < count; i++) {
+		e[i].id = ui_context_network_org(c, c->sort_cache[i].asn);
+		e[i].count = c->sort_cache[i].packets;
+		e[i].index = i;
+	}
+	qsort(e, count, sizeof(*e), group_order);
+	for (i = 0; i < count; i++) {
+		const struct live_asn *a = &c->sort_cache[e[i].index];
+
+		if (n > 0 && e[i].id != 0 && e[i].id == e[i - 1].id) {
+			group_add(&c->sort_scratch[n - 1], a);
+			c->group_sizes[n - 1]++;
+			continue;
+		}
+		c->sort_scratch[n] = *a;
+		c->group_sizes[n++] = 1;
+	}
+	memcpy(c->sort_cache, c->sort_scratch, n * sizeof(*c->sort_cache));
+	return n;
+}
+
+/* Room for count rows in the sort cache, its scratch and group sizes. */
+static int
+grow_cache(struct ui_context *c, size_t count)
+{
+	struct live_asn *rows;
+	uint32_t *sizes;
+	size_t capacity =
+	    c->sort_cache_capacity == 0 ? 64 : c->sort_cache_capacity;
+
+	if (count <= c->sort_cache_capacity)
+		return 0;
+	while (capacity < count) {
+		if (capacity > SIZE_MAX / 2) {
+			capacity = count;
+			break;
+		}
+		capacity *= 2;
+	}
+	if ((rows = reallocarray(c->sort_cache, capacity, sizeof(*rows))) ==
+	    NULL)
+		return -1;
+	c->sort_cache = rows;
+	if ((rows = reallocarray(c->sort_scratch, capacity, sizeof(*rows))) ==
+	    NULL)
+		return -1;
+	c->sort_scratch = rows;
+	if ((sizes = reallocarray(c->group_sizes, capacity,
+		 2 * sizeof(*sizes))) == NULL)
+		return -1;
+	c->group_sizes = sizes;
+	c->sort_cache_capacity = capacity;
+	return 0;
+}
+
 void
 ui_context_prepare_networks(struct ui_context *c,
     const struct analysis_result *snapshot, uint64_t *total)
 {
 	int table;
 	size_t count;
+	c->asn_groups_shown = 0;
 	if (snapshot == NULL) {
 		*total = 0;
 		c->sort_cache_count = 0;
@@ -202,30 +340,9 @@ ui_context_prepare_networks(struct ui_context *c,
 	}
 	count = snapshot->asn_count;
 	*total = snapshot->requests;
-	if (count > c->sort_cache_capacity) {
-		struct live_asn *rows;
-		size_t capacity =
-		    c->sort_cache_capacity == 0 ? 64 : c->sort_cache_capacity;
-		while (capacity < count) {
-			if (capacity > SIZE_MAX / 2) {
-				capacity = count;
-				break;
-			}
-			capacity *= 2;
-		}
-		rows = reallocarray(c->sort_cache, capacity, sizeof(*rows));
-		if (rows == NULL) {
-			c->sort_cache_count = 0;
-			return;
-		}
-		c->sort_cache = rows;
-		rows = reallocarray(c->sort_scratch, capacity, sizeof(*rows));
-		if (rows == NULL) {
-			c->sort_cache_count = 0;
-			return;
-		}
-		c->sort_scratch = rows;
-		c->sort_cache_capacity = capacity;
+	if (grow_cache(c, count) == -1) {
+		c->sort_cache_count = 0;
+		return;
 	}
 	if (count != 0)
 		memcpy(c->sort_cache, snapshot->asns,
@@ -239,6 +356,11 @@ ui_context_prepare_networks(struct ui_context *c,
 				c->sort_cache[kept++] = c->sort_cache[i];
 		count = kept;
 	}
+	if (c->asn_grouped && c->peeringdb != NULL && count != 0 &&
+	    reserve_entries(c, count) == 0) {
+		count = group_networks(c, count);
+		c->asn_groups_shown = 1;
+	}
 	c->sort_cache_count = count;
 	/* Order by the shown table's sort; keys first, then one permutation. */
 	table = ui_context_view_table(c);
@@ -250,11 +372,18 @@ ui_context_prepare_networks(struct ui_context *c,
 			network_key(c, table, &c->sort_cache[i], i,
 			    &c->sort_entries[i]);
 		ui_sort_entries(c->sort_entries, count);
+		uint32_t *sizes = c->group_sizes + c->sort_cache_capacity;
 		for (i = 0; i < count; i++)
 			c->sort_scratch[i] =
 			    c->sort_cache[c->sort_entries[i].index];
 		memcpy(c->sort_cache, c->sort_scratch,
 		    count * sizeof(*c->sort_cache));
+		if (c->asn_groups_shown) {
+			for (i = 0; i < count; i++)
+				sizes[i] =
+				    c->group_sizes[c->sort_entries[i].index];
+			memcpy(c->group_sizes, sizes, count * sizeof(*sizes));
+		}
 	}
 	c->cache_generation++;
 }
@@ -307,7 +436,10 @@ peeringdb_match(const struct ui_context *c, const char *needle, uint32_t asn)
 	    asn != 0 ? peeringdb_find(c->peeringdb, asn) : NULL;
 	return entry != NULL &&
 	    (ui_search_match(needle, peeringdb_name(c->peeringdb, entry)) ||
-		ui_search_match(needle, peeringdb_aka(c->peeringdb, entry)));
+		ui_search_match(needle, peeringdb_aka(c->peeringdb, entry)) ||
+		(entry->org != 0 &&
+		    ui_search_match(needle,
+			peeringdb_org_name(c->peeringdb, entry))));
 }
 
 static int
@@ -612,6 +744,7 @@ ui_context_destroy(struct ui_context *c)
 {
 	free(c->sort_cache);
 	free(c->sort_scratch);
+	free(c->group_sizes);
 	free(c->sort_entries);
 	free(c->source_order);
 	ui_context_init(c);
@@ -710,6 +843,11 @@ networks_key(struct ui_context *cxt, unsigned char c)
 	if (c == 'n') {
 		cxt->aliases_enabled = !cxt->aliases_enabled;
 		result |= UI_ACTION_REDRAW;
+	} else if (c == 'g') {
+		cxt->asn_grouped = !cxt->asn_grouped;
+		cxt->asn_row_offset = cxt->asn_detail_scroll = 0;
+		cxt->cache_generation++;
+		result |= UI_ACTION_REDRAW | UI_ACTION_INVALIDATE;
 	} else if (c == 'd') {
 		cxt->asn_detail_visible = !cxt->asn_detail_visible;
 		cxt->asn_detail_scroll = 0;

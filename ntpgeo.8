@@ -382,8 +382,12 @@ On a terminal wide enough for every column and both names in full, a
 Registry name column shows the IPtoASN text next to the name shown, where
 they differ.
 Network detail shows what PeeringDB says about the network: its name, the
-type it declares for itself (nobody checks it), its scope, and its page,
-where its contacts are listed.
+type it declares for itself (nobody checks it), its scope, its
+organization, and its page, where its contacts are listed.
+.Ic g
+groups the networks by PeeringDB organization: one row per organization,
+its figures summed over its networks, which its detail lists; networks
+not in PeeringDB stay alone.
 With the address kinds loaded
 .Pq Fl C ,
 network detail gives the share of the network's packets from them.
@@ -511,6 +515,8 @@ On Health, show or hide request rates and address activity.
 .It Ic n
 On Networks and Sources, switch tidied network names (aliases and
 PeeringDB) on or off.
+.It Ic g
+On Networks, group the networks by PeeringDB organization, or back.
 .It Ic b , p , m
 On Population, show request and lifetime buckets, cycle the polling views,
 or show the experimental scenarios.
@@ -887,15 +893,17 @@ Before 3.14.0 it was in
 copy it over or let the next start download it.
 .It Pa /var/db/ntpgeo-peeringdb/networks.tsv
 The default PeeringDB names file: one line per network with its name,
-other name, type, scope and PeeringDB id.
+other name, type, scope, PeeringDB id and organization.
 Written daily at 04:17 by
 .Pa /usr/local/libexec/ntpgeo/ntpgeo-peeringdb
 running as
 .Dq _ntpgeo ,
 set up once with
 .Ql doas sh pkg/setup-peeringdb.sh .
-It downloads the whole PeeringDB network list in one request; nothing about
-your traffic is sent.
+It downloads the whole PeeringDB network list in one request, and at 05:47
+the whole organization list, kept in
+.Pa organizations.tsv
+beside it; nothing about your traffic is sent.
 PeeringDB's acceptable use policy allows this kind of operational use but
 not passing the data on.
 .It Pa /var/db/ntpgeo/ntpgeo.db.lock

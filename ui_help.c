@@ -180,8 +180,14 @@ static const char *const networks_help[] = {"# What this page shows",
     "Old ver% for each network), then the validation table (each network's UDP "
     "123 packets by outcome, with Invalid%), then back.",
     "- n: switch tidied names (aliases and PeeringDB) on or off.",
+    "- g: group the networks by organization, as PeeringDB records it: one "
+    "row per organization with its figures summed (each address is in one "
+    "network, so the sums are exact), named by the organization with how "
+    "many networks it has; ASN is its busiest network. Networks not in "
+    "PeeringDB stay alone. g again shows the networks.",
     "- d: show every detail for the selected network, including its full "
-    "original name. [ and ] choose the previous or next network.",
+    "original name; for an organization, its networks with their packets. "
+    "[ and ] choose the previous or next row.",
     NULL};
 
 static const char *const protocol_help[] = {"# What this page shows",

@@ -18,11 +18,12 @@ problem() { printf 'PeeringDB helper check failed: %s\n' "$*" >&2; fail=1; }
 
 # Out of order, a tab and a newline in names, a non-ASCII name with an ASCII
 # aka, one without, an aka equal to the name, a deleted record, a bad ASN,
-# a repeated ASN (first kept) and missing fields.
+# a repeated ASN (first kept) and missing fields. Zeta's organization is
+# listed, Bluenet's deleted.
 cat >"$work/response.json" <<'EOF'
 {"data": [
- {"id": 2001, "asn": 64498, "name": "Zeta\tEX", "aka": "", "info_type": "Cable/DSL/ISP", "info_scope": "Middle East", "status": "ok"},
- {"id": 11, "asn": 64496, "name": "Bluenet  Communications\nCo", "aka": "B.Simple", "info_type": "Cable/DSL/ISP", "info_scope": "Global", "status": "ok"},
+ {"id": 2001, "asn": 64498, "name": "Zeta\tEX", "aka": "", "info_type": "Cable/DSL/ISP", "info_scope": "Middle East", "org_id": 7, "status": "ok"},
+ {"id": 11, "asn": 64496, "name": "Bluenet  Communications\nCo", "aka": "B.Simple", "info_type": "Cable/DSL/ISP", "info_scope": "Global", "org_id": 8, "status": "ok"},
  {"id": 12, "asn": 64497, "name": "Sigma Fibre Link", "aka": "Sigma Fibre Link", "info_type": "", "info_scope": "Not Disclosed", "status": "ok"},
  {"id": 13, "asn": 100, "name": "Café Networks", "aka": "Cafe Networks", "info_type": "Content", "info_scope": "Europe", "status": "ok"},
  {"id": 14, "asn": 200, "name": "中国电信", "aka": "", "info_type": "NSP", "info_scope": "Asia Pacific", "status": "ok"},
@@ -32,16 +33,35 @@ cat >"$work/response.json" <<'EOF'
  {"id": 18, "asn": 400, "status": "ok"}
 ]}
 EOF
+cat >"$work/orgs.json" <<'EOF'
+{"data": [
+ {"id": 7, "name": "Zeta\tGroup", "status": "ok"},
+ {"id": 8, "name": "Gone", "status": "deleted"}
+]}
+EOF
 printf '%s\n' \
-    '# ntpgeo-peeringdb 1' \
-    "$(printf '100\tCafe Networks\t\tContent\tEurope\t13')" \
-    "$(printf '200\t\t\tNSP\tAsia Pacific\t14')" \
-    "$(printf '400\t\t\t\t\t18')" \
-    "$(printf '64496\tBluenet Communications Co\tB.Simple\tCable/DSL/ISP\tGlobal\t11')" \
-    "$(printf '64497\tSigma Fibre Link\t\t\tNot Disclosed\t12')" \
-    "$(printf '64498\tZeta EX\t\tCable/DSL/ISP\tMiddle East\t2001')" >"$work/expected"
+    '# ntpgeo-peeringdb 2' \
+    "$(printf '100\tCafe Networks\t\tContent\tEurope\t13\t\t')" \
+    "$(printf '200\t\t\tNSP\tAsia Pacific\t14\t\t')" \
+    "$(printf '400\t\t\t\t\t18\t\t')" \
+    "$(printf '64496\tBluenet Communications Co\tB.Simple\tCable/DSL/ISP\tGlobal\t11\t\t')" \
+    "$(printf '64497\tSigma Fibre Link\t\t\tNot Disclosed\t12\t\t')" \
+    "$(printf '64498\tZeta EX\t\tCable/DSL/ISP\tMiddle East\t2001\t7\tZeta Group')" >"$work/expected"
 
 out=$work/networks.tsv
+# Without saved names, the organization ids alone.
+"$python" "$helper" --input "$work/response.json" -o "$out" --minimum 1 || problem "conversion failed"
+grep -qxF "$(printf '64498\tZeta EX\t\tCable/DSL/ISP\tMiddle East\t2001\t7\t')" "$out" || problem "no bare organization id"
+grep -qxF "$(printf '64496\tBluenet Communications Co\tB.Simple\tCable/DSL/ISP\tGlobal\t11\t8\t')" "$out" || problem "no bare organization id"
+"$parser" "$out" >/dev/null 2>&1 || [ ! -x "$parser" ] || problem "ntpgeo's parser rejects ids without names"
+# --organizations saves the names and fills them in, keeping the list.
+fetched=$(sed -n 2p "$out")
+"$python" "$helper" --organizations --org-input "$work/orgs.json" -o "$out" --minimum 1 || problem "organizations failed"
+printf '# ntpgeo-peeringdb-organizations 1\n7\tZeta Group\n' | cmp -s - "$work/organizations.tsv" || problem "organizations file: $(cat "$work/organizations.tsv")"
+[ "$(sed -n 2p "$out")" = "$fetched" ] || problem "the network list's date changed"
+sed '2d' "$out" >"$work/actual"
+cmp -s "$work/expected" "$work/actual" || { problem "filled file differs:"; diff "$work/expected" "$work/actual" >&2 || true; }
+# The daily run reads the saved names.
 "$python" "$helper" --input "$work/response.json" -o "$out" --minimum 1 || problem "conversion failed"
 sed -n '2p' "$out" | grep -qE '^# fetched [0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:]{8}Z networks 6 source https://www.peeringdb.com/api/net$' ||
     problem "second line: $(sed -n '2p' "$out")"
@@ -57,8 +77,13 @@ grep -qF 'only 6 networks' "$work/err" || problem "message: $(cat "$work/err")"
 printf '{"data": [' >"$work/broken.json"
 if "$python" "$helper" --input "$work/broken.json" -o "$out" --minimum 1 2>"$work/err"; then problem "accepted a broken response"; fi
 grep -qF 'not a PeeringDB network list' "$work/err" || problem "message: $(cat "$work/err")"
+cp "$work/organizations.tsv" "$work/organizations.before"
+if "$python" "$helper" --organizations --org-input "$work/broken.json" -o "$out" --minimum 1 2>"$work/err"; then problem "accepted a broken organization list"; fi
+grep -qF 'not a PeeringDB organization list' "$work/err" || problem "message: $(cat "$work/err")"
+if "$python" "$helper" --organizations --org-input "$work/orgs.json" -o "$out" 2>"$work/err"; then problem "accepted 1 organization with the default minimum"; fi
+cmp -s "$work/organizations.before" "$work/organizations.tsv" || problem "a failed run changed the organizations"
 cmp -s "$work/before" "$out" || problem "a failed run changed the file"
 [ -z "$(find "$work" -name '.networks.*')" ] || problem "temporary file left behind"
 
 [ "$fail" = 0 ] || exit 1
-echo "PeeringDB helper tests passed: exact file, name cleaning, dropped records, old file kept on failure, parser accepts it"
+echo "PeeringDB helper tests passed: exact file, organizations saved apart and filled in, name cleaning, dropped records, old files kept on failure, parser accepts it"

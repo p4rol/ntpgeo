@@ -592,6 +592,9 @@ ui_peeringdb_rows(struct ui_render_context *ctx, uint32_t asn)
 	    "Declared type", type[0] ? type : "not given");
 	if (aka[0] != '\0')
 		ui_pair(ctx, "Also known as", aka, NULL, NULL);
+	if (entry->org != 0 && peeringdb_org_name(table, entry)[0] != '\0')
+		ui_pair(ctx, "Organization", peeringdb_org_name(table, entry),
+		    NULL, NULL);
 	snprintf(page, sizeof(page), "peeringdb.com/net/%u",
 	    (unsigned int)entry->id);
 	ui_pair(ctx, "Scope", scope[0] ? scope : "not given", "Page", page);

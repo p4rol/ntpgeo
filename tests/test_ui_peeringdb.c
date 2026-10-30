@@ -4,7 +4,7 @@
 /*
  * PeeringDB names on screen: the Networks table and its search and sort,
  * network detail (listed, not listed, off), the Sources column and detail,
- * and Health's row.
+ * Health's row, and g grouping by organization.
  */
 
 static struct peeringdb_table table;
@@ -177,6 +177,124 @@ check_networks(void)
 	ui_context.peeringdb = &table;
 }
 
+static struct peeringdb_table orgs;
+static struct live_asn org_asns[4];
+static struct analysis_result org_snapshot;
+
+/* China Telecom's two networks, China Mobile's one, and one unlisted. */
+static void
+load_orgs(void)
+{
+	static const char text[] = PEERINGDB_HEADER_ORGS "\n"
+	    "4134\tChina Telecom\t\tNSP\tGlobal\t308\t100\t"
+	    "China Telecom Group\n"
+	    "4809\tCN2\t\tNSP\tGlobal\t309\t100\tChina Telecom Group\n"
+	    "24444\tCMNET\t\tNSP\tGlobal\t310\t200\tChina Mobile\n";
+	static const uint32_t ids[] = {4134, 4809, 24444, 64512};
+	static const uint64_t packets[] = {1000, 500, 800, 100};
+	char error[256];
+	FILE *f = tmpfile();
+	int i;
+
+	assert(f != NULL);
+	fputs(text, f);
+	rewind(f);
+	assert(peeringdb_parse(&orgs, f, error, sizeof(error)) == 0);
+	fclose(f);
+	for (i = 0; i < 4; i++) {
+		org_asns[i].asn = ids[i];
+		strlcpy(org_asns[i].country, i == 3 ? "NO" : "CN",
+		    sizeof(org_asns[i].country));
+		org_asns[i].packets = packets[i];
+		org_asns[i].sources = packets[i] / 100;
+		org_asns[i].versions.packets[4] = packets[i];
+	}
+	org_snapshot.asns = org_asns;
+	org_snapshot.asn_count = org_snapshot.asn_total = 4;
+	org_snapshot.requests = 2400;
+	org_snapshot.start_ns = 1000000000ULL;
+	org_snapshot.asof_ns = 1001000000000ULL;
+}
+
+/*
+ * g: an organization's networks in one row with summed figures, named
+ * with their number; alone when not in PeeringDB; search before grouping.
+ */
+static void
+check_grouped_table(void)
+{
+	const struct live_asn *top = &ui_context.sort_cache[0];
+	char *data;
+
+	ui_context.peeringdb = &orgs;
+	ui_context.sort_column[UI_TABLE_NETWORKS] = -1;
+	ui_context.page = UI_PAGE_NETWORKS;
+	assert(ui_context_key(&ui_context, 'g') != 0 && ui_context.asn_grouped);
+	data = render(&org_snapshot, UI_PAGE_NETWORKS);
+	top = &ui_context.sort_cache[0];
+	assert(ui_context.asn_groups_shown && ui_context.sort_cache_count == 3);
+	assert(top->asn == 4134 && top->packets == 1500 &&
+	    top->sources == 15 && top->versions.packets[4] == 1500 &&
+	    !top->multi_country);
+	assert(ui_context_group_size(&ui_context, 0) == 2 &&
+	    ui_context_group_size(&ui_context, 1) == 1);
+	assert(strstr(data, "Network ranking by organization") != NULL &&
+	    strstr(data, "China Telecom Group (2 networks)") != NULL &&
+	    strstr(data, "China Mobile") != NULL &&
+	    strstr(data, "CMNET") == NULL &&
+	    strstr(data, "Rows 1-3 of 3") != NULL);
+	free(data);
+	/* Search first: only CN2 matches, so its group holds one network. */
+	strlcpy(ui_context.search[UI_PAGE_NETWORKS], "CN2",
+	    sizeof(ui_context.search[UI_PAGE_NETWORKS]));
+	data = render(&org_snapshot, UI_PAGE_NETWORKS);
+	assert(ui_context.sort_cache_count == 1 &&
+	    ui_context.sort_cache[0].packets == 500 &&
+	    ui_context_group_size(&ui_context, 0) == 1);
+	free(data);
+	/* An organization's name finds its networks. */
+	strlcpy(ui_context.search[UI_PAGE_NETWORKS], "telecom group",
+	    sizeof(ui_context.search[UI_PAGE_NETWORKS]));
+	data = render(&org_snapshot, UI_PAGE_NETWORKS);
+	assert(ui_context.sort_cache_count == 1 &&
+	    ui_context_group_size(&ui_context, 0) == 2);
+	free(data);
+	ui_context.search[UI_PAGE_NETWORKS][0] = '\0';
+}
+
+/* Detail lists the networks; a version 1 file says it has none. */
+static void
+check_group_detail(void)
+{
+	const char *list;
+	char *data;
+
+	ui_context.asn_detail_visible = 1;
+	ui_context.asn_detail_scroll = 0;
+	ui_context.asn_row_offset = 0;
+	data = render(&org_snapshot, UI_PAGE_NETWORKS);
+	list = strstr(data, "Networks in this organization:");
+	assert(strstr(data, "Organization China Telecom Group (2 networks)") !=
+	    NULL);
+	assert(list != NULL && strstr(list, "AS4134") != NULL &&
+	    strstr(list, "AS4809") != NULL &&
+	    strstr(list, "AS4134") < strstr(list, "AS4809"));
+	free(data);
+	ui_context.asn_detail_visible = 0;
+	ui_context.peeringdb = &table;
+	data = render(&org_snapshot, UI_PAGE_NETWORKS);
+	assert(strstr(data, "has no organizations") != NULL &&
+	    ui_context.sort_cache_count == 4);
+	free(data);
+	assert(ui_context_key(&ui_context, 'g') != 0 &&
+	    !ui_context.asn_grouped);
+	data = render(&org_snapshot, UI_PAGE_NETWORKS);
+	assert(!ui_context.asn_groups_shown &&
+	    strstr(data, "has no organizations") == NULL);
+	free(data);
+	peeringdb_clear(&orgs);
+}
+
 static void
 check_sources_and_health(void)
 {
@@ -225,9 +343,14 @@ main(void)
 	test_fixture_init();
 	load_table();
 	check_networks();
+	load_orgs();
+	check_grouped_table();
+	check_group_detail();
+	ui_context.peeringdb = &table;
 	check_sources_and_health();
 	peeringdb_clear(&table);
 	puts("PeeringDB UI tests passed: names, n, search by name and aka, "
-	     "name sort, detail listed/not listed/off, Sources, Health");
+	     "name sort, detail listed/not listed/off, Sources, Health, "
+	     "grouping by organization");
 	return 0;
 }

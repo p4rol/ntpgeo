@@ -97,11 +97,50 @@ test_valid(void)
 	peeringdb_clear(&t);
 }
 
+/* Version 2: each network with its organization, or none. */
+static void
+test_organizations(void)
+{
+	const struct peeringdb_entry *e;
+	struct peeringdb_table t;
+	char error[256] = "";
+
+	static const char text[] = PEERINGDB_HEADER_ORGS "\n"
+	    "15169\tGoogle LLC\t\tContent\tGlobal\t433\t574\tGoogle LLC\n"
+	    "36040\tYouTube\t\tContent\tGlobal\t900\t574\tGoogle LLC\n"
+	    "64500\tAlone\t\tNSP\tGlobal\t901\t\t\n";
+
+	assert(parse(text, &t, error, sizeof(error)) == 0);
+	assert(t.count == 3 && t.columns == 8);
+	e = peeringdb_find(&t, 36040);
+	assert(e != NULL && e->org == 574 &&
+	    strcmp(peeringdb_org_name(&t, e), "Google LLC") == 0 &&
+	    strcmp(peeringdb_name(&t, e), "YouTube") == 0);
+	e = peeringdb_find(&t, 64500);
+	assert(e != NULL && e->org == 0 &&
+	    strcmp(peeringdb_org_name(&t, e), "") == 0);
+	peeringdb_clear(&t);
+	/* Version 1 has no organizations. */
+	assert(parse(HEADER "1\tA\t\tNSP\tGlobal\t1\n", &t, error,
+		   sizeof(error)) == 0);
+	assert(t.columns == 6 && t.entries[0].org == 0 &&
+	    strcmp(peeringdb_org_name(&t, &t.entries[0]), "") == 0);
+	peeringdb_clear(&t);
+}
+
 static void
 test_rejections(void)
 {
 	rejects("", "empty file");
-	rejects("# ntpgeo-peeringdb 2\n1\tA\t\tNSP\tGlobal\t1\n", "line 1");
+	rejects("# ntpgeo-peeringdb 3\n1\tA\t\tNSP\tGlobal\t1\n", "line 1");
+	rejects(PEERINGDB_HEADER_ORGS "\n1\tA\t\tNSP\tGlobal\t1\n",
+	    "8 tab-separated fields");
+	rejects(PEERINGDB_HEADER_ORGS "\n1\tA\t\tNSP\tGlobal\t1\t0\tOrg\n",
+	    "bad organization");
+	rejects(PEERINGDB_HEADER_ORGS "\n1\tA\t\tNSP\tGlobal\t1\t\tOrg\n",
+	    "bad organization");
+	rejects(PEERINGDB_HEADER_ORGS "\n1\tA\t\tNSP\tGlobal\t1\t5\tO\x01\n",
+	    "bad organization");
 	rejects("1\tA\t\tNSP\tGlobal\t1\n", "line 1");
 	rejects(HEADER, "no networks");
 	rejects(HEADER "# only comments\n", "no networks");
@@ -171,6 +210,7 @@ main(int argc, char **argv)
 	}
 	test_valid();
 	test_rejections();
+	test_organizations();
 	puts("PeeringDB names tests passed: parsing, lookups, categories, "
 	     "every rejection, empty table after errors");
 	return 0;

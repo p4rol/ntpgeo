@@ -18,14 +18,24 @@ type and scope only in network detail.
 ```
 cron, 04:17 daily, as _ntpgeo
   /usr/local/libexec/ntpgeo/ntpgeo-peeringdb -o /var/db/ntpgeo-peeringdb/networks.tsv
-    one HTTPS request: https://www.peeringdb.com/api/net?fields=id,asn,name,aka,info_type,info_scope,status
+    one HTTPS request: https://www.peeringdb.com/api/net?fields=id,asn,name,aka,info_type,info_scope,org_id,status
+    organization names from organizations.tsv beside it
+
+cron, 05:47 daily, as _ntpgeo
+  /usr/local/libexec/ntpgeo/ntpgeo-peeringdb --organizations -o /var/db/ntpgeo-peeringdb/networks.tsv
+    one HTTPS request: https://www.peeringdb.com/api/org?fields=id,name,status
+    saves organizations.tsv and fills the names into networks.tsv
 
 ntpgeo capture / live, at startup, before the sandbox
   -p FILE (default /var/db/ntpgeo-peeringdb/networks.tsv): strict parse into a read-only table
 ```
 
-- The helper downloads the whole list in one request, never one request per
-  network, so PeeringDB does not learn which networks your clients use.
+- The helper downloads the whole network list and, in a separate run, the
+  whole organization list, never one request per network, so PeeringDB does
+  not learn which networks your clients use. PeeringDB gives an anonymous
+  client about one large answer an hour (a second one gets HTTP 429 with
+  Retry-After near an hour), hence the two runs 90 minutes apart. With an
+  API key (`--api-key-file`) the limits are higher.
 - It runs as `_ntpgeo`. The database belongs to `_ntpgeodb` with mode 0700,
   so the only code that parses the JSON from the internet cannot reach it.
 - ntpgeo makes no network requests for this. The main process reads the file
@@ -36,13 +46,17 @@ ntpgeo capture / live, at startup, before the sandbox
 ## The file
 
 ```
-# ntpgeo-peeringdb 1
-# fetched 2026-10-27T04:17:00Z networks 35754 source https://www.peeringdb.com/api/net
-64498<TAB>Zeta EX<TAB><aka><TAB>Cable/DSL/ISP<TAB>Middle East<TAB>9001
+# ntpgeo-peeringdb 2
+# fetched 2026-10-30T04:17:00Z networks 35754 source https://www.peeringdb.com/api/net
+64498<TAB>Zeta EX<TAB><aka><TAB>Cable/DSL/ISP<TAB>Middle East<TAB>9001<TAB>7<TAB>Zeta Group
 ```
 
 - Lines are sorted by AS number. The fields are AS number, name, aka, type,
-  scope and the PeeringDB id (for `peeringdb.com/net/ID`).
+  scope, the PeeringDB id (for `peeringdb.com/net/ID`), and the
+  organization's id and name. Before the first organizations run the name
+  is empty; once names are saved, an organization not among them (not
+  `ok`) leaves both empty. Version 1 files, without the last two fields,
+  are still read; they have no organizations.
 - The helper keeps only records with status `ok`. It writes text as printable
   ASCII:
   - tabs and line breaks become spaces;
@@ -76,9 +90,20 @@ With tidied names on (`n`, the default), ntpgeo uses the first of these:
 3. the IPtoASN text.
 
 With tidied names off, it always shows the IPtoASN text. Search on Networks
-and Sources also matches the PeeringDB name and aka. Network and address
-detail show the PeeringDB name, aka, type, scope and page, or "not listed",
-or "off".
+and Sources also matches the PeeringDB name, aka and organization. Network
+and address detail show the PeeringDB name, aka, type, scope, organization
+and page, or "not listed", or "off".
+
+## Organizations
+
+`g` on Networks groups the networks by organization: one row per
+organization, named by it with the number of its networks, its figures
+summed (each address is in one network, so the sums are exact) and its
+busiest network's ASN. Networks not in PeeringDB, or whose organization is
+not listed, stay alone. The grouping is done in the display from the
+snapshot after the search, so a search narrows the networks before they
+are summed; no counters change. Detail lists the organization's networks,
+busiest first.
 
 ## Setup
 

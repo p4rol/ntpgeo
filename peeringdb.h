@@ -12,7 +12,9 @@
  * readers need no lock. Parsing is strict: any bad line rejects the file.
  */
 
+/* Version 2 adds each network's organization; version 1 is still read. */
 #define PEERINGDB_HEADER "# ntpgeo-peeringdb 1"
+#define PEERINGDB_HEADER_ORGS "# ntpgeo-peeringdb 2"
 #define PEERINGDB_TEXT_MAX 100 /* name and aka, printable ASCII */
 
 enum peeringdb_type {
@@ -51,6 +53,8 @@ enum peeringdb_scope {
 struct peeringdb_entry {
 	uint32_t asn, id;
 	uint32_t name, aka;
+	uint32_t org; /* the organization's PeeringDB id, or 0 */
+	uint32_t org_name;
 	uint8_t type, scope;
 };
 
@@ -60,6 +64,7 @@ struct peeringdb_table {
 	char *pool;
 	size_t pool_used, pool_capacity;
 	char fetched[11]; /* YYYY-MM-DD from the file, or "" */
+	int columns; /* 6, or 8 with the organizations */
 };
 
 /*
@@ -74,6 +79,9 @@ const struct peeringdb_entry *peeringdb_find(const struct peeringdb_table *,
 const char *peeringdb_name(const struct peeringdb_table *,
     const struct peeringdb_entry *);
 const char *peeringdb_aka(const struct peeringdb_table *,
+    const struct peeringdb_entry *);
+/* The organization's name, or "" when the file has none for it. */
+const char *peeringdb_org_name(const struct peeringdb_table *,
     const struct peeringdb_entry *);
 const char *peeringdb_type_name(int type);
 const char *peeringdb_scope_name(int scope);

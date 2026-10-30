@@ -121,15 +121,29 @@ fetched_date(struct peeringdb_table *t, const char *line)
 	t->fetched[10] = '\0';
 }
 
+/* An organization id and name, or both empty. */
+static int
+organization(char *const fields[2], uint32_t *org)
+{
+	if (fields[0][0] == '\0') {
+		*org = 0;
+		return fields[1][0] == '\0' ? 0 : -1;
+	}
+	return number(fields[0], org) == -1 ||
+		!printable(fields[1], PEERINGDB_TEXT_MAX) ?
+	    -1 :
+	    0;
+}
+
 static int
 add_entry(struct peeringdb_table *t, char *line, char *error, size_t size,
     size_t number_of_line)
 {
 	char *p;
-	char *fields[7];
+	char *fields[9];
 	int n = 0;
 	struct peeringdb_entry e = {0};
-	for (p = line; n < 7; n++) {
+	for (p = line; n < 9; n++) {
 		fields[n] = p;
 		p = strchr(p, '\t');
 		if (p == NULL) {
@@ -138,10 +152,10 @@ add_entry(struct peeringdb_table *t, char *line, char *error, size_t size,
 		}
 		*p++ = '\0';
 	}
-	if (n != 6) {
+	if (n != t->columns) {
 		snprintf(error, size,
-		    "line %zu: expected 6 tab-separated fields",
-		    number_of_line);
+		    "line %zu: expected %d tab-separated fields",
+		    number_of_line, t->columns);
 		return -1;
 	}
 	if (number(fields[0], &e.asn) == -1) {
@@ -175,8 +189,14 @@ add_entry(struct peeringdb_table *t, char *line, char *error, size_t size,
 	}
 	e.type = (uint8_t)type;
 	e.scope = (uint8_t)scope;
+	if (t->columns == 8 && organization(fields + 6, &e.org) == -1) {
+		snprintf(error, size, "line %zu: bad organization",
+		    number_of_line);
+		return -1;
+	}
 	if (pool_add(t, fields[1], &e.name) == -1 ||
-	    pool_add(t, fields[2], &e.aka) == -1) {
+	    pool_add(t, fields[2], &e.aka) == -1 ||
+	    pool_add(t, t->columns == 8 ? fields[7] : "", &e.org_name) == -1) {
 		snprintf(error, size, "out of memory");
 		return -1;
 	}
@@ -211,9 +231,14 @@ peeringdb_parse(struct peeringdb_table *t, FILE *f, char *error, size_t size)
 		}
 		line[--length] = '\0';
 		if (lines == 1) {
-			if (strcmp(line, PEERINGDB_HEADER) != 0) {
+			if (strcmp(line, PEERINGDB_HEADER) == 0)
+				t->columns = 6;
+			else if (strcmp(line, PEERINGDB_HEADER_ORGS) == 0)
+				t->columns = 8;
+			else {
 				snprintf(error, size,
-				    "line 1: not an ntpgeo-peeringdb 1 file");
+				    "line 1: not an ntpgeo-peeringdb 1 or 2 "
+				    "file");
 				goto fail;
 			}
 			continue;
@@ -284,4 +309,11 @@ const char *
 peeringdb_aka(const struct peeringdb_table *t, const struct peeringdb_entry *e)
 {
 	return t != NULL && e != NULL ? t->pool + e->aka : "";
+}
+
+const char *
+peeringdb_org_name(const struct peeringdb_table *t,
+    const struct peeringdb_entry *e)
+{
+	return t != NULL && e != NULL ? t->pool + e->org_name : "";
 }

@@ -85,6 +85,13 @@ struct ui_context {
 	const struct peeringdb_table *peeringdb;
 	int ntp_view, asn_view, country_view;
 	/*
+	 * Networks page: g groups the networks by PeeringDB organization;
+	 * asn_groups_shown when the rows are groups, group_sizes the networks
+	 * in each row (its second half is scratch for sorting).
+	 */
+	int asn_grouped, asn_groups_shown;
+	uint32_t *group_sizes;
+	/*
 	 * Country page: traffic_* scroll the ranking; traffic_detail_view shows
 	 * one country.
 	 */
@@ -163,6 +170,16 @@ int ui_table_columns(int table);
 int ui_context_network_order(const struct ui_context *, const struct live_asn *,
     const struct live_asn *);
 void ui_context_destroy(struct ui_context *);
+/* A Networks row's name: its organization's when grouped. */
+const char *ui_context_row_name(const struct ui_context *,
+    const struct live_asn *);
+/* How many networks the Networks row holds: 1 unless grouped. */
+uint32_t ui_context_group_size(const struct ui_context *, size_t row);
+/* Whether the Networks search (if any) keeps the network. */
+int ui_context_network_shown(const struct ui_context *,
+    const struct live_asn *);
+/* The PeeringDB organization of a network, or 0. */
+uint32_t ui_context_network_org(const struct ui_context *, uint32_t asn);
 void ui_context_prepare_networks(struct ui_context *,
     const struct analysis_result *, uint64_t *);
 

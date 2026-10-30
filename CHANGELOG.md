@@ -3,6 +3,24 @@
 What changed for people who run ntpgeo. Each release adds an entry here;
 `make test` checks that the current version has one.
 
+## 3.44.0
+
+- **Organizations**: `g` on the Networks page groups the networks by the
+  organization PeeringDB records for them: one row per organization, its
+  addresses, packets, versions and outcomes summed over its networks (an
+  address is in one network, so the sums are exact), named with how many
+  networks it has. Detail lists its networks, busiest first. Networks not
+  in PeeringDB stay alone; `g` again shows the networks. Sorting, search
+  and the versions and validation tables work on the groups.
+- The PeeringDB helper writes a version 2 file with each network's
+  organization; version 1 files still load (no grouping until the next
+  daily run). The organization names come from a second daily run,
+  `ntpgeo-peeringdb --organizations` at 05:47, since PeeringDB answers an
+  anonymous client about one large request an hour: run
+  `doas sh pkg/setup-peeringdb.sh` again after upgrading to add it.
+  Network detail names the organization; searching an organization's
+  name finds its networks and addresses.
+
 ## 3.43.0
 
 - **More kinds**: iCloud Private Relay (Apple's egress ranges, by the

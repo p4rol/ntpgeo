@@ -1,10 +1,15 @@
 #!/usr/local/bin/python3
 """Write the PeeringDB network list as the file ntpgeo -p reads.
 
-One HTTPS request for the whole list (never one per network), converted to
-printable-ASCII, tab-separated lines sorted by ASN and written atomically.
-A failure leaves the previous file in place and exits non-zero with one
-line on stderr. Standard library only. Run daily as _ntpgeo (cron).
+One HTTPS request for the whole network list (never one per network),
+converted to printable-ASCII, tab-separated lines sorted by ASN, each with
+its organization, and written atomically. The organizations' names come
+from organizations.tsv beside the file, which --organizations refreshes
+with a request for the whole organization list and fills into the file:
+PeeringDB lets an anonymous client have about one large answer an hour,
+so the two run apart. A failure leaves the previous files in place and
+exits non-zero with one line on stderr. Standard library only. Run daily
+as _ntpgeo (cron).
 """
 
 import argparse
@@ -16,8 +21,12 @@ import tempfile
 import urllib.request
 
 URL = ("https://www.peeringdb.com/api/net"
-       "?fields=id,asn,name,aka,info_type,info_scope,status")
-HEADER = "# ntpgeo-peeringdb 1"
+       "?fields=id,asn,name,aka,info_type,info_scope,org_id,status")
+ORG_URL = "https://www.peeringdb.com/api/org?fields=id,name,status"
+HEADER = "# ntpgeo-peeringdb 2"
+ORG_HEADER = "# ntpgeo-peeringdb-organizations 1"
+ORG_FILE = "organizations.tsv"
+MIN_ORGANIZATIONS = 1000
 TEXT_MAX = 100
 CATEGORY_MAX = 40
 MAX_BYTES = 50 * 1024 * 1024
@@ -53,7 +62,38 @@ def fetch(url, timeout, api_key):
     return body
 
 
-def convert(body, minimum):
+def organizations(body):
+    """{org id: name} of the organizations PeeringDB lists as ok."""
+    try:
+        records = json.loads(body)["data"]
+    except (ValueError, KeyError, TypeError) as error:
+        raise Failure("not a PeeringDB organization list: %s" % error)
+    if not isinstance(records, list):
+        raise Failure("not a PeeringDB organization list: data is not a list")
+    names = {}
+    for record in records:
+        if not isinstance(record, dict) or record.get("status") != "ok":
+            continue
+        org_id = record.get("id")
+        if not isinstance(org_id, int) or not 1 <= org_id <= 4294967295:
+            continue
+        names[org_id] = ascii_text(record.get("name"), TEXT_MAX) or ""
+    return names
+
+
+def organization_of(org_id, orgs):
+    """(id, name) as the file holds them. Without names yet, the id alone;
+    with names, an organization not among them (not ok) is none."""
+    if not isinstance(org_id, int) or not 1 <= org_id <= 4294967295:
+        return ("", "")
+    if not orgs:
+        return (str(org_id), "")
+    if org_id not in orgs:
+        return ("", "")
+    return (str(org_id), orgs[org_id])
+
+
+def convert(body, minimum, orgs):
     try:
         records = json.loads(body)["data"]
     except (ValueError, KeyError, TypeError) as error:
@@ -78,23 +118,22 @@ def convert(body, minimum):
             aka = ""
         kind = ascii_text(record.get("info_type"), CATEGORY_MAX) or ""
         scope = ascii_text(record.get("info_scope"), CATEGORY_MAX) or ""
+        org = organization_of(record.get("org_id"), orgs)
         if asn not in rows:
-            rows[asn] = (name, aka, kind, scope, net_id)
+            rows[asn] = (name, aka, kind, scope, net_id) + org
     if len(rows) < minimum:
         raise Failure("only %d networks; refusing to replace the file" % len(rows))
     return rows
 
 
-def write(path, rows, fetched):
+def replace(path, lines):
+    """Write the lines to a temporary file beside path, then rename it."""
     directory = os.path.dirname(os.path.abspath(path))
     fd, temporary = tempfile.mkstemp(prefix=".networks.", dir=directory)
     try:
         with os.fdopen(fd, "w", encoding="ascii", newline="\n") as out:
-            out.write(HEADER + "\n")
-            out.write("# fetched %s networks %d source %s\n" % (fetched, len(rows), URL.split("?")[0]))
-            for asn in sorted(rows):
-                name, aka, kind, scope, net_id = rows[asn]
-                out.write("%d\t%s\t%s\t%s\t%s\t%d\n" % (asn, name, aka, kind, scope, net_id))
+            for line in lines:
+                out.write(line + "\n")
             out.flush()
             os.fsync(out.fileno())
         os.chmod(temporary, 0o644)
@@ -107,27 +146,94 @@ def write(path, rows, fetched):
         raise
 
 
+def write(path, rows, fetched):
+    lines = [HEADER, "# fetched %s networks %d source %s" %
+             (fetched, len(rows), URL.split("?")[0])]
+    for asn in sorted(rows):
+        name, aka, kind, scope, net_id, org_id, org = rows[asn]
+        lines.append("%d\t%s\t%s\t%s\t%s\t%d\t%s\t%s" %
+                     (asn, name, aka, kind, scope, net_id, org_id, org))
+    replace(path, lines)
+
+
+def org_path(output):
+    return os.path.join(os.path.dirname(os.path.abspath(output)), ORG_FILE)
+
+
+def read_orgs(path):
+    """The saved names, or {} when there are none yet."""
+    orgs = {}
+    try:
+        with open(path, encoding="ascii") as f:
+            if f.readline().rstrip("\n") != ORG_HEADER:
+                return {}
+            for line in f:
+                org_id, name = line.rstrip("\n").split("\t")
+                orgs[int(org_id)] = name
+    except FileNotFoundError:
+        return {}
+    except (OSError, ValueError) as error:
+        raise Failure("%s: %s" % (path, error))
+    return orgs
+
+
+def refill(path, orgs):
+    """The network file's organization names from orgs, its list kept."""
+    try:
+        with open(path, encoding="ascii") as f:
+            lines = f.read().split("\n")[:-1]
+    except FileNotFoundError:
+        return
+    if not lines or lines[0] != HEADER:
+        return                      # version 1: the next daily run
+    for i in range(1, len(lines)):
+        fields = lines[i].split("\t")
+        if lines[i].startswith("#") or len(fields) != 8 or not fields[6]:
+            continue
+        fields[6], fields[7] = organization_of(int(fields[6]), orgs)
+        lines[i] = "\t".join(fields)
+    replace(path, lines)
+
+
+def organizations_run(args, key):
+    body = saved(args.org_input) if args.org_input else fetch(ORG_URL, args.timeout, key)
+    orgs = organizations(body)
+    if len(orgs) < args.minimum:
+        raise Failure("only %d organizations; refusing to replace the file" % len(orgs))
+    replace(org_path(args.output), [ORG_HEADER] +
+            ["%d\t%s" % (org_id, orgs[org_id]) for org_id in sorted(orgs)])
+    refill(args.output, orgs)
+
+
+def saved(path):
+    with open(path, "rb") as source:
+        body = source.read(MAX_BYTES + 1)
+    if len(body) > MAX_BYTES:
+        raise Failure("input larger than %d bytes" % MAX_BYTES)
+    return body
+
+
 def main():
     parser = argparse.ArgumentParser(description="Write the PeeringDB network list for ntpgeo -p.")
     parser.add_argument("-o", "--output", required=True, help="the file to write")
     parser.add_argument("--input", help="convert a saved API response instead of downloading")
+    parser.add_argument("--organizations", action="store_true",
+                        help="refresh the organizations' names instead")
+    parser.add_argument("--org-input", help="with --organizations: a saved organization list")
     parser.add_argument("--api-key-file", help="a file holding a PeeringDB API key")
     parser.add_argument("--timeout", type=float, default=60.0)
     parser.add_argument("--minimum", type=int, default=MIN_NETWORKS, help=argparse.SUPPRESS)
     args = parser.parse_args()
     try:
-        if args.input:
-            with open(args.input, "rb") as source:
-                body = source.read(MAX_BYTES + 1)
-            if len(body) > MAX_BYTES:
-                raise Failure("input larger than %d bytes" % MAX_BYTES)
-        else:
-            key = None
-            if args.api_key_file:
-                with open(args.api_key_file, encoding="ascii") as key_file:
-                    key = key_file.read().strip()
-            body = fetch(URL, args.timeout, key)
-        rows = convert(body, args.minimum)
+        key = None
+        if args.api_key_file:
+            with open(args.api_key_file, encoding="ascii") as key_file:
+                key = key_file.read().strip()
+        if args.organizations:
+            organizations_run(args, key)
+            return 0
+        body = saved(args.input) if args.input else fetch(URL, args.timeout, key)
+        rows = convert(body, args.minimum, read_orgs(org_path(args.output)))
         fetched = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
         write(args.output, rows, fetched)
     except (Failure, OSError, ValueError) as error:

@@ -1,4 +1,5 @@
 #include "ui_render.h"
+#include "peeringdb.h"
 
 /* The Networks table's columns, in order; s, S and r sort on them. */
 enum {
@@ -9,6 +10,23 @@ enum {
 static const char *const network_labels[] = {"Rank", "ASN", "CC", "Network",
     "Addresses", "Packets 5m", "Packets", "NTPv1", "NTPv2", "NTPv3", "NTPv4",
     "Pkts/addr", "Share"};
+
+/* A row's name; an organization's says how many networks it holds. */
+static void
+networks_name(struct ui_render_context *ctx, const struct live_asn *asn,
+    size_t row, char *out, size_t size)
+{
+	char name[128];
+	uint32_t networks = ui_context_group_size(ctx->ui, row);
+
+	ui_format_sanitize(name, sizeof(name),
+	    ui_context_row_name(ctx->ui, asn));
+	if (networks < 2)
+		strlcpy(out, name, size);
+	else
+		snprintf(out, size, "%s (%u networks)", name,
+		    (unsigned int)networks);
+}
 
 void
 networks_cells(struct ui_render_context *ctx, const struct live_asn *asn,
@@ -21,8 +39,7 @@ networks_cells(struct ui_render_context *ctx, const struct live_asn *asn,
 	    asn->multi_country  ? "MIXED" :
 		asn->country[0] ? asn->country :
 				  "??");
-	ui_format_sanitize(cells[3], 128,
-	    ui_context_network_name(ctx->ui, asn->asn, asn->org));
+	networks_name(ctx, asn, rank, cells[3], 128);
 	ui_format_count(cells[4], 128, asn->sources);
 	ui_format_count(cells[5], 128, asn->active5);
 	ui_format_count(cells[6], 128, asn->packets);
@@ -134,6 +151,58 @@ networks_detail_window(struct ui_render_context *ctx, struct live_frame *parent,
 
 static void networks_kinds(struct ui_render_context *, const struct live_asn *);
 
+static int
+member_order(const void *a, const void *b)
+{
+	const struct live_asn *x = *(const struct live_asn *const *)a;
+	const struct live_asn *y = *(const struct live_asn *const *)b;
+
+	if (x->packets != y->packets)
+		return x->packets > y->packets ? -1 : 1;
+	return x->asn < y->asn ? -1 : x->asn > y->asn;
+}
+
+/* An organization's networks, busiest first, each with its figures. */
+static void
+networks_members(struct ui_render_context *ctx,
+    const struct analysis_result *snapshot, const struct live_asn *group,
+    uint64_t total)
+{
+	const struct live_asn **members;
+	uint32_t org = ui_context_network_org(ctx->ui, group->asn);
+	char name[128], packets[32], share[32];
+	size_t i, n = 0;
+
+	if (snapshot == NULL || org == 0)
+		return;
+	members = calloc(snapshot->asn_count, sizeof(*members));
+	if (members == NULL) {
+		live_text(ctx, "The organization's networks: out of memory.");
+		return;
+	}
+	for (i = 0; i < snapshot->asn_count; i++)
+		if (ui_context_network_org(ctx->ui, snapshot->asns[i].asn) ==
+			org &&
+		    ui_context_network_shown(ctx->ui, &snapshot->asns[i]))
+			members[n++] = &snapshot->asns[i];
+	qsort(members, n, sizeof(*members), member_order);
+	live_text(ctx, "Networks in this organization:");
+	for (i = 0; i < n; i++) {
+		ui_format_sanitize(name, sizeof(name),
+		    ui_context_network_name(ctx->ui, members[i]->asn,
+			members[i]->org));
+		ui_format_count(packets, sizeof(packets), members[i]->packets);
+		ui_format_percent(share, sizeof(share),
+		    total != 0 ?
+			100.0 * (double)members[i]->packets / (double)total :
+			0.0,
+		    total != 0);
+		live_frame_printf(ctx, "  AS%-10u %-40.40s %14s %8s\n",
+		    (unsigned int)members[i]->asn, name, packets, share);
+	}
+	free(members);
+}
+
 static void
 networks_detail(struct ui_render_context *ctx,
     const struct analysis_result *snapshot, uint64_t total, uint64_t unknown,
@@ -155,10 +224,18 @@ networks_detail(struct ui_render_context *ctx,
 		    "N/A: address tracking incomplete; address-based network "
 		    "totals are a retained subset.");
 	networks_cells(ctx, asn, ctx->ui->asn_row_offset, total, cells);
-	ui_pair(ctx, "ASN", cells[1], "Rank", cells[0]);
+	uint32_t networks =
+	    ui_context_group_size(ctx->ui, ctx->ui->asn_row_offset);
+	if (networks > 1) {
+		ui_pair(ctx, "Organization", cells[3], "Rank", cells[0]);
+		ui_pair(ctx, "Busiest ASN", cells[1], NULL, NULL);
+	} else
+		ui_pair(ctx, "ASN", cells[1], "Rank", cells[0]);
 	ui_format_count(count, sizeof(count),
 	    (uint64_t)ctx->view->networks.count);
-	ui_pair(ctx, "Networks listed", count, NULL, NULL);
+	ui_pair(ctx, ctx->ui->asn_groups_shown ? "Rows listed" :
+						 "Networks listed",
+	    count, NULL, NULL);
 	ui_pair(ctx, "Range CC", cells[2], "Name", ui_country_name(cells[2]));
 	live_text(ctx,
 	    "CC is where the network is registered (MIXED: several), not where "
@@ -173,8 +250,11 @@ networks_detail(struct ui_render_context *ctx,
 	live_text(ctx,
 	    "Pkts/addr = tracked packets / addresses; Share = part of all "
 	    "counted packets.");
+	if (networks > 1)
+		networks_members(ctx, snapshot, asn, total);
 	ui_version_rows(ctx, "By NTP version:", &asn->versions, 1);
-	networks_original(ctx, asn->org);
+	if (networks < 2)
+		networks_original(ctx, asn->org);
 	ui_outcome_rows(ctx,
 	    "By validation outcome (UDP 123 packets):", &asn->validation);
 	networks_diagnostics(ctx, snapshot, unknown, failures);
@@ -211,8 +291,7 @@ networks_version_identity(struct ui_render_context *ctx, const void *data,
 	    asn->multi_country  ? "MIXED" :
 		asn->country[0] ? asn->country :
 				  "??");
-	ui_format_sanitize(cells[3], 128,
-	    ui_context_network_name(ctx->ui, asn->asn, asn->org));
+	networks_name(ctx, asn, index, cells[3], 128);
 	*stats = &asn->versions;
 	*total = asn->packets;
 }
@@ -277,8 +356,7 @@ networks_validation_identity(struct ui_render_context *ctx, const void *data,
 	    asn->multi_country  ? "MIXED" :
 		asn->country[0] ? asn->country :
 				  "??");
-	ui_format_sanitize(cells[3], 128,
-	    ui_context_network_name(ctx->ui, asn->asn, asn->org));
+	networks_name(ctx, asn, index, cells[3], 128);
 	*stats = &asn->validation;
 }
 
@@ -365,6 +443,11 @@ networks_registry(struct ui_render_context *ctx, const struct live_asn *asn,
     char *out, size_t size)
 {
 	char registry[128];
+	/* A group's registry text would be one network's. */
+	if (ctx->ui->asn_groups_shown) {
+		out[0] = '\0';
+		return;
+	}
 	ui_format_sanitize(registry, sizeof(registry),
 	    asn->org[0] ? asn->org : "unknown");
 	ui_format_sanitize(out, size,
@@ -373,6 +456,26 @@ networks_registry(struct ui_render_context *ctx, const struct live_asn *asn,
 		out[0] = '\0';
 	else
 		strlcpy(out, registry, size);
+}
+
+/* What g did: grouped, or why not. */
+static void
+networks_grouping_status(struct ui_render_context *ctx)
+{
+	const struct peeringdb_table *names = ctx->ui->peeringdb;
+
+	if (!ctx->ui->asn_grouped)
+		return;
+	if (names == NULL)
+		live_text(ctx, "g: grouping needs the PeeringDB names (-p).");
+	else if (names->columns < 8)
+		live_text(ctx,
+		    "g: this PeeringDB file has no organizations; its next "
+		    "daily refresh adds them.");
+	else
+		live_text(ctx,
+		    "g: one row per PeeringDB organization (networks not in "
+		    "PeeringDB alone); g again for networks.");
 }
 
 static void
@@ -403,8 +506,11 @@ networks_primary(struct ui_render_context *ctx,
 	char cells[NETWORKS_CELLS][128], line[1024], headers[13][32], count[32],
 	    concentration[3][32];
 	const char *header_values[13];
-	live_page_begin(ctx, "Network ranking");
+	live_page_begin(ctx, ctx->ui->asn_groups_shown ?
+		"Network ranking by organization" :
+		"Network ranking");
 	networks_search_status(ctx, snapshot);
+	networks_grouping_status(ctx);
 	ui_format_count(count, sizeof(count),
 	    snapshot != NULL ? snapshot->asn_total : 0);
 	int complete = snapshot != NULL &&
@@ -594,8 +700,8 @@ networks_primary(struct ui_render_context *ctx,
 	ui_format_count(cells[0], 128, shown ? ctx->ui->asn_row_offset + 1 : 0);
 	ui_format_count(cells[1], 128, ctx->ui->asn_row_offset + (size_t)shown);
 	ui_format_count(cells[2], 128, (uint64_t)ctx->view->networks.count);
-	live_frame_printf(ctx,
-	    "Networks %s-%s of %s; arrows scroll; d detail\n", cells[0],
+	live_frame_printf(ctx, "%s %s-%s of %s; arrows scroll; d detail\n",
+	    ctx->ui->asn_groups_shown ? "Rows" : "Networks", cells[0],
 	    cells[1], cells[2]);
 	if (height - 2 - ui_rows(ctx, ctx->frame) >= 4)
 		networks_diagnostics(ctx, snapshot, unknown, failures);
