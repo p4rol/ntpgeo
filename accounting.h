@@ -18,6 +18,7 @@
 #undef ACCOUNTING_DEFINED_SOURCE_STORE_VALUE
 #endif
 #include "asn_table.h"
+#include "cloud_table.h"
 #include "hll.h"
 #include "packet_counters.h"
 #include "packet_parse.h"
@@ -63,6 +64,8 @@ struct accounting_hooks {
 	int (*rollover)(void *);
 	/* a mode-3 request */
 	void (*poll_client)(void *, struct live_source *);
+	/* The address's cloud provider (cloud_table.h), 0 none; may be NULL. */
+	int (*cloud)(void *, const struct sockaddr *);
 };
 
 struct accounting {
@@ -79,6 +82,12 @@ struct accounting {
 	uint16_t live_country_index[UINT16_MAX + 1] GUARDED_BY(state_lock);
 	struct obs_observation live_observation GUARDED_BY(state_lock);
 	struct obs_country live_country_stats[NCOUNTRY] GUARDED_BY(state_lock);
+	/*
+	 * Per cloud provider; sources as the 24-hour record counts them.
+	 * packet_cloud is the packet being accounted's provider.
+	 */
+	struct cloud_stats live_clouds[CLOUD_PROVIDERS] GUARDED_BY(state_lock);
+	int packet_cloud GUARDED_BY(state_lock);
 	struct phase4_stats live_phase4 GUARDED_BY(state_lock);
 	struct packet_counters packet_counts GUARDED_BY(state_lock);
 	uint64_t packets_accounted GUARDED_BY(state_lock);

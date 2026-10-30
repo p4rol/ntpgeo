@@ -136,6 +136,7 @@ control_status(void *context, struct control_status *s)
 {
 	struct ui_health_view health;
 	const char *slash;
+	int p;
 
 	(void)context;
 	collect_ui_health(&health);
@@ -177,8 +178,11 @@ control_status(void *context, struct control_status *s)
 	s->gap_max_ns = health.gap_max_ns;
 	s->lock_hold_max_ns = health.lock_hold_max_ns;
 	s->lock_wait_max_ns = health.lock_wait_max_ns;
+	s->clouds = cloud_table.count != 0;
 	owned_lock_acquire(&state_lock);
 	s->tracking_off = accounting.tracking_disabled;
+	for (p = 0; p < CLOUD_PROVIDERS; p++)
+		s->cloud_packets[p] = accounting.live_clouds[p].packets;
 	owned_lock_release(&state_lock);
 }
 
@@ -209,6 +213,7 @@ control_memory(void *context, struct control_memory *m)
 	owned_lock_release(&state_lock);
 }
 
+_Static_assert(CLOUD_PROVIDERS <= 8, "struct control_status cloud_packets");
 _Static_assert(LIVE_SOURCE_CACHE_MAX <= CONTROL_VIEW_SOURCES_MAX,
     "every top source fits a view");
 

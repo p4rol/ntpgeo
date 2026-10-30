@@ -24,6 +24,7 @@ struct analysis_result {
 	    bucket_packets[OBS_REQUEST_BUCKETS];
 	uint64_t lifetime[OBS_LIFETIME_BUCKETS], hist[HIST_BINS];
 	struct obs_country country_stats[NCOUNTRY];
+	struct cloud_stats clouds[CLOUD_PROVIDERS];
 	struct phase4_stats phase4;
 	struct obs_rate_view rates[2];
 	uint64_t active_windows[OBS_WINDOWS], new_windows[OBS_WINDOWS],

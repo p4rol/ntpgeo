@@ -10,7 +10,7 @@
 #include "coordinator.h"
 #include "log.h"
 
-#define VERSION "3.40.0"
+#define VERSION "3.41.0"
 
 struct coordinator_clock coordinator_clock = {clock_gettime, time};
 const char coordinator_version[] = VERSION;
@@ -36,6 +36,7 @@ static int accounting_history_hook(void *, const char *, uint32_t, int,
 static int accounting_rollover_hook(void *) REQUIRES(state_lock);
 static void accounting_poll_hook(void *, struct live_source *)
     REQUIRES(state_lock);
+static int accounting_cloud_hook(void *, const struct sockaddr *);
 /*
  * accounting, history_session and polls are large (about 1.6 MB together)
  * and mostly zero: they get their few set fields in coordinator_globals(), so
@@ -54,6 +55,10 @@ struct asn_table asn_table;
 /* PeeringDB names for the live display; read-only after startup. */
 struct peeringdb_table peeringdb_table;
 static const char *peeringdb_status = "off";
+/* Cloud providers' address ranges; read-only after startup. */
+struct cloud_table cloud_table;
+static const char *cloud_status = "off";
+static time_t cloud_file_time;
 /* Modification times of the lookup files as loaded, for Health. */
 static time_t asn_file_time, peeringdb_file_time;
 
@@ -99,6 +104,7 @@ coordinator_globals(void)
 	accounting.hooks.history = accounting_history_hook;
 	accounting.hooks.rollover = accounting_rollover_hook;
 	accounting.hooks.poll_client = accounting_poll_hook;
+	accounting.hooks.cloud = accounting_cloud_hook;
 	polls.monotonic_ns = monotonic_ns;
 	history_session.accounting = &accounting;
 	history_session.polls = &polls;
@@ -334,6 +340,49 @@ peeringdb_provision(void)
 	    peeringdb_table.fetched[0] ? ", fetched " : "",
 	    peeringdb_table.fetched);
 	return 0;
+}
+
+/*
+ * The cloud providers' ranges, as the PeeringDB names: the default file
+ * missing is quietly off, a broken one a warning; a file given with -C or
+ * in ntpgeo.conf must load. Read once, before the sandbox.
+ */
+static int
+cloud_provision(void)
+{
+	char error[256];
+	int explicit_path = strcmp(options.cloud_path, DEFAULT_CLOUDS) != 0;
+
+	if (strcmp(options.cloud_path, "off") == 0) {
+		cloud_status = "off";
+		return 0;
+	}
+	if (!explicit_path && access(options.cloud_path, F_OK) == -1 &&
+	    errno == ENOENT) {
+		cloud_status = "not found";
+		return 0;
+	}
+	if (cloud_table_load(&cloud_table, options.cloud_path, error,
+		sizeof(error)) == -1) {
+		log_warnx("%scloud ranges %s", explicit_path ? "" : "warning: ",
+		    error);
+		cloud_status = "unreadable";
+		return explicit_path ? -1 : 0;
+	}
+	cloud_status = "loaded";
+	cloud_file_time = file_time(options.cloud_path);
+	log_info("cloud ranges: %zu prefixes%s%s", cloud_table.count,
+	    cloud_table.fetched[0] ? ", fetched " : "", cloud_table.fetched);
+	return 0;
+}
+
+static int
+accounting_cloud_hook(void *context, const struct sockaddr *sa)
+{
+	const struct cloud_entry *e = cloud_table_lookup(&cloud_table, sa);
+
+	(void)context;
+	return e != NULL ? e->provider : CLOUD_NONE;
 }
 
 static const struct asn_range *
@@ -810,7 +859,7 @@ run_capture(int live)
 	}
 	if (strcmp(options.asn_mode, "off") != 0)
 		asn_file_time = file_time(options.asn_mode);
-	if (peeringdb_provision() == -1) {
+	if (peeringdb_provision() == -1 || cloud_provision() == -1) {
 		capture_close();
 		geoip_close(&geoip);
 		db_close();
@@ -833,6 +882,7 @@ run_capture(int live)
 	ui_context_init(&ui_context);
 	ui_context.peeringdb =
 	    peeringdb_table.count != 0 ? &peeringdb_table : NULL;
+	ui_context.clouds = cloud_table.count != 0 ? &cloud_table : NULL;
 	diagnostic_init(&diagnostic_events);
 	if (history_session.proc == NULL &&
 	    session_flush_prepare(&history_session) == -1) {
@@ -1263,6 +1313,8 @@ collect_ui_health(struct ui_health_view *result)
 	    .asn_file_time = asn_file_time,
 	    .asn_off = strcmp(options.asn_mode, "off") == 0,
 	    .peeringdb_file_time = peeringdb_file_time,
+	    .clouds = cloud_status,
+	    .cloud_file_time = cloud_file_time,
 	    .backlog = backlog,
 	    .flush_ms = flush_ms,
 	    .dropped = dropped,
@@ -1419,6 +1471,21 @@ report_context_from_options(void)
 		options.population_family, options.population_session}};
 }
 
+/* NTPGEO_SOURCE_LIMIT, from before -M: still read, with a warning. */
+static void
+source_limit_env(void)
+{
+	const char *value = getenv("NTPGEO_SOURCE_LIMIT");
+
+	if (value == NULL)
+		return;
+	log_warnx("NTPGEO_SOURCE_LIMIT is deprecated and will go; "
+		  "use -M to bound address memory");
+	if (source_capacity_parse(value,
+		&accounting.source_capacity.record_limit) == -1)
+		log_warnx("ignoring invalid NTPGEO_SOURCE_LIMIT=%s", value);
+}
+
 __dead static void
 usage(void)
 {
@@ -1465,7 +1532,6 @@ int
 main(int argc, char **argv)
 {
 	struct report_context reports;
-	const char *source_limit_env;
 	int status;
 
 	/* ntpgeoctl is a hard link to this program, as ntpctl is to ntpd. */
@@ -1482,15 +1548,7 @@ main(int argc, char **argv)
 		printf("ntpgeo %s\n", VERSION);
 		return 0;
 	}
-	source_limit_env = getenv("NTPGEO_SOURCE_LIMIT");
-	if (source_limit_env != NULL) {
-		log_warnx("NTPGEO_SOURCE_LIMIT is deprecated and will go; "
-			  "use -M to bound address memory");
-		if (source_capacity_parse(source_limit_env,
-			&accounting.source_capacity.record_limit) == -1)
-			log_warnx("ignoring invalid NTPGEO_SOURCE_LIMIT=%s",
-			    source_limit_env);
-	}
+	source_limit_env();
 	if (options_parse(&options, argc, argv, VERSION, &status) == -1)
 		return status;
 	/*
@@ -1539,6 +1597,9 @@ main(int argc, char **argv)
 		return report_status(&reports);
 	case COMMAND_VACUUM:
 		return vacuum_run(options.db_path);
+	case COMMAND_CLOUDS:
+		return report_clouds(&reports, options.hours, options.limit,
+		    options.cloud_path);
 	}
 	return 1;
 }

@@ -57,8 +57,12 @@ capture retention 2 days
 country database "$geoip"
 network database off
 network names off
+cloud database "$work/clouds.tsv"
 address max-memory 128M
 EOF
+
+# Every IPv4 test packet comes from 192.0.2.7, the IPv6 one from 2001:db8::.
+printf '# ntpgeo-clouds 1\n# fetched 2026-10-30T05:41:00Z providers 7\n192.0.2.0/24\taws\tus-test-1\n2001:db8::/32\tgoogle\ttest-2\n' >"$work/clouds.tsv"
 
 # -n checks the file.
 "$prog" -n -f "$conf" 2>"$work/check.err" || fail "valid configuration refused"
@@ -92,6 +96,7 @@ grep -q '^ntpgeo [0-9.]*, up ' "$work/status" || fail "no version line"
 grep -qF 'capture input.fifo: ' "$work/status" || fail "no capture line"
 grep -qF 'retention: 2 days, ' "$work/status" || fail "configured retention not in force"
 grep -qF 'addresses: tracking on, ' "$work/status" || fail "tracking not on"
+grep -q '^clouds: [0-9.]*% of packets (AWS ' "$work/status" || fail "no clouds line"
 
 "$ctl" -S "$sock" -s memory >"$work/memory"
 grep -qF 'address max-memory: 128.0 MiB' "$work/memory" || fail "configured budget not in force"
@@ -166,6 +171,14 @@ grep -qxF "database: $work/capture.db" "$work/report" || fail "status did not us
 cp "$work/capture.db" "$work/other.db"
 [ ! -f "$work/capture.db-wal" ] || cp "$work/capture.db-wal" "$work/other.db-wal"
 "$prog" status -f "$conf" -D "$work/other.db" 2>&1 | grep -qxF "database: $work/other.db" || fail "-D did not override"
+# The clouds report: the stored addresses looked up in the ranges.
+"$prog" clouds -s 1 -f "$conf" >"$work/clouds.out" 2>&1 || fail "clouds report: $(cat "$work/clouds.out")"
+grep -q '^CLOUD PROVIDERS - LAST 1h (ranges fetched 2026-10-30)' "$work/clouds.out" || fail "clouds report header"
+# The replayed packets keep the capture file's times: which rows fall in the
+# last hour depends on them, so either test range will do.
+grep -qE '^(AWS +us-test-1|Google Cloud +test-2) +1 ' "$work/clouds.out" ||
+    fail "clouds report region row: $(cat "$work/clouds.out")"
+if "$prog" clouds -s 1 -f "$conf" -C off >/dev/null 2>&1; then fail "clouds report ran with the ranges off"; fi
 # More hours than are kept: a note.
 "$prog" rate -s 72 -f "$conf" >/dev/null 2>"$work/rate.err" || :
 grep -qF 'note: capture retention keeps 48 hours' "$work/rate.err" || fail "no retention note"

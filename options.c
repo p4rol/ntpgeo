@@ -15,6 +15,8 @@ options_init(struct options *o)
 	*o = (struct options)OPTIONS_INITIALIZER;
 }
 
+static void options_help(FILE *);
+
 void
 options_usage(FILE *f)
 {
@@ -52,8 +54,17 @@ options_usage(FILE *f)
 	    p);
 	fprintf(f, "  %s status [-D database] [-f file]\n", p);
 	fprintf(f, "  %s vacuum [-D database] [-f file]\n", p);
+	fprintf(f, "  %s clouds [-s hours] [-C file] [-D database] [-f file]\n",
+	    p);
 	fprintf(f, "  %s -n [-f file]\n", p);
 	fprintf(f, "  %s -V\n", p);
+	options_help(f);
+}
+
+/* The options, one line each, with their defaults. */
+static void
+options_help(FILE *f)
+{
 	fprintf(f,
 	    "\n"
 	    "Options:\n"
@@ -82,6 +93,8 @@ options_usage(FILE *f)
 	    "  -U         download the IPtoASN file now (default path only)\n"
 	    "  -u URL     IPtoASN download URL (default: %s)\n"
 	    "  -p PATH    PeeringDB names file, or off (default: %s)\n"
+	    "  -C PATH    cloud providers' address ranges, or off (default:\n"
+	    "             %s)\n"
 	    "  -s HOURS   report period: 1, 6, 12, 24, 48 or 72\n"
 	    "  -l COUNT   rows to show: countries for top, addresses for "
 	    "population (default: 15)\n"
@@ -94,7 +107,7 @@ options_usage(FILE *f)
 	    "  -V         print the version and exit\n",
 	    DEFAULT_CONF, DEFAULT_IFACE, DEFAULT_CONTROL, DEFAULT_DB,
 	    DEFAULT_GEOIP, DEFAULT_ASN_MODE, DEFAULT_ASN_URL,
-	    DEFAULT_PEERINGDB);
+	    DEFAULT_PEERINGDB, DEFAULT_CLOUDS);
 }
 
 static int
@@ -260,10 +273,10 @@ parse_output_mode(const char *s, enum output_mode *mode)
 /* Which options were given, for the per-command rules below. */
 struct seen {
 	int iface, refresh, geoip, bpf, output, asn, asn_update, peeringdb,
-	    debug, memory, tracking, retention, control;
+	    debug, memory, tracking, retention, control, cloud;
 };
 
-#define OPTIONS_GETOPT "i:r:dD:g:a:u:p:b:M:No:F:Us:l:c:A:46R:K:S:f:nvV"
+#define OPTIONS_GETOPT "i:r:dD:g:a:u:p:b:M:No:F:Us:l:c:A:46R:K:S:C:f:nvV"
 
 #define USAGE_FAIL()                   \
 	do {                           \
@@ -422,6 +435,13 @@ parse_flags(struct options *o, struct seen *seen, int argc, char **argv,
 				FAIL();
 			if (o->limit > OPTIONS_LIMIT_MAX)
 				o->limit = OPTIONS_LIMIT_MAX;
+			break;
+		case 'C':
+			seen->cloud = 1;
+			if (validate_path(optarg, "cloud ranges file") == -1 ||
+			    strlcpy(o->cloud_path, optarg,
+				sizeof(o->cloud_path)) >= sizeof(o->cloud_path))
+				FAIL();
 			break;
 		case 'K':
 			seen->retention = 1;
@@ -623,6 +643,19 @@ options_command(struct options *o, const struct seen *s, const char *cmd,
 	}
 	if (seen.retention || seen.control) {
 		log_warnx("-K and -S apply only to capture and live");
+		FAIL();
+	}
+	if (strcmp(cmd, "clouds") == 0) {
+		if (optind != argc || seen.iface || seen.refresh ||
+		    seen.geoip || seen.bpf || seen.output || seen.memory ||
+		    seen.tracking || seen.asn || seen.asn_update ||
+		    seen.peeringdb)
+			USAGE_FAIL();
+		o->command = COMMAND_CLOUDS;
+		return 0;
+	}
+	if (seen.cloud) {
+		log_warnx("-C applies only to capture, live and clouds");
 		FAIL();
 	}
 	if (seen.asn || seen.asn_update || seen.peeringdb) {

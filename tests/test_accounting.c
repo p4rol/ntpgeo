@@ -276,6 +276,57 @@ test_seen_window(void)
 	owned_lock_release(&state_lock);
 }
 
+/* 203.0.113.0/24 is in AWS for these tests; nothing else is in a cloud. */
+static int
+cloud(void *c, const struct sockaddr *sa)
+{
+	const struct sockaddr_in *in = (const struct sockaddr_in *)sa;
+	const unsigned char *b = (const unsigned char *)&in->sin_addr;
+
+	(void)c;
+	return sa->sa_family == AF_INET && b[0] == 203 && b[1] == 0 &&
+		b[2] == 113 ?
+	    CLOUD_AWS :
+	    CLOUD_NONE;
+}
+
+/*
+ * Per cloud provider: every packet and request, each address once in the
+ * 24-hour record, and out again when its record expires.
+ */
+static void
+test_clouds(void)
+{
+	rollover_result = 0;
+	accounting.hooks.cloud = cloud;
+	owned_lock_acquire(&state_lock);
+	accounting.mem_minute = (uint64_t)now / 60;
+	owned_lock_release(&state_lock);
+	assert(apply("203.0.113.5", PACKET_DATA, 3) == PACKET_DATA);
+	assert(apply("203.0.113.5", PACKET_DATA, 3) == PACKET_DATA);
+	assert(apply("203.0.113.6", PACKET_DATA, 3) == PACKET_DATA);
+	assert(apply("198.51.100.1", PACKET_DATA, 3) == PACKET_DATA);
+	owned_lock_acquire(&state_lock);
+	assert(accounting.live_clouds[CLOUD_AWS].packets == 3 &&
+	    accounting.live_clouds[CLOUD_AWS].requests == 3 &&
+	    accounting.live_clouds[CLOUD_AWS].sources == 2 &&
+	    accounting.live_clouds[CLOUD_GOOGLE].packets == 0 &&
+	    accounting.live_clouds[CLOUD_NONE].packets == 0);
+	owned_lock_release(&state_lock);
+	/* A day later the records expire; the packets stay counted. */
+	now += SEEN_WINDOW;
+	assert(apply("198.51.100.2", PACKET_DATA, 3) == PACKET_DATA);
+	accounting_service_sources(&accounting);
+	owned_lock_acquire(&state_lock);
+	assert(accounting.live_clouds[CLOUD_AWS].sources == 0 &&
+	    accounting.live_clouds[CLOUD_AWS].packets == 3);
+	accounting_dispose_sources(&accounting);
+	accounting_reset(&accounting);
+	assert(accounting.live_clouds[CLOUD_AWS].packets == 0);
+	owned_lock_release(&state_lock);
+	accounting.hooks.cloud = NULL;
+}
+
 /*
  * Tracking off: kept addresses and every count built from them go, packets
  * are still counted and the kept-address check still adds up; on again
@@ -452,6 +503,7 @@ main(void)
 	test_budget();
 	test_seen_window();
 	test_tracking_switch();
+	test_clouds();
 	puts("accounting module tests passed: hooks, attribution, tracking, "
 	     "rollover, reconciliation, memory budget");
 	return 0;

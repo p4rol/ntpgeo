@@ -48,7 +48,8 @@ You need libmaxminddb, sqlite3 and curl from packages. The country
 database is DB-IP's free country file, fetched and kept current monthly by
 `doas sh pkg/setup-dbip.sh` after installing the package (IP geolocation by
 [DB-IP](https://db-ip.com), CC BY 4.0); a MaxMind GeoLite2 file kept by
-`geoipupdate` also works.
+`geoipupdate` also works. `doas sh pkg/setup-clouds.sh` fetches the cloud
+providers' published address ranges daily, for the cloud figures.
 
 ```sh
 doas pkg_add libmaxminddb sqlite3 curl
@@ -73,6 +74,7 @@ doas ntpgeo capture -i em0         # collect into the database
 doas ntpgeo top -s 24 -l 10        # the ten busiest countries today
 doas ntpgeo status                 # check that collection is working
 ntpgeoctl live                     # the live display of the running capture (wheel)
+ntpgeo clouds -s 24                # traffic from AWS, Google Cloud, Azure and others
 ```
 
 ## Documentation

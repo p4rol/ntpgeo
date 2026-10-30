@@ -55,6 +55,8 @@ struct ui_context {
 	int quit_confirm;
 	/* ntpgeoctl live: q detaches at once; the capture runs on. */
 	int attached;
+	/* Cloud providers' ranges, for addresses on screen; NULL off. */
+	const struct cloud_table *clouds;
 	/*
 	 * Address tracking (i) and the memory budget (M). The coordinator sets
 	 * tracking_off, budget_now and budget_max every pass and applies a

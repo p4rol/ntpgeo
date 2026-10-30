@@ -16,6 +16,10 @@
 
 #include "ui_row.h"
 
+/* One address row: the address's bytes (4 or 16), packets, requests. */
+typedef int (*history_source_row_fn)(void *, const unsigned char *address,
+    size_t length, uint64_t packets, uint64_t requests);
+
 struct history_query {
 	sqlite3 *database;
 	int readonly, owned, transaction_active;
@@ -77,5 +81,13 @@ void history_query_rank_free(struct history_rank_result *);
 int history_query_legacy_population(struct history_query *, int, const char *,
     int, int, const char *, struct history_legacy_population_result *);
 int history_query_has_source_history(struct history_query *, int *);
+
+/*
+ * Every address row seen in [start, end) minutes, unordered, to each; a
+ * non-zero return from each stops. Rows are not grouped: no temporary
+ * storage, so a day of rows streams in constant memory. 0 or -1.
+ */
+int history_query_source_rows(struct history_query *, uint64_t start,
+    uint64_t end, history_source_row_fn each, void *context);
 
 #endif

@@ -83,6 +83,7 @@ copy_adapter(void *context, struct analysis_result *r,
 	memcpy(r->countries, b->accounting->live_mem, sizeof(r->countries));
 	memcpy(r->country_stats, b->accounting->live_country_stats,
 	    sizeof(r->country_stats));
+	memcpy(r->clouds, b->accounting->live_clouds, sizeof(r->clouds));
 	accounting_phase4_copy(b->accounting, &r->phase4);
 	r->requests = b->accounting->packets_accounted;
 	r->source_total = b->accounting->live_source_store.count;

@@ -8,6 +8,7 @@
 @bin sbin/ntpgeo
 @bin sbin/ntpgeoctl
 libexec/ntpgeo/
+libexec/ntpgeo/ntpgeo-clouds
 libexec/ntpgeo/ntpgeo-dbip
 libexec/ntpgeo/ntpgeo-peeringdb
 @man man/man8/ntpgeo.8
@@ -22,6 +23,7 @@ share/examples/ntpgeo/ntpgeo.conf
 @group _ntpgeo
 @sample /var/db/ntpgeo-peeringdb/
 @sample /var/db/ntpgeo-dbip/
+@sample /var/db/ntpgeo-clouds/
 @mode 0700
 @owner _ntpgeodb
 @group _ntpgeodb

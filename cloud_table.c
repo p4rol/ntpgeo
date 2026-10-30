@@ -1,0 +1,329 @@
+#include <sys/types.h>
+#include <sys/socket.h>
+#include <netinet/in.h>
+#include <arpa/inet.h>
+
+#include <errno.h>
+#include <limits.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "cloud_table.h"
+
+static const char *const provider_keys[CLOUD_PROVIDERS] = {"", "aws",
+    "google", "azure", "oracle", "cloudflare", "digitalocean", "linode"};
+static const char *const provider_names[CLOUD_PROVIDERS] = {"", "AWS",
+    "Google Cloud", "Azure", "Oracle Cloud", "Cloudflare", "DigitalOcean",
+    "Linode"};
+
+enum {
+	LINE_MAX_BYTES = 256,
+	ENTRIES_MAX = 1000000
+};
+
+const char *
+cloud_provider_name(int provider)
+{
+	return provider > CLOUD_NONE && provider < CLOUD_PROVIDERS ?
+	    provider_names[provider] :
+	    "";
+}
+
+const char *
+cloud_provider_key(int provider)
+{
+	return provider > CLOUD_NONE && provider < CLOUD_PROVIDERS ?
+	    provider_keys[provider] :
+	    "";
+}
+
+void
+cloud_table_clear(struct cloud_table *t)
+{
+	free(t->entries);
+	free(t->pool);
+	memset(t, 0, sizeof(*t));
+}
+
+static size_t
+address_bytes(int family)
+{
+	return family == AF_INET ? 4 : 16;
+}
+
+static void
+length_set(struct cloud_table *t, int family, unsigned int length)
+{
+	t->lengths[family == AF_INET6][length / 64] |= 1ULL << (length % 64);
+}
+
+static int
+length_present(const struct cloud_table *t, int family, unsigned int length)
+{
+	return (t->lengths[family == AF_INET6][length / 64] >>
+		   (length % 64)) &
+	    1;
+}
+
+/* address/length, the host bits zero. */
+static int
+parse_prefix(const char *text, struct cloud_entry *e)
+{
+	char address[INET6_ADDRSTRLEN];
+	const char *slash = strchr(text, '/'), *errstr;
+	size_t i, n, bits;
+	long long length;
+
+	if (slash == NULL || (size_t)(slash - text) >= sizeof(address))
+		return -1;
+	memcpy(address, text, (size_t)(slash - text));
+	address[slash - text] = '\0';
+	memset(e->address, 0, sizeof(e->address));
+	if (inet_pton(AF_INET, address, e->address) == 1)
+		e->family = AF_INET;
+	else if (inet_pton(AF_INET6, address, e->address) == 1)
+		e->family = AF_INET6;
+	else
+		return -1;
+	n = address_bytes(e->family);
+	length = strtonum(slash + 1, 0, (long long)n * 8, &errstr);
+	if (errstr != NULL)
+		return -1;
+	e->length = (uint8_t)length;
+	/* No bit set past the prefix length. */
+	for (i = 0; i < n; i++) {
+		bits = (size_t)length > i * 8 ? (size_t)length - i * 8 : 0;
+		if (bits < 8 && (e->address[i] & (0xffU >> bits)) != 0)
+			return -1;
+	}
+	return 0;
+}
+
+static int
+pool_add(struct cloud_table *t, const char *text, uint32_t *offset)
+{
+	size_t length = strlen(text) + 1;
+	char *pool;
+
+	if (t->pool_used + length > t->pool_capacity) {
+		size_t capacity = t->pool_capacity ? t->pool_capacity * 2 :
+						     65536;
+		while (capacity < t->pool_used + length)
+			capacity *= 2;
+		if ((pool = realloc(t->pool, capacity)) == NULL)
+			return -1;
+		t->pool = pool;
+		t->pool_capacity = capacity;
+	}
+	memcpy(t->pool + t->pool_used, text, length);
+	*offset = (uint32_t)t->pool_used;
+	t->pool_used += length;
+	return 0;
+}
+
+static int
+add_entry(struct cloud_table *t, char *line, char *error, size_t size,
+    size_t lineno)
+{
+	struct cloud_entry e;
+	char *provider, *region;
+	size_t i;
+	int p;
+
+	provider = strchr(line, '\t');
+	region = provider != NULL ? strchr(provider + 1, '\t') : NULL;
+	if (region == NULL || strchr(region + 1, '\t') != NULL) {
+		snprintf(error, size, "line %zu: expected 3 tab-separated "
+				      "fields",
+		    lineno);
+		return -1;
+	}
+	*provider++ = '\0';
+	*region++ = '\0';
+	if (parse_prefix(line, &e) == -1) {
+		snprintf(error, size, "line %zu: invalid prefix", lineno);
+		return -1;
+	}
+	for (p = CLOUD_NONE + 1; p < CLOUD_PROVIDERS; p++)
+		if (strcmp(provider, provider_keys[p]) == 0)
+			break;
+	if (p == CLOUD_PROVIDERS) {
+		snprintf(error, size, "line %zu: unknown provider", lineno);
+		return -1;
+	}
+	for (i = 0; region[i] != '\0'; i++)
+		if ((unsigned char)region[i] < 0x20 ||
+		    (unsigned char)region[i] > 0x7e)
+			break;
+	if (region[0] == '\0' || region[i] != '\0' ||
+	    i > CLOUD_REGION_MAX) {
+		snprintf(error, size, "line %zu: invalid region", lineno);
+		return -1;
+	}
+	if (t->count == ENTRIES_MAX) {
+		snprintf(error, size, "line %zu: too many prefixes", lineno);
+		return -1;
+	}
+	if (t->count == t->capacity) {
+		size_t capacity = t->capacity ? t->capacity * 2 : 4096;
+		struct cloud_entry *entries = reallocarray(t->entries,
+		    capacity, sizeof(*entries));
+		if (entries == NULL) {
+			snprintf(error, size, "out of memory");
+			return -1;
+		}
+		t->entries = entries;
+		t->capacity = capacity;
+	}
+	e.provider = (uint8_t)p;
+	if (pool_add(t, strcmp(region, "-") == 0 ? "" : region,
+		&e.region) == -1) {
+		snprintf(error, size, "out of memory");
+		return -1;
+	}
+	t->entries[t->count++] = e;
+	t->providers[p]++;
+	length_set(t, e.family, e.length);
+	return 0;
+}
+
+static int
+entry_compare(const void *a, const void *b)
+{
+	const struct cloud_entry *x = a, *y = b;
+
+	if (x->family != y->family)
+		return x->family < y->family ? -1 : 1;
+	if (x->length != y->length)
+		return x->length < y->length ? -1 : 1;
+	return memcmp(x->address, y->address, address_bytes(x->family));
+}
+
+static void
+fetched_date(struct cloud_table *t, const char *line)
+{
+	static const char prefix[] = "# fetched ";
+
+	if (strncmp(line, prefix, sizeof(prefix) - 1) == 0 &&
+	    strlen(line) >= sizeof(prefix) - 1 + 10)
+		strlcpy(t->fetched, line + sizeof(prefix) - 1,
+		    sizeof(t->fetched));
+}
+
+int
+cloud_table_parse(struct cloud_table *t, FILE *f, char *error, size_t size)
+{
+	char line[LINE_MAX_BYTES + 2];
+	size_t lines = 0, i;
+
+	memset(t, 0, sizeof(*t));
+	while (fgets(line, sizeof(line), f) != NULL) {
+		size_t length = strlen(line);
+		lines++;
+		if (length == 0 || line[length - 1] != '\n') {
+			snprintf(error, size,
+			    "line %zu: too long or no final newline", lines);
+			goto fail;
+		}
+		line[--length] = '\0';
+		if (lines == 1) {
+			if (strcmp(line, CLOUD_HEADER) != 0) {
+				snprintf(error, size,
+				    "line 1: not an ntpgeo-clouds 1 file");
+				goto fail;
+			}
+			continue;
+		}
+		if (line[0] == '#') {
+			fetched_date(t, line);
+			continue;
+		}
+		if (add_entry(t, line, error, size, lines) == -1)
+			goto fail;
+	}
+	if (ferror(f)) {
+		snprintf(error, size, "read error: %s", strerror(errno));
+		goto fail;
+	}
+	if (t->count == 0) {
+		snprintf(error, size,
+		    lines == 0 ? "empty file" : "no prefixes");
+		goto fail;
+	}
+	qsort(t->entries, t->count, sizeof(*t->entries), entry_compare);
+	for (i = 1; i < t->count; i++)
+		if (entry_compare(&t->entries[i - 1], &t->entries[i]) == 0) {
+			snprintf(error, size, "a prefix is listed twice");
+			goto fail;
+		}
+	return 0;
+fail:
+	cloud_table_clear(t);
+	return -1;
+}
+
+int
+cloud_table_load(struct cloud_table *t, const char *path, char *error,
+    size_t size)
+{
+	FILE *f = fopen(path, "r");
+	int rc;
+
+	if (f == NULL) {
+		memset(t, 0, sizeof(*t));
+		snprintf(error, size, "%s: %s", path, strerror(errno));
+		return -1;
+	}
+	rc = cloud_table_parse(t, f, error, size);
+	fclose(f);
+	return rc;
+}
+
+const struct cloud_entry *
+cloud_table_lookup(const struct cloud_table *t, const struct sockaddr *sa)
+{
+	struct cloud_entry key;
+	const struct cloud_entry *found;
+	const uint8_t *address;
+	size_t n, i;
+	int length;
+
+	if (t == NULL || t->count == 0)
+		return NULL;
+	if (sa->sa_family == AF_INET)
+		address = (const uint8_t *)&((const struct sockaddr_in *)sa)
+			      ->sin_addr;
+	else if (sa->sa_family == AF_INET6)
+		address = (const uint8_t *)&((const struct sockaddr_in6 *)sa)
+			      ->sin6_addr;
+	else
+		return NULL;
+	key.family = (uint8_t)sa->sa_family;
+	n = address_bytes(sa->sa_family);
+	/* Longest first: the first length that holds the address wins. */
+	for (length = (int)n * 8; length >= 0; length--) {
+		if (!length_present(t, sa->sa_family, (unsigned int)length))
+			continue;
+		key.length = (uint8_t)length;
+		memset(key.address, 0, sizeof(key.address));
+		for (i = 0; i < n; i++) {
+			int bits = length - (int)i * 8;
+			if (bits >= 8)
+				key.address[i] = address[i];
+			else if (bits > 0)
+				key.address[i] = address[i] &
+				    (uint8_t)(0xffU << (8 - bits));
+		}
+		found = bsearch(&key, t->entries, t->count, sizeof(key),
+		    entry_compare);
+		if (found != NULL)
+			return found;
+	}
+	return NULL;
+}
+
+const char *
+cloud_table_region(const struct cloud_table *t, const struct cloud_entry *e)
+{
+	return t != NULL && e != NULL ? t->pool + e->region : "";
+}

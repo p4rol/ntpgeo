@@ -15,6 +15,7 @@
 #include <string.h>
 #include <unistd.h>
 
+#include "cloud_table.h"
 #include "control.h"
 #include "options.h"
 #include "ui_format.h"
@@ -38,6 +39,32 @@ ctl_retention(char *text, size_t size, uint32_t minutes)
 		    minutes == 24 * 60 ? "" : "s");
 	else
 		snprintf(text, size, "%u hours", minutes / 60);
+}
+
+/* Each cloud provider's share of the packets. */
+static void
+ctl_clouds(const struct control_status *s)
+{
+	char line[512], part[64];
+	uint64_t all = 0;
+	int p;
+
+	for (p = CLOUD_NONE + 1; p < CLOUD_PROVIDERS; p++)
+		all += s->cloud_packets[p];
+	snprintf(line, sizeof(line), "clouds: %.2f%% of packets",
+	    s->packets ? 100.0 * (double)all / (double)s->packets : 0.0);
+	for (p = CLOUD_NONE + 1; p < CLOUD_PROVIDERS; p++) {
+		if (s->cloud_packets[p] == 0)
+			continue;
+		snprintf(part, sizeof(part), "%s%s %.2f%%",
+		    strchr(line, '(') == NULL ? " (" : ", ",
+		    cloud_provider_name(p),
+		    100.0 * (double)s->cloud_packets[p] / (double)s->packets);
+		strlcat(line, part, sizeof(line));
+	}
+	if (strchr(line, '(') != NULL)
+		strlcat(line, ")", sizeof(line));
+	printf("%s\n", line);
 }
 
 /* A length of time in seconds; under a second is 0s, not 0ns. */
@@ -109,6 +136,8 @@ ctl_status(const struct control_status *s)
 		       "hours\n",
 		    a, b);
 	}
+	if (s->clouds)
+		ctl_clouds(s);
 	if (s->analysis_peak_ms > 0) {
 		ui_format_duration(a, sizeof(a), s->analysis_ms, UI_TIME_MS, 1);
 		ui_format_duration(b, sizeof(b), s->analysis_peak_ms,

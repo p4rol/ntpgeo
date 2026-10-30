@@ -39,6 +39,7 @@ enum attribution_kind {
 	ATTR_KINDS
 };
 
+#include "cloud_table.h"
 #include "db_value_types.h"
 #include "observability_stats.h"
 #include "polling_stats.h"

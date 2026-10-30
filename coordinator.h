@@ -165,6 +165,7 @@ extern struct ui_context ui_context;
 extern struct geoip geoip;
 extern struct asn_table asn_table;
 extern struct peeringdb_table peeringdb_table;
+extern struct cloud_table cloud_table;
 extern struct capture_schedule capture_schedule;
 extern struct diagnostic_sink diagnostic_events;
 extern volatile sig_atomic_t stop_requested;

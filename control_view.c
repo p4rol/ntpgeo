@@ -43,6 +43,8 @@ control_view_encode(const char *version, const struct live_view_sample *sample,
 	    sizeof(head->peeringdb));
 	strlcpy(head->geoip_type, health->geoip_type ? health->geoip_type : "",
 	    sizeof(head->geoip_type));
+	strlcpy(head->clouds, health->clouds ? health->clouds : "",
+	    sizeof(head->clouds));
 	head->settings = *settings;
 	if (snapshot != NULL) {
 		head->has_snapshot = 1;
@@ -173,6 +175,8 @@ control_view_decode(const char *version, void *buffer, size_t length,
 	    control_view_text(head->geoip_type, sizeof(head->geoip_type));
 	if (view->health.geoip_type[0] == '\0')
 		view->health.geoip_type = NULL;
+	view->health.clouds =
+	    control_view_text(head->clouds, sizeof(head->clouds));
 	view->settings = head->settings;
 	if (head->has_snapshot &&
 	    (rc = control_view_rewire(view, head, p)) != CONTROL_VIEW_OK) {

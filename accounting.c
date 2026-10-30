@@ -12,6 +12,7 @@
 struct accounting_estimate {
 	struct hll_day total;
 	struct hll_day country[NCOUNTRY];
+	struct hll_day cloud[CLOUD_PROVIDERS];
 };
 /* Countries refreshed per service call, and how often a round starts. */
 #define ESTIMATE_SLICE 16
@@ -211,6 +212,8 @@ seen_attach(struct accounting *a, struct live_source *src, uint64_t hash,
 	country_index = country_slot_live(a, src->country);
 	if (country_index >= 0)
 		a->live_country_stats[country_index].sources++;
+	if (a->packet_cloud > CLOUD_NONE && a->packet_cloud < CLOUD_PROVIDERS)
+		a->live_clouds[a->packet_cloud].sources++;
 	obs_bin_add(a->live_observation.first, OBS_SOURCE_SLOTS,
 	    a->packet_mono_tick, 1);
 	asn = src->asn != 0 ? accounting_asn(a, src->asn) : NULL;
@@ -231,6 +234,10 @@ seen_attach(struct accounting *a, struct live_source *src, uint64_t hash,
 	record->country = (int16_t)country_index;
 	record->family = (uint8_t)src->family;
 	record->asn_unknown = (uint8_t)unknown;
+	record->cloud = (uint8_t)(a->packet_cloud > CLOUD_NONE &&
+		a->packet_cloud < CLOUD_PROVIDERS ?
+		a->packet_cloud :
+		CLOUD_NONE);
 	memcpy(record->address, address, src->family == AF_INET ? 4 : 16);
 	src->seen = record;
 }
@@ -245,6 +252,8 @@ seen_uncount(struct accounting *a, const struct seen_record *record)
 
 	if (record->country >= 0)
 		a->live_country_stats[record->country].sources--;
+	if (record->cloud != CLOUD_NONE)
+		a->live_clouds[record->cloud].sources--;
 	if (asn != NULL)
 		asn->sources--;
 	if (record->asn_unknown)
@@ -357,6 +366,10 @@ accounting_estimate_add(struct accounting *a, const struct sockaddr *sa,
 	hour = (int64_t)a->hooks.wall(a->hooks.context) / 3600;
 	hll_add(hll_day_hour(&a->estimate->total, hour), hash);
 	hll_add(hll_day_hour(&a->estimate->country[live_slot], hour), hash);
+	if (a->packet_cloud > CLOUD_NONE && a->packet_cloud < CLOUD_PROVIDERS)
+		hll_add(hll_day_hour(&a->estimate->cloud[a->packet_cloud],
+			    hour),
+		    hash);
 }
 
 /*
@@ -370,6 +383,7 @@ accounting_estimate_service(struct accounting *a)
 	time_t now;
 	int64_t hour;
 	size_t end;
+	int p;
 
 	if (a->estimate == NULL)
 		return;
@@ -388,6 +402,9 @@ accounting_estimate_service(struct accounting *a)
 				&a->estimate->country[a->estimate_next], hour);
 	if (a->estimate_next == NCOUNTRY) {
 		a->estimate_total = hll_day_estimate(&a->estimate->total, hour);
+		for (p = CLOUD_NONE + 1; p < CLOUD_PROVIDERS; p++)
+			a->live_clouds[p].sources =
+			    hll_day_estimate(&a->estimate->cloud[p], hour);
 		a->estimate_next = 0;
 	}
 }
@@ -405,6 +422,8 @@ accounting_set_tracking(struct accounting *a, int on, time_t now)
 		accounting_estimate_free(a);
 		for (i = 0; i < NCOUNTRY; i++)
 			a->live_country_stats[i].sources = 0;
+		for (i = 0; i < CLOUD_PROVIDERS; i++)
+			a->live_clouds[i].sources = 0;
 		return;
 	}
 	a->tracking_disabled = 1;
@@ -418,6 +437,8 @@ accounting_set_tracking(struct accounting *a, int on, time_t now)
 		memset(a->live_country_stats[i].versions.sources, 0,
 		    sizeof(a->live_country_stats[i].versions.sources));
 	}
+	for (i = 0; i < CLOUD_PROVIDERS; i++)
+		a->live_clouds[i].sources = 0;
 	for (i = 0; i < a->live_asn_count; i++) {
 		a->live_asns[i].sources = 0;
 		memset(a->live_asns[i].versions.sources, 0,
@@ -1145,6 +1166,15 @@ account_packet(struct accounting *a, const struct sockaddr *sa, int request,
 		a->mem[slot].v4++;
 	else
 		a->mem[slot].v6++;
+	a->packet_cloud = a->hooks.cloud != NULL ?
+	    a->hooks.cloud(a->hooks.context, (const struct sockaddr *)&ss) :
+	    CLOUD_NONE;
+	if (a->packet_cloud > CLOUD_NONE && a->packet_cloud < CLOUD_PROVIDERS) {
+		a->live_clouds[a->packet_cloud].packets++;
+		if (request)
+			a->live_clouds[a->packet_cloud].requests++;
+	} else
+		a->packet_cloud = CLOUD_NONE;
 	a->live_mem[live_slot].total++;
 	a->live_country_stats[live_slot].versions.packets[version]++;
 	if (request)
@@ -1319,6 +1349,7 @@ accounting_reset(struct accounting *a)
 	accounting_estimate_free(a);
 	memset(&a->live_observation, 0, sizeof(a->live_observation));
 	memset(a->live_country_stats, 0, sizeof(a->live_country_stats));
+	memset(a->live_clouds, 0, sizeof(a->live_clouds));
 	memset(&a->live_phase4, 0, sizeof(a->live_phase4));
 	for (i = 0; i < a->live_asn_count; i++)
 		free(a->live_asns[i].activity);

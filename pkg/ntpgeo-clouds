@@ -1,0 +1,242 @@
+#!/usr/local/bin/python3
+"""Keep the cloud providers' address ranges ntpgeo reads current.
+
+Fetches the address lists AWS, Google Cloud, Azure, Oracle Cloud,
+Cloudflare, DigitalOcean and Linode publish, over HTTPS, and writes one
+tab-separated file: prefix, provider, region. A provider whose list cannot
+be fetched or read keeps its ranges from the previous file. Nothing is
+replaced unless the result has every provider; the file is replaced
+atomically. Standard library only. Run daily as _ntpgeo (cron). Nothing
+about the traffic is sent: each list is one plain download.
+"""
+
+import argparse
+import datetime
+import ipaddress
+import json
+import os
+import re
+import sys
+import tempfile
+import urllib.request
+
+HEADER = "# ntpgeo-clouds 1"
+PROVIDERS = ("aws", "google", "azure", "oracle", "cloudflare",
+             "digitalocean", "linode")
+MAX_BYTES = 64 * 1024 * 1024
+AZURE_PAGE = ("https://www.microsoft.com/en-us/download/details.aspx"
+              "?id=56519")
+AZURE_JSON = re.compile(r"https://download\.microsoft\.com/download/"
+                        r"[^\"']*ServiceTags_Public_\d+\.json")
+
+
+# --input: saved lists by file name, for tests, instead of downloads.
+INPUT = None
+SAVED = {
+    "https://ip-ranges.amazonaws.com/ip-ranges.json": "aws.json",
+    "https://www.gstatic.com/ipranges/cloud.json": "google.json",
+    AZURE_PAGE: "azure.html",
+    "https://docs.oracle.com/en-us/iaas/tools/public_ip_ranges.json":
+        "oracle.json",
+    "https://www.cloudflare.com/ips-v4": "cloudflare-v4.txt",
+    "https://www.cloudflare.com/ips-v6": "cloudflare-v6.txt",
+    "https://digitalocean.com/geo/google.csv": "digitalocean.csv",
+    "https://geoip.linode.com/": "linode.csv",
+}
+
+
+class Failure(Exception):
+    pass
+
+
+def fetch(url, timeout):
+    if INPUT is not None:
+        name = SAVED.get(url, "azure.json" if "ServiceTags" in url else None)
+        try:
+            with open(os.path.join(INPUT, name), "rb") as f:
+                return f.read(MAX_BYTES + 1)
+        except (OSError, TypeError) as error:
+            raise Failure("no saved list: %s" % error)
+    request = urllib.request.Request(url,
+                                     headers={"User-Agent": "ntpgeo-clouds/1"})
+    with urllib.request.urlopen(request, timeout=timeout) as response:
+        if response.status != 200:
+            raise Failure("HTTP %d" % response.status)
+        body = response.read(MAX_BYTES + 1)
+    if len(body) > MAX_BYTES:
+        raise Failure("larger than %d bytes" % MAX_BYTES)
+    return body
+
+
+def region_text(text):
+    """A region as the file holds it: printable, no tabs, at most 48."""
+    text = re.sub(r"\s+", " ", str(text or "")).strip()
+    text = "".join(c for c in text if 32 <= ord(c) < 127)
+    return text[:48] if text else "-"
+
+
+def aws(timeout):
+    data = json.loads(fetch("https://ip-ranges.amazonaws.com/ip-ranges.json",
+                            timeout))
+    for entry in data["prefixes"]:
+        yield entry["ip_prefix"], entry.get("region")
+    for entry in data["ipv6_prefixes"]:
+        yield entry["ipv6_prefix"], entry.get("region")
+
+
+def google(timeout):
+    data = json.loads(fetch("https://www.gstatic.com/ipranges/cloud.json",
+                            timeout))
+    for entry in data["prefixes"]:
+        prefix = entry.get("ipv4Prefix") or entry.get("ipv6Prefix")
+        if prefix:
+            yield prefix, entry.get("scope")
+
+
+def azure(timeout):
+    page = fetch(AZURE_PAGE, timeout).decode("utf-8", "replace")
+    match = AZURE_JSON.search(page)
+    if match is None:
+        raise Failure("no Service Tags link on the download page")
+    data = json.loads(fetch(match.group(0), timeout))
+    for value in data["values"]:
+        if not value["name"].startswith("AzureCloud."):
+            continue
+        properties = value["properties"]
+        region = properties.get("region") or value["name"].split(".", 1)[1]
+        for prefix in properties["addressPrefixes"]:
+            yield prefix, region
+
+
+def oracle(timeout):
+    data = json.loads(fetch(
+        "https://docs.oracle.com/en-us/iaas/tools/public_ip_ranges.json",
+        timeout))
+    for region in data["regions"]:
+        for cidr in region["cidrs"]:
+            yield cidr["cidr"], region.get("region")
+
+
+def cloudflare(timeout):
+    for url in ("https://www.cloudflare.com/ips-v4",
+                "https://www.cloudflare.com/ips-v6"):
+        for line in fetch(url, timeout).decode("ascii").split():
+            yield line, None
+
+
+def geofeed(url, timeout):
+    """RFC 8805 lines: prefix,country,region,city,postal."""
+    for line in fetch(url, timeout).decode("utf-8", "replace").splitlines():
+        line = line.strip()
+        if not line or line.startswith("#"):
+            continue
+        fields = [f.strip() for f in line.split(",")]
+        place = ", ".join(f for f in (fields[3] if len(fields) > 3 else "",
+                                      fields[1] if len(fields) > 1 else "")
+                          if f)
+        yield fields[0], place
+
+
+def digitalocean(timeout):
+    return geofeed("https://digitalocean.com/geo/google.csv", timeout)
+
+
+def linode(timeout):
+    return geofeed("https://geoip.linode.com/", timeout)
+
+
+FETCHERS = {"aws": aws, "google": google, "azure": azure, "oracle": oracle,
+            "cloudflare": cloudflare, "digitalocean": digitalocean,
+            "linode": linode}
+
+
+def ranges(provider, timeout):
+    """[(network, region)] for one provider; Failure when unusable."""
+    found = {}
+    try:
+        for prefix, region in FETCHERS[provider](timeout):
+            network = ipaddress.ip_network(prefix.strip(), strict=False)
+            found.setdefault(network, region_text(region))
+    except Failure:
+        raise
+    except Exception as error:
+        raise Failure("%s: %s" % (type(error).__name__, error))
+    if not found:
+        raise Failure("no ranges")
+    return list(found.items())
+
+
+def previous(path):
+    """The last file's ranges by provider, to keep for a failed fetch."""
+    kept = {}
+    try:
+        with open(path, encoding="ascii") as f:
+            for line in f:
+                if line.startswith("#"):
+                    continue
+                prefix, provider, region = line.rstrip("\n").split("\t")
+                kept.setdefault(provider, []).append(
+                    (ipaddress.ip_network(prefix), region))
+    except (OSError, ValueError):
+        return {}
+    return kept
+
+
+def write(path, rows, providers, now):
+    directory = os.path.dirname(os.path.abspath(path))
+    fd, temp = tempfile.mkstemp(prefix=".clouds.", dir=directory)
+    try:
+        with os.fdopen(fd, "w", encoding="ascii") as f:
+            f.write(HEADER + "\n")
+            f.write("# fetched %s providers %d\n" %
+                    (now.strftime("%Y-%m-%dT%H:%M:%SZ"), providers))
+            for network, provider, region in rows:
+                f.write("%s\t%s\t%s\n" % (network, provider, region))
+        os.chmod(temp, 0o644)
+        os.rename(temp, path)
+    except BaseException:
+        os.unlink(temp)
+        raise
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("-o", dest="output", required=True)
+    parser.add_argument("-t", dest="timeout", type=int, default=60)
+    parser.add_argument("--input", help="read saved lists from this "
+                        "directory instead of downloading (tests)")
+    args = parser.parse_args()
+    global INPUT
+    INPUT = args.input
+    kept = previous(args.output)
+    rows, failed = [], []
+    for provider in PROVIDERS:
+        try:
+            found = ranges(provider, args.timeout)
+        except Failure as error:
+            if provider not in kept:
+                print("ntpgeo-clouds: %s: %s; no earlier list to keep" %
+                      (provider, error), file=sys.stderr)
+                return 1
+            failed.append("%s (%s)" % (provider, error))
+            found = kept[provider]
+        rows.extend((network, provider, region) for network, region in found)
+    seen = set()
+    unique = []
+    for row in sorted(rows, key=lambda r: (r[0].version,
+                                           int(r[0].network_address),
+                                           r[0].prefixlen)):
+        if row[0] not in seen:
+            seen.add(row[0])
+            unique.append(row)
+    write(args.output, unique, len(PROVIDERS),
+          datetime.datetime.now(datetime.timezone.utc))
+    if failed:
+        print("ntpgeo-clouds: kept the earlier list for %s" %
+              ", ".join(failed), file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -102,6 +102,9 @@ struct ui_health_view {
 	int bpf_locked;
 	/* PeeringDB names: "loaded", "off", "not found" or "unreadable". */
 	const char *peeringdb;
+	/* Cloud ranges, the same words, and their file's time. */
+	const char *clouds;
+	time_t cloud_file_time;
 	/*
 	 * Lookup data: the MaxMind database's type and build time (0 unknown),
 	 * the IPtoASN ranges loaded and its file's time, and the PeeringDB

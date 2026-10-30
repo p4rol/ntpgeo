@@ -1,5 +1,6 @@
 #include <sys/socket.h>
 #include <sys/stat.h>
+#include <netinet/in.h>
 
 #include <ctype.h>
 #include <errno.h>
@@ -11,12 +12,14 @@
 #include <unistd.h>
 
 #include "association_model.h"
+#include "cloud_table.h"
 #include "database.h"
 #include "history_query.h"
 #include "observability_stats.h"
 #include "polling_stats.h"
 #include "reports.h"
 #include "sandbox.h"
+#include "ui_format.h"
 #include "log.h"
 
 /*
@@ -875,4 +878,276 @@ report_stats(const struct report_context *ctx, const char *window)
 	       "reinterpreted.\n");
 	(void)database_close(&database);
 	return 0;
+}
+
+/*
+ * ntpgeo clouds: the address rows of the window looked up in the cloud
+ * providers' ranges as they are now, by provider and region. Rows are
+ * streamed, not grouped; only cloud addresses are remembered, to count
+ * each once.
+ */
+struct cloud_report_row {
+	int provider;
+	const char *region;
+	uint64_t packets, requests, addresses;
+};
+
+struct cloud_report {
+	const struct cloud_table *table;
+	int32_t *row_of; /* per table entry: its row, or -1 */
+	struct cloud_report_row *rows;
+	size_t count, capacity;
+	/* Cloud addresses seen: 17 bytes each (length, address), hashed. */
+	unsigned char *seen;
+	size_t seen_count, seen_capacity;
+	uint64_t packets, requests, cloud_packets, cloud_requests;
+	int failed;
+};
+
+static uint64_t
+cloud_report_hash(const unsigned char *key)
+{
+	uint64_t hash = UINT64_C(1469598103934665603);
+	int i;
+
+	for (i = 0; i < 17; i++) {
+		hash ^= key[i];
+		hash *= UINT64_C(1099511628211);
+	}
+	return hash;
+}
+
+/* 1 when the address is new, 0 when seen, -1 out of memory. */
+static int
+cloud_report_first(struct cloud_report *r, const unsigned char *address,
+    size_t length)
+{
+	unsigned char key[17] = {0}, *slot, *old;
+	size_t i, mask, old_capacity;
+
+	key[0] = (unsigned char)length;
+	memcpy(key + 1, address, length);
+	if ((r->seen_count + 1) * 4 >= r->seen_capacity * 3) {
+		old = r->seen;
+		old_capacity = r->seen_capacity;
+		r->seen_capacity = old_capacity ? old_capacity * 2 : 4096;
+		if ((r->seen = calloc(r->seen_capacity, 17)) == NULL) {
+			r->seen = old;
+			r->seen_capacity = old_capacity;
+			return -1;
+		}
+		r->seen_count = 0;
+		for (i = 0; i < old_capacity; i++)
+			if (old[i * 17] != 0)
+				(void)cloud_report_first(r, old + i * 17 + 1,
+				    old[i * 17]);
+		free(old);
+	}
+	mask = r->seen_capacity - 1;
+	for (i = (size_t)cloud_report_hash(key) & mask;; i = (i + 1) & mask) {
+		slot = r->seen + i * 17;
+		if (slot[0] == 0) {
+			memcpy(slot, key, 17);
+			r->seen_count++;
+			return 1;
+		}
+		if (memcmp(slot, key, 17) == 0)
+			return 0;
+	}
+}
+
+static struct cloud_report_row *
+cloud_report_row(struct cloud_report *r, const struct cloud_entry *e)
+{
+	size_t entry = (size_t)(e - r->table->entries), i;
+	const char *region = cloud_table_region(r->table, e);
+	struct cloud_report_row *rows;
+
+	if (r->row_of[entry] >= 0)
+		return &r->rows[r->row_of[entry]];
+	for (i = 0; i < r->count; i++)
+		if (r->rows[i].provider == e->provider &&
+		    strcmp(r->rows[i].region, region) == 0)
+			break;
+	if (i == r->count) {
+		if (r->count == r->capacity) {
+			r->capacity = r->capacity ? r->capacity * 2 : 64;
+			rows = reallocarray(r->rows, r->capacity,
+			    sizeof(*rows));
+			if (rows == NULL)
+				return NULL;
+			r->rows = rows;
+		}
+		memset(&r->rows[i], 0, sizeof(r->rows[i]));
+		r->rows[i].provider = e->provider;
+		r->rows[i].region = region;
+		r->count++;
+	}
+	r->row_of[entry] = (int32_t)i;
+	return &r->rows[i];
+}
+
+static int
+cloud_report_each(void *context, const unsigned char *address, size_t length,
+    uint64_t packets, uint64_t requests)
+{
+	struct cloud_report *r = context;
+	struct sockaddr_storage ss;
+	const struct cloud_entry *e;
+	struct cloud_report_row *row;
+	int first;
+
+	r->packets += packets;
+	r->requests += requests;
+	memset(&ss, 0, sizeof(ss));
+	if (length == 4) {
+		ss.ss_family = AF_INET;
+		memcpy(&((struct sockaddr_in *)&ss)->sin_addr, address, 4);
+	} else {
+		ss.ss_family = AF_INET6;
+		memcpy(&((struct sockaddr_in6 *)&ss)->sin6_addr, address, 16);
+	}
+	if ((e = cloud_table_lookup(r->table, (struct sockaddr *)&ss)) == NULL)
+		return 0;
+	if ((row = cloud_report_row(r, e)) == NULL ||
+	    (first = cloud_report_first(r, address, length)) == -1) {
+		r->failed = 1;
+		return 1;
+	}
+	row->packets += packets;
+	row->requests += requests;
+	row->addresses += (uint64_t)first;
+	r->cloud_packets += packets;
+	r->cloud_requests += requests;
+	return 0;
+}
+
+static int
+cloud_report_order(const void *a, const void *b)
+{
+	const struct cloud_report_row *x = a, *y = b;
+
+	if (x->packets != y->packets)
+		return x->packets > y->packets ? -1 : 1;
+	return x->provider - y->provider;
+}
+
+static void
+cloud_report_print(const struct cloud_report *r, int hours, int limit,
+    const char *fetched)
+{
+	struct cloud_report_row totals[CLOUD_PROVIDERS];
+	char packets[32], requests[32], addresses[32], all[32];
+	size_t i;
+	int p;
+
+	ui_format_count(packets, sizeof(packets), r->cloud_packets);
+	ui_format_count(all, sizeof(all), r->packets);
+	printf("CLOUD PROVIDERS - LAST %dh (ranges fetched %s)\n", hours,
+	    fetched[0] ? fetched : "date unknown");
+	printf("Packets from cloud providers: %s of %s (%.3f%%)\n\n", packets,
+	    all, r->packets ? 100.0 * (double)r->cloud_packets /
+		    (double)r->packets : 0.0);
+	memset(totals, 0, sizeof(totals));
+	for (i = 0; i < r->count; i++) {
+		totals[r->rows[i].provider].packets += r->rows[i].packets;
+		totals[r->rows[i].provider].requests += r->rows[i].requests;
+		totals[r->rows[i].provider].addresses += r->rows[i].addresses;
+	}
+	printf("%-14s %12s %12s %12s %8s\n", "Provider", "Addresses",
+	    "Packets", "Requests", "Share");
+	for (p = CLOUD_NONE + 1; p < CLOUD_PROVIDERS; p++) {
+		ui_format_count(addresses, sizeof(addresses),
+		    totals[p].addresses);
+		ui_format_count(packets, sizeof(packets), totals[p].packets);
+		ui_format_count(requests, sizeof(requests), totals[p].requests);
+		printf("%-14s %12s %12s %12s %7.3f%%\n", cloud_provider_name(p),
+		    addresses, packets, requests,
+		    r->packets ? 100.0 * (double)totals[p].packets /
+			    (double)r->packets : 0.0);
+	}
+	printf("\n%-14s %-24s %10s %12s %8s\n", "Provider", "Region",
+	    "Addresses", "Packets", "Share");
+	for (i = 0; i < r->count && (int)i < limit; i++) {
+		ui_format_count(addresses, sizeof(addresses),
+		    r->rows[i].addresses);
+		ui_format_count(packets, sizeof(packets), r->rows[i].packets);
+		printf("%-14s %-24.24s %10s %12s %7.3f%%\n",
+		    cloud_provider_name(r->rows[i].provider),
+		    r->rows[i].region[0] ? r->rows[i].region : "-", addresses,
+		    packets, r->packets ? 100.0 * (double)r->rows[i].packets /
+			    (double)r->packets : 0.0);
+	}
+	if (r->count > (size_t)limit)
+		printf("(%zu more regions; -l shows more)\n",
+		    r->count - (size_t)limit);
+	printf("Addresses are looked up in today's ranges; a provider's "
+	       "ranges change.\n");
+}
+
+int
+report_clouds(const struct report_context *ctx, int hours, int limit,
+    const char *cloud_path)
+{
+	struct cloud_table table;
+	struct cloud_report report;
+	struct database database;
+	struct history_query history;
+	uint64_t newest = 0, start, end;
+	char error[256];
+	int status = 1;
+
+	if (!valid_hours(hours))
+		return 1;
+	if (strcmp(cloud_path, "off") == 0) {
+		log_warnx("clouds: the cloud ranges are off");
+		return 1;
+	}
+	/* Before the sandbox: the ranges file is outside its view. */
+	if (cloud_table_load(&table, cloud_path, error, sizeof(error)) == -1) {
+		log_warnx("cloud ranges %s", error);
+		return 1;
+	}
+	memset(&report, 0, sizeof(report));
+	report.table = &table;
+	if ((report.row_of = malloc(table.count * sizeof(*report.row_of))) ==
+	    NULL) {
+		cloud_table_clear(&table);
+		return 1;
+	}
+	memset(report.row_of, 0xff, table.count * sizeof(*report.row_of));
+	if ((database_init(&database, ctx->db_path),
+		database_open_readonly(&database)) == -1)
+		goto out;
+	history_query_attach(&history, database.handle);
+	if (report_sandbox(ctx) == -1 ||
+	    history_query_latest_minute(&history, &newest) == -1)
+		goto close;
+	if (newest == 0) {
+		printf("CLOUD PROVIDERS: N/A (no address rows yet)\n");
+		status = 0;
+		goto close;
+	}
+	end = newest + 1;
+	start = end > (uint64_t)hours * 60 ? end - (uint64_t)hours * 60 : 0;
+	if (history_query_source_rows(&history, start, end, cloud_report_each,
+		&report) == -1 ||
+	    report.failed) {
+		log_warnx("clouds: %s", report.failed ? "out of memory" :
+		    history_query_error(&history));
+		goto close;
+	}
+	qsort(report.rows, report.count, sizeof(*report.rows),
+	    cloud_report_order);
+	cloud_report_print(&report, hours, limit, table.fetched);
+	status = 0;
+close:
+	history_query_close(&history);
+	(void)database_close(&database);
+out:
+	free(report.rows);
+	free(report.seen);
+	free(report.row_of);
+	cloud_table_clear(&table);
+	return status;
 }

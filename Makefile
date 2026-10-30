@@ -25,8 +25,8 @@ LINKS=		${BINDIR}/ntpgeo ${BINDIR}/ntpgeoctl
 APPLICATION_HEADERS= capture_schedule.h capture_io.h db_writer.h db_value_types.h db_sql_context.h db_writer_sql.h history_query.h observability_stats.h polling_stats.h association_model.h historical_stats.h source_store.h source_persist.h source_capacity.h analysis_types.h analysis_snapshot.h snapshot_store.h analysis_service.h analysis_worker.h ui_view_input.h shutdown_result.h shutdown_report.h ui_output.h diagnostics.h ui_context.h ui_sort.h ui_frame.h ui_help.h ui_format.h ui_presentation.h ui_catalog.h ui_render.h ui_row.h
 APPLICATION_OBJECTS= capture_io.o shutdown_report.o ui_output.o diagnostics.o db_writer.o db_sql_context.o db_writer_sql.o history_query.o snapshot_store.o analysis_service.o analysis_worker.o ui_page_dispatch.o ui_page_country.o ui_page_sources.o ui_page_networks.o ui_page_protocol.o ui_page_health.o ui_page_population.o ui_context.o ui_sort.o ui_frame.o ui_help.o ui_render.o peeringdb.o log.o
 APPLICATION_TESTS= tests/test_privileges tests/test_ui_io tests/test_ui_acquisition tests/test_parser tests/test_stats tests/test_polling tests/test_versions tests/test_history tests/test_source_history tests/test_source_growth tests/bench_replay tests/test_shutdown tests/test_characterization
-UI_OBJECTS= ui_page_dispatch.o ui_page_country.o ui_page_sources.o ui_page_networks.o ui_page_protocol.o ui_page_health.o ui_page_population.o ui_context.o ui_sort.o ui_frame.o ui_help.o ui_render.o peeringdb.o
-UI_HEADERS= peeringdb.h ui_view_input.h ui_context.h ui_frame.h ui_help.h ui_render.h ui_row.h ui_format.h ui_presentation.h ui_catalog.h analysis_snapshot.h analysis_types.h db_value_types.h observability_stats.h polling_stats.h association_model.h
+UI_OBJECTS= ui_page_dispatch.o ui_page_country.o ui_page_sources.o ui_page_networks.o ui_page_protocol.o ui_page_health.o ui_page_population.o ui_context.o ui_sort.o ui_frame.o ui_help.o ui_render.o peeringdb.o cloud_table.o
+UI_HEADERS= peeringdb.h cloud_table.h ui_view_input.h ui_context.h ui_frame.h ui_help.h ui_render.h ui_row.h ui_format.h ui_presentation.h ui_catalog.h analysis_snapshot.h analysis_types.h db_value_types.h observability_stats.h polling_stats.h association_model.h
 STANDALONE_HEADERS= capture_schedule.h observability_stats.h polling_stats.h association_model.h historical_stats.h source_capacity.h analysis_types.h analysis_snapshot.h snapshot_store.h analysis_service.h analysis_worker.h db_writer_sql.h ui_view_input.h shutdown_result.h shutdown_report.h history_query.h ui_format.h ui_presentation.h ui_catalog.h
 
 SRCS+= database.c analysis.c packet_parse.c capture_record.c capture_channel.c capture_child.c asn_table.c asn_fetch.c packet_counters.c owned_lock.c options.c sandbox.c reports.c live_terminal.c live_view.c accounting.c state_lock.c geoip.c poll_scheduler.c session_flush.c asn_source.c capture_session.c analysis_bridge.c db_proc.c seen_store.c
@@ -34,10 +34,10 @@ APPLICATION_HEADERS+= db_proc.h disk_trend.h seen_store.h log.h peeringdb.h data
 APPLICATION_HEADERS+= tests/ui_application_fixture.h tests/source_store_faults.h
 APPLICATION_OBJECTS+= database.o analysis.o packet_parse.o capture_record.o capture_channel.o capture_child.o asn_table.o asn_fetch.o packet_counters.o owned_lock.o options.o sandbox.o reports.o live_terminal.o live_view.o accounting.o state_lock.o geoip.o poll_scheduler.o session_flush.o asn_source.o capture_session.o analysis_bridge.o db_proc.o seen_store.o
 # The configuration file (yacc) and the control socket with ntpgeoctl.
-SRCS+= parse.y control.c ntpgeoctl.c settings.c vacuum.c control_view.c attach.c
-APPLICATION_HEADERS+= control.h vacuum.h hll.h control_view.h
-APPLICATION_OBJECTS+= parse.o control.o ntpgeoctl.o settings.o vacuum.o control_view.o attach.o
-STANDALONE_HEADERS+= control.h vacuum.h hll.h control_view.h
+SRCS+= parse.y control.c ntpgeoctl.c settings.c vacuum.c control_view.c attach.c cloud_table.c
+APPLICATION_HEADERS+= control.h vacuum.h hll.h control_view.h cloud_table.h
+APPLICATION_OBJECTS+= parse.o control.o ntpgeoctl.o settings.o vacuum.o control_view.o attach.o cloud_table.o
+STANDALONE_HEADERS+= control.h vacuum.h hll.h control_view.h cloud_table.h
 # yacc's skeleton keeps parser states in shorts.
 parse.o: parse.c options.h log.h
 	${CC} ${CFLAGS} ${CPPFLAGS} -Wno-implicit-int-conversion -c -o ${.TARGET} parse.c
@@ -393,6 +393,18 @@ test-peeringdb: tests/test_peeringdb
 
 CLEANFILES+= tests/fuzz_peeringdb tests/test_peeringdb
 test: test-peeringdb
+
+# The cloud providers' ranges: the table, and the helper on saved lists.
+tests/test_cloud_table: tests/test_cloud_table.c cloud_table.o cloud_table.h
+	${CC} ${CFLAGS} ${CPPFLAGS} -o ${.TARGET} tests/test_cloud_table.c cloud_table.o
+
+test-clouds: tests/test_cloud_table ${PROG}
+	@./tests/test_cloud_table
+	@sh tests/test_clouds_helper.sh pkg/ntpgeo-clouds ./${PROG}
+
+CLEANFILES+= tests/test_cloud_table
+test: test-clouds
+.PHONY: test-clouds
 .PHONY: test-peeringdb
 
 tests/fuzz_history_rows: tests/fuzz_history_rows.c history_query.c history_query.h historical_stats.h
@@ -591,7 +603,7 @@ CLEANFILES+= tests/test_ui_alloc tests/ui_byte_compare
 test: test-ui-contracts
 .PHONY: test-ui-contracts
 
-UI_PAGE_SHARED_OBJECTS= ui_render.o ui_context.o ui_sort.o ui_frame.o ui_help.o peeringdb.o
+UI_PAGE_SHARED_OBJECTS= ui_render.o ui_context.o ui_sort.o ui_frame.o ui_help.o peeringdb.o cloud_table.o
 UI_PAGE_LINK_TESTS= tests/test_ui_link_country tests/test_ui_link_networks tests/test_ui_link_sources tests/test_ui_link_protocol tests/test_ui_link_population tests/test_ui_link_health
 ${UI_PAGE_LINK_TESTS}: tests/test_ui_page_link.c ${UI_PAGE_SHARED_OBJECTS} ${UI_HEADERS}
 .for page in country networks sources protocol population health
@@ -682,8 +694,8 @@ test-sandbox: tests/test_sandbox
 	@./tests/test_sandbox
 
 # The report commands without the coordinator.
-tests/test_reports: tests/test_reports.c reports.o sandbox.o history_query.o database.o db_sql_context.o reports.h log.o
-	${CC} ${CFLAGS} ${CPPFLAGS} -o ${.TARGET} tests/test_reports.c reports.o sandbox.o history_query.o database.o db_sql_context.o log.o -L/usr/local/lib -lsqlite3 -pthread
+tests/test_reports: tests/test_reports.c reports.o sandbox.o history_query.o database.o db_sql_context.o cloud_table.o reports.h log.o
+	${CC} ${CFLAGS} ${CPPFLAGS} -o ${.TARGET} tests/test_reports.c reports.o sandbox.o history_query.o database.o db_sql_context.o cloud_table.o log.o -L/usr/local/lib -lsqlite3 -pthread
 
 test-reports: tests/test_reports
 	@./tests/test_reports

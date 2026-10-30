@@ -1,0 +1,72 @@
+#ifndef NTPGEO_CLOUD_TABLE_H
+#define NTPGEO_CLOUD_TABLE_H
+
+#include <sys/types.h>
+#include <sys/socket.h>
+
+#include <stddef.h>
+#include <stdint.h>
+#include <stdio.h>
+
+/*
+ * The address ranges cloud providers publish, from the file the
+ * ntpgeo-clouds helper writes: prefix, provider, region. Loaded once at
+ * startup and never changed, so readers need no lock. Parsing is strict:
+ * any bad line rejects the file. Lookups take the longest matching prefix.
+ */
+#define CLOUD_HEADER "# ntpgeo-clouds 1"
+#define CLOUD_REGION_MAX 48
+
+/* Counts for one provider: packets, mode-3 requests, addresses. */
+struct cloud_stats {
+	uint64_t packets, requests, sources;
+};
+
+/* A fixed list, so counts per provider are fixed arrays. */
+enum cloud_provider {
+	CLOUD_NONE,
+	CLOUD_AWS,
+	CLOUD_GOOGLE,
+	CLOUD_AZURE,
+	CLOUD_ORACLE,
+	CLOUD_CLOUDFLARE,
+	CLOUD_DIGITALOCEAN,
+	CLOUD_LINODE,
+	CLOUD_PROVIDERS
+};
+
+struct cloud_entry {
+	uint8_t family; /* AF_INET or AF_INET6 */
+	uint8_t length; /* prefix length */
+	uint8_t provider; /* enum cloud_provider */
+	uint8_t address[16]; /* the network, host bits zero */
+	uint32_t region; /* offset into the table's pool */
+};
+
+struct cloud_table {
+	struct cloud_entry *entries; /* by family, length, address */
+	size_t count, capacity;
+	char *pool;
+	size_t pool_used, pool_capacity;
+	/* Prefix lengths present: bit n of lengths[0] for IPv4, [1] IPv6. */
+	uint64_t lengths[2][3];
+	size_t providers[CLOUD_PROVIDERS]; /* prefixes of each */
+	char fetched[11]; /* YYYY-MM-DD from the file, or "" */
+};
+
+/* 0, or -1 with a message naming the line; the table is empty then. */
+int cloud_table_parse(struct cloud_table *, FILE *, char *error, size_t size);
+int cloud_table_load(struct cloud_table *, const char *path, char *error,
+    size_t size);
+void cloud_table_clear(struct cloud_table *);
+/* The longest prefix holding the address, or NULL. */
+const struct cloud_entry *cloud_table_lookup(const struct cloud_table *,
+    const struct sockaddr *);
+const char *cloud_table_region(const struct cloud_table *,
+    const struct cloud_entry *);
+/* "AWS", "Google Cloud", ...; "" for none. */
+const char *cloud_provider_name(int);
+/* The file's key: "aws", "google", ... */
+const char *cloud_provider_key(int);
+
+#endif

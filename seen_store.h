@@ -24,6 +24,7 @@ struct seen_record {
 	uint8_t family; /* AF_INET or AF_INET6 */
 	uint8_t versions; /* NTP versions counted, bit v-1 */
 	uint8_t asn_unknown; /* counted as without a network */
+	uint8_t cloud; /* counted under this cloud provider; 0 none */
 	uint8_t address[16];
 };
 

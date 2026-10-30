@@ -76,6 +76,29 @@ source_original(struct ui_render_context *ctx, const char *label,
 	}
 }
 
+/* The cloud provider and region holding the address, when one does. */
+static void
+source_cloud(struct ui_render_context *ctx, const struct live_source *source)
+{
+	struct sockaddr_storage ss;
+	const struct cloud_entry *e;
+	const char *region;
+
+	if (ctx->ui->clouds == NULL)
+		return;
+	memset(&ss, 0, sizeof(ss));
+	ss.ss_family = (sa_family_t)source->family;
+	if (source->family == AF_INET)
+		((struct sockaddr_in *)&ss)->sin_addr = source->addr4;
+	else
+		((struct sockaddr_in6 *)&ss)->sin6_addr = source->addr6;
+	e = cloud_table_lookup(ctx->ui->clouds, (struct sockaddr *)&ss);
+	region = cloud_table_region(ctx->ui->clouds, e);
+	ui_pair(ctx, "Cloud", e != NULL ? cloud_provider_name(e->provider) :
+					  "none",
+	    "Cloud region", e != NULL && region[0] != '\0' ? region : "-");
+}
+
 static void
 source_detail(struct ui_render_context *ctx,
     const struct live_source *const *sources, int nsources, uint64_t total,
@@ -110,6 +133,7 @@ source_detail(struct ui_render_context *ctx,
 	if (source->asn != 0)
 		ui_peeringdb_rows(ctx, source->asn);
 	ui_pair(ctx, "Packets", cells[3], "Share", cells[4]);
+	source_cloud(ctx, source);
 	ui_format_count(number, sizeof(number), source->requests_mode3);
 	source_last_seen(ctx, source, seen, sizeof(seen));
 	ui_pair(ctx, "Requests", number, "Last seen", seen);

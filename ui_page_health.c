@@ -220,6 +220,18 @@ health_lookups(struct ui_render_context *ctx, const struct ui_health_view *view,
 		strlcat(text, view->peeringdb != NULL ? view->peeringdb : "off",
 		    size);
 	}
+	if (ctx->ui->clouds != NULL) {
+		ui_format_count(count, sizeof(count), ctx->ui->clouds->count);
+		health_age(ctx, view->cloud_file_time, DAILY_STALE_DAYS, age,
+		    sizeof(age));
+		strlcat(text, " | Clouds ", size);
+		strlcat(text, count, size);
+		strlcat(text, " ranges, file ", size);
+		strlcat(text, age, size);
+	} else if (view->clouds != NULL) {
+		strlcat(text, " | Clouds ", size);
+		strlcat(text, view->clouds, size);
+	}
 }
 
 /*
@@ -917,6 +929,30 @@ health_section_parser(struct ui_render_context *ctx,
 	health_table(ctx, count_headers, cells, 9, 4);
 }
 
+/* The cloud providers' ranges: how many, from when, and the file's age. */
+static int
+health_cloud_rows(struct ui_render_context *ctx,
+    const struct ui_health_view *view, char cells[][8][64], int n)
+{
+	char value[64], other[64];
+
+	if (ctx->ui->clouds != NULL) {
+		ui_format_count(other, sizeof(other), ctx->ui->clouds->count);
+		snprintf(value, sizeof(value), "%s ranges", other);
+		snprintf(other, sizeof(other), "7 providers, fetched %s",
+		    ctx->ui->clouds->fetched[0] ? ctx->ui->clouds->fetched :
+						  "date unknown");
+		health_value_row(cells[n++], "Cloud ranges", value, other);
+		health_age(ctx, view->cloud_file_time, DAILY_STALE_DAYS,
+		    other, sizeof(other));
+		health_value_row(cells[n++], "Cloud file", other,
+		    "refreshed daily at 05:41");
+	} else if (view->clouds != NULL)
+		health_value_row(cells[n++], "Cloud ranges", view->clouds,
+		    "see setup-clouds.sh");
+	return n;
+}
+
 /* Lookups and the data they use. */
 static void
 health_section_lookups(struct ui_render_context *ctx,
@@ -993,6 +1029,7 @@ health_section_lookups(struct ui_render_context *ctx,
 		health_value_row(cells[n++], "PeeringDB names",
 		    view->peeringdb != NULL ? view->peeringdb : "off",
 		    "names from IPtoASN only");
+	n = health_cloud_rows(ctx, view, cells, n);
 	health_table(ctx, lookup_headers, cells, n, 3);
 }
 

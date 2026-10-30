@@ -6,6 +6,7 @@ ntpgeo
 /tests/test_control
 /tests/test_hll
 /tests/test_control_view
+/tests/test_cloud_table
 /tests/test_capture_schedule
 /tests/test_health_layout
 /tests/test_parser

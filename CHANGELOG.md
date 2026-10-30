@@ -3,6 +3,22 @@
 What changed for people who run ntpgeo. Each release adds an entry here;
 `make test` checks that the current version has one.
 
+## 3.41.0
+
+- **Cloud providers.** How much of the traffic comes from machines in a
+  cloud provider's network, from the address lists the providers publish
+  themselves: AWS, Google Cloud, Azure, Oracle Cloud, Cloudflare, DigitalOcean and Linode. The new helper `ntpgeo-clouds`
+  fetches them daily (set up once with `pkg/setup-clouds.sh`; no account,
+  nothing about the traffic sent) into `/var/db/ntpgeo-clouds/clouds.tsv`,
+  about 35,000 prefixes with their regions.
+  - The Networks page has a Clouds line, each provider's share of the
+    packets; source detail names the provider and region of the address.
+  - `ntpgeoctl -s status` gives the same shares.
+  - `ntpgeo clouds [-s hours]` reports packets, requests and addresses per
+    provider and per region from the stored address rows.
+  - Health shows the file, its prefixes and its age. `cloud database` in
+    `ntpgeo.conf`, `-C` on the command line; `off` turns it off.
+
 ## 3.40.0
 
 - **The manual is `ntpgeo(8)`**, as daemons' manuals are on OpenBSD

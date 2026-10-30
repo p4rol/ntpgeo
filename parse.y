@@ -46,7 +46,8 @@ enum {
 	SET_NETWORK_URL = 1 << 6,
 	SET_NAMES = 1 << 7,
 	SET_TRACKING = 1 << 8,
-	SET_MEMORY = 1 << 9
+	SET_MEMORY = 1 << 9,
+	SET_CLOUD = 1 << 10
 };
 static unsigned int conf_set;
 static int setting(unsigned int, const char *);
@@ -62,7 +63,7 @@ typedef struct {
 
 %}
 
-%token ADDRESS BUFFER CAPTURE COUNTRY DATABASE DAYS FROM HOURS MAXMEMORY
+%token ADDRESS BUFFER CAPTURE CLOUD COUNTRY DATABASE DAYS FROM HOURS MAXMEMORY
 %token NAMES NETWORK NO ON RETENTION TRACKING YES
 %token ERROR
 %token <v.string> STRING
@@ -107,6 +108,13 @@ main		: CAPTURE ON STRING {
 				    "or 24 hours and more");
 				YYERROR;
 			}
+		}
+		| CLOUD DATABASE STRING {
+			if (conf_path(conf->cloud_path,
+			    sizeof(conf->cloud_path), $3,
+			    "cloud database") == -1 ||
+			    setting(SET_CLOUD, "cloud database") == -1)
+				YYERROR;
 		}
 		| COUNTRY DATABASE STRING {
 			if (conf_path(conf->geoip_path,
@@ -253,6 +261,7 @@ lookup(char *s)
 		{ "address",		ADDRESS},
 		{ "buffer",		BUFFER},
 		{ "capture",		CAPTURE},
+		{ "cloud",		CLOUD},
 		{ "country",		COUNTRY},
 		{ "database",		DATABASE},
 		{ "day",		DAYS},

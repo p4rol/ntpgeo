@@ -32,7 +32,7 @@ struct control_view_head {
 	struct live_view_sample sample;
 	struct ui_health_view health;
 	char health_text[32], ipv6[16], filter[32], wait_mode[16],
-	    peeringdb[16], geoip_type[64];
+	    peeringdb[16], geoip_type[64], clouds[16];
 	struct control_view_settings settings;
 	int has_snapshot;
 	struct analysis_result snapshot;

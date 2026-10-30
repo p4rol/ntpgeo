@@ -1338,6 +1338,45 @@ history_query_historical(struct history_query *query, unsigned int window,
  * The population report's rows: those overlapping [?1, ?2) (minutes), with
  * its filters as further parameters in this order.
  */
+int
+history_query_source_rows(struct history_query *query, uint64_t start,
+    uint64_t end, history_source_row_fn each, void *context)
+{
+	sqlite3_stmt *statement = NULL;
+	const unsigned char *address;
+	int rc, length;
+
+	if (query == NULL || query->database == NULL || each == NULL ||
+	    end <= start || history_query_views(query) == -1)
+		return -1;
+	if (sqlite3_prepare_v2(query->database,
+		"SELECT c.source,c.packets,c.client_requests FROM "
+		"source_rows c WHERE " HISTORY_ROW_IN_WINDOW,
+		-1, &statement, NULL) != SQLITE_OK) {
+		history_query_set_error(query, sqlite3_errmsg(query->database));
+		return -1;
+	}
+	sqlite3_bind_int64(statement, 1, (sqlite3_int64)start);
+	sqlite3_bind_int64(statement, 2, (sqlite3_int64)end);
+	while ((rc = sqlite3_step(statement)) == SQLITE_ROW) {
+		address = sqlite3_column_blob(statement, 0);
+		length = sqlite3_column_bytes(statement, 0);
+		if (address == NULL || (length != 4 && length != 16))
+			continue;
+		if (each(context, address, (size_t)length,
+			(uint64_t)sqlite3_column_int64(statement, 1),
+			(uint64_t)sqlite3_column_int64(statement, 2)) != 0)
+			break;
+	}
+	if (rc != SQLITE_ROW && rc != SQLITE_DONE) {
+		history_query_set_error(query, sqlite3_errmsg(query->database));
+		sqlite3_finalize(statement);
+		return -1;
+	}
+	sqlite3_finalize(statement);
+	return 0;
+}
+
 static void
 population_where(char *where, size_t size, const char *country, int asn,
     int family, const char *session)
