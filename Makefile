@@ -417,6 +417,24 @@ test-registry: tests/test_registry_table
 CLEANFILES+= tests/test_registry_table
 test: test-registry
 .PHONY: test-registry
+
+# The reference files' startup warnings.
+tests/test_reference: tests/test_reference.c reference.o cloud_table.o registry_table.o accounting.o seen_store.o packet_counters.o state_lock.o owned_lock.o log.o reference.h
+	${CC} ${CFLAGS} ${CPPFLAGS} -o ${.TARGET} tests/test_reference.c reference.o cloud_table.o registry_table.o accounting.o seen_store.o packet_counters.o state_lock.o owned_lock.o log.o -pthread
+
+test-reference: tests/test_reference
+	@./tests/test_reference
+
+CLEANFILES+= tests/test_reference
+test: test-reference
+.PHONY: test-reference
+
+# The setup scripts, with stand-ins for root's commands.
+test-setup-scripts:
+	@sh tests/test_setup_scripts.sh
+
+test: test-setup-scripts
+.PHONY: test-setup-scripts
 .PHONY: test-peeringdb
 
 tests/fuzz_history_rows: tests/fuzz_history_rows.c history_query.c history_query.h historical_stats.h

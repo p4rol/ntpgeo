@@ -21,6 +21,26 @@ file_time(const char *path)
 	return stat(path, &st) == 0 ? st.st_mtime : 0;
 }
 
+int
+reference_freshness(const char *what, const char *script, int found,
+    time_t time, int stale_days, time_t now)
+{
+	long long days;
+
+	if (!found) {
+		log_warnx("warning: no %s; run doas sh %s/%s", what,
+		    REFERENCE_SETUP_DIR, script);
+		return 1;
+	}
+	if (time == 0 || now - time <= (time_t)stale_days * 86400)
+		return 0;
+	days = (long long)(now - time) / 86400;
+	log_warnx("warning: the %s %s %lld days old; is its refresh "
+		  "running? doas sh %s/%s",
+	    what, days == 1 ? "is" : "are", days, REFERENCE_SETUP_DIR, script);
+	return 1;
+}
+
 /*
  * "off", or the default file absent: nothing to load (1). 0 to load it.
  */
@@ -37,6 +57,7 @@ nothing_to_load(const char *path, const char *default_path,
 		file->status = "not found";
 		return 1;
 	}
+	file->status = "";
 	return 0;
 }
 
@@ -50,14 +71,28 @@ not_loaded(const char *what, const char *error, int explicit_path,
 	return explicit_path ? -1 : 0;
 }
 
+/* A default file missing or old: the warning naming its setup script. */
+static void
+check_default(const char *what, const char *script, const char *path,
+    const char *default_path, const struct reference_file *file)
+{
+	if (strcmp(path, default_path) != 0 || strcmp(file->status, "off") == 0)
+		return;
+	(void)reference_freshness(what, script,
+	    strcmp(file->status, "not found") != 0, file->time, 3, time(NULL));
+}
+
 int
 reference_clouds_load(struct cloud_table *t, const char *path,
     const char *default_path, struct reference_file *file)
 {
 	char error[256];
 
-	if (nothing_to_load(path, default_path, file))
+	if (nothing_to_load(path, default_path, file)) {
+		check_default("address kinds", "setup-kinds.sh", path,
+		    default_path, file);
 		return 0;
+	}
 	if (cloud_table_load(t, path, error, sizeof(error)) == -1)
 		return not_loaded("address kinds", error,
 		    strcmp(path, default_path) != 0, file);
@@ -65,6 +100,8 @@ reference_clouds_load(struct cloud_table *t, const char *path,
 	file->time = file_time(path);
 	log_info("address kinds: %zu prefixes%s%s", t->count,
 	    t->fetched[0] ? ", fetched " : "", t->fetched);
+	check_default("address kinds", "setup-kinds.sh", path, default_path,
+	    file);
 	return 0;
 }
 
@@ -74,8 +111,11 @@ reference_registry_load(struct registry_table *t, const char *path,
 {
 	char error[256];
 
-	if (nothing_to_load(path, default_path, file))
+	if (nothing_to_load(path, default_path, file)) {
+		check_default("registration ranges", "setup-registry.sh", path,
+		    default_path, file);
 		return 0;
+	}
 	if (registry_table_load(t, path, error, sizeof(error)) == -1)
 		return not_loaded("registration ranges", error,
 		    strcmp(path, default_path) != 0, file);
@@ -83,6 +123,8 @@ reference_registry_load(struct registry_table *t, const char *path,
 	file->time = file_time(path);
 	log_info("registration ranges: %zu%s%s", t->v4_count + t->v6_count,
 	    t->fetched[0] ? ", fetched " : "", t->fetched);
+	check_default("registration ranges", "setup-registry.sh", path,
+	    default_path, file);
 	return 0;
 }
 

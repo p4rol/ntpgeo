@@ -47,6 +47,10 @@ files=$(grep -E '^@(file|bin|man|rcscript|lib|shell|so|static-lib|info) ' "$cont
     problem "unexpected files: $files"
 [ "$(grep -c '^@sample ' "$contents")" = 6 ] || problem "expected five @sample directories and the configuration file"
 cmp -s "$work/share/examples/ntpgeo/ntpgeo.conf" pkg/ntpgeo.conf || problem "packaged example differs from pkg/ntpgeo.conf"
+# The setup scripts deploy.sh runs, and the warnings name.
+for setup in dbip kinds peeringdb registry; do
+	cmp -s "$work/share/ntpgeo/setup-$setup.sh" "pkg/setup-$setup.sh" || problem "packaged setup-$setup.sh differs"
+done
 # The example, every setting commented out, is a valid configuration.
 "$prog" -n -f pkg/ntpgeo.conf 2>/dev/null || problem "pkg/ntpgeo.conf does not check out"
 # The packaged program is this build.

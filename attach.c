@@ -356,8 +356,33 @@ attach_pass(struct attach *a, struct live_terminal *t, struct ui_context *ui,
 		(void)live_terminal_output_dispatch(t, pfd[out].revents);
 }
 
+/*
+ * The PeeringDB names and address kinds the capture uses, from its
+ * configuration; a table that does not load is left out of the display.
+ */
+static void
+attach_tables(const char *conf_path, int explicit_conf,
+    struct peeringdb_table *names, struct cloud_table *kinds)
+{
+	struct options o = OPTIONS_INITIALIZER;
+	char error[256];
+
+	if (parse_config(conf_path, explicit_conf, &o) == -1)
+		exit(1);
+	memset(names, 0, sizeof(*names));
+	memset(kinds, 0, sizeof(*kinds));
+	if (strcmp(o.peeringdb_path, "off") != 0 &&
+	    peeringdb_load(names, o.peeringdb_path, error, sizeof(error)) ==
+		-1)
+		peeringdb_clear(names);
+	if (strcmp(o.cloud_path, "off") != 0 &&
+	    cloud_table_load(kinds, o.cloud_path, error, sizeof(error)) == -1)
+		cloud_table_clear(kinds);
+}
+
 int
-ctl_live(const char *path, int argc, char **argv)
+ctl_live(const char *path, const char *conf_path, int explicit_conf,
+    int argc, char **argv)
 {
 	static struct attach a;
 	struct live_terminal t = LIVE_TERMINAL_INITIALIZER;
@@ -366,7 +391,6 @@ ctl_live(const char *path, int argc, char **argv)
 	struct peeringdb_table names;
 	struct cloud_table kinds;
 	struct sigaction action;
-	char error[256];
 	int fd, mode = OUTPUT_AUTO, refresh = 2;
 	uint64_t next = 0;
 
@@ -374,18 +398,11 @@ ctl_live(const char *path, int argc, char **argv)
 	fd = attach_connect(path);
 	if (imsgbuf_init(&a.ibuf, fd) == -1)
 		err(1, NULL);
-	/* The names file is readable by all; the capture's is the same. */
-	memset(&names, 0, sizeof(names));
-	if (peeringdb_load(&names, DEFAULT_PEERINGDB, error,
-		sizeof(error)) == -1)
-		peeringdb_clear(&names);
+	/* Both files are readable by all; the capture reads the same ones. */
+	attach_tables(conf_path, explicit_conf, &names, &kinds);
 	ui_context_init(&ui);
 	ui.attached = 1;
 	ui.peeringdb = names.count != 0 ? &names : NULL;
-	/* The kinds file too: the display looks providers and regions up. */
-	if (cloud_table_load(&kinds, DEFAULT_CLOUDS, error, sizeof(error)) ==
-	    -1)
-		cloud_table_clear(&kinds);
 	ui.clouds = kinds.count != 0 ? &kinds : NULL;
 	diagnostic_init(&diagnostics);
 	live_terminal_attach(&t, &ui, &diagnostics, attach_stop_key,

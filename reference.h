@@ -24,6 +24,17 @@ struct reference_file {
 	time_t time; /* the file's modification time when loaded */
 };
 
+/* Where the package installs the setup scripts the warnings name. */
+#define REFERENCE_SETUP_DIR "/usr/local/share/ntpgeo"
+
+/*
+ * A default reference file's state at startup: missing, or older than
+ * stale_days (time is when it was written or built), is logged with the
+ * setup script that fixes it. 1 when it warned.
+ */
+int reference_freshness(const char *what, const char *script, int found,
+    time_t time, int stale_days, time_t now);
+
 /* 0, or -1 when a file named explicitly did not load. */
 int reference_clouds_load(struct cloud_table *, const char *path,
     const char *default_path, struct reference_file *);

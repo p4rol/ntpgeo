@@ -153,6 +153,38 @@ for args in "-r 0" "-r 6" "-o bogus" "extra"; do
 	# shellcheck disable=SC2086
 	if "$ctl" -S "$sock" live $args >/dev/null 2>&1; then fail "ntpgeoctl live $args accepted"; fi
 done
+if "$ctl" -f "$work/none.conf" -S "$sock" live -o plain >/dev/null 2>&1; then fail "a missing -f file accepted"; fi
+# On a terminal, 7 shows the Kinds page with the providers of the kinds
+# file the configuration names (3.42.0 to 3.46.0 loaded none). Needs
+# python3 for the pseudo-terminal.
+if command -v python3 >/dev/null; then
+	cat >"$work/drive.py" <<'EOF'
+import os, pty, select, sys, time
+pid, fd = pty.fork()
+if pid == 0:
+    os.execv(sys.argv[1], sys.argv[1:])
+out = b""
+def read(seconds):
+    global out
+    end = time.time() + seconds
+    while time.time() < end:
+        if select.select([fd], [], [], 0.2)[0]:
+            try:
+                out += os.read(fd, 65536)
+            except OSError:
+                return
+read(3)
+os.write(fd, b"7")
+read(3)
+os.write(fd, b"q")
+read(2)
+sys.stdout.write(out.decode("utf-8", "replace"))
+EOF
+	python3 "$work/drive.py" "$ctl" -f "$conf" -S "$sock" live -r 1 >"$work/kinds.out" 2>&1
+	grep -qF 'Page 7/7' "$work/kinds.out" || fail "7 did not show the Kinds page attached"
+	grep -qF 'AWS' "$work/kinds.out" || fail "the attached Kinds page lacks the configured kinds"
+	if grep -qF 'setup-kinds' "$work/kinds.out"; then fail "the attached Kinds page asks for setup"; fi
+fi
 # Still attached when capture stops: the display ends and says so.
 "$ctl" -S "$sock" live -o plain -r 1 >/dev/null 2>"$work/live.err" &
 attached=$!

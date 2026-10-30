@@ -1,7 +1,9 @@
 #!/bin/sh
 # Replaces the installed ntpgeo package with PACKAGE: pkg_delete, then
-# pkg_add, then checks the result. Run as root. It refuses while ntpgeo is
-# running and never stops a capture itself.
+# pkg_add, then checks the result and runs the setup scripts, which fetch
+# a reference file only when it is missing or old and keep _ntpgeo's
+# crontab lines. Run as root. It refuses while ntpgeo is running and never
+# stops a capture itself.
 set -eu
 package=${1:?usage: doas sh pkg/deploy.sh ntpgeo-VERSION.tgz}
 [ "$(id -u)" = 0 ] || { echo "deploy.sh: run as root (doas)" >&2; exit 1; }
@@ -43,4 +45,9 @@ check "_ntpgeodb" "$(id -u _ntpgeodb 2>/dev/null || echo missing)" 991
 check "$dir" "$(stat -f '%Su %Lp' "$dir")" "_ntpgeodb 700"
 check "database size" "$(stat -f %z "$db" 2>/dev/null || echo none)" "$before"
 [ "$fail" = 0 ] || { echo "deploy.sh: checks failed" >&2; exit 1; }
+# A failed fetch does not undo the install: the script says so, and the
+# daily run or the next deploy tries again.
+for setup in /usr/local/share/ntpgeo/setup-*.sh; do
+	sh "$setup" || echo "deploy.sh: $(basename "$setup") failed; run it again later" >&2
+done
 echo "deploy.sh: ntpgeo $version installed; start it with: ntpgeo live -r 1 (as root), or rcctl start ntpgeo"

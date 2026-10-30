@@ -127,6 +127,11 @@ extern const char coordinator_version[];
 
 /* ntpgeoctl, and ntpgeoctl live (attach.c). */
 int ctl_main(int argc, char **argv);
-int ctl_live(const char *socket_path, int argc, char **argv);
+/*
+ * ntpgeoctl live; conf_path is the configuration whose PeeringDB names and
+ * address kinds it loads, explicit when -f named it (it must exist then).
+ */
+int ctl_live(const char *socket_path, const char *conf_path, int explicit_conf,
+    int argc, char **argv);
 
 #endif

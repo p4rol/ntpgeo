@@ -27,7 +27,8 @@ ctl_usage(void)
 	    "usage: ntpgeoctl [-S socket] -s status|memory|all\n"
 	    "       ntpgeoctl [-S socket] tracking on|off\n"
 	    "       ntpgeoctl [-S socket] memory size\n"
-	    "       ntpgeoctl [-S socket] live [-o mode] [-r seconds]\n");
+	    "       ntpgeoctl [-f file] [-S socket] live [-o mode] "
+	    "[-r seconds]\n");
 	exit(1);
 }
 
@@ -288,14 +289,18 @@ ctl_main(int argc, char **argv)
 	struct imsgbuf ibuf;
 	struct imsg imsg;
 	struct control_set set = {0};
-	const char *path = DEFAULT_CONTROL, *show = NULL;
+	const char *path = DEFAULT_CONTROL, *show = NULL, *conf = DEFAULT_CONF;
 	uint32_t requests[2];
 	size_t count, ends = 0, i;
-	int ch, fd, failed = 0;
+	int ch, fd, failed = 0, explicit_conf = 0;
 	ssize_t n;
 
-	while ((ch = getopt(argc, argv, "s:S:")) != -1) {
+	while ((ch = getopt(argc, argv, "f:s:S:")) != -1) {
 		switch (ch) {
+		case 'f':
+			conf = optarg;
+			explicit_conf = 1;
+			break;
 		case 's':
 			show = optarg;
 			break;
@@ -308,7 +313,8 @@ ctl_main(int argc, char **argv)
 	}
 	/* ntpgeoctl live: the live display, attached to the capture. */
 	if (show == NULL && optind < argc && strcmp(argv[optind], "live") == 0)
-		return ctl_live(path, argc - optind, argv + optind);
+		return ctl_live(path, conf, explicit_conf, argc - optind,
+		    argv + optind);
 	count = ctl_requests(argc - optind, argv + optind, show, requests,
 	    &set);
 

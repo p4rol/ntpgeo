@@ -15,6 +15,7 @@
 .Op Fl S Ar socket
 .Cm memory Ar size
 .Nm
+.Op Fl f Ar file
 .Op Fl S Ar socket
 .Cm live
 .Op Fl o Ar mode
@@ -33,6 +34,14 @@ run under this name.
 .Pp
 The options are as follows:
 .Bl -tag -width Ds
+.It Fl f Ar file
+For
+.Cm live :
+read the PeeringDB names and address kinds files named in
+.Ar file ,
+as the capture does, instead of
+.Pa /etc/ntpgeo.conf ,
+which is read when it exists.
 .It Fl S Ar socket
 Use
 .Ar socket

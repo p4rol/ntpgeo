@@ -3,6 +3,22 @@
 What changed for people who run ntpgeo. Each release adds an entry here;
 `make test` checks that the current version has one.
 
+## 3.47.0
+
+- The setup scripts are in the package, in `/usr/local/share/ntpgeo/`,
+  and `pkg/deploy.sh` runs them after every install. A script skips its
+  download while its file is fresh (a day; 30 days for DB-IP), so a
+  deploy does not spend PeeringDB's hourly allowance; `-f` fetches
+  anyway.
+- At startup ntpgeo warns, naming the script, when a default reference
+  file (PeeringDB names, DB-IP, address kinds, registration ranges) is
+  missing or older than 3 days (45 for the country database).
+- `ntpgeoctl -f file` names the configuration whose PeeringDB names and
+  kinds file `ntpgeoctl live` loads; by default /etc/ntpgeo.conf, as the
+  capture reads it, rather than the default paths.
+- The suite now presses 7 in an attached display (the check 3.42.0's bug
+  needed).
+
 ## 3.46.0
 
 - `ntpgeoctl live` loads the address kinds file too: its Kinds page said

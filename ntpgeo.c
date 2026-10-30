@@ -10,7 +10,7 @@
 #include "coordinator.h"
 #include "log.h"
 
-#define VERSION "3.46.0"
+#define VERSION "3.47.0"
 
 struct coordinator_clock coordinator_clock = {clock_gettime, time};
 const char coordinator_version[] = VERSION;
@@ -325,6 +325,8 @@ peeringdb_provision(void)
 	if (!explicit_path && access(options.peeringdb_path, F_OK) == -1 &&
 	    errno == ENOENT) {
 		peeringdb_status = "not found";
+		(void)reference_freshness("PeeringDB names",
+		    "setup-peeringdb.sh", 0, 0, 3, time(NULL));
 		return 0;
 	}
 	if (peeringdb_load(&peeringdb_table, options.peeringdb_path, error,
@@ -340,6 +342,10 @@ peeringdb_provision(void)
 	log_info("PeeringDB names: %zu networks%s%s", peeringdb_table.count,
 	    peeringdb_table.fetched[0] ? ", fetched " : "",
 	    peeringdb_table.fetched);
+	if (!explicit_path)
+		(void)reference_freshness("PeeringDB names",
+		    "setup-peeringdb.sh", 1, peeringdb_file_time, 3,
+		    time(NULL));
 	return 0;
 }
 
@@ -806,6 +812,12 @@ run_capture(int live)
 		db_close();
 		return 1;
 	}
+	/* Not the DB-IP file: the GeoLite fallback, or none. */
+	if (!options.geoip_set)
+		(void)reference_freshness("DB-IP country database",
+		    "setup-dbip.sh",
+		    strcmp(options.geoip_path, DEFAULT_GEOIP) == 0,
+		    (time_t)geoip.mmdb.metadata.build_epoch, 45, time(NULL));
 	log_info("checking/updating ASN database");
 	(void)asn_provision();
 	log_info("loading ASN ranges");

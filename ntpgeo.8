@@ -192,9 +192,27 @@ Without a package,
 .Ql make install
 installs the program, manual and service script, and the users and
 directory are created by hand as below.
+.Pp
+The package installs four setup scripts in
+.Pa /usr/local/share/ntpgeo :
+.Pa setup-dbip.sh ,
+.Pa setup-peeringdb.sh ,
+.Pa setup-kinds.sh
+and
+.Pa setup-registry.sh .
+Each fetches its file as
+.Dq _ntpgeo
+and adds its line to that user's crontab; a file still fresh is not
+fetched again, and
+.Fl f
+fetches anyway.
+.Pa pkg/deploy.sh
+runs them after every install, and at startup
+.Nm
+warns, naming the script, when a default file is missing or old.
 .Ss Get a country database
 Run
-.Ql doas sh pkg/setup-dbip.sh
+.Ql doas sh /usr/local/share/ntpgeo/setup-dbip.sh
 once after installing the package: it downloads DB-IP's free country
 database to
 .Pa /var/db/ntpgeo-dbip/dbip-country-lite.mmdb ,
@@ -874,7 +892,7 @@ the 3rd of every month at 05:23 by
 running as
 .Dq _ntpgeo ,
 set up once with
-.Ql doas sh pkg/setup-dbip.sh .
+.Ql doas sh /usr/local/share/ntpgeo/setup-dbip.sh .
 It replaces the file only with a newer one that answers lookups.
 IP geolocation by DB-IP, licensed CC BY 4.0.
 .It Pa /var/db/GeoIP/GeoLite2-Country.mmdb
@@ -889,7 +907,7 @@ Written daily at 05:41 by
 running as
 .Dq _ntpgeo ,
 set up once with
-.Ql doas sh pkg/setup-kinds.sh .
+.Ql doas sh /usr/local/share/ntpgeo/setup-kinds.sh .
 A provider whose list cannot be fetched keeps its earlier ranges; nothing
 about your traffic is sent.
 .It Pa /var/db/ntpgeo-registry/registry.tsv
@@ -901,7 +919,7 @@ Written daily at 06:13 by
 running as
 .Dq _ntpgeo ,
 set up once with
-.Ql doas sh pkg/setup-registry.sh .
+.Ql doas sh /usr/local/share/ntpgeo/setup-registry.sh .
 Nothing is replaced unless every registry's file was read; nothing about
 your traffic is sent.
 .It Pa /var/db/ntpgeo/ip2asn-combined.tsv
@@ -917,7 +935,7 @@ Written daily at 04:17 by
 running as
 .Dq _ntpgeo ,
 set up once with
-.Ql doas sh pkg/setup-peeringdb.sh .
+.Ql doas sh /usr/local/share/ntpgeo/setup-peeringdb.sh .
 It downloads the whole PeeringDB network list in one request, and at 05:47
 the whole organization list, kept in
 .Pa organizations.tsv

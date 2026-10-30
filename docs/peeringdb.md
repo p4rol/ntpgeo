@@ -107,7 +107,7 @@ busiest first.
 
 ## Setup
 
-`doas sh pkg/setup-peeringdb.sh`, once after installing the package:
+`doas sh /usr/local/share/ntpgeo/setup-peeringdb.sh`, once after installing the package (or `pkg/deploy.sh`, which runs it):
 
 1. fetches the list now, as `_ntpgeo`;
 2. installs `17 4 * * * ...` in `_ntpgeo`'s crontab;

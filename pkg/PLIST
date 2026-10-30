@@ -15,6 +15,11 @@ libexec/ntpgeo/ntpgeo-registry
 @man man/man8/ntpgeo.8
 @man man/man5/ntpgeo.conf.5
 @man man/man8/ntpgeoctl.8
+share/ntpgeo/
+share/ntpgeo/setup-dbip.sh
+share/ntpgeo/setup-kinds.sh
+share/ntpgeo/setup-peeringdb.sh
+share/ntpgeo/setup-registry.sh
 share/examples/ntpgeo/
 share/examples/ntpgeo/ntpgeo.conf
 @sample ${SYSCONFDIR}/ntpgeo.conf

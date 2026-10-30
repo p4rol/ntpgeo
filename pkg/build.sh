@@ -15,7 +15,7 @@ trap 'rm -rf "$work"' 0
 fake=$work/fake
 install -d "$fake/usr/local/sbin" "$fake/usr/local/man/man5" \
     "$fake/usr/local/man/man8" "$fake/etc/rc.d" "$fake/usr/local/libexec/ntpgeo" \
-    "$fake/usr/local/share/examples/ntpgeo"
+    "$fake/usr/local/share/examples/ntpgeo" "$fake/usr/local/share/ntpgeo"
 install -c -s -m 555 "$prog" "$fake/usr/local/sbin/ntpgeo"
 # ntpgeoctl is the same program, as ntpctl is ntpd.
 ln "$fake/usr/local/sbin/ntpgeo" "$fake/usr/local/sbin/ntpgeoctl"
@@ -27,6 +27,9 @@ install -c -m 555 pkg/ntpgeo-dbip "$fake/usr/local/libexec/ntpgeo/ntpgeo-dbip"
 install -c -m 555 pkg/ntpgeo-kinds "$fake/usr/local/libexec/ntpgeo/ntpgeo-kinds"
 install -c -m 555 pkg/ntpgeo-registry "$fake/usr/local/libexec/ntpgeo/ntpgeo-registry"
 install -c -m 444 ntpgeo.8 "$fake/usr/local/man/man8/ntpgeo.8"
+for setup in dbip kinds peeringdb registry; do
+	install -c -m 555 "pkg/setup-$setup.sh" "$fake/usr/local/share/ntpgeo/setup-$setup.sh"
+done
 install -c -m 555 ntpgeo.rc "$fake/etc/rc.d/ntpgeo"
 
 set --

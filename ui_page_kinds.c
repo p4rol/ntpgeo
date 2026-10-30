@@ -241,7 +241,8 @@ ui_page_kinds_render(struct ui_render_context *ctx)
 		if (ctx->ui->clouds == NULL)
 			live_text(ctx,
 			    "No address ranges loaded: run doas sh "
-			    "pkg/setup-kinds.sh, then restart ntpgeo.");
+			    "/usr/local/share/ntpgeo/setup-kinds.sh, then "
+			    "restart ntpgeo.");
 		else
 			live_text(ctx, "N/A: waiting for the first analysis");
 		return ctx->frame->failed ? -1 : 0;

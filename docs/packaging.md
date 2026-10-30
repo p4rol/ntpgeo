@@ -29,12 +29,16 @@ deploys a release.
 
 Dependencies are sqlite3, curl, libmaxminddb and python 3 (for the
 PeeringDB helper), with the versions installed on the build host as
-minimums. libpcap and zlib are in base. After the first install,
-`doas sh pkg/setup-peeringdb.sh` fetches the PeeringDB names,
-`doas sh pkg/setup-dbip.sh` the DB-IP country database and
-`doas sh pkg/setup-kinds.sh` the address kinds and
-`doas sh pkg/setup-registry.sh` the registration ranges; each
-adds its line to `_ntpgeo`'s crontab. Package upgrades keep the files and the crontab.
+minimums. libpcap and zlib are in base. The package installs the setup
+scripts in `/usr/local/share/ntpgeo/`: `setup-peeringdb.sh` fetches the
+PeeringDB names, `setup-dbip.sh` the DB-IP country database,
+`setup-kinds.sh` the address kinds and `setup-registry.sh` the
+registration ranges; each adds its line to `_ntpgeo`'s crontab, and skips
+the download while its file is fresh (`-f` forces it). `pkg/deploy.sh`
+runs all four after `pkg_add`; a failed one is reported and does not undo
+the install. ntpgeo warns at startup, naming the script, when a default
+file is missing or older than 3 days (45 for the country database).
+Package upgrades keep the files and the crontab.
 
 The user ids come after the ports tree's registered ids, which ended at 905
 in October 2026 (`infrastructure/db/user.list`). If a future port takes 990
