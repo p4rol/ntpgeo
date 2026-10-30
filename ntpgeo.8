@@ -342,14 +342,14 @@ Useful after shortening
 .Ic capture retention ,
 once Health shows the deletion as up to date.
 .It Cm kinds
-How much of the traffic comes from machines in a cloud provider's network:
+How much of the traffic comes from addresses of known kinds
+.Pq Fl C :
+cloud providers' machines, iCloud Private Relay and Tor exits;
 packets, requests and addresses per provider, then per provider and region,
 the busiest first
 .Pq Fl l .
-The stored address rows of the window are looked up in the providers'
-address ranges as they are now
-.Pq Fl C ;
-a provider's ranges change over time.
+The stored address rows of the window are looked up in the ranges as they
+are now; a provider's ranges change over time, Tor's within hours.
 .It Cm clouds
 The name of
 .Cm kinds
@@ -384,9 +384,9 @@ they differ.
 Network detail shows what PeeringDB says about the network: its name, the
 type it declares for itself (nobody checks it), its scope, and its page,
 where its contacts are listed.
-With the cloud ranges loaded
+With the address kinds loaded
 .Pq Fl C ,
-a Clouds line gives each cloud provider's share of the packets.
+network detail gives the share of the network's packets from them.
 .It Sy 3 Sources
 The busiest individual addresses, with their network, country, packets,
 requests and when they were last seen.
@@ -416,10 +416,16 @@ switches to the summary, and the choice then stays until
 exits.
 Look here when the other pages seem wrong.
 .It Sy 7 Kinds
-Traffic from addresses of known kinds: for now the address ranges cloud
-providers publish
+Traffic from addresses of known kinds
 .Pq Fl C ,
-one row per provider with its packets, requests, addresses and share.
+one row per provider with its kind, packets, requests, addresses and share.
+.Sy cloud :
+the ranges AWS, Google Cloud, Azure, Oracle Cloud, Cloudflare, DigitalOcean
+and Linode publish for their machines; a client there is a server.
+.Sy relay :
+iCloud Private Relay, whose region is roughly where the user is.
+.Sy tor :
+Tor exits; the list changes hourly, so these figures are approximate.
 .Ic d
 shows a provider's busiest regions, in the provider's own names, and the
 countries its addresses are located in.
@@ -566,21 +572,21 @@ Raise it if Health reports drops on a busy server.
 Not with
 .Fl F .
 .It Fl C Ar file | Cm off
-The cloud providers' address ranges
+The address kinds: cloud providers' ranges
 (AWS, Google Cloud, Azure, Oracle Cloud, Cloudflare, DigitalOcean and Linode),
-or
-.Cm off ;
-the default is
-.Pa /var/db/ntpgeo-clouds/clouds.tsv ,
+iCloud Private Relay and Tor exits; or
+.Cm off .
+The default is
+.Pa /var/db/ntpgeo-kinds/kinds.tsv ,
 written daily by
-.Pa /usr/local/libexec/ntpgeo/ntpgeo-clouds .
-When the default file is missing there are no cloud figures; a file named
+.Pa /usr/local/libexec/ntpgeo/ntpgeo-kinds .
+When the default file is missing there are no kinds figures; a file named
 here must load.
 For
 .Cm capture ,
 .Cm live
 and
-.Cm clouds .
+.Cm kinds .
 .It Fl c Ar code
 Only count traffic from the country
 .Ar code .
@@ -861,16 +867,17 @@ It replaces the file only with a newer one that answers lookups.
 IP geolocation by DB-IP, licensed CC BY 4.0.
 .It Pa /var/db/GeoIP/GeoLite2-Country.mmdb
 The country database used when the DB-IP file is missing.
-.It Pa /var/db/ntpgeo-clouds/clouds.tsv
-The cloud providers' address ranges: one line per prefix with its provider
-and region, from the lists AWS, Google Cloud, Azure, Oracle Cloud,
-Cloudflare, DigitalOcean and Linode publish.
+.It Pa /var/db/ntpgeo-kinds/kinds.tsv
+The address kinds: one line per prefix with its provider and region, from
+the lists AWS, Google Cloud, Azure, Oracle Cloud, Cloudflare, DigitalOcean
+and Linode publish, iCloud Private Relay's egress ranges and the Tor exit
+list.
 Written daily at 05:41 by
-.Pa /usr/local/libexec/ntpgeo/ntpgeo-clouds
+.Pa /usr/local/libexec/ntpgeo/ntpgeo-kinds
 running as
 .Dq _ntpgeo ,
 set up once with
-.Ql doas sh pkg/setup-clouds.sh .
+.Ql doas sh pkg/setup-kinds.sh .
 A provider whose list cannot be fetched keeps its earlier ranges; nothing
 about your traffic is sent.
 .It Pa /var/db/ntpgeo/ip2asn-combined.tsv

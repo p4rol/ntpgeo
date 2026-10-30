@@ -51,7 +51,7 @@ ctl_clouds(const struct control_status *s)
 
 	for (p = CLOUD_NONE + 1; p < CLOUD_PROVIDERS; p++)
 		all += s->cloud_packets[p];
-	snprintf(line, sizeof(line), "clouds: %.2f%% of packets",
+	snprintf(line, sizeof(line), "kinds: %.2f%% of packets",
 	    s->packets ? 100.0 * (double)all / (double)s->packets : 0.0);
 	for (p = CLOUD_NONE + 1; p < CLOUD_PROVIDERS; p++) {
 		if (s->cloud_packets[p] == 0)

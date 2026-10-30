@@ -213,7 +213,7 @@ control_memory(void *context, struct control_memory *m)
 	owned_lock_release(&state_lock);
 }
 
-_Static_assert(CLOUD_PROVIDERS <= 8, "struct control_status cloud_packets");
+_Static_assert(CLOUD_PROVIDERS <= 16, "struct control_status cloud_packets");
 _Static_assert(LIVE_SOURCE_CACHE_MAX <= CONTROL_VIEW_SOURCES_MAX,
     "every top source fits a view");
 

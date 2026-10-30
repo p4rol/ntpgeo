@@ -224,12 +224,12 @@ health_lookups(struct ui_render_context *ctx, const struct ui_health_view *view,
 		ui_format_count(count, sizeof(count), ctx->ui->clouds->count);
 		health_age(ctx, view->cloud_file_time, DAILY_STALE_DAYS, age,
 		    sizeof(age));
-		strlcat(text, " | Clouds ", size);
+		strlcat(text, " | Kinds ", size);
 		strlcat(text, count, size);
 		strlcat(text, " ranges, file ", size);
 		strlcat(text, age, size);
 	} else if (view->clouds != NULL) {
-		strlcat(text, " | Clouds ", size);
+		strlcat(text, " | Kinds ", size);
 		strlcat(text, view->clouds, size);
 	}
 }
@@ -929,27 +929,31 @@ health_section_parser(struct ui_render_context *ctx,
 	health_table(ctx, count_headers, cells, 9, 4);
 }
 
-/* The cloud providers' ranges: how many, from when, and the file's age. */
+/* The address kinds: how many ranges, from when, and the file's age. */
 static int
 health_cloud_rows(struct ui_render_context *ctx,
     const struct ui_health_view *view, char cells[][8][64], int n)
 {
 	char value[64], other[64];
+	int p, providers = 0;
 
 	if (ctx->ui->clouds != NULL) {
 		ui_format_count(other, sizeof(other), ctx->ui->clouds->count);
 		snprintf(value, sizeof(value), "%s ranges", other);
-		snprintf(other, sizeof(other), "7 providers, fetched %s",
+		for (p = CLOUD_NONE + 1; p < CLOUD_PROVIDERS; p++)
+			providers += ctx->ui->clouds->providers[p] != 0;
+		snprintf(other, sizeof(other), "%d providers, fetched %s",
+		    providers,
 		    ctx->ui->clouds->fetched[0] ? ctx->ui->clouds->fetched :
 						  "date unknown");
-		health_value_row(cells[n++], "Cloud ranges", value, other);
+		health_value_row(cells[n++], "Address kinds", value, other);
 		health_age(ctx, view->cloud_file_time, DAILY_STALE_DAYS,
 		    other, sizeof(other));
-		health_value_row(cells[n++], "Cloud file", other,
+		health_value_row(cells[n++], "Kinds file", other,
 		    "refreshed daily at 05:41");
 	} else if (view->clouds != NULL)
-		health_value_row(cells[n++], "Cloud ranges", view->clouds,
-		    "see setup-clouds.sh");
+		health_value_row(cells[n++], "Address kinds", view->clouds,
+		    "see setup-kinds.sh");
 	return n;
 }
 

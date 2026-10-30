@@ -22,12 +22,10 @@ struct kinds_table {
 	uint64_t total; /* every counted packet, for the shares */
 };
 
-/* Every kind the address kinds have: only cloud so far. */
 static const char *
 kinds_kind(int provider)
 {
-	return provider > CLOUD_NONE && provider < CLOUD_PROVIDERS ? "cloud" :
-								     "";
+	return cloud_provider_kind(provider);
 }
 
 /*
@@ -243,7 +241,7 @@ ui_page_kinds_render(struct ui_render_context *ctx)
 		if (ctx->ui->clouds == NULL)
 			live_text(ctx,
 			    "No address ranges loaded: run doas sh "
-			    "pkg/setup-clouds.sh, then restart ntpgeo.");
+			    "pkg/setup-kinds.sh, then restart ntpgeo.");
 		else
 			live_text(ctx, "N/A: waiting for the first analysis");
 		return ctx->frame->failed ? -1 : 0;
@@ -263,8 +261,8 @@ ui_page_kinds_render(struct ui_render_context *ctx)
 	    t.total != 0);
 	ui_pair(ctx, "From address kinds", packets, "Share", share);
 	live_text(ctx,
-	    "Addresses in the ranges cloud providers publish; d shows a "
-	    "provider's regions and countries.");
+	    "cloud: providers' published ranges; relay: iCloud Private Relay; "
+	    "tor: Tor exits. d: regions and countries.");
 	ui_sort_status(ctx, UI_TABLE_KINDS, headers);
 	const struct ui_ranked_layout layout = {.table = UI_TABLE_KINDS,
 	    .headers = headers,

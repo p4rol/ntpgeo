@@ -10,6 +10,7 @@
 
 #include <assert.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "../cloud_table.h"
@@ -44,6 +45,120 @@ find(const struct cloud_table *t, const char *text)
 	assert(inet_pton(AF_INET6, text, &in6.sin6_addr) == 1);
 	in6.sin6_family = AF_INET6;
 	return cloud_table_lookup(t, (struct sockaddr *)&in6);
+}
+
+/* Zero the bits past length. */
+static void
+mask(uint8_t *address, size_t length)
+{
+	size_t j, bits;
+
+	for (j = 0; j < 16; j++) {
+		bits = length > j * 8 ? length - j * 8 : 0;
+		if (bits < 8)
+			address[j] &= (uint8_t)~(0xffU >> bits);
+	}
+}
+
+/* An address with few distinct high bits, so random prefixes meet. */
+static void
+random_address(uint8_t *address)
+{
+	size_t j;
+
+	address[0] = (uint8_t)arc4random_uniform(2);
+	address[1] = (uint8_t)arc4random_uniform(4);
+	address[2] = (uint8_t)arc4random_uniform(4);
+	for (j = 3; j < 16; j++)
+		address[j] = arc4random_uniform(3) == 0 ? 0xff :
+							 (uint8_t)arc4random();
+}
+
+/* The longest prefix holding the address, prefix by prefix. */
+static const struct cloud_entry *
+longest(const struct cloud_table *t, int family, const uint8_t *address)
+{
+	const struct cloud_entry *want = NULL;
+	uint8_t masked[16];
+	size_t i;
+
+	for (i = 0; i < t->count; i++) {
+		const struct cloud_entry *c = &t->entries[i];
+
+		memcpy(masked, address, sizeof(masked));
+		mask(masked, c->length);
+		if (c->family == family &&
+		    memcmp(masked, c->address, family == AF_INET ? 4 : 16) ==
+			0 &&
+		    (want == NULL || c->length > want->length))
+			want = c;
+	}
+	return want;
+}
+
+/* Up to 40 random prefixes, each once, as a kinds file. */
+static void
+random_table(char *text, size_t size)
+{
+	uint8_t address[16];
+	char line[128], key[80], printed[INET6_ADDRSTRLEN];
+	size_t i, used, length;
+	int family;
+
+	used = (size_t)snprintf(text, size, "%s\n", CLOUD_HEADER);
+	for (i = 0; i < 40; i++) {
+		family = arc4random_uniform(2) ? AF_INET6 : AF_INET;
+		random_address(address);
+		length = arc4random_uniform(family == AF_INET ? 33 : 129);
+		if (arc4random_uniform(8) == 0)
+			length = family == AF_INET ? 32 : 128;
+		mask(address, length);
+		inet_ntop(family, address, printed, sizeof(printed));
+		snprintf(key, sizeof(key), "\n%s/%zu\t", printed, length);
+		if (strstr(text, key) != NULL)
+			continue;
+		snprintf(line, sizeof(line), "%s/%zu\taws\tr%zu\n", printed,
+		    length, i);
+		used += strlcpy(text + used, line, size - used);
+	}
+}
+
+/*
+ * Random nested and neighbouring prefixes in both families, each address
+ * looked up against every prefix: the flattened table must find the
+ * longest.
+ */
+static void
+random_prefixes(void)
+{
+	static char text[64 * 1024];
+	struct cloud_table t;
+	struct sockaddr_in in4;
+	struct sockaddr_in6 in6;
+	uint8_t address[16];
+	char error[256];
+	int round, k;
+
+	memset(&in4, 0, sizeof(in4));
+	memset(&in6, 0, sizeof(in6));
+	in4.sin_family = AF_INET;
+	in6.sin6_family = AF_INET6;
+	for (round = 0; round < 200; round++) {
+		random_table(text, sizeof(text));
+		assert(parse(text, &t, error, sizeof(error)) == 0);
+		for (k = 0; k < 2000; k++) {
+			random_address(address);
+			memcpy(&in4.sin_addr, address, 4);
+			memcpy(&in6.sin6_addr, address, 16);
+			assert(cloud_table_lookup(&t,
+				   (struct sockaddr *)&in4) ==
+			    longest(&t, AF_INET, address));
+			assert(cloud_table_lookup(&t,
+				   (struct sockaddr *)&in6) ==
+			    longest(&t, AF_INET6, address));
+		}
+		cloud_table_clear(&t);
+	}
 }
 
 static void
@@ -107,9 +222,10 @@ main(void)
 	    cloud_provider_name(CLOUD_NONE)[0] == '\0');
 	cloud_table_clear(&t);
 	assert(cloud_table_lookup(&t, NULL) == NULL);
+	random_prefixes();
 
 	fails("", "empty file");
-	fails("# something else\n", "line 1: not an ntpgeo-clouds 1 file");
+	fails("# something else\n", "line 1: not an ntpgeo-kinds 1 file");
 	fails(CLOUD_HEADER "\n", "no prefixes");
 	fails(CLOUD_HEADER "\n3.0.0.0/8\taws\n", "line 2: expected 3");
 	fails(CLOUD_HEADER "\n3.0.0.1/8\taws\tx\n", "line 2: invalid prefix");
@@ -126,6 +242,6 @@ main(void)
 	    "listed twice");
 	fails(CLOUD_HEADER "\n3.0.0.0/8\taws\tx", "no final newline");
 	printf("cloud table tests passed: longest match in both families, "
-	       "regions, counts, errors\n");
+	       "random nested prefixes, regions, counts, errors\n");
 	return 0;
 }

@@ -1043,9 +1043,9 @@ cloud_report_print(const struct cloud_report *r, int hours, int limit,
 
 	ui_format_count(packets, sizeof(packets), r->cloud_packets);
 	ui_format_count(all, sizeof(all), r->packets);
-	printf("CLOUD PROVIDERS - LAST %dh (ranges fetched %s)\n", hours,
+	printf("ADDRESS KINDS - LAST %dh (ranges fetched %s)\n", hours,
 	    fetched[0] ? fetched : "date unknown");
-	printf("Packets from cloud providers: %s of %s (%.3f%%)\n\n", packets,
+	printf("Packets from address kinds: %s of %s (%.3f%%)\n\n", packets,
 	    all, r->packets ? 100.0 * (double)r->cloud_packets /
 		    (double)r->packets : 0.0);
 	memset(totals, 0, sizeof(totals));
@@ -1054,14 +1054,15 @@ cloud_report_print(const struct cloud_report *r, int hours, int limit,
 		totals[r->rows[i].provider].requests += r->rows[i].requests;
 		totals[r->rows[i].provider].addresses += r->rows[i].addresses;
 	}
-	printf("%-14s %12s %12s %12s %8s\n", "Provider", "Addresses",
-	    "Packets", "Requests", "Share");
+	printf("%-6s %-14s %12s %12s %12s %8s\n", "Kind", "Provider",
+	    "Addresses", "Packets", "Requests", "Share");
 	for (p = CLOUD_NONE + 1; p < CLOUD_PROVIDERS; p++) {
 		ui_format_count(addresses, sizeof(addresses),
 		    totals[p].addresses);
 		ui_format_count(packets, sizeof(packets), totals[p].packets);
 		ui_format_count(requests, sizeof(requests), totals[p].requests);
-		printf("%-14s %12s %12s %12s %7.3f%%\n", cloud_provider_name(p),
+		printf("%-6s %-14s %12s %12s %12s %7.3f%%\n",
+		    cloud_provider_kind(p), cloud_provider_name(p),
 		    addresses, packets, requests,
 		    r->packets ? 100.0 * (double)totals[p].packets /
 			    (double)r->packets : 0.0);
@@ -1100,12 +1101,12 @@ report_clouds(const struct report_context *ctx, int hours, int limit,
 	if (!valid_hours(hours))
 		return 1;
 	if (strcmp(cloud_path, "off") == 0) {
-		log_warnx("clouds: the cloud ranges are off");
+		log_warnx("kinds: the address kinds are off");
 		return 1;
 	}
 	/* Before the sandbox: the ranges file is outside its view. */
 	if (cloud_table_load(&table, cloud_path, error, sizeof(error)) == -1) {
-		log_warnx("cloud ranges %s", error);
+		log_warnx("address kinds %s", error);
 		return 1;
 	}
 	memset(&report, 0, sizeof(report));
@@ -1124,7 +1125,7 @@ report_clouds(const struct report_context *ctx, int hours, int limit,
 	    history_query_latest_minute(&history, &newest) == -1)
 		goto close;
 	if (newest == 0) {
-		printf("CLOUD PROVIDERS: N/A (no address rows yet)\n");
+		printf("ADDRESS KINDS: N/A (no address rows yet)\n");
 		status = 0;
 		goto close;
 	}

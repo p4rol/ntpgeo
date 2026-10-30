@@ -32,11 +32,11 @@ for stem in sqlite3 curl libmaxminddb; do
 done
 grep -q '^@depend lang/python/3:python->=3.9,<4:python-3' "$contents" || problem "no dependency on python 3"
 # The PeeringDB directory is _ntpgeo's, 0755, right before the database directory.
-grep -A6 -xF '@mode 0755' "$contents" | tr '\n' ' ' | grep -qF '@mode 0755 @owner _ntpgeo @group _ntpgeo @sample /var/db/ntpgeo-peeringdb/ @sample /var/db/ntpgeo-dbip/ @sample /var/db/ntpgeo-clouds/ @mode 0700' ||
-    problem "PeeringDB, DB-IP and clouds directory annotations"
+grep -A6 -xF '@mode 0755' "$contents" | tr '\n' ' ' | grep -qF '@mode 0755 @owner _ntpgeo @group _ntpgeo @sample /var/db/ntpgeo-peeringdb/ @sample /var/db/ntpgeo-dbip/ @sample /var/db/ntpgeo-kinds/ @mode 0700' ||
+    problem "PeeringDB, DB-IP and kinds directory annotations"
 cmp -s "$work/libexec/ntpgeo/ntpgeo-peeringdb" pkg/ntpgeo-peeringdb || problem "packaged helper differs from pkg/ntpgeo-peeringdb"
 cmp -s "$work/libexec/ntpgeo/ntpgeo-dbip" pkg/ntpgeo-dbip || problem "packaged helper differs from pkg/ntpgeo-dbip"
-cmp -s "$work/libexec/ntpgeo/ntpgeo-clouds" pkg/ntpgeo-clouds || problem "packaged helper differs from pkg/ntpgeo-clouds"
+cmp -s "$work/libexec/ntpgeo/ntpgeo-kinds" pkg/ntpgeo-kinds || problem "packaged helper differs from pkg/ntpgeo-kinds"
 # The directory comes last, after its mode and owner.
 tail -4 "$contents" | tr '\n' ' ' | grep -qxF '@mode 0700 @owner _ntpgeodb @group _ntpgeodb @sample /var/db/ntpgeo/ ' ||
     problem "database directory is not 0700 _ntpgeodb at the end: $(tail -4 "$contents" | tr '\n' ' ')"

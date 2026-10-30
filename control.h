@@ -60,7 +60,7 @@ struct control_status {
 	uint64_t gap_max_ns, lock_hold_max_ns, lock_wait_max_ns;
 	/* Packets per cloud provider (cloud_table.h); clouds: ranges loaded. */
 	int clouds;
-	uint64_t cloud_packets[8];
+	uint64_t cloud_packets[16];
 };
 
 struct control_memory {

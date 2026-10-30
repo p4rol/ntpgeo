@@ -9,12 +9,16 @@
 #include <stdio.h>
 
 /*
- * The address ranges cloud providers publish, from the file the
- * ntpgeo-clouds helper writes: prefix, provider, region. Loaded once at
- * startup and never changed, so readers need no lock. Parsing is strict:
- * any bad line rejects the file. Lookups take the longest matching prefix.
+ * Address kinds: the ranges cloud providers publish, iCloud Private Relay's
+ * egress ranges and Tor's exits, from the file the ntpgeo-kinds helper
+ * writes: prefix, provider, region. ("cloud" in the names here covers every
+ * kind; it was the first.) Loaded once at startup and never changed, so
+ * readers need no lock. Parsing is strict: any bad line rejects the file.
+ * Lookups take the longest matching prefix.
  */
-#define CLOUD_HEADER "# ntpgeo-clouds 1"
+#define CLOUD_HEADER "# ntpgeo-kinds 1"
+/* The file 3.41.0 and 3.42.0 wrote, read the same way. */
+#define CLOUD_HEADER_OLD "# ntpgeo-clouds 1"
 #define CLOUD_REGION_MAX 48
 
 /* Counts for one provider or region: packets, mode-3 requests, addresses. */
@@ -48,6 +52,8 @@ enum cloud_provider {
 	CLOUD_CLOUDFLARE,
 	CLOUD_DIGITALOCEAN,
 	CLOUD_LINODE,
+	CLOUD_RELAY,
+	CLOUD_TOR,
 	CLOUD_PROVIDERS
 };
 #define CLOUD_REGION_ROWS ((CLOUD_PROVIDERS - 1) * CLOUD_REGION_TOP)
@@ -61,6 +67,16 @@ struct cloud_entry {
 	uint32_t region_id; /* index into the table's regions */
 };
 
+/*
+ * A boundary of the flattened prefixes: from this address up to the next
+ * boundary, the longest prefix holding an address is entries[owner].
+ */
+struct cloud_bound {
+	uint8_t address[16];
+	uint32_t owner; /* or CLOUD_NO_OWNER */
+};
+#define CLOUD_NO_OWNER UINT32_MAX
+
 /* A provider's region, numbered at load: counts are kept per region. */
 struct cloud_region {
 	uint8_t provider;
@@ -72,8 +88,9 @@ struct cloud_table {
 	size_t count, capacity;
 	char *pool;
 	size_t pool_used, pool_capacity;
-	/* Prefix lengths present: bit n of lengths[0] for IPv4, [1] IPv6. */
-	uint64_t lengths[2][3];
+	/* The prefixes flattened, [0] IPv4 and [1] IPv6: one search each. */
+	struct cloud_bound *bounds[2];
+	size_t bound_count[2];
 	size_t providers[CLOUD_PROVIDERS]; /* prefixes of each */
 	/*
 	 * Regions, ordered by provider then name, so a provider's regions are
@@ -101,5 +118,7 @@ const char *cloud_table_region_name(const struct cloud_table *,
 const char *cloud_provider_name(int);
 /* The file's key: "aws", "google", ... */
 const char *cloud_provider_key(int);
+/* What kind of address the provider's are: "cloud", "relay" or "tor". */
+const char *cloud_provider_kind(int);
 
 #endif

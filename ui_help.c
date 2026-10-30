@@ -336,15 +336,18 @@ static const char *const population_help[] = {"# What this page shows",
     "- d: explain the methods and limits behind the numbers.", NULL};
 
 static const char *const kinds_help[] = {"# What this page shows",
-    "Traffic from addresses of known kinds: for now the address ranges cloud "
+    "Traffic from addresses of known kinds. cloud: the ranges cloud "
     "providers publish for their machines (AWS, Google Cloud, Azure, Oracle "
-    "Cloud, Cloudflare, DigitalOcean and Linode). A client in one of them is "
-    "a server, not someone's computer or phone.",
+    "Cloud, Cloudflare, DigitalOcean and Linode); a client there is a "
+    "server, not someone's computer or phone. relay: iCloud Private Relay, "
+    "Apple's privacy relay; its region is roughly where the user is. tor: "
+    "Tor exits.",
     "", "# The table",
     "- One row per provider: its packets, requests, addresses in the last 24 "
     "hours, requests per address and share of all packets.",
     "- The ranges come from the providers themselves, fetched daily by "
-    "ntpgeo-clouds; a provider's own region names are used as they are.",
+    "ntpgeo-kinds; a provider's own region names are used as they are. Tor "
+    "exits change hourly, so its figures are approximate.",
     "", "# Keys on this page",
     "- d: one provider in detail: its busiest regions, and the countries its "
     "addresses are located in. [ and ] step through providers.",

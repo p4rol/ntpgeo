@@ -88,7 +88,7 @@ test_settings(void)
 		     "network names \"/var/db/names.tsv\"\n"
 		     "address tracking no\n"
 		     "address max-memory 2G\n"
-		     "cloud database off\n",
+		     "kind database off\n",
 	    &o) == 0);
 	assert(strcmp(o.iface_name, "em0") == 0);
 	assert(o.bpf_buffer_size == 32U * 1024 * 1024 && o.bpf_buffer_set);

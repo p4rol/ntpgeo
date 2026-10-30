@@ -11,10 +11,11 @@
 #include "cloud_table.h"
 
 static const char *const provider_keys[CLOUD_PROVIDERS] = {"", "aws",
-    "google", "azure", "oracle", "cloudflare", "digitalocean", "linode"};
+    "google", "azure", "oracle", "cloudflare", "digitalocean", "linode",
+    "relay", "tor"};
 static const char *const provider_names[CLOUD_PROVIDERS] = {"", "AWS",
     "Google Cloud", "Azure", "Oracle Cloud", "Cloudflare", "DigitalOcean",
-    "Linode"};
+    "Linode", "iCloud Private Relay", "Tor exits"};
 
 enum {
 	LINE_MAX_BYTES = 256,
@@ -30,6 +31,17 @@ cloud_provider_name(int provider)
 }
 
 const char *
+cloud_provider_kind(int provider)
+{
+	if (provider == CLOUD_RELAY)
+		return "relay";
+	if (provider == CLOUD_TOR)
+		return "tor";
+	return provider > CLOUD_NONE && provider < CLOUD_PROVIDERS ? "cloud" :
+								     "";
+}
+
+const char *
 cloud_provider_key(int provider)
 {
 	return provider > CLOUD_NONE && provider < CLOUD_PROVIDERS ?
@@ -41,6 +53,8 @@ void
 cloud_table_clear(struct cloud_table *t)
 {
 	free(t->entries);
+	free(t->bounds[0]);
+	free(t->bounds[1]);
 	free(t->regions);
 	free(t->pool);
 	memset(t, 0, sizeof(*t));
@@ -50,20 +64,6 @@ static size_t
 address_bytes(int family)
 {
 	return family == AF_INET ? 4 : 16;
-}
-
-static void
-length_set(struct cloud_table *t, int family, unsigned int length)
-{
-	t->lengths[family == AF_INET6][length / 64] |= 1ULL << (length % 64);
-}
-
-static int
-length_present(const struct cloud_table *t, int family, unsigned int length)
-{
-	return (t->lengths[family == AF_INET6][length / 64] >>
-		   (length % 64)) &
-	    1;
 }
 
 /* address/length, the host bits zero. */
@@ -184,7 +184,6 @@ add_entry(struct cloud_table *t, char *line, char *error, size_t size,
 	}
 	t->entries[t->count++] = e;
 	t->providers[p]++;
-	length_set(t, e.family, e.length);
 	return 0;
 }
 
@@ -198,6 +197,130 @@ entry_compare(const void *a, const void *b)
 	if (x->length != y->length)
 		return x->length < y->length ? -1 : 1;
 	return memcmp(x->address, y->address, address_bytes(x->family));
+}
+
+/* Entries in address order, a prefix before the prefixes inside it. */
+static int
+address_order(const void *a, const void *b)
+{
+	const struct cloud_entry *x = *(const struct cloud_entry *const *)a;
+	const struct cloud_entry *y = *(const struct cloud_entry *const *)b;
+	int c;
+
+	if (x->family != y->family)
+		return x->family < y->family ? -1 : 1;
+	c = memcmp(x->address, y->address, address_bytes(x->family));
+	if (c != 0)
+		return c;
+	return x->length < y->length ? -1 : x->length > y->length;
+}
+
+/* The last address a prefix holds. */
+static void
+prefix_last(const struct cloud_entry *e, uint8_t *last)
+{
+	size_t i, bits, n = address_bytes(e->family);
+
+	memcpy(last, e->address, n);
+	for (i = 0; i < n; i++) {
+		bits = e->length > i * 8 ? e->length - i * 8 : 0;
+		if (bits < 8)
+			last[i] |= (uint8_t)(0xffU >> bits);
+	}
+}
+
+/*
+ * A boundary at address, after the ones before it. At the same address the
+ * later owner wins; a boundary that changes nothing is dropped.
+ */
+static void
+bound_add(struct cloud_table *t, int f, const uint8_t *address, size_t n,
+    uint32_t owner)
+{
+	struct cloud_bound *b = t->bounds[f];
+	size_t count = t->bound_count[f];
+
+	if (count > 0 && memcmp(b[count - 1].address, address, n) == 0)
+		count--;
+	if ((count > 0 && b[count - 1].owner == owner) ||
+	    (count == 0 && owner == CLOUD_NO_OWNER)) {
+		t->bound_count[f] = count;
+		return;
+	}
+	memset(b[count].address, 0, sizeof(b[count].address));
+	memcpy(b[count].address, address, n);
+	b[count].owner = owner;
+	t->bound_count[f] = count + 1;
+}
+
+/* The innermost open prefix ends: what held it holds the next address. */
+static void
+bound_pop(struct cloud_table *t, const struct cloud_entry **stack,
+    size_t *depth)
+{
+	const struct cloud_entry *top = stack[--*depth];
+	uint8_t next[16];
+	size_t n = address_bytes(top->family);
+	int f = top->family == AF_INET6;
+
+	prefix_last(top, next);
+	/* Plus one; nothing follows the last address of the family. */
+	while (n-- > 0)
+		if (++next[n] != 0)
+			break;
+	if (n == (size_t)-1)
+		return;
+	bound_add(t, f, next, address_bytes(top->family),
+	    *depth > 0 ? (uint32_t)(stack[*depth - 1] - t->entries) :
+			 CLOUD_NO_OWNER);
+}
+
+/*
+ * The prefixes as sorted boundaries, so a lookup is one binary search.
+ * Prefixes nest or do not meet, so a stack of the open ones, outermost
+ * first, gives each stretch of addresses its longest prefix.
+ */
+static int
+flatten(struct cloud_table *t)
+{
+	const struct cloud_entry **order, *stack[129];
+	uint8_t last[16];
+	size_t i, depth = 0, family[2] = {0, 0};
+	int f;
+
+	if ((order = calloc(t->count, sizeof(*order))) == NULL)
+		return -1;
+	for (i = 0; i < t->count; i++) {
+		order[i] = &t->entries[i];
+		family[t->entries[i].family == AF_INET6]++;
+	}
+	for (f = 0; f < 2; f++)
+		if ((t->bounds[f] = calloc(2 * family[f] + 1,
+			 sizeof(*t->bounds[f]))) == NULL) {
+			free(order);
+			return -1;
+		}
+	qsort(order, t->count, sizeof(*order), address_order);
+	for (i = 0; i < t->count; i++) {
+		const struct cloud_entry *e = order[i];
+		size_t n = address_bytes(e->family);
+
+		while (depth > 0 && stack[depth - 1]->family != e->family)
+			bound_pop(t, stack, &depth);
+		while (depth > 0) {
+			prefix_last(stack[depth - 1], last);
+			if (memcmp(e->address, last, n) <= 0)
+				break;
+			bound_pop(t, stack, &depth);
+		}
+		bound_add(t, e->family == AF_INET6, e->address, n,
+		    (uint32_t)(e - t->entries));
+		stack[depth++] = e;
+	}
+	while (depth > 0)
+		bound_pop(t, stack, &depth);
+	free(order);
+	return 0;
 }
 
 static void
@@ -281,9 +404,10 @@ cloud_table_parse(struct cloud_table *t, FILE *f, char *error, size_t size)
 		}
 		line[--length] = '\0';
 		if (lines == 1) {
-			if (strcmp(line, CLOUD_HEADER) != 0) {
+			if (strcmp(line, CLOUD_HEADER) != 0 &&
+			    strcmp(line, CLOUD_HEADER_OLD) != 0) {
 				snprintf(error, size,
-				    "line 1: not an ntpgeo-clouds 1 file");
+				    "line 1: not an ntpgeo-kinds 1 file");
 				goto fail;
 			}
 			continue;
@@ -310,7 +434,7 @@ cloud_table_parse(struct cloud_table *t, FILE *f, char *error, size_t size)
 			snprintf(error, size, "a prefix is listed twice");
 			goto fail;
 		}
-	if (number_regions(t) == -1) {
+	if (number_regions(t) == -1 || flatten(t) == -1) {
 		snprintf(error, size, "out of memory");
 		goto fail;
 	}
@@ -340,11 +464,11 @@ cloud_table_load(struct cloud_table *t, const char *path, char *error,
 const struct cloud_entry *
 cloud_table_lookup(const struct cloud_table *t, const struct sockaddr *sa)
 {
-	struct cloud_entry key;
-	const struct cloud_entry *found;
+	const struct cloud_bound *b;
 	const uint8_t *address;
-	size_t n, i;
-	int length;
+	size_t n, low = 0, high, middle;
+	uint32_t owner;
+	int f;
 
 	if (t == NULL || t->count == 0)
 		return NULL;
@@ -356,28 +480,21 @@ cloud_table_lookup(const struct cloud_table *t, const struct sockaddr *sa)
 			      ->sin6_addr;
 	else
 		return NULL;
-	key.family = (uint8_t)sa->sa_family;
 	n = address_bytes(sa->sa_family);
-	/* Longest first: the first length that holds the address wins. */
-	for (length = (int)n * 8; length >= 0; length--) {
-		if (!length_present(t, sa->sa_family, (unsigned int)length))
-			continue;
-		key.length = (uint8_t)length;
-		memset(key.address, 0, sizeof(key.address));
-		for (i = 0; i < n; i++) {
-			int bits = length - (int)i * 8;
-			if (bits >= 8)
-				key.address[i] = address[i];
-			else if (bits > 0)
-				key.address[i] = address[i] &
-				    (uint8_t)(0xffU << (8 - bits));
-		}
-		found = bsearch(&key, t->entries, t->count, sizeof(key),
-		    entry_compare);
-		if (found != NULL)
-			return found;
+	f = sa->sa_family == AF_INET6;
+	b = t->bounds[f];
+	/* The last boundary at or before the address. */
+	high = t->bound_count[f];
+	while (low < high) {
+		middle = low + (high - low) / 2;
+		if (memcmp(b[middle].address, address, n) <= 0)
+			low = middle + 1;
+		else
+			high = middle;
 	}
-	return NULL;
+	if (low == 0 || (owner = b[low - 1].owner) == CLOUD_NO_OWNER)
+		return NULL;
+	return &t->entries[owner];
 }
 
 const char *

@@ -96,7 +96,7 @@ grep -q '^ntpgeo [0-9.]*, up ' "$work/status" || fail "no version line"
 grep -qF 'capture input.fifo: ' "$work/status" || fail "no capture line"
 grep -qF 'retention: 2 days, ' "$work/status" || fail "configured retention not in force"
 grep -qF 'addresses: tracking on, ' "$work/status" || fail "tracking not on"
-grep -q '^clouds: [0-9.]*% of packets (AWS ' "$work/status" || fail "no clouds line"
+grep -q '^kinds: [0-9.]*% of packets (AWS ' "$work/status" || fail "no kinds line"
 
 "$ctl" -S "$sock" -s memory >"$work/memory"
 grep -qF 'address max-memory: 128.0 MiB' "$work/memory" || fail "configured budget not in force"
@@ -173,8 +173,8 @@ cp "$work/capture.db" "$work/other.db"
 "$prog" status -f "$conf" -D "$work/other.db" 2>&1 | grep -qxF "database: $work/other.db" || fail "-D did not override"
 # The clouds report: the stored addresses looked up in the ranges.
 "$prog" kinds -s 1 -f "$conf" >"$work/clouds.out" 2>&1 || fail "kinds report: $(cat "$work/clouds.out")"
-"$prog" clouds -s 1 -f "$conf" 2>/dev/null | grep -q '^CLOUD PROVIDERS' || fail "clouds no longer names the report"
-grep -q '^CLOUD PROVIDERS - LAST 1h (ranges fetched 2026-10-30)' "$work/clouds.out" || fail "clouds report header"
+"$prog" clouds -s 1 -f "$conf" 2>/dev/null | grep -q '^ADDRESS KINDS' || fail "clouds no longer names the report"
+grep -q '^ADDRESS KINDS - LAST 1h (ranges fetched 2026-10-30)' "$work/clouds.out" || fail "clouds report header"
 # The replayed packets keep the capture file's times: which rows fall in the
 # last hour depends on them, so either test range will do.
 grep -qE '^(AWS +us-test-1|Google Cloud +test-2) +1 ' "$work/clouds.out" ||

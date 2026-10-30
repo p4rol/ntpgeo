@@ -63,7 +63,8 @@ typedef struct {
 
 %}
 
-%token ADDRESS BUFFER CAPTURE CLOUD COUNTRY DATABASE DAYS FROM HOURS MAXMEMORY
+%token ADDRESS BUFFER CAPTURE CLOUD COUNTRY DATABASE DAYS FROM HOURS KIND
+%token MAXMEMORY
 %token NAMES NETWORK NO ON RETENTION TRACKING YES
 %token ERROR
 %token <v.string> STRING
@@ -109,11 +110,11 @@ main		: CAPTURE ON STRING {
 				YYERROR;
 			}
 		}
-		| CLOUD DATABASE STRING {
+		| kinds DATABASE STRING {
 			if (conf_path(conf->cloud_path,
 			    sizeof(conf->cloud_path), $3,
-			    "cloud database") == -1 ||
-			    setting(SET_CLOUD, "cloud database") == -1)
+			    "kind database") == -1 ||
+			    setting(SET_CLOUD, "kind database") == -1)
 				YYERROR;
 		}
 		| COUNTRY DATABASE STRING {
@@ -194,6 +195,11 @@ unit		: DAYS		{ $$ = 'd'; }
 		| HOURS		{ $$ = 'h'; }
 		;
 
+/* "cloud database" was its name in 3.41.0 and 3.42.0. */
+kinds		: KIND
+		| CLOUD
+		;
+
 yesno		: YES		{ $$ = 1; }
 		| NO		{ $$ = 0; }
 		;
@@ -269,6 +275,7 @@ lookup(char *s)
 		{ "from",		FROM},
 		{ "hour",		HOURS},
 		{ "hours",		HOURS},
+		{ "kind",		KIND},
 		{ "max-memory",		MAXMEMORY},
 		{ "names",		NAMES},
 		{ "network",		NETWORK},

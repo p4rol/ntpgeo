@@ -400,7 +400,7 @@ tests/test_cloud_table: tests/test_cloud_table.c cloud_table.o cloud_table.h
 
 test-clouds: tests/test_cloud_table ${PROG}
 	@./tests/test_cloud_table
-	@sh tests/test_clouds_helper.sh pkg/ntpgeo-clouds ./${PROG}
+	@sh tests/test_kinds_helper.sh pkg/ntpgeo-kinds ./${PROG}
 
 CLEANFILES+= tests/test_cloud_table
 test: test-clouds

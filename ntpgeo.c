@@ -10,7 +10,7 @@
 #include "coordinator.h"
 #include "log.h"
 
-#define VERSION "3.42.0"
+#define VERSION "3.43.0"
 
 struct coordinator_clock coordinator_clock = {clock_gettime, time};
 const char coordinator_version[] = VERSION;
@@ -366,14 +366,14 @@ cloud_provision(void)
 	}
 	if (cloud_table_load(&cloud_table, options.cloud_path, error,
 		sizeof(error)) == -1) {
-		log_warnx("%scloud ranges %s", explicit_path ? "" : "warning: ",
-		    error);
+		log_warnx("%saddress kinds %s",
+		    explicit_path ? "" : "warning: ", error);
 		cloud_status = "unreadable";
 		return explicit_path ? -1 : 0;
 	}
 	cloud_status = "loaded";
 	cloud_file_time = file_time(options.cloud_path);
-	log_info("cloud ranges: %zu prefixes%s%s", cloud_table.count,
+	log_info("address kinds: %zu prefixes%s%s", cloud_table.count,
 	    cloud_table.fetched[0] ? ", fetched " : "", cloud_table.fetched);
 	return 0;
 }

@@ -93,7 +93,7 @@ options_help(FILE *f)
 	    "  -U         download the IPtoASN file now (default path only)\n"
 	    "  -u URL     IPtoASN download URL (default: %s)\n"
 	    "  -p PATH    PeeringDB names file, or off (default: %s)\n"
-	    "  -C PATH    cloud providers' address ranges, or off (default:\n"
+	    "  -C PATH    clouds, relay and Tor ranges, or off (default:\n"
 	    "             %s)\n"
 	    "  -s HOURS   report period: 1, 6, 12, 24, 48 or 72\n"
 	    "  -l COUNT   rows to show: countries for top, addresses for "

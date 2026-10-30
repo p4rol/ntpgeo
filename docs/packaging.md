@@ -19,10 +19,10 @@ deploys a release.
 | `@rcscript ${RCDIR}/ntpgeo` | `/etc/rc.d/ntpgeo`, from `ntpgeo.rc` |
 | `libexec/ntpgeo/ntpgeo-peeringdb` | the PeeringDB names helper (python3), `docs/peeringdb.md` |
 | `libexec/ntpgeo/ntpgeo-dbip` | the DB-IP country database helper (python3, mmdblookup) |
-| `libexec/ntpgeo/ntpgeo-clouds` | the cloud providers' address ranges helper (python3) |
+| `libexec/ntpgeo/ntpgeo-kinds` | the address kinds helper: clouds, iCloud Private Relay, Tor (python3) |
 | `@sample /var/db/ntpgeo-peeringdb/` | the PeeringDB names directory, `0755 _ntpgeo` |
 | `@sample /var/db/ntpgeo-dbip/` | the DB-IP country database directory, `0755 _ntpgeo` |
-| `@sample /var/db/ntpgeo-clouds/` | the cloud ranges directory, `0755 _ntpgeo` |
+| `@sample /var/db/ntpgeo-kinds/` | the address kinds directory, `0755 _ntpgeo` |
 | `@sample /var/db/ntpgeo/` | the database directory, `0700 _ntpgeodb` |
 
 Dependencies are sqlite3, curl, libmaxminddb and python 3 (for the
@@ -30,7 +30,7 @@ PeeringDB helper), with the versions installed on the build host as
 minimums. libpcap and zlib are in base. After the first install,
 `doas sh pkg/setup-peeringdb.sh` fetches the PeeringDB names,
 `doas sh pkg/setup-dbip.sh` the DB-IP country database and
-`doas sh pkg/setup-clouds.sh` the cloud providers' address ranges; each
+`doas sh pkg/setup-kinds.sh` the address kinds; each
 adds its line to `_ntpgeo`'s crontab. Package upgrades keep the files and the crontab.
 
 The user ids come after the ports tree's registered ids, which ended at 905

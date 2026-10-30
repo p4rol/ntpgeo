@@ -1,22 +1,23 @@
 #!/bin/sh
-# The ntpgeo-clouds helper on saved lists, one per provider in each
-# provider's own format: the merged file, duplicates dropped, a failed
-# provider keeping its earlier ranges, and no file without every provider.
+# The ntpgeo-kinds helper on saved lists, one per provider in each
+# provider's own format: the merged file, duplicates dropped (the first
+# kind in the helper's order keeping a prefix), a failed provider keeping
+# its earlier ranges, and no file without every provider.
 # Needs python3; skips without it.
 set -eu
-helper=${1:?usage: test_clouds_helper.sh HELPER [PROGRAM]}
+helper=${1:?usage: test_kinds_helper.sh HELPER [PROGRAM]}
 prog=${2-}
 python=$(command -v python3 || true)
 if [ -z "$python" ]; then
-	echo "clouds helper test skipped: needs python3"
+	echo "kinds helper test skipped: needs python3"
 	exit 0
 fi
-work=$(mktemp -d "${TMPDIR:-/tmp}/ntpgeo-clouds-helper.XXXXXXXX")
+work=$(mktemp -d "${TMPDIR:-/tmp}/ntpgeo-kinds-helper.XXXXXXXX")
 trap 'rm -rf "$work"' 0
 fail=0
-problem() { printf 'clouds helper check failed: %s\n' "$*" >&2; fail=1; }
+problem() { printf 'kinds helper check failed: %s\n' "$*" >&2; fail=1; }
 in=$work/in
-out=$work/clouds.tsv
+out=$work/kinds.tsv
 mkdir "$in"
 
 cat >"$in/aws.json" <<'EOF'
@@ -42,22 +43,27 @@ printf '173.245.48.0/20\n' >"$in/cloudflare-v4.txt"
 printf '2400:cb00::/32\n' >"$in/cloudflare-v6.txt"
 printf '5.101.96.0/21,NL,NL-NH,Amsterdam,1098 XH\n' >"$in/digitalocean.csv"
 printf '# Linode geofeed\n2600:3c00::/32,US,US-TX,Richardson,\n' >"$in/linode.csv"
+printf '172.224.226.0/27,GB,GB-EN,London,\n2a02:26f7:b3c0:4000::/64,DE,DE-BE,Berlin,\n' >"$in/relay.csv"
+# A Tor exit inside an AWS range: the more specific kind keeps it.
+printf '185.220.101.1\n3.5.140.0\n' >"$in/tor.txt"
 
 "$python" "$helper" -o "$out" --input "$in" >"$work/log" 2>&1 ||
     problem "good lists refused: $(cat "$work/log")"
-head -1 "$out" | grep -qx '# ntpgeo-clouds 1' || problem "no header"
-sed -n 2p "$out" | grep -q '^# fetched 20[0-9-]*T[0-9:]*Z providers 7$' || problem "no fetched line"
+head -1 "$out" | grep -qx '# ntpgeo-kinds 1' || problem "no header"
+sed -n 2p "$out" | grep -q '^# fetched 20[0-9-]*T[0-9:]*Z providers 9$' || problem "no fetched line"
 for line in "3.5.140.0/22	aws	ap-northeast-2" "2600:1f00::/24	aws	us-east-1" \
     "34.1.208.0/20	google	africa-south1" "13.69.0.0/17	azure	westeurope" \
     "130.61.0.0/16	oracle	eu-frankfurt-1" "173.245.48.0/20	cloudflare	-" \
-    "5.101.96.0/21	digitalocean	Amsterdam, NL" "2600:3c00::/32	linode	Richardson, US"; do
+    "5.101.96.0/21	digitalocean	Amsterdam, NL" "2600:3c00::/32	linode	Richardson, US" \
+    "172.224.226.0/27	relay	London, GB" "2a02:26f7:b3c0:4000::/64	relay	Berlin, DE" \
+    "185.220.101.1/32	tor	-" "3.5.140.0/32	tor	-"; do
 	grep -qxF "$line" "$out" || problem "missing: $line"
 done
 [ "$(grep -c '^3.5.140.0/22	' "$out")" = 1 ] || problem "a duplicate prefix was kept"
 grep -q '^20.0.0.0/8' "$out" && problem "a non-regional Azure tag was kept"
 [ "$(stat -f %Lp "$out")" = 644 ] || problem "the file is not 0644"
 if [ -n "$prog" ]; then
-	printf 'cloud database "%s"\n' "$out" >"$work/ntpgeo.conf"
+	printf 'kind database "%s"\n' "$out" >"$work/ntpgeo.conf"
 	"$prog" -n -f "$work/ntpgeo.conf" 2>/dev/null || problem "ntpgeo -n rejected the written file"
 fi
 
@@ -69,13 +75,21 @@ fi
 grep -q 'kept the earlier list for oracle' "$work/log" || problem "no kept message"
 grep -qxF "130.61.0.0/16	oracle	eu-frankfurt-1" "$out" || problem "the earlier oracle ranges were lost"
 
+# The 3.41.0 clouds file serves as the earlier list too.
+sed '1s/.*/# ntpgeo-clouds 1/' "$out" >"$work/old.tsv"
+if "$python" "$helper" -o "$work/old.tsv" --input "$in" >"$work/log" 2>&1; then
+	problem "a failed provider was not reported (old file)"
+fi
+grep -qxF "130.61.0.0/16	oracle	eu-frankfurt-1" "$work/old.tsv" || problem "the old file's oracle ranges were lost"
+head -1 "$work/old.tsv" | grep -qx '# ntpgeo-kinds 1' || problem "the old file kept its header"
+
 # Without an earlier list, nothing is written.
 cp "$out" "$work/before"
 if "$python" "$helper" -o "$work/fresh.tsv" --input "$in" >"$work/log" 2>&1; then
 	problem "a file was written without every provider"
 fi
 [ ! -e "$work/fresh.tsv" ] || problem "a partial file was written"
-[ -z "$(find "$work" -name '.clouds.*')" ] || problem "a temporary file was left"
+[ -z "$(find "$work" -name '.kinds.*')" ] || problem "a temporary file was left"
 
 [ "$fail" = 0 ] || exit 1
-echo "clouds helper tests passed: every provider's format, duplicates, a failed provider kept, no partial file"
+echo "kinds helper tests passed: every provider's format, duplicates, a failed provider kept, no partial file"

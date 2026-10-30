@@ -53,13 +53,15 @@ Older rows are deleted a little each minute, so after a cut it takes a
 while; the file does not shrink.
 The same as
 .Fl K .
-.It Ic cloud database Ar path | Cm off
-The cloud providers' address ranges, or
+.It Ic kind database Ar path | Cm off
+The address kinds (cloud providers, iCloud Private Relay, Tor exits), or
 .Cm off ;
 the default is
-.Pa /var/db/ntpgeo-clouds/clouds.tsv .
+.Pa /var/db/ntpgeo-kinds/kinds.tsv .
 The same as
 .Fl C .
+.Ic cloud database ,
+its name in 3.41.0 and 3.42.0, still works.
 .It Ic country database Ar path
 The country database, in MaxMind DB format; the default is
 .Pa /var/db/ntpgeo-dbip/dbip-country-lite.mmdb ,

@@ -3,6 +3,25 @@
 What changed for people who run ntpgeo. Each release adds an entry here;
 `make test` checks that the current version has one.
 
+## 3.43.0
+
+- **More kinds**: iCloud Private Relay (Apple's egress ranges, by the
+  city its users are roughly in) and Tor exits join the cloud providers
+  on page 7, each row now naming its kind: cloud, relay or tor. Tor's
+  list changes hourly and is fetched daily, so its figures are
+  approximate.
+- The helper is now `ntpgeo-kinds`, writing
+  `/var/db/ntpgeo-kinds/kinds.tsv`; run `doas sh pkg/setup-kinds.sh` once
+  after upgrading. It replaces the `ntpgeo-clouds` crontab line, and the
+  old file still serves as the earlier lists. `/var/db/ntpgeo-clouds` can
+  be removed afterwards.
+- `kind database` in ntpgeo.conf; `cloud database` still works. Health
+  calls them address kinds, `ntpgeoctl -s status` has a kinds line and
+  the `ntpgeo kinds` report a Kind column.
+- A kinds lookup is one binary search over the prefixes flattened at
+  load: about 0.26 microseconds with the 322,000 prefixes of all nine
+  lists, where looking up each prefix length took 6.7.
+
 ## 3.42.0
 
 - **Page 7, Kinds**: traffic from addresses of known kinds, for now the

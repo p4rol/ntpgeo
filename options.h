@@ -19,7 +19,7 @@
 #define DEFAULT_ASN_MODE "/var/db/ntpgeo/ip2asn-combined.tsv"
 #define DEFAULT_ASN_URL "https://iptoasn.com/data/ip2asn-combined.tsv.gz"
 #define DEFAULT_PEERINGDB "/var/db/ntpgeo-peeringdb/networks.tsv"
-#define DEFAULT_CLOUDS "/var/db/ntpgeo-clouds/clouds.tsv"
+#define DEFAULT_CLOUDS "/var/db/ntpgeo-kinds/kinds.tsv"
 #define DEFAULT_IFACE "pppoe0"
 #define DEFAULT_CONF "/etc/ntpgeo.conf"
 /* ntpgeoctl's socket, made by capture and live when run as root. */
@@ -61,7 +61,7 @@ struct options {
 	char asn_mode[PATH_MAX]; /* TSV path or "off" */
 	char asn_url[PATH_MAX];
 	char peeringdb_path[PATH_MAX]; /* PeeringDB names file or "off" */
-	char cloud_path[PATH_MAX]; /* cloud ranges file or "off" */
+	char cloud_path[PATH_MAX]; /* address kinds file or "off" */
 	char iface_name[IFNAMSIZ];
 	char capture_file[PATH_MAX]; /* -F; empty for a live interface */
 	uint32_t bpf_buffer_size;

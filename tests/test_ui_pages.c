@@ -633,7 +633,7 @@ test_kinds_page(void)
 	ui.kinds_detail_visible = 0;
 	ui.clouds = NULL;
 	render(&ui, &view, &frame);
-	assert(strstr(frame.data, "pkg/setup-clouds.sh") != NULL);
+	assert(strstr(frame.data, "pkg/setup-kinds.sh") != NULL);
 	free(frame.data);
 	ui_context_destroy(&ui);
 	cloud_table_clear(&clouds);
