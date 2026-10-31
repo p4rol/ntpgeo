@@ -80,6 +80,7 @@ if [ -n "$prog" ]; then
 fi
 
 # One provider failing keeps its earlier ranges and says so.
+cp "$in/oracle.json" "$work/oracle.json.saved"
 rm "$in/oracle.json"
 if "$python" "$helper" -o "$out" --input "$in" >"$work/log" 2>&1; then
 	problem "a failed provider was not reported"
@@ -94,6 +95,21 @@ if "$python" "$helper" -o "$work/old.tsv" --input "$in" >"$work/log" 2>&1; then
 fi
 grep -qxF "130.61.0.0/16	oracle	eu-frankfurt-1" "$work/old.tsv" || problem "the old file's oracle ranges were lost"
 head -1 "$work/old.tsv" | grep -qx '# ntpgeo-kinds 1' || problem "the old file kept its header"
+
+# A provider losing most of its prefixes: refused, then --accept-change.
+cp "$out" "$work/before"
+{ cat "$out"; i=0; while [ $i -lt 60 ]; do printf '52.%d.0.0/16\taws\tus-east-1\n' $i; i=$((i + 1)); done; } >"$work/big.tsv"
+cp "$work/oracle.json.saved" "$in/oracle.json"
+cp "$work/big.tsv" "$work/plaus.tsv"
+if "$python" "$helper" -o "$work/plaus.tsv" --input "$in" >"$work/log" 2>&1; then
+	problem "a provider losing most of its prefixes was accepted"
+fi
+grep -q 'aws fell from 62 to 2 prefixes' "$work/log" || problem "message: $(cat "$work/log")"
+cmp -s "$work/big.tsv" "$work/plaus.tsv" || problem "a refused run changed the file"
+"$python" "$helper" -o "$work/plaus.tsv" --input "$in" --accept-change >"$work/log" 2>&1 ||
+    problem "--accept-change did not install: $(cat "$work/log")"
+sed -n 2p "$work/plaus.tsv" | grep -q ' changed [0-9.]*%$' || problem "no changed figure"
+rm "$in/oracle.json"
 
 # Without an earlier list, nothing is written.
 cp "$out" "$work/before"

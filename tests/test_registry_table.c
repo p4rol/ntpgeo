@@ -81,7 +81,8 @@ main(int argc, char *argv[])
 	}
 	/* Out of order; a count that is not a power of two. */
 	assert(parse(REGISTRY_HEADER "\n"
-				     "# fetched 2026-10-30T06:13:00Z ranges 5\n"
+				     "# fetched 2026-10-30T06:13:00Z ranges 5 "
+				     "changed 2.5%\n"
 				     "5.0.0.0\t5.0.2.255\tNL\n"
 				     "1.0.0.0\t1.0.0.255\tAU\n"
 				     "2001:db8::\t2001:db8:ffff:ffff:ffff:ffff:"
@@ -90,7 +91,8 @@ main(int argc, char *argv[])
 				     "2a00::\t2a00::ff\tNL\n",
 		   &t, error, sizeof(error)) == 0);
 	assert(t.v4_count == 3 && t.v6_count == 2 && t.country_count == 4 &&
-	    strcmp(t.fetched, "2026-10-30") == 0);
+	    strcmp(t.fetched, "2026-10-30") == 0 &&
+	    strcmp(t.changed, "2.5%") == 0);
 	/* Countries A to Z: AU, DE, NL, US. */
 	assert(strcmp(registry_table_country(&t, 1), "AU") == 0 &&
 	    strcmp(registry_table_country(&t, 4), "US") == 0 &&

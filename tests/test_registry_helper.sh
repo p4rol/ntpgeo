@@ -41,6 +41,10 @@ printf 'apnic|AU|ipv4|1.0.0.0|256|20110811|assigned|z\n' >"$in/apnic.txt"
 printf 'lacnic|BR|ipv6|2801::|32|20110811|allocated|w\n' >"$in/lacnic.txt"
 printf 'afrinic|ZA|ipv4|41.0.0.0|65536|20110811|allocated|v\n' >"$in/afrinic.txt"
 
+# Each registry's checksum beside its file.
+for f in "$in"/*.txt; do
+	md5 -q "$f" >"${f%.txt}.md5"
+done
 "$python" "$helper" -o "$out" --input "$in" --minimum 1 >"$work/log" 2>&1 ||
     problem "good files refused: $(cat "$work/log")"
 head -1 "$out" | grep -qx '# ntpgeo-registry 1' || problem "no header"
@@ -63,8 +67,39 @@ sort "$work/expected" | cmp -s - "$work/actual" ||
 [ ! -x "$parser" ] || "$parser" "$out" >/dev/null ||
     problem "ntpgeo's parser rejects the helper's file"
 
-# A registry missing: nothing replaced.
+# A checksum that does not match, or none: nothing replaced.
 cp "$out" "$work/before"
+cp "$in/apnic.md5" "$work/apnic.md5"
+printf '0123456789abcdef0123456789abcdef\n' >"$in/apnic.md5"
+if "$python" "$helper" -o "$out" --input "$in" --minimum 1 >"$work/log" 2>&1; then
+	problem "a file that does not match its checksum was accepted"
+fi
+grep -q 'apnic: the file does not match its .md5 checksum' "$work/log" || problem "message: $(cat "$work/log")"
+rm "$in/apnic.md5"
+if "$python" "$helper" -o "$out" --input "$in" --minimum 1 >"$work/log" 2>&1; then
+	problem "a file without a checksum was accepted"
+fi
+grep -q 'apnic: no .md5 checksum' "$work/log" || problem "message: $(cat "$work/log")"
+cp "$work/apnic.md5" "$in/apnic.md5"
+cmp -s "$work/before" "$out" || problem "a refused run changed the file"
+
+# A registry losing most of its blocks: refused, then --accept-change.
+cp "$in/ripencc.txt" "$work/ripencc.full"
+printf 'ripencc|NL|ipv6|2a00::|12|20100101|allocated|x\n' >"$in/ripencc.txt"
+md5 -q "$in/ripencc.txt" >"$in/ripencc.md5"
+if "$python" "$helper" -o "$out" --input "$in" --minimum 1 >"$work/log" 2>&1; then
+	problem "a file losing most of its ranges was accepted"
+fi
+grep -q 'the ranges fell from 9 to' "$work/log" || problem "message: $(cat "$work/log")"
+cmp -s "$work/before" "$out" || problem "a refused run changed the file"
+"$python" "$helper" -o "$out" --input "$in" --minimum 1 --accept-change >"$work/log" 2>&1 ||
+    problem "--accept-change did not install: $(cat "$work/log")"
+sed -n 2p "$out" | grep -q ' changed [0-9.]*%$' || problem "no changed figure: $(sed -n 2p "$out")"
+cp "$work/before" "$out"
+cp "$work/ripencc.full" "$in/ripencc.txt"
+md5 -q "$in/ripencc.txt" >"$in/ripencc.md5"
+
+# A registry missing: nothing replaced.
 rm "$in/lacnic.txt"
 if "$python" "$helper" -o "$out" --input "$in" --minimum 1 >"$work/log" 2>&1; then
 	problem "a missing registry was not reported"
@@ -74,4 +109,4 @@ cmp -s "$work/before" "$out" || problem "a failed run changed the file"
 [ -z "$(find "$work" -name '.registry.*')" ] || problem "a temporary file was left"
 
 [ "$fail" = 0 ] || exit 1
-echo "registry helper tests passed: blocks kept and dropped, counts, prefixes, merging, overlaps, no partial file"
+echo "registry helper tests passed: blocks kept and dropped, counts, prefixes, merging, overlaps, checksums, implausible change, no partial file"

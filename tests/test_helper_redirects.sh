@@ -1,0 +1,49 @@
+#!/bin/sh
+# Every helper's downloads stay on HTTPS: its redirect handler refuses a
+# plain http:// target and follows an https:// one. The handler is called
+# directly; no network is used. Needs python3; skips without it.
+set -eu
+python=$(command -v python3 || true)
+if [ -z "$python" ]; then
+	echo "helper redirect test skipped: needs python3"
+	exit 0
+fi
+"$python" - pkg/ntpgeo-dbip pkg/ntpgeo-kinds pkg/ntpgeo-networks \
+    pkg/ntpgeo-peeringdb pkg/ntpgeo-registry <<'EOF'
+import importlib.machinery
+import importlib.util
+import sys
+import urllib.request
+
+failed = 0
+for path in sys.argv[1:]:
+    loader = importlib.machinery.SourceFileLoader("helper", path)
+    spec = importlib.util.spec_from_loader("helper", loader)
+    helper = importlib.util.module_from_spec(spec)
+    loader.exec_module(helper)
+    handler = helper.HttpsOnly()
+    request = urllib.request.Request("https://example.org/list")
+    try:
+        handler.redirect_request(request, None, 302, "Found", {},
+                                 "http://example.org/list")
+        print("%s followed a redirect to http://" % path, file=sys.stderr)
+        failed = 1
+    except helper.Failure:
+        pass
+    followed = handler.redirect_request(request, None, 302, "Found", {},
+                                        "https://mirror.example.org/list")
+    if followed is None or followed.full_url != "https://mirror.example.org/list":
+        print("%s did not follow an https:// redirect" % path, file=sys.stderr)
+        failed = 1
+    if not any(isinstance(h, helper.HttpsOnly) for h in helper.OPENER.handlers):
+        print("%s does not download through its opener" % path, file=sys.stderr)
+        failed = 1
+sys.exit(failed)
+EOF
+for helper in pkg/ntpgeo-dbip pkg/ntpgeo-kinds pkg/ntpgeo-networks pkg/ntpgeo-peeringdb pkg/ntpgeo-registry; do
+	if grep -q 'urllib.request.urlopen' "$helper"; then
+		echo "$helper calls urlopen directly" >&2
+		exit 1
+	fi
+done
+echo "helper redirect tests passed: http:// refused, https:// followed, every helper through its opener"

@@ -16,6 +16,7 @@ is one plain download.
 """
 
 import argparse
+import collections
 import datetime
 import ipaddress
 import json
@@ -73,6 +74,19 @@ class Failure(Exception):
     pass
 
 
+class HttpsOnly(urllib.request.HTTPRedirectHandler):
+    """Redirects stay on HTTPS: a plain http:// target is refused."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        if not newurl.startswith("https://"):
+            raise Failure("redirect to a non-HTTPS address refused: %s" %
+                          newurl)
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+OPENER = urllib.request.build_opener(HttpsOnly)
+
+
 def fetch(url, timeout):
     if INPUT is not None:
         name = SAVED.get(url, "azure.json" if "ServiceTags" in url else None)
@@ -83,7 +97,7 @@ def fetch(url, timeout):
             raise Failure("no saved list: %s" % error)
     request = urllib.request.Request(url,
                                      headers={"User-Agent": "ntpgeo-kinds/1"})
-    with urllib.request.urlopen(request, timeout=timeout) as response:
+    with OPENER.open(request, timeout=timeout) as response:
         if response.status != 200:
             raise Failure("HTTP %d" % response.status)
         body = response.read(MAX_BYTES + 1)
@@ -247,14 +261,39 @@ def previous(path):
     return kept
 
 
-def write(path, rows, providers, now):
+def plausible(kept, rows, accept):
+    """The share of prefixes added or gone against the previous file, or
+    None without one; Failure when a provider or the whole list shrank
+    implausibly (a broken or tampered source), unless accept."""
+    if not kept:
+        return None
+    old = {provider: len(found) for provider, found in kept.items()}
+    new = collections.Counter(provider for _, provider, _ in rows)
+    if not accept:
+        for provider, count in sorted(old.items()):
+            if count >= 20 and new.get(provider, 0) < count * 0.5:
+                raise Failure("%s fell from %d to %d prefixes; the earlier "
+                              "file is kept (--accept-change installs it)" %
+                              (provider, count, new.get(provider, 0)))
+        if sum(new.values()) < sum(old.values()) * 0.7:
+            raise Failure("the prefixes fell from %d to %d; the earlier "
+                          "file is kept (--accept-change installs it)" %
+                          (sum(old.values()), sum(new.values())))
+    before = set((str(network), provider) for provider, found in kept.items()
+                 for network, _ in found)
+    after = set((str(network), provider) for network, provider, _ in rows)
+    return 100.0 * len(before ^ after) / max(len(before), 1)
+
+
+def write(path, rows, providers, now, changed=None):
     directory = os.path.dirname(os.path.abspath(path))
     fd, temp = tempfile.mkstemp(prefix=".kinds.", dir=directory)
     try:
         with os.fdopen(fd, "w", encoding="ascii") as f:
             f.write(HEADER + "\n")
-            f.write("# fetched %s providers %d\n" %
-                    (now.strftime("%Y-%m-%dT%H:%M:%SZ"), providers))
+            f.write("# fetched %s providers %d%s\n" %
+                    (now.strftime("%Y-%m-%dT%H:%M:%SZ"), providers,
+                     "" if changed is None else " changed %.1f%%" % changed))
             for network, provider, region in rows:
                 f.write("%s\t%s\t%s\n" % (network, provider, region))
         os.chmod(temp, 0o644)
@@ -270,6 +309,8 @@ def main():
     parser.add_argument("-t", dest="timeout", type=int, default=60)
     parser.add_argument("--input", help="read saved lists from this "
                         "directory instead of downloading (tests)")
+    parser.add_argument("--accept-change", action="store_true",
+                        help="install even a list that shrank implausibly")
     args = parser.parse_args()
     global INPUT
     INPUT = args.input
@@ -294,8 +335,13 @@ def main():
         if row[0] not in seen:
             seen.add(row[0])
             unique.append(row)
+    try:
+        changed = plausible(kept, unique, args.accept_change)
+    except Failure as error:
+        print("ntpgeo-kinds: %s" % error, file=sys.stderr)
+        return 1
     write(args.output, unique, len(PROVIDERS),
-          datetime.datetime.now(datetime.timezone.utc))
+          datetime.datetime.now(datetime.timezone.utc), changed)
     if failed:
         print("ntpgeo-kinds: kept the earlier list for %s" %
               ", ".join(failed), file=sys.stderr)

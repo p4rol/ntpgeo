@@ -1251,6 +1251,22 @@ reads the configuration as root, then becomes
 .Dq _ntpgeo
 and sees only the two files' directories before it reads them.
 .Pp
+The helpers download over HTTPS only and refuse a redirect to any other
+address.
+Each compares its result with the file it would replace and keeps the
+earlier one when the new one shrank implausibly: a kinds provider losing
+half its prefixes or the whole list 30%, the registration or network
+ranges falling 20% or one in ten changing country or AS number, the
+PeeringDB networks or organizations falling 10%, or the country database
+shrinking 30%.
+The failed run exits non-zero, so cron mails root; run the helper with
+.Fl -accept-change
+to install a real change.
+The registration helper also checks each registry's
+.Pa .md5
+checksum.
+Health shows how much each file changed since the one before.
+.Pp
 The reference data is not signed by its sources.
 False entries in it can make the figures wrong; the strict parsers, their
 fuzzing and the checks above are there so that they cannot do more.

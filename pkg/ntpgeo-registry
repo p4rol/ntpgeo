@@ -16,6 +16,7 @@ about the traffic is sent: each file is one plain download.
 
 import argparse
 import datetime
+import hashlib
 import ipaddress
 import os
 import re
@@ -40,17 +41,53 @@ class Failure(Exception):
     pass
 
 
+class HttpsOnly(urllib.request.HTTPRedirectHandler):
+    """Redirects stay on HTTPS: a plain http:// target is refused."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        if not newurl.startswith("https://"):
+            raise Failure("redirect to a non-HTTPS address refused: %s" %
+                          newurl)
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+OPENER = urllib.request.build_opener(HttpsOnly)
+
+
+def download(url, timeout, limit):
+    request = urllib.request.Request(
+        url, headers={"User-Agent": "ntpgeo-registry/1"})
+    with OPENER.open(request, timeout=timeout) as response:
+        return response.read(limit + 1)
+
+
+def checksum(name, body, text):
+    """The registry's .md5 beside its file must match what came."""
+    match = re.search(r"\b([0-9a-fA-F]{32})\b", text)
+    if match is None:
+        raise Failure("%s: no checksum in its .md5 file" % name)
+    if match.group(1).lower() != hashlib.md5(body).hexdigest():
+        raise Failure("%s: the file does not match its .md5 checksum" % name)
+
+
 def fetch(name, url, timeout, saved):
     if saved is not None:
         with open(os.path.join(saved, name + ".txt"), "rb") as f:
             body = f.read(MAX_BYTES + 1)
+        try:
+            with open(os.path.join(saved, name + ".md5"), "rb") as f:
+                text = f.read(4096).decode("ascii", "replace")
+        except FileNotFoundError:
+            text = None
     else:
-        request = urllib.request.Request(
-            url, headers={"User-Agent": "ntpgeo-registry/1"})
-        with urllib.request.urlopen(request, timeout=timeout) as response:
-            body = response.read(MAX_BYTES + 1)
+        body = download(url, timeout, MAX_BYTES)
+        text = download(url + ".md5", timeout, 4096).decode("ascii",
+                                                            "replace")
     if len(body) > MAX_BYTES:
         raise Failure("%s: larger than %d bytes" % (name, MAX_BYTES))
+    if text is None:
+        raise Failure("%s: no .md5 checksum" % name)
+    checksum(name, body, text)
     return body.decode("ascii", "replace")
 
 
@@ -103,21 +140,56 @@ def merge(found):
     return merged
 
 
+def previous(path):
+    """The previous file's ranges, {(first, last): country}; {} without."""
+    ranges = {}
+    try:
+        with open(path, encoding="ascii") as f:
+            for line in f:
+                if line.startswith("#"):
+                    continue
+                first, last, country = line.rstrip("\n").split("\t")
+                ranges[(first, last)] = country
+    except (OSError, ValueError):
+        return {}
+    return ranges
+
+
+def plausible(old, merged, accept):
+    """The share of ranges added, gone or moved to another country, or
+    None without a previous file; Failure on an implausible change."""
+    if not old:
+        return None
+    new = {(text_address(v, a), text_address(v, b)): c
+           for v, a, b, c in merged}
+    kept = [key for key in new if key in old]
+    moved = sum(1 for key in kept if new[key] != old[key])
+    if not accept:
+        if len(new) < len(old) * 0.8:
+            raise Failure("the ranges fell from %d to %d" %
+                          (len(old), len(new)))
+        if kept and moved > len(kept) * 0.1:
+            raise Failure("%d of %d ranges changed country" %
+                          (moved, len(kept)))
+    return 100.0 * (len(set(old) ^ set(new)) + moved) / len(old)
+
+
 def text_address(version, value):
     if version == 4:
         return str(ipaddress.IPv4Address(value))
     return str(ipaddress.IPv6Address(value))
 
 
-def write(path, merged, now):
+def write(path, merged, now, changed=None):
     directory = os.path.dirname(os.path.abspath(path))
     fd, temp = tempfile.mkstemp(prefix=".registry.", dir=directory)
     try:
         with os.fdopen(fd, "w", encoding="ascii", newline="\n") as f:
             f.write(HEADER + "\n")
-            f.write("# fetched %s ranges %d registries %d\n" %
+            f.write("# fetched %s ranges %d registries %d%s\n" %
                     (now.strftime("%Y-%m-%dT%H:%M:%SZ"), len(merged),
-                     len(REGISTRIES)))
+                     len(REGISTRIES),
+                     "" if changed is None else " changed %.1f%%" % changed))
             for version, first, last, country in merged:
                 f.write("%s\t%s\t%s\n" % (text_address(version, first),
                                           text_address(version, last),
@@ -137,6 +209,8 @@ def main():
                         "this directory instead of downloading (tests)")
     parser.add_argument("--minimum", type=int, default=MIN_BLOCKS,
                         help=argparse.SUPPRESS)
+    parser.add_argument("--accept-change", action="store_true",
+                        help="install even a file that changed implausibly")
     args = parser.parse_args()
     found = []
     try:
@@ -146,8 +220,10 @@ def main():
             except (OSError, ValueError) as error:
                 raise Failure("%s: %s" % (name, error))
             found.extend(blocks(name, text, args.minimum))
-        write(args.output, merge(found),
-              datetime.datetime.now(datetime.timezone.utc))
+        merged = merge(found)
+        changed = plausible(previous(args.output), merged, args.accept_change)
+        write(args.output, merged,
+              datetime.datetime.now(datetime.timezone.utc), changed)
     except (Failure, OSError) as error:
         print("ntpgeo-registry: %s; the earlier file is kept" % error,
               file=sys.stderr)

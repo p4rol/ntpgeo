@@ -49,7 +49,7 @@ check_view(const struct control_view *view, size_t length)
 	const struct ui_health_view *h = &view->health;
 	const char *const strings[] = {h->health, h->ipv6, h->filter,
 	    h->wait_mode, h->peeringdb, h->geoip_type, h->clouds, h->registry,
-	    h->registry_fetched};
+	    h->registry_fetched, h->registry_changed};
 	size_t i;
 
 	assert(view->sample.version == NULL);

@@ -30,12 +30,25 @@ class Failure(Exception):
     pass
 
 
+class HttpsOnly(urllib.request.HTTPRedirectHandler):
+    """Redirects stay on HTTPS: a plain http:// target is refused."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        if not newurl.startswith("https://"):
+            raise Failure("redirect to a non-HTTPS address refused: %s" %
+                          newurl)
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+OPENER = urllib.request.build_opener(HttpsOnly)
+
+
 def fetch(url, timeout):
     if not url.startswith("https://"):
         raise Failure("the URL must start with https://")
     request = urllib.request.Request(
         url, headers={"User-Agent": "ntpgeo-networks/1"})
-    with urllib.request.urlopen(request, timeout=timeout) as response:
+    with OPENER.open(request, timeout=timeout) as response:
         if response.status != 200:
             raise Failure("HTTP %d" % response.status)
         body = response.read(MAX_DOWNLOAD + 1)
@@ -94,6 +107,41 @@ def convert(text, minimum):
     return kept, dropped
 
 
+def previous(path):
+    """The previous file's ranges, {(first, last): asn}; {} without."""
+    ranges = {}
+    try:
+        with open(path, encoding="utf-8", errors="replace") as f:
+            for line in f:
+                fields = line.split("\t")
+                if len(fields) == 5:
+                    ranges[(fields[0], fields[1])] = fields[2]
+    except OSError:
+        return {}
+    return ranges
+
+
+def plausible(old, lines, accept):
+    """The share of ranges added, gone or moved to another AS, or None
+    without a previous file; Failure on an implausible change."""
+    if not old:
+        return None
+    new = {}
+    for line in lines:
+        fields = line.split("\t")
+        new[(fields[0], fields[1])] = fields[2]
+    kept = [key for key in new if key in old]
+    moved = sum(1 for key in kept if new[key] != old[key])
+    if not accept:
+        if len(new) < len(old) * 0.8:
+            raise Failure("the ranges fell from %d to %d" %
+                          (len(old), len(new)))
+        if kept and moved > len(kept) * 0.1:
+            raise Failure("%d of %d ranges changed AS number" %
+                          (moved, len(kept)))
+    return 100.0 * (len(set(old) ^ set(new)) + moved) / len(old)
+
+
 def write(path, lines):
     directory = os.path.dirname(os.path.abspath(path))
     fd, temporary = tempfile.mkstemp(prefix=".networks.", dir=directory)
@@ -123,6 +171,8 @@ def main():
                         "of downloading (tests)")
     parser.add_argument("--minimum", type=int, default=MIN_RANGES,
                         help=argparse.SUPPRESS)
+    parser.add_argument("--accept-change", action="store_true",
+                        help="install even a file that changed implausibly")
     args = parser.parse_args()
     try:
         if args.input:
@@ -133,6 +183,7 @@ def main():
         else:
             body = fetch(args.url, args.timeout)
         lines, dropped = convert(inflate(body), args.minimum)
+        changed = plausible(previous(args.output), lines, args.accept_change)
         write(args.output, lines)
     except (Failure, OSError, ValueError) as error:
         print("ntpgeo-networks: %s; the earlier file is kept" % error,
@@ -141,6 +192,9 @@ def main():
     if dropped:
         print("ntpgeo-networks: %d malformed lines left out" % dropped,
               file=sys.stderr)
+    if changed is not None:
+        print("ntpgeo-networks: changed %.1f%% since the previous file" %
+              changed)
     return 0
 
 

@@ -109,7 +109,7 @@ struct ui_health_view {
 	 * Registration ranges, the same words; how many, their date and the
 	 * file's time.
 	 */
-	const char *registry, *registry_fetched;
+	const char *registry, *registry_fetched, *registry_changed;
 	uint64_t registry_ranges;
 	time_t registry_file_time;
 	/*

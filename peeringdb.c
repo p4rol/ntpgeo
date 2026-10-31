@@ -3,6 +3,7 @@
 #include <string.h>
 #include <unistd.h>
 
+#include "fetched.h"
 #include "filecheck.h"
 #include "peeringdb.h"
 
@@ -121,6 +122,7 @@ fetched_date(struct peeringdb_table *t, const char *line)
 	}
 	memcpy(t->fetched, date, 10);
 	t->fetched[10] = '\0';
+	fetched_changed(line, t->changed, sizeof(t->changed));
 }
 
 /* An organization id and name, or both empty. */

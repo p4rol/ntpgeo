@@ -49,8 +49,21 @@ if [ -n "$prog" ]; then
 	"$prog" -n -f "$work/ntpgeo.conf" 2>/dev/null || problem "ntpgeo -n rejected the configuration"
 fi
 
-# Failures keep the earlier file and leave no temporary file.
+# Many ranges before, four now: refused, then --accept-change.
 cp "$out" "$work/before"
+{ cat "$out"; i=0; while [ $i -lt 20 ]; do printf '10.%d.0.0\t10.%d.255.255\t64500\tUS\tMany\n' $i $i; i=$((i + 1)); done; } >"$work/many.tsv"
+cp "$work/many.tsv" "$out"
+if "$python" "$helper" -o "$out" --input "$work/source.tsv.gz" --minimum 1 2>"$work/err"; then
+	problem "a file losing most of its ranges was accepted"
+fi
+grep -q 'the ranges fell from 24 to 4' "$work/err" || problem "message: $(cat "$work/err")"
+cmp -s "$work/many.tsv" "$out" || problem "a refused run changed the file"
+"$python" "$helper" -o "$out" --input "$work/source.tsv.gz" --minimum 1 --accept-change >"$work/log" 2>"$work/err" ||
+    problem "--accept-change did not install: $(cat "$work/err")"
+grep -q 'changed [0-9.]*% since the previous file' "$work/log" || problem "no changed figure"
+cmp -s "$work/before" "$out" || problem "--accept-change installed something else"
+
+# Failures keep the earlier file and leave no temporary file.
 if "$python" "$helper" -o "$out" --input "$work/source.tsv.gz" 2>"$work/err"; then
 	problem "4 ranges accepted with the default minimum"
 fi

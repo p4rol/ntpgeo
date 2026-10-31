@@ -106,6 +106,7 @@ struct cloud_table {
 	size_t region_count;
 	size_t region_first[CLOUD_PROVIDERS + 1];
 	char fetched[11]; /* YYYY-MM-DD from the file, or "" */
+	char changed[16]; /* "2.1%" since the helper's previous file, or "" */
 };
 
 /* 0, or -1 with a message naming the line; the table is empty then. */

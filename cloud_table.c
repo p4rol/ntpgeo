@@ -9,6 +9,7 @@
 #include <string.h>
 #include <unistd.h>
 
+#include "fetched.h"
 #include "cloud_table.h"
 #include "filecheck.h"
 
@@ -334,9 +335,11 @@ fetched_date(struct cloud_table *t, const char *line)
 	static const char prefix[] = "# fetched ";
 
 	if (strncmp(line, prefix, sizeof(prefix) - 1) == 0 &&
-	    strlen(line) >= sizeof(prefix) - 1 + 10)
+	    strlen(line) >= sizeof(prefix) - 1 + 10) {
 		strlcpy(t->fetched, line + sizeof(prefix) - 1,
 		    sizeof(t->fetched));
+		fetched_changed(line, t->changed, sizeof(t->changed));
+	}
 }
 
 /* Entries in region order, to number the regions. */

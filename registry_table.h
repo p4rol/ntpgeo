@@ -37,6 +37,7 @@ struct registry_table {
 	char countries[REGISTRY_COUNTRIES_MAX][3];
 	size_t country_count;
 	char fetched[11]; /* YYYY-MM-DD from the file, or "" */
+	char changed[16]; /* "2.1%" since the helper's previous file, or "" */
 };
 
 /* 0, or -1 with a message naming the line; the table is empty then. */

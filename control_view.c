@@ -50,6 +50,9 @@ control_view_encode(const char *version, const struct live_view_sample *sample,
 	strlcpy(head->registry_fetched,
 	    health->registry_fetched ? health->registry_fetched : "",
 	    sizeof(head->registry_fetched));
+	strlcpy(head->registry_changed,
+	    health->registry_changed ? health->registry_changed : "",
+	    sizeof(head->registry_changed));
 	head->settings = *settings;
 	if (snapshot != NULL) {
 		head->has_snapshot = 1;
@@ -186,6 +189,8 @@ control_view_decode(const char *version, void *buffer, size_t length,
 	    control_view_text(head->registry, sizeof(head->registry));
 	view->health.registry_fetched = control_view_text(
 	    head->registry_fetched, sizeof(head->registry_fetched));
+	view->health.registry_changed = control_view_text(
+	    head->registry_changed, sizeof(head->registry_changed));
 	view->settings = head->settings;
 	if (head->has_snapshot &&
 	    (rc = control_view_rewire(view, head, p)) != CONTROL_VIEW_OK) {

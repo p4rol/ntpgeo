@@ -42,5 +42,16 @@ if [ -r "$other" ]; then
 	fi
 	grep -q "not DB-IP country" "$work/log" || problem "wrong refusal: $(cat "$work/log")"
 fi
+# Much smaller than the file in place: refused unless --accept-change.
+dd if=/dev/zero of="$work/big.mmdb" bs=1024 count=$(($(wc -c <"$source") * 2 / 1024)) 2>/dev/null
+cp "$work/big.mmdb" "$out"
+if "$python" "$helper" -o "$out" --input "$work/good.gz" >"$work/log" 2>&1; then
+	problem "a database half the size of the one in place was accepted"
+fi
+grep -q "accept-change" "$work/log" || problem "wrong refusal: $(cat "$work/log")"
+cmp -s "$out" "$work/big.mmdb" || problem "a refused file replaced the old one"
+"$python" "$helper" -o "$out" --input "$work/good.gz" --accept-change >"$work/log" 2>&1 ||
+    problem "--accept-change did not install: $(cat "$work/log")"
+cmp -s "$out" "$source" || problem "--accept-change installed something else"
 [ "$fail" = 0 ] || exit 1
-echo "DB-IP helper tests passed: install, already current, garbage refused, other databases refused"
+echo "DB-IP helper tests passed: install, already current, garbage refused, other databases refused, a much smaller file refused"

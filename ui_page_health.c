@@ -1003,10 +1003,12 @@ health_cloud_rows(struct ui_render_context *ctx,
 		snprintf(value, sizeof(value), "%s ranges", other);
 		for (p = CLOUD_NONE + 1; p < CLOUD_PROVIDERS; p++)
 			providers += ctx->ui->clouds->providers[p] != 0;
-		snprintf(other, sizeof(other), "%d providers, fetched %s",
+		snprintf(other, sizeof(other), "%d providers, fetched %s%s%s",
 		    providers,
 		    ctx->ui->clouds->fetched[0] ? ctx->ui->clouds->fetched :
-						  "date unknown");
+						  "date unknown",
+		    ctx->ui->clouds->changed[0] ? ", changed " : "",
+		    ctx->ui->clouds->changed);
 		health_value_row(cells[n++], "Address kinds", value, other);
 		health_age(ctx, view->cloud_file_time, DAILY_STALE_DAYS,
 		    other, sizeof(other));
@@ -1028,11 +1030,17 @@ health_registry_rows(struct ui_render_context *ctx,
 	if (view->registry_ranges != 0) {
 		ui_format_count(other, sizeof(other), view->registry_ranges);
 		snprintf(value, sizeof(value), "%s ranges", other);
-		snprintf(other, sizeof(other), "5 registries, fetched %s",
+		snprintf(other, sizeof(other), "5 registries, fetched %s%s%s",
 		    view->registry_fetched != NULL &&
 			    view->registry_fetched[0] ?
 			view->registry_fetched :
-			"date unknown");
+			"date unknown",
+		    view->registry_changed != NULL &&
+			    view->registry_changed[0] ?
+			", changed " :
+			"",
+		    view->registry_changed != NULL ? view->registry_changed :
+						     "");
 		health_value_row(cells[n++], "Registration", value, other);
 		health_age(ctx, view->registry_file_time, DAILY_STALE_DAYS,
 		    other, sizeof(other));
@@ -1107,10 +1115,12 @@ health_section_lookups(struct ui_render_context *ctx,
 		ui_format_count(other, sizeof(other),
 		    ctx->ui->peeringdb->count);
 		snprintf(value, sizeof(value), "%s networks", other);
-		snprintf(other, sizeof(other), "fetched %s",
+		snprintf(other, sizeof(other), "fetched %s%s%s",
 		    ctx->ui->peeringdb->fetched[0] ?
 			ctx->ui->peeringdb->fetched :
-			"date unknown");
+			"date unknown",
+		    ctx->ui->peeringdb->changed[0] ? ", changed " : "",
+		    ctx->ui->peeringdb->changed);
 		health_value_row(cells[n++], "PeeringDB names", value, other);
 		health_age(ctx, view->peeringdb_file_time, DAILY_STALE_DAYS,
 		    other, sizeof(other));

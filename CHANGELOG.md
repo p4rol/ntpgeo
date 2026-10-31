@@ -3,6 +3,22 @@
 What changed for people who run ntpgeo. Each release adds an entry here;
 `make test` checks that the current version has one.
 
+## 3.53.0
+
+- **The helpers' downloads stay on HTTPS**: a redirect to any other
+  address is refused, and the earlier file is kept. Python followed such
+  redirects by default.
+- **Implausible changes are refused.** Each helper compares its result
+  with the file it would replace and keeps the earlier one when the new
+  one shrank implausibly: a kinds provider losing half its prefixes or
+  the list 30%; registration or network ranges falling 20%, or one in ten
+  changing country or AS number; PeeringDB networks or organizations
+  falling 10%; the country database 30% smaller. The run exits non-zero
+  so cron mails root; `--accept-change` installs a real change.
+- **Checksums**: the registration helper checks each registry's `.md5`.
+- Health shows how much each reference file changed since the previous
+  one (`changed 2.1%`), from the helpers' `# fetched` lines.
+
 ## 3.52.0
 
 - **ntpgeo downloads nothing.** The IPtoASN file is kept by a new helper,

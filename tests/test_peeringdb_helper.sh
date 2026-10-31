@@ -63,12 +63,23 @@ sed '2d' "$out" >"$work/actual"
 cmp -s "$work/expected" "$work/actual" || { problem "filled file differs:"; diff "$work/expected" "$work/actual" >&2 || true; }
 # The daily run reads the saved names.
 "$python" "$helper" --input "$work/response.json" -o "$out" --minimum 1 || problem "conversion failed"
-sed -n '2p' "$out" | grep -qE '^# fetched [0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:]{8}Z networks 6 source https://www.peeringdb.com/api/net$' ||
+sed -n '2p' "$out" | grep -qE '^# fetched [0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:]{8}Z networks 6 source https://www.peeringdb.com/api/net changed 0.0%$' ||
     problem "second line: $(sed -n '2p' "$out")"
 sed '2d' "$out" >"$work/actual"
 cmp -s "$work/expected" "$work/actual" || { problem "file differs:"; diff "$work/expected" "$work/actual" >&2 || true; }
 [ "$(stat -f %Lp "$out")" = 644 ] || problem "mode $(stat -f %Lp "$out"), not 644"
 [ ! -x "$parser" ] || "$parser" "$out" >/dev/null || problem "ntpgeo's parser rejects the helper's file"
+
+# Fewer networks than the previous file by more than 10%: refused.
+printf '{"data": [{"id": 1, "asn": 64500, "name": "Only", "aka": "", "info_type": "NSP", "info_scope": "Global", "status": "ok"}]}\n' >"$work/one.json"
+cp "$out" "$work/before"
+if "$python" "$helper" --input "$work/one.json" -o "$out" --minimum 1 2>"$work/err"; then
+	problem "a list losing most of its networks was accepted"
+fi
+grep -qF 'the networks fell from 6 to 1' "$work/err" || problem "message: $(cat "$work/err")"
+cmp -s "$work/before" "$out" || problem "a refused run changed the file"
+"$python" "$helper" --input "$work/response.json" -o "$out" --minimum 1 || problem "the same list again failed"
+sed -n 2p "$out" | grep -qE ' changed 0\.0%$' || problem "no changed figure: $(sed -n 2p "$out")"
 
 # Failures keep the previous file and leave no temporary files behind.
 cp "$out" "$work/before"

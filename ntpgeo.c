@@ -10,7 +10,7 @@
 #include "coordinator.h"
 #include "log.h"
 
-#define VERSION "3.52.0"
+#define VERSION "3.53.0"
 
 struct coordinator_clock coordinator_clock = {clock_gettime, time};
 const char coordinator_version[] = VERSION;
@@ -1327,6 +1327,7 @@ collect_ui_health(struct ui_health_view *result)
 	    .registry_ranges =
 		registry_table.v4_count + registry_table.v6_count,
 	    .registry_fetched = registry_table.fetched,
+	    .registry_changed = registry_table.changed,
 	    .backlog = backlog,
 	    .flush_ms = flush_ms,
 	    .dropped = dropped,

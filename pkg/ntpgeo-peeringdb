@@ -37,6 +37,19 @@ class Failure(Exception):
     pass
 
 
+class HttpsOnly(urllib.request.HTTPRedirectHandler):
+    """Redirects stay on HTTPS: a plain http:// target is refused."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        if not newurl.startswith("https://"):
+            raise Failure("redirect to a non-HTTPS address refused: %s" %
+                          newurl)
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+OPENER = urllib.request.build_opener(HttpsOnly)
+
+
 def ascii_text(value, limit):
     """Printable ASCII with tabs and line breaks as single spaces and other
     control characters removed, or None when any other character is present."""
@@ -53,7 +66,7 @@ def fetch(url, timeout, api_key):
     request = urllib.request.Request(url, headers={"User-Agent": "ntpgeo-peeringdb/1"})
     if api_key:
         request.add_header("Authorization", "Api-Key " + api_key)
-    with urllib.request.urlopen(request, timeout=timeout) as response:
+    with OPENER.open(request, timeout=timeout) as response:
         if response.status != 200:
             raise Failure("HTTP %d" % response.status)
         body = response.read(MAX_BYTES + 1)
@@ -146,9 +159,34 @@ def replace(path, lines):
         raise
 
 
-def write(path, rows, fetched):
-    lines = [HEADER, "# fetched %s networks %d source %s" %
-             (fetched, len(rows), URL.split("?")[0])]
+def previous_networks(path):
+    """The AS numbers in the previous file; an empty set without one."""
+    found = set()
+    try:
+        with open(path, encoding="ascii") as f:
+            for line in f:
+                if not line.startswith("#"):
+                    found.add(line.split("\t", 1)[0])
+    except OSError:
+        pass
+    return found
+
+
+def plausible(old, rows, accept, what):
+    """The share of entries added or gone, or None without a previous
+    file; Failure when they fell by more than 10%."""
+    if not old:
+        return None
+    new = set(str(key) for key in rows)
+    if not accept and len(new) < len(old) * 0.9:
+        raise Failure("the %s fell from %d to %d" % (what, len(old), len(new)))
+    return 100.0 * len(old ^ new) / len(old)
+
+
+def write(path, rows, fetched, changed=None):
+    lines = [HEADER, "# fetched %s networks %d source %s%s" %
+             (fetched, len(rows), URL.split("?")[0],
+              "" if changed is None else " changed %.1f%%" % changed)]
     for asn in sorted(rows):
         name, aka, kind, scope, net_id, org_id, org = rows[asn]
         lines.append("%d\t%s\t%s\t%s\t%s\t%d\t%s\t%s" %
@@ -200,6 +238,8 @@ def organizations_run(args, key):
     orgs = organizations(body)
     if len(orgs) < args.minimum:
         raise Failure("only %d organizations; refusing to replace the file" % len(orgs))
+    plausible(set(str(key) for key in read_orgs(org_path(args.output))), orgs,
+              args.accept_change, "organizations")
     replace(org_path(args.output), [ORG_HEADER] +
             ["%d\t%s" % (org_id, orgs[org_id]) for org_id in sorted(orgs)])
     refill(args.output, orgs)
@@ -223,6 +263,8 @@ def main():
     parser.add_argument("--api-key-file", help="a file holding a PeeringDB API key")
     parser.add_argument("--timeout", type=float, default=60.0)
     parser.add_argument("--minimum", type=int, default=MIN_NETWORKS, help=argparse.SUPPRESS)
+    parser.add_argument("--accept-change", action="store_true",
+                        help="install even a list that shrank by more than 10%%")
     args = parser.parse_args()
     try:
         key = None
@@ -234,8 +276,10 @@ def main():
             return 0
         body = saved(args.input) if args.input else fetch(URL, args.timeout, key)
         rows = convert(body, args.minimum, read_orgs(org_path(args.output)))
+        changed = plausible(previous_networks(args.output), rows,
+                            args.accept_change, "networks")
         fetched = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-        write(args.output, rows, fetched)
+        write(args.output, rows, fetched, changed)
     except (Failure, OSError, ValueError) as error:
         print("ntpgeo-peeringdb: %s" % error, file=sys.stderr)
         return 1

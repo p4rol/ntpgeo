@@ -64,6 +64,7 @@ struct peeringdb_table {
 	char *pool;
 	size_t pool_used, pool_capacity;
 	char fetched[11]; /* YYYY-MM-DD from the file, or "" */
+	char changed[16]; /* "2.1%" since the helper's previous file, or "" */
 	int columns; /* 6, or 8 with the organizations */
 };
 
