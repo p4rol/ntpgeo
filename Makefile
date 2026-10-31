@@ -10,6 +10,10 @@ CFLAGS+=	-I/usr/local/include
 CFLAGS+=	-pthread
 # Compile-time lock checking (clang): a missing lock is a build error.
 CFLAGS+=	-Wthread-safety -Werror=thread-safety
+# test-ubsan builds everything again with the undefined behaviour checks.
+.if defined(EXTRA_CFLAGS)
+CFLAGS+=	${EXTRA_CFLAGS}
+.endif
 # The coordinator's own tests drive its state single-threaded through
 # coordinator.h; ntpgeo.o and every module are checked.
 COORDINATOR_TEST_CFLAGS=	-Wno-thread-safety-analysis
@@ -420,6 +424,35 @@ test-helper-redirects:
 test: test-helper-redirects
 .PHONY: test-helper-redirects
 
+# The whole suite, program and tests, built with UBSan in trap mode and
+# run with guard-page malloc, in a copy of the tree so the normal build is
+# untouched. Before each release; not part of make test (it doubles the
+# build). OpenBSD maps program text execute-only, and UBSan's function
+# check reads the bytes before each indirect call's target, so that one
+# check is left out.
+test-ubsan:
+	@d=$$(mktemp -d $${TMPDIR:-/tmp}/ntpgeo-ubsan.XXXXXXXX) && \
+	{ git ls-files 2>/dev/null || find . -type f ! -path './.git/*'; } | \
+	    grep -v '^\.kilo/' | tar -cf - -I - | (cd "$$d" && tar -xf -) && \
+	cd "$$d" && MALLOC_OPTIONS=CFGJS ${MAKE} -j4 -k \
+	    EXTRA_CFLAGS="-fsanitize=undefined -fsanitize-trap=undefined -fno-sanitize=function" \
+	    test >"$$d/ubsan.log" 2>&1; status=$$?; \
+	if [ $$status -ne 0 ] || grep -nE 'Illegal instruction|Abort trap|\*\*\* Error' "$$d/ubsan.log" >&2; then \
+		echo "UBSan suite failed; see $$d/ubsan.log" >&2; exit 1; fi; \
+	rm -rf "$$d"; echo "UBSan suite passed"
+.PHONY: test-ubsan
+
+# The helpers write only lines ntpgeo's parsers accept.
+tests/differential_parse: tests/differential_parse.c asn_table.o cloud_table.o registry_table.o peeringdb.o filecheck.o
+	${CC} ${CFLAGS} ${CPPFLAGS} -o ${.TARGET} tests/differential_parse.c asn_table.o cloud_table.o registry_table.o peeringdb.o filecheck.o
+
+test-differential: tests/differential_parse
+	@sh tests/test_differential.sh ./tests/differential_parse
+
+CLEANFILES+= tests/differential_parse
+test: test-differential
+.PHONY: test-differential
+
 # The registration ranges: the table, and the helper on saved files.
 tests/test_registry_table: tests/test_registry_table.c registry_table.o registry_table.h
 	${CC} ${CFLAGS} ${CPPFLAGS} -o ${.TARGET} tests/test_registry_table.c registry_table.o filecheck.o
@@ -543,23 +576,40 @@ asn_table.o: asn_table.c asn_table.h
 # libFuzzer entry points (tests/fuzz). Linux CI builds them with libFuzzer
 # and AddressSanitizer; here a deterministic driver runs the same entry
 # points over generated seeds under UBSan trap mode.
-FUZZ_TARGET_SOURCES= tests/fuzz/fuzz_targets.c tests/fuzz/driver.c packet_parse.c capture_record.c asn_table.c
-tests/fuzz_seeds: tests/fuzz/make_seeds.c packet_parse.c capture_record.c packet_parse.h capture_record.h
-	${CC} ${CFLAGS} ${CPPFLAGS} -o ${.TARGET} tests/fuzz/make_seeds.c packet_parse.c capture_record.c
-.for target in packet asn channel
-tests/fuzz_driver_${target}: ${FUZZ_TARGET_SOURCES} packet_parse.h capture_record.h asn_table.h
-	${CC} ${CFLAGS} ${CPPFLAGS} ${FUZZ_CFLAGS} -DFUZZ_TARGET_${target:U} -o ${.TARGET} ${FUZZ_TARGET_SOURCES}
+FUZZ_TARGET_SOURCES= tests/fuzz/fuzz_targets.c tests/fuzz/driver.c tests/fuzz/compat.c packet_parse.c capture_record.c asn_table.c
+# What each target links beyond the shared sources.
+FUZZ_EXTRA_packet=
+FUZZ_EXTRA_asn=
+FUZZ_EXTRA_channel=
+FUZZ_EXTRA_kinds= cloud_table.c filecheck.c
+FUZZ_EXTRA_registry= registry_table.c filecheck.c
+FUZZ_EXTRA_peeringdb= peeringdb.c filecheck.c
+FUZZ_EXTRA_view= control_view.c
+FUZZ_EXTRA_conf= parse.c options.c filecheck.c log.c
+FUZZ_EXTRA_dbproc= db_job.c
+FUZZ_TARGETS= packet asn channel kinds registry peeringdb view conf dbproc
+tests/fuzz_seeds: tests/fuzz/make_seeds.c tests/fuzz/compat.c packet_parse.c capture_record.c control_view.c packet_parse.h capture_record.h control_view.h
+	${CC} ${CFLAGS} ${CPPFLAGS} -o ${.TARGET} tests/fuzz/make_seeds.c tests/fuzz/compat.c packet_parse.c capture_record.c control_view.c
+.for target in ${FUZZ_TARGETS}
+tests/fuzz_driver_${target}: ${FUZZ_TARGET_SOURCES} ${FUZZ_EXTRA_${target}} packet_parse.h capture_record.h asn_table.h
+	${CC} ${CFLAGS} ${CPPFLAGS} ${FUZZ_CFLAGS} -Wno-implicit-int-conversion -DFUZZ_TARGET_${target:U} -o ${.TARGET} ${FUZZ_TARGET_SOURCES} ${FUZZ_EXTRA_${target}} -lutil
 .endfor
 
-test-fuzz-drivers: tests/fuzz_seeds tests/fuzz_driver_packet tests/fuzz_driver_asn tests/fuzz_driver_channel
+test-fuzz-drivers: tests/fuzz_seeds ${FUZZ_TARGETS:S/^/tests\/fuzz_driver_/}
 	@seeds=$$(mktemp -d $${TMPDIR:-/tmp}/ntpgeo-fuzz-seeds.XXXXXXXX) && \
 	./tests/fuzz_seeds "$$seeds" >/dev/null && \
 	MALLOC_OPTIONS=CFGJS timeout -s KILL 600 ./tests/fuzz_driver_packet -runs 20000 "$$seeds"/packet/* && \
 	MALLOC_OPTIONS=CFGJS timeout -s KILL 600 ./tests/fuzz_driver_asn -runs 5000 "$$seeds"/asn/* && \
 	MALLOC_OPTIONS=CFGJS timeout -s KILL 600 ./tests/fuzz_driver_channel -runs 20000 "$$seeds"/channel/* && \
+	MALLOC_OPTIONS=CFGJS timeout -s KILL 600 ./tests/fuzz_driver_kinds -runs 5000 "$$seeds"/kinds/* && \
+	MALLOC_OPTIONS=CFGJS timeout -s KILL 600 ./tests/fuzz_driver_registry -runs 5000 "$$seeds"/registry/* && \
+	MALLOC_OPTIONS=CFGJS timeout -s KILL 600 ./tests/fuzz_driver_peeringdb -runs 5000 "$$seeds"/peeringdb/* && \
+	MALLOC_OPTIONS=CFGJS timeout -s KILL 600 ./tests/fuzz_driver_view -runs 5000 "$$seeds"/view/* && \
+	MALLOC_OPTIONS=CFGJS timeout -s KILL 600 ./tests/fuzz_driver_conf -runs 3000 "$$seeds"/conf/* && \
+	MALLOC_OPTIONS=CFGJS timeout -s KILL 600 ./tests/fuzz_driver_dbproc -runs 3000 "$$seeds"/dbproc/* && \
 	rm -rf "$$seeds"
 
-CLEANFILES+= tests/fuzz_seeds tests/fuzz_driver_packet tests/fuzz_driver_asn tests/fuzz_driver_channel
+CLEANFILES+= tests/fuzz_seeds ${FUZZ_TARGETS:S/^/tests\/fuzz_driver_/}
 test: test-fuzz-drivers
 .PHONY: test-fuzz-drivers
 
@@ -755,8 +805,9 @@ test-headers:
 test-dependencies:
 	@sh tests/test_build_dependencies.sh
 
-test-stress: test-stress-validation test-lifecycle tests/bench_replay tests/test_source_growth
+test-stress: test-stress-validation test-lifecycle tests/bench_replay tests/test_source_growth ${PROG}
 	@sh tests/test_stress.sh
+	@sh tests/test_flood.sh ./${PROG}
 
 tests/test_sandbox: tests/test_sandbox.c sandbox.o sandbox.h database.o db_sql_context.o database.h log.o
 	${CC} ${CFLAGS} ${CPPFLAGS} -o ${.TARGET} tests/test_sandbox.c sandbox.o database.o db_sql_context.o log.o -L/usr/local/lib -lsqlite3 -pthread

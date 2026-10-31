@@ -711,6 +711,176 @@ test_registration(void)
 	ui_context_destroy(&ui);
 }
 
+/*
+ * Escape sequences, C1 and bidirectional controls a hostile name might
+ * carry. (Not ESC[2J: the display clears the screen with it itself.)
+ */
+static const char *const hostile_bytes[] = {"\x1b]0;PWNED", "\xc2\x9b",
+    "\xe2\x80\xae", "\xe2\x80\xaa", "\xe2\x81\xa6", "\xe2\x80\x8b", "\x07"};
+
+/* The display cells of one line, skipping the display's own sequences. */
+static size_t
+line_cells(const char *line, const char *end)
+{
+	size_t cells = 0;
+
+	for (; line < end; line++) {
+		unsigned char c = (unsigned char)*line;
+		if (c == '\x1b') {
+			while (line + 1 < end &&
+			    !((line[1] >= 'A' && line[1] <= 'Z') ||
+				(line[1] >= 'a' && line[1] <= 'z')))
+				line++;
+			line++;
+			continue;
+		}
+		if ((c & 0xc0) != 0x80)
+			cells++;
+	}
+	return cells;
+}
+
+/*
+ * No byte of a hostile name reaches the frame raw, and no line is wider
+ * than the terminal. In plain mode there is no ESC at all.
+ */
+static void
+check_hostile_frame(const char *data, int width, int plain)
+{
+	const char *line, *end;
+	size_t i;
+
+	for (i = 0; i < sizeof(hostile_bytes) / sizeof(hostile_bytes[0]); i++)
+		if ((line = strstr(data, hostile_bytes[i])) != NULL) {
+			end = line;
+			while (end > data && end[-1] != '\n')
+				end--;
+			fprintf(stderr, "hostile bytes %zu shown on: %.*s\n", i,
+			    (int)strcspn(end, "\n"), end);
+			abort();
+		}
+	if (plain)
+		assert(strchr(data, '\x1b') == NULL);
+	for (line = data; *line != '\0'; line = *end ? end + 1 : end) {
+		end = line + strcspn(line, "\n");
+		assert(line_cells(line, end) <= (size_t)width);
+	}
+}
+
+static struct analysis_result hostile_snapshot;
+static struct live_asn hostile_asns[2];
+static struct live_source hostile_sources[2];
+static struct row hostile_rows[1];
+static const char hostile_name[] = "\x1b]0;PWNED\x07 a\xe2\x80\xae"
+				   "b \xc2\x9b"
+				   "2J\xe2\x80\x8b\xe2\x81\xa6"
+				   "\xff\xfe\x1b[2J end";
+
+/* A view whose every name from outside data is hostile. */
+static void
+hostile_view(struct ui_view_input *view)
+{
+	struct analysis_result *s = &hostile_snapshot;
+	size_t p;
+
+	memset(s, 0, sizeof(*s));
+	for (p = 0; p < 2; p++) {
+		hostile_asns[p].asn = (uint32_t)(64500 + p);
+		hostile_asns[p].packets = hostile_asns[p].sources = 10 - p;
+		strlcpy(hostile_asns[p].org, hostile_name,
+		    sizeof(hostile_asns[p].org));
+		memcpy(hostile_asns[p].country, "\x1b[", 3);
+		hostile_sources[p].used = 1;
+		hostile_sources[p].family = AF_INET;
+		hostile_sources[p].addr4.s_addr =
+		    htonl(0xc0000201 + (uint32_t)p);
+		hostile_sources[p].asn = hostile_asns[p].asn;
+		hostile_sources[p].asn_org = hostile_name;
+		memcpy(hostile_sources[p].country, "\xe2\x80", 3);
+		hostile_sources[p].packets = 5;
+	}
+	s->asns = hostile_asns;
+	s->asn_count = s->asn_total = 2;
+	s->sources = hostile_sources;
+	s->source_count = 2;
+	s->requests = 100;
+	memcpy(s->countries[0].code, "\x1b[", 3);
+	s->countries[0].total = 100;
+	s->clouds[CLOUD_AWS] = (struct cloud_stats){50, 40, 2};
+	s->cloud_region_rows = 1;
+	s->cloud_regions[0].provider = CLOUD_AWS;
+	strlcpy(s->cloud_regions[0].name, hostile_name,
+	    sizeof(s->cloud_regions[0].name));
+	s->registry_loaded = 1;
+	s->registry[0] = (struct registry_located){100, 10,
+	    {"\x1b[", "\xe2\x80", ""}, {6, 4, 0}};
+	memcpy(hostile_rows[0].country, "\x1b[", 3);
+	hostile_rows[0].count = 100;
+	hostile_rows[0].pct = 100.0;
+	memset(view, 0, sizeof(*view));
+	view->analysis = s;
+	view->traffic.rows = hostile_rows;
+	view->traffic.nrows = 1;
+	view->traffic.sources = hostile_sources;
+	view->traffic.nsources = 2;
+	view->traffic.total = 100;
+	view->networks.rows = hostile_asns;
+	view->networks.count = 2;
+	view->networks.total = 100;
+	view->health = (struct ui_health_view){.health = "OK",
+	    .ipv6 = "enabled",
+	    .filter = "udp dst 123",
+	    .wait_mode = "timer",
+	    .geoip_type = hostile_name, /* the country database's metadata */
+	    .registry = "loaded",
+	    .registry_fetched = hostile_name,
+	    .registry_changed = hostile_name};
+}
+
+/*
+ * Names from the network files, the country database's metadata and the
+ * kinds file carry escape sequences, C1 and bidirectional controls,
+ * zero-width and invalid bytes: every page and detail, plain and on a
+ * terminal, at 80 and 200 columns, shows none of them raw.
+ */
+static void
+test_hostile_names(void)
+{
+	static const int pages[] = {UI_PAGE_COUNTRY, UI_PAGE_NETWORKS,
+	    UI_PAGE_SOURCES, UI_PAGE_PROTOCOL, UI_PAGE_POPULATION,
+	    UI_PAGE_HEALTH, UI_PAGE_KINDS};
+	struct ui_context ui;
+	struct ui_view_input view;
+	struct live_frame frame;
+	size_t p, k;
+	int width, detail, terminal;
+
+	hostile_view(&view);
+	for (k = 0; k < 8 * sizeof(pages) / sizeof(pages[0]); k++) {
+		p = k / 8;
+		terminal = (int)(k & 1);
+		width = k & 2 ? 200 : 80;
+		detail = (int)((k >> 2) & 1);
+		ui_context_init(&ui);
+		ui.page = pages[p];
+		ui.traffic_detail_view = ui.asn_detail_visible = detail;
+		ui.source_detail_visible = ui.kinds_detail_visible = detail;
+		ui.health_view_auto = 0;
+		ui.health_detail_visible = detail;
+		view.environment = (struct ui_environment){.width = width,
+		    .height = 60,
+		    .terminal_controls = terminal,
+		    .colors = terminal,
+		    .version = "test",
+		    .monotonic_now = 1000000000};
+		memset(&frame, 0, sizeof(frame));
+		render(&ui, &view, &frame);
+		check_hostile_frame(frame.data, width, !terminal);
+		free(frame.data);
+		ui_context_destroy(&ui);
+	}
+}
+
 int
 main(void)
 {
@@ -723,6 +893,7 @@ main(void)
 	test_estimated_addresses();
 	test_kinds_page();
 	test_registration();
+	test_hostile_names();
 	puts("ntpgeo real page dispatch/context tests passed");
 	return 0;
 }

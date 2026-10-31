@@ -1,0 +1,75 @@
+/*
+ * One line in, accepted (1) or not (0) out, by ntpgeo's own parser for the
+ * format named: kinds, registry, networks or peeringdb. Each line is parsed
+ * as a file holding just its header and that line. The helpers' outputs
+ * go through it in tests/test_differential.sh.
+ */
+#include <sys/types.h>
+#include <sys/socket.h>
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "../asn_table.h"
+#include "../cloud_table.h"
+#include "../peeringdb.h"
+#include "../registry_table.h"
+
+static int
+accepted(const char *format, const char *line)
+{
+	char error[256];
+	FILE *f = tmpfile();
+	int ok = 0;
+
+	if (f == NULL)
+		exit(2);
+	if (strcmp(format, "kinds") == 0) {
+		struct cloud_table t;
+		fprintf(f, "%s\n%s\n", CLOUD_HEADER, line);
+		rewind(f);
+		if ((ok = cloud_table_parse(&t, f, error, sizeof(error)) == 0))
+			cloud_table_clear(&t);
+	} else if (strcmp(format, "registry") == 0) {
+		struct registry_table t;
+		fprintf(f, "%s\n%s\n", REGISTRY_HEADER, line);
+		rewind(f);
+		if ((ok = registry_table_parse(&t, f, error, sizeof(error)) ==
+			0))
+			registry_table_clear(&t);
+	} else if (strcmp(format, "peeringdb") == 0) {
+		struct peeringdb_table t;
+		fprintf(f, "%s\n%s\n", PEERINGDB_HEADER_ORGS, line);
+		rewind(f);
+		if ((ok = peeringdb_parse(&t, f, error, sizeof(error)) == 0))
+			peeringdb_clear(&t);
+	} else if (strcmp(format, "networks") == 0) {
+		struct asn_table t = {0};
+		fprintf(f, "%s\n", line);
+		rewind(f);
+		ok = asn_table_parse(&t, f) == ASN_TABLE_OK && t.count == 1 &&
+		    t.malformed == 0;
+		asn_table_clear(&t);
+	} else
+		exit(2);
+	fclose(f);
+	return ok;
+}
+
+int
+main(int argc, char *argv[])
+{
+	char line[8192];
+	size_t n;
+
+	if (argc != 2)
+		return 2;
+	while (fgets(line, sizeof(line), stdin) != NULL) {
+		n = strlen(line);
+		if (n > 0 && line[n - 1] == '\n')
+			line[--n] = '\0';
+		printf("%d\n", accepted(argv[1], line));
+	}
+	return 0;
+}

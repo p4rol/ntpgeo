@@ -3,6 +3,22 @@
 What changed for people who run ntpgeo. Each release adds an entry here;
 `make test` checks that the current version has one.
 
+## 3.55.0
+
+- **Fixed: the address memory budget could be overrun.** While the address
+  index was being enlarged, new addresses were kept even at the budget, so
+  a flood of new addresses ran past it (by 31% in the new flood test). Now
+  an address that finds no room is not kept, as the budget promises.
+- **Fixed: the IPtoASN helper kept IPv6 addresses with a zone**
+  (`fe80::1%eth0`), which ntpgeo's parser rejects.
+- New tests: libFuzzer targets for the kinds, registration and PeeringDB
+  parsers in CI (with the view, configuration and writer targets run by
+  the OpenBSD driver); a check that every line each helper writes is one
+  ntpgeo accepts; hostile names (escape sequences, C1 and bidirectional
+  controls) on every page; a spoofed flood of a million new addresses
+  through the capture path (`make test-stress`); and `make test-ubsan`,
+  the whole suite under UBSan before each release (clean).
+
 ## 3.54.0
 
 - **The database writer checks every row** before writing a job:

@@ -75,6 +75,9 @@ def valid(line):
     if len(fields) != 5:
         return False
     first, last, asn, country, name = fields
+    # Python takes an IPv6 zone ("fe80::1%eth0"); ntpgeo does not.
+    if "%" in first or "%" in last:
+        return False
     try:
         a = ipaddress.ip_address(first)
         b = ipaddress.ip_address(last)

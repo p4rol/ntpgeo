@@ -17,8 +17,23 @@ jobs:
     name: ${{ matrix.target }}
     strategy:
       fail-fast: false
+      # The view, configuration and database writer targets need OpenBSD
+      # (imsg, yacc output, headers): the test suite runs them there with
+      # the deterministic driver.
       matrix:
-        target: [packet, asn, channel]
+        include:
+          - target: packet
+            extra: ""
+          - target: asn
+            extra: ""
+          - target: channel
+            extra: ""
+          - target: kinds
+            extra: cloud_table.c filecheck.c
+          - target: registry
+            extra: registry_table.c filecheck.c
+          - target: peeringdb
+            extra: peeringdb.c filecheck.c
     steps:
       - name: Check out source
         uses: actions/checkout@v4
@@ -28,7 +43,7 @@ jobs:
 
       - name: Generate seed corpus
         run: |
-          clang -O1 -o make_seeds tests/fuzz/make_seeds.c packet_parse.c capture_record.c
+          clang -O1 -o make_seeds tests/fuzz/make_seeds.c tests/fuzz/compat.c packet_parse.c capture_record.c
           ./make_seeds corpus
 
       - name: Build fuzzer
@@ -36,12 +51,13 @@ jobs:
           target_macro=FUZZ_TARGET_$(echo "${{ matrix.target }}" | tr a-z A-Z)
           clang -g -O1 -fsanitize=fuzzer,address,undefined -fno-sanitize-recover=all \
             -D"$target_macro" -o fuzz_${{ matrix.target }} \
-            tests/fuzz/fuzz_targets.c packet_parse.c capture_record.c asn_table.c
+            tests/fuzz/fuzz_targets.c tests/fuzz/compat.c packet_parse.c capture_record.c asn_table.c \
+            ${{ matrix.extra }}
 
-      - name: Fuzz for five minutes
+      - name: Fuzz (five minutes; an hour on the weekly run)
         run: |
           mkdir -p findings
-          ./fuzz_${{ matrix.target }} -max_total_time=300 -artifact_prefix=findings/ \
+          ./fuzz_${{ matrix.target }} -max_total_time=${{ github.event_name == 'schedule' && 3600 || 300 }} -artifact_prefix=findings/ \
             -print_final_stats=1 corpus/${{ matrix.target }}
 
       - name: Keep crash inputs

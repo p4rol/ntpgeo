@@ -7,8 +7,18 @@
 #include <stdlib.h>
 #include <string.h>
 
-/* Writes seed corpora for the fuzz targets into DIR/{packet,asn,channel}.
- * Generated, not committed: the same seeds on OpenBSD and Linux CI. */
+#if defined(__OpenBSD__)
+#include <sys/queue.h>
+#include <time.h>
+#include "../../control_view.h"
+#include "../../db_proc.h"
+#include "compat.h"
+#endif
+
+/* Writes seed corpora for the fuzz targets into DIR/<target>. Generated,
+ * not committed: the same seeds on OpenBSD and Linux CI, except the view
+ * and writer seeds, which need OpenBSD's headers (imsg) and are written
+ * only there. */
 
 static void
 write_file(const char *dir, const char *sub, const char *name, const void *data, size_t size)
@@ -48,6 +58,88 @@ frame(unsigned char *b, unsigned int dlt_byte, int v6, unsigned int first, unsig
 	p[udp + 8] = (unsigned char)first; p[udp + 9] = 2;
 	return 1 + udp + 8 + ntp_length;
 }
+
+static void
+write_text(const char *dir, const char *sub, const char *name, const char *text)
+{
+	write_file(dir, sub, name, text, strlen(text));
+}
+
+/* The text formats: each file's shapes, small enough to mutate well. */
+static void
+text_seeds(const char *dir)
+{
+	write_text(dir, "kinds", "kinds.tsv",
+	    "# ntpgeo-kinds 1\n# fetched 2026-10-31T05:41:00Z providers 15 changed 0.4%\n"
+	    "3.0.0.0/8\taws\tus-east-1\n3.5.140.0/22\taws\tap-northeast-2\n"
+	    "3.5.140.128/25\toracle\teu-frankfurt-1\n104.16.0.0/13\tcloudflare\t-\n"
+	    "2600:1f00::/24\taws\tus-east-1\n2600:1f18:4000::/36\tgoogle\tus-east4\n"
+	    "185.220.101.1/32\ttor\t-\n9.161.65.0/24\tstarlink\tHope Bay, CA\n");
+	write_text(dir, "kinds", "old-header.tsv",
+	    "# ntpgeo-clouds 1\n0.0.0.0/0\tlinode\tAmsterdam, NL\n::/0\trelay\tLondon, GB\n");
+	write_text(dir, "registry", "registry.tsv",
+	    "# ntpgeo-registry 1\n# fetched 2026-10-31T06:13:00Z ranges 5 registries 5\n"
+	    "1.0.0.0\t1.0.0.255\tAU\n5.0.0.0\t5.0.2.255\tNL\n6.0.0.0\t6.0.0.255\tEU\n"
+	    "2001:db8::\t2001:db8:ffff:ffff:ffff:ffff:ffff:ffff\tDE\n"
+	    "255.255.255.0\t255.255.255.255\tUS\n");
+	write_text(dir, "peeringdb", "v1.tsv",
+	    "# ntpgeo-peeringdb 1\n# fetched 2026-10-27T04:17:00Z networks 3\n"
+	    "64496\tBluenet\tB.Simple\tCable/DSL/ISP\tGlobal\t11\n"
+	    "64497\tSigma Fibre Link\t\t\tNot Disclosed\t12\n"
+	    "64498\tZeta EX\t\tCable/DSL/ISP\tMiddle East\t2001\n");
+	write_text(dir, "peeringdb", "v2.tsv",
+	    "# ntpgeo-peeringdb 2\n# fetched 2026-10-31T04:17:00Z networks 3 changed 0.1%\n"
+	    "15169\tGoogle LLC\t\tContent\tGlobal\t433\t574\tGoogle LLC\n"
+	    "36040\tYouTube\t\tContent\tGlobal\t900\t574\tGoogle LLC\n"
+	    "64500\tAlone\t\tNSP\tGlobal\t901\t\t\n");
+	write_text(dir, "conf", "ntpgeo.conf",
+	    "# ntpgeo.conf\ncapture on em0\ncapture buffer 16M\n"
+	    "capture database \"/var/db/ntpgeo/ntpgeo.db\"\ncapture retention 30 days\n"
+	    "country database \"/var/db/c.mmdb\"\nnetwork database off\n"
+	    "network names off\naddress tracking yes\naddress max-memory 2G\n"
+	    "kind database \"/var/db/k.tsv\"\nregistry database off\n");
+}
+
+#if defined(__OpenBSD__)
+/* An encoded view, and a writer job framed as the DBPROC target reads it. */
+static void
+binary_seeds(const char *dir)
+{
+	static struct analysis_result snapshot;
+	static struct live_asn asns[2];
+	static struct live_source sources[2];
+	static struct db_proc_job job;
+	static unsigned char stream[2 + sizeof(struct db_proc_job)];
+	struct live_view_sample sample;
+	struct ui_health_view health;
+	struct control_view_settings settings = {0, 1U << 30, 4ULL << 30};
+	void *buffer;
+	size_t length;
+
+	memset(&sample, 0, sizeof(sample));
+	memset(&health, 0, sizeof(health));
+	health.health = "OK";
+	health.registry = "loaded";
+	asns[0].asn = 100;
+	asns[1].asn = 200;
+	sources[0].asn = 100;
+	snapshot.asns = asns;
+	snapshot.asn_count = 2;
+	snapshot.sources = sources;
+	snapshot.source_count = 2;
+	if (control_view_encode(NTPGEO_FUZZ_VERSION, &sample, &health,
+	    &snapshot, &settings, &buffer, &length) == 0) {
+		write_file(dir, "view", "view", buffer, length);
+		free(buffer);
+	}
+	job.job.minute = 1800000000 / 60;
+	strlcpy(job.job.countries[0].code, "US", sizeof(job.job.countries[0].code));
+	stream[0] = 0; /* DB_PROC_JOB, no rows */
+	stream[1] = 0;
+	memcpy(stream + 2, &job, sizeof(job));
+	write_file(dir, "dbproc", "job", stream, sizeof(stream));
+}
+#endif
 
 int
 main(int argc, char **argv)
@@ -96,6 +188,10 @@ main(int argc, char **argv)
 	type = CAPTURE_MSG_ERROR;
 	memcpy(b, &type, sizeof(type)); memcpy(b + sizeof(type), "pcap failed", 12);
 	write_file(dir, "channel", "error", b, sizeof(type) + 12);
+	text_seeds(dir);
+#if defined(__OpenBSD__)
+	binary_seeds(dir);
+#endif
 	printf("fuzz seeds written to %s\n", dir);
 	return 0;
 }

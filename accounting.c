@@ -1135,14 +1135,15 @@ accounting_track_source(struct accounting *a, const struct sockaddr *sa,
 			return;
 		}
 		/*
-		 * At the budget the oldest address makes room. When every
-		 * address is active this minute (a flood of new addresses),
-		 * this one is not kept: the budget is a hard limit. Its packet
-		 * still counts everywhere but in address figures.
+		 * At the budget the oldest address makes room. When none can
+		 * go (every address active this minute, as in a flood of new
+		 * addresses, or the index migrating), this one is not kept:
+		 * the budget is a hard limit. Its packet still counts
+		 * everywhere but in address figures.
 		 */
 		if (a->source_budget_count != 0 &&
 		    a->live_source_store.count >= a->source_budget_count &&
-		    accounting_evict_oldest(a) == -2) {
+		    accounting_evict_oldest(a) != 0) {
 			a->source_budget_refused++;
 			a->source_capacity.tracking_incomplete = 1;
 			a->packets_untracked++;
