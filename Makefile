@@ -262,6 +262,13 @@ test-style:
 style-baseline:
 	@sh tests/test_style.sh baseline
 
+# Clang's static analyzer (llvm package); validate-version.sh runs it.
+test-analyze:
+	@sh tests/test_analyze.sh
+
+analyze-baseline:
+	@sh tests/test_analyze.sh baseline
+
 test: test-style
 .PHONY: test-style style-baseline
 
@@ -587,9 +594,10 @@ FUZZ_EXTRA_peeringdb= peeringdb.c filecheck.c
 FUZZ_EXTRA_view= control_view.c
 FUZZ_EXTRA_conf= parse.c options.c filecheck.c log.c
 FUZZ_EXTRA_dbproc= db_job.c
-FUZZ_TARGETS= packet asn channel kinds registry peeringdb view conf dbproc
+FUZZ_EXTRA_control= control.c log.c
+FUZZ_TARGETS= packet asn channel kinds registry peeringdb view conf dbproc control
 tests/fuzz_seeds: tests/fuzz/make_seeds.c tests/fuzz/compat.c packet_parse.c capture_record.c control_view.c packet_parse.h capture_record.h control_view.h
-	${CC} ${CFLAGS} ${CPPFLAGS} -o ${.TARGET} tests/fuzz/make_seeds.c tests/fuzz/compat.c packet_parse.c capture_record.c control_view.c
+	${CC} ${CFLAGS} ${CPPFLAGS} -o ${.TARGET} tests/fuzz/make_seeds.c tests/fuzz/compat.c packet_parse.c capture_record.c control_view.c -lutil
 .for target in ${FUZZ_TARGETS}
 tests/fuzz_driver_${target}: ${FUZZ_TARGET_SOURCES} ${FUZZ_EXTRA_${target}} packet_parse.h capture_record.h asn_table.h
 	${CC} ${CFLAGS} ${CPPFLAGS} ${FUZZ_CFLAGS} -Wno-implicit-int-conversion -DFUZZ_TARGET_${target:U} -o ${.TARGET} ${FUZZ_TARGET_SOURCES} ${FUZZ_EXTRA_${target}} -lutil
@@ -599,14 +607,15 @@ test-fuzz-drivers: tests/fuzz_seeds ${FUZZ_TARGETS:S/^/tests\/fuzz_driver_/}
 	@seeds=$$(mktemp -d $${TMPDIR:-/tmp}/ntpgeo-fuzz-seeds.XXXXXXXX) && \
 	./tests/fuzz_seeds "$$seeds" >/dev/null && \
 	MALLOC_OPTIONS=CFGJS timeout -s KILL 600 ./tests/fuzz_driver_packet -runs 20000 "$$seeds"/packet/* && \
-	MALLOC_OPTIONS=CFGJS timeout -s KILL 600 ./tests/fuzz_driver_asn -runs 5000 "$$seeds"/asn/* && \
+	MALLOC_OPTIONS=CFGJS timeout -s KILL 600 ./tests/fuzz_driver_asn -runs 5000 "$$seeds"/asn/* tests/fuzz/corpus/asn/* && \
 	MALLOC_OPTIONS=CFGJS timeout -s KILL 600 ./tests/fuzz_driver_channel -runs 20000 "$$seeds"/channel/* && \
-	MALLOC_OPTIONS=CFGJS timeout -s KILL 600 ./tests/fuzz_driver_kinds -runs 5000 "$$seeds"/kinds/* && \
-	MALLOC_OPTIONS=CFGJS timeout -s KILL 600 ./tests/fuzz_driver_registry -runs 5000 "$$seeds"/registry/* && \
-	MALLOC_OPTIONS=CFGJS timeout -s KILL 600 ./tests/fuzz_driver_peeringdb -runs 5000 "$$seeds"/peeringdb/* && \
+	MALLOC_OPTIONS=CFGJS timeout -s KILL 600 ./tests/fuzz_driver_kinds -runs 5000 "$$seeds"/kinds/* tests/fuzz/corpus/kinds/* && \
+	MALLOC_OPTIONS=CFGJS timeout -s KILL 600 ./tests/fuzz_driver_registry -runs 5000 "$$seeds"/registry/* tests/fuzz/corpus/registry/* && \
+	MALLOC_OPTIONS=CFGJS timeout -s KILL 600 ./tests/fuzz_driver_peeringdb -runs 5000 "$$seeds"/peeringdb/* tests/fuzz/corpus/peeringdb/* && \
 	MALLOC_OPTIONS=CFGJS timeout -s KILL 600 ./tests/fuzz_driver_view -runs 5000 "$$seeds"/view/* && \
 	MALLOC_OPTIONS=CFGJS timeout -s KILL 600 ./tests/fuzz_driver_conf -runs 3000 "$$seeds"/conf/* && \
 	MALLOC_OPTIONS=CFGJS timeout -s KILL 600 ./tests/fuzz_driver_dbproc -runs 3000 "$$seeds"/dbproc/* && \
+	MALLOC_OPTIONS=CFGJS timeout -s KILL 600 ./tests/fuzz_driver_control -runs 2000 "$$seeds"/control/* && \
 	rm -rf "$$seeds"
 
 CLEANFILES+= tests/fuzz_seeds ${FUZZ_TARGETS:S/^/tests\/fuzz_driver_/}

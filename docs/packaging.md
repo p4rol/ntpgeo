@@ -95,11 +95,14 @@ Every release passes, in order:
 4. `make test-ubsan`: the whole suite built with UBSan in trap mode (not
    its function check, which OpenBSD's execute-only text defeats);
    `validate-version.sh` runs it from 3.56.0.
-5. `make package package-check`.
-6. A root rehearsal on scratch paths when the capture path changes:
+5. `make test-analyze`: clang's static analyzer from the llvm package
+   (base clang lacks it); a count above `tests/analyze-baseline` fails.
+   `validate-version.sh` runs it from 3.57.0.
+6. `make package package-check`.
+7. A root rehearsal on scratch paths when the capture path changes:
    capture, `ntpgeoctl live` and a report run with `doas`, checked for no
    warnings, no refused jobs, and the users each process runs as.
-7. The GitHub "Fuzzing" workflow green on the release commit
+8. The GitHub "Fuzzing" workflow green on the release commit
    (libFuzzer with AddressSanitizer on Linux).
 
 ## Deploying a release

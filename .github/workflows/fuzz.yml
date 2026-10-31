@@ -45,6 +45,8 @@ jobs:
         run: |
           clang -O1 -o make_seeds tests/fuzz/make_seeds.c tests/fuzz/compat.c packet_parse.c capture_record.c
           ./make_seeds corpus
+          # Trimmed real files (tests/fuzz/update_corpus.sh), as on OpenBSD.
+          cp -R tests/fuzz/corpus/. corpus/
 
       - name: Build fuzzer
         run: |
@@ -59,6 +61,15 @@ jobs:
           mkdir -p findings
           ./fuzz_${{ matrix.target }} -max_total_time=${{ github.event_name == 'schedule' && 3600 || 300 }} -artifact_prefix=findings/ \
             -print_final_stats=1 corpus/${{ matrix.target }}
+
+      # libFuzzer adds each input that reached new code to the corpus
+      # directory; the weekly run keeps them to look at, not committed.
+      - name: Keep the grown corpus
+        if: github.event_name == 'schedule'
+        uses: actions/upload-artifact@v4
+        with:
+          name: fuzz-corpus-${{ matrix.target }}
+          path: corpus/${{ matrix.target }}/
 
       - name: Keep crash inputs
         if: failure()

@@ -86,7 +86,7 @@ int
 db_writer_sql_prepare(struct db_writer_sql *sql)
 {
 	int rc;
-	const char *label = "";
+	const char *label;
 	if (sql == NULL || sql->database == NULL)
 		return -1;
 	label = " ntpgeo_hist_add";

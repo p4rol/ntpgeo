@@ -30,14 +30,21 @@
 #include <sys/queue.h>
 #include <imsg.h>
 #include "../../db_job.h"
+#elif defined(FUZZ_TARGET_CONTROL)
+#include <sys/queue.h>
+#include <sys/un.h>
+#include <imsg.h>
+#include <limits.h>
+#include <poll.h>
+#include "../../control.h"
 #endif
 
 /* libFuzzer entry points for the decoders of untrusted input. Built with
  * -fsanitize=fuzzer,address,undefined on Linux CI, and with driver.c (a
  * deterministic standalone driver) in the OpenBSD test suite. Select one
  * target per binary with -DFUZZ_TARGET_PACKET, _ASN, _CHANNEL, _KINDS,
- * _REGISTRY, _PEERINGDB or _VIEW; _CONF and _DBPROC need OpenBSD (yacc
- * output, imsg) and run only under the driver. */
+ * _REGISTRY, _PEERINGDB or _VIEW; _CONF, _DBPROC and _CONTROL need OpenBSD
+ * (yacc output, imsg) and run only under the driver. */
 
 int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size);
 
@@ -320,6 +327,146 @@ done:
 	close(sv[1]);
 	return 0;
 }
+#elif defined(FUZZ_TARGET_CONTROL)
+/* The input is what a client writes to the control socket (OpenBSD driver
+ * only: imsg). The real dispatch answers it through fake handlers: they
+ * see only valid values, every reply is one a client decodes, and the
+ * client is dropped once it hangs up. */
+#include <signal.h>
+
+static char control_dir[] = "/tmp/ntpgeo-fuzz-ctl.XXXXXXXX";
+static char control_path[PATH_MAX];
+static struct control control;
+
+static void
+control_cleanup(void)
+{
+	control_close(&control);
+	unlink(control_path);
+	rmdir(control_dir);
+}
+
+static void
+fake_status(void *context, struct control_status *s)
+{
+	(void)context;
+	strlcpy(s->version, "fuzz", sizeof(s->version));
+}
+
+static void
+fake_memory(void *context, struct control_memory *m)
+{
+	(void)context;
+	m->budget = 1 << 30;
+}
+
+static void
+fake_tracking(void *context, int on, struct control_end *end)
+{
+	(void)context;
+	if (on != 0 && on != 1) abort();
+	strlcpy(end->message, "tracking", sizeof(end->message));
+}
+
+static void
+fake_budget(void *context, uint64_t bytes, struct control_end *end)
+{
+	(void)context;
+	(void)bytes;
+	end->result = -1;
+	memset(end->message, 'x', sizeof(end->message)); /* unterminated */
+}
+
+static int
+fake_view(void *context, void **buffer, size_t *length)
+{
+	(void)context;
+	if ((*buffer = calloc(1, 70000)) == NULL) return -1;
+	*length = 70000; /* more than one imsg */
+	return 0;
+}
+
+/* Reads the replies written so far; aborts on one a client refuses. */
+static void
+control_replies(struct imsgbuf *in, int fd)
+{
+	struct pollfd pfd = {fd, POLLIN, 0};
+	struct imsg imsg;
+	struct control_end end;
+	size_t len;
+
+	while (poll(&pfd, 1, 0) == 1 && imsgbuf_read(in) == 1)
+		;
+	while (imsgbuf_get(in, &imsg) == 1) {
+		len = imsg_get_len(&imsg);
+		switch (imsg_get_type(&imsg)) {
+		case CONTROL_SHOW_STATUS:
+			if (len != sizeof(struct control_status)) abort();
+			break;
+		case CONTROL_SHOW_MEMORY:
+			if (len != sizeof(struct control_memory)) abort();
+			break;
+		case CONTROL_END:
+			if (imsg_get_data(&imsg, &end, sizeof(end)) == -1 ||
+			    memchr(end.message, '\0', sizeof(end.message)) == NULL) abort();
+			break;
+		case CONTROL_VIEW_SIZE:
+			if (len != sizeof(uint64_t)) abort();
+			break;
+		case CONTROL_VIEW_DATA:
+			if (len == 0) abort();
+			break;
+		default:
+			abort();
+		}
+		imsg_free(&imsg);
+	}
+}
+
+int
+LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
+{
+	static const struct control_handlers handlers = {fake_status,
+	    fake_memory, fake_tracking, fake_budget, fake_view, NULL};
+	static int made;
+	struct sockaddr_un sun;
+	struct pollfd pfd;
+	struct imsgbuf in;
+	int fd, i;
+
+	if (!made) {
+		if (mkdtemp(control_dir) == NULL) return 0;
+		snprintf(control_path, sizeof(control_path), "%s/ctl.sock", control_dir);
+		control_init(&control, &handlers);
+		if (control_open(&control, control_path) != 0) abort();
+		atexit(control_cleanup);
+		signal(SIGPIPE, SIG_IGN);
+		made = 1;
+	}
+	if (size > 4096) size = 4096; /* within one socket buffer */
+	memset(&sun, 0, sizeof(sun));
+	sun.sun_family = AF_UNIX;
+	strlcpy(sun.sun_path, control_path, sizeof(sun.sun_path));
+	if ((fd = socket(AF_UNIX, SOCK_STREAM, 0)) == -1) return 0;
+	if (connect(fd, (struct sockaddr *)&sun, sizeof(sun)) == -1) abort();
+	pfd = (struct pollfd){control.fd, POLLIN, POLLIN};
+	control_dispatch(&control, &pfd, 1, 0);
+	if (control.clients[0].fd == -1 || imsgbuf_init(&in, fd) == -1) abort();
+	if (size != 0 && write(fd, data, size) != (ssize_t)size) abort();
+	shutdown(fd, SHUT_WR);
+	/* Requests, then the hang-up: the server drops the client. */
+	for (i = 0; i < 64 && control.clients[0].fd != -1; i++) {
+		pfd = (struct pollfd){control.clients[0].fd, POLLIN | POLLOUT, 0};
+		if (poll(&pfd, 1, 1000) <= 0) abort();
+		control_dispatch(&control, &pfd, 1, 0);
+		control_replies(&in, fd);
+	}
+	if (control.clients[0].fd != -1) abort();
+	control_replies(&in, fd);
+	imsgbuf_clear(&in);
+	close(fd);
+	return 0;
+}
 #else
-#error "define FUZZ_TARGET_PACKET, _ASN, _CHANNEL, _KINDS, _REGISTRY, _PEERINGDB, _VIEW, _CONF or _DBPROC"
+#error "define FUZZ_TARGET_PACKET, _ASN, _CHANNEL, _KINDS, _REGISTRY, _PEERINGDB, _VIEW, _CONF, _DBPROC or _CONTROL"
 #endif

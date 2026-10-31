@@ -736,12 +736,13 @@ downloaded file, so `db_job.c` treats them as untrusted:
 |---|---|---|
 | Unit and end-to-end tests | `tests/test_*.c`, `tests/test_*.sh` | `make test` |
 | Deterministic fuzzers: packets, GeoIP with accounting, IPtoASN, PeeringDB, kinds, registration, configuration, view decoder, control socket, writer, history rows | `tests/fuzz_*.c` | `make test` (`test-fuzz`) |
-| libFuzzer entry points under a deterministic driver | `tests/fuzz/` | `make test` (`test-fuzz-drivers`) |
+| libFuzzer entry points under a deterministic driver, from generated seeds and trimmed real files (`tests/fuzz/corpus/`, `tests/fuzz/update_corpus.sh`); the control socket's drives the real dispatch | `tests/fuzz/` | `make test` (`test-fuzz-drivers`) |
 | libFuzzer, coverage-guided, with AddressSanitizer: packet, IPtoASN, channel, kinds, registration, PeeringDB | `.github/workflows/fuzz.yml` | each push (5 min) and weekly (1 h) |
 | Helpers against parsers: every line a helper writes is one ntpgeo accepts | `tests/test_differential.sh` | `make test` |
 | Hostile names on every page | `tests/test_ui_pages.c` | `make test` |
-| Spoofed flood through the capture path | `tests/test_flood.sh` | `make test-stress` |
+| Spoofed flood through the capture path: 2,097,152 requests, the second half repeating the first's addresses, resident memory checked against the budget | `tests/test_flood.sh` | `make test-stress` |
 | The whole suite under UBSan | `make test-ubsan` | each release |
+| Clang's static analyzer (llvm package), against a baseline of warnings read and found false | `make test-analyze`, `tests/analyze-baseline` | each release |
 
 The deterministic fuzzers build inputs from pieces of each format plus
 random bytes, from a fixed seed (`./tests/fuzz_X ITERATIONS SEED` runs

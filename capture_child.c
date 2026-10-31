@@ -274,6 +274,7 @@ capture_child_spawn(struct capture_io *io, int offline, pid_t *pid, int *fd)
 	struct capture_child_identity id;
 	int sv[2], size = 1 << 20;
 	pid_t child;
+	memset(&id, 0, sizeof(id));
 	if (geteuid() == 0 && capture_child_identity(&id) == -1) {
 		log_warnx("user %s does not exist; install the ntpgeo "
 			  "package or create it: "
@@ -282,8 +283,7 @@ capture_child_spawn(struct capture_io *io, int offline, pid_t *pid, int *fd)
 			  "/var/empty -s /sbin/nologin %s",
 		    CAPTURE_CHILD_USER, CAPTURE_CHILD_USER);
 		return -1;
-	} else if (geteuid() != 0)
-		memset(&id, 0, sizeof(id));
+	}
 	if (socketpair(AF_UNIX, SOCK_STREAM, 0, sv) == -1) {
 		log_warnx("socketpair: %s", strerror(errno));
 		return -1;

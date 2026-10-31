@@ -3,6 +3,22 @@
 What changed for people who run ntpgeo. Each release adds an entry here;
 `make test` checks that the current version has one.
 
+## 3.57.0
+
+- Internal: clang's static analyzer runs at each release (`make
+  test-analyze`). Of its 20 warnings, 15 were in yacc's own skeleton,
+  now left out; the capture child's user record is now cleared on every
+  path, and a table's widths start at zero; two remain, read and found
+  false, in `tests/analyze-baseline`.
+- Testing: a libFuzzer entry point for the control socket, driving the
+  real request handling; fuzz seeds from trimmed real reference files,
+  committed in `tests/fuzz/corpus/` and used on OpenBSD and in CI; the
+  weekly CI run keeps the corpus it grew. The flood test doubles to
+  2,097,152 requests, repeats its addresses in the second half, and checks
+  the main process's resident memory: 33 MB with the 16M budget full, and
+  at most 8 MB more after the same addresses again (a minute's flush
+  between the halves takes a few MB once).
+
 ## 3.56.0
 
 - **The writer checks that counts add up**, not only each field: a

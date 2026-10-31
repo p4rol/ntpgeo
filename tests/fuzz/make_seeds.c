@@ -9,7 +9,11 @@
 
 #if defined(__OpenBSD__)
 #include <sys/queue.h>
+#include <sys/socket.h>
+#include <imsg.h>
 #include <time.h>
+#include <unistd.h>
+#include "../../control.h"
 #include "../../control_view.h"
 #include "../../db_proc.h"
 #include "compat.h"
@@ -101,6 +105,51 @@ text_seeds(const char *dir)
 }
 
 #if defined(__OpenBSD__)
+/*
+ * What ntpgeoctl writes to the control socket, framed by imsg itself: each
+ * request alone, and all of them in one stream.
+ */
+static void
+control_seeds(const char *dir)
+{
+	static const struct { uint32_t type; uint64_t value; int set; const char *name; } requests[] = {
+		{CONTROL_SHOW_STATUS, 0, 0, "status"}, {CONTROL_SHOW_MEMORY, 0, 0, "memory"},
+		{CONTROL_TRACKING, 1, 1, "tracking"}, {CONTROL_MEMORY, 64ULL << 20, 1, "budget"},
+		{CONTROL_VIEW, 0, 0, "view"},
+	};
+	static unsigned char raw[8192];
+	struct imsgbuf out;
+	struct control_set set;
+	size_t i, all = sizeof(requests) / sizeof(requests[0]);
+	ssize_t n;
+	int sv[2];
+
+	for (i = 0; i <= all; i++) {
+		size_t j, from = i < all ? i : 0, to = i < all ? i + 1 : all;
+
+		if (socketpair(AF_UNIX, SOCK_STREAM, 0, sv) == -1 || imsgbuf_init(&out, sv[0]) == -1) {
+			perror("socketpair");
+			exit(1);
+		}
+		for (j = from; j < to; j++) {
+			set.value = requests[j].value;
+			if (imsg_compose(&out, requests[j].type, 0, 0, -1, requests[j].set ? &set : NULL,
+			    requests[j].set ? sizeof(set) : 0) == -1) {
+				perror("imsg_compose");
+				exit(1);
+			}
+		}
+		if (imsgbuf_flush(&out) == -1 || (n = read(sv[1], raw, sizeof(raw))) <= 0) {
+			perror("control seed");
+			exit(1);
+		}
+		write_file(dir, "control", i < all ? requests[i].name : "all", raw, (size_t)n);
+		imsgbuf_clear(&out);
+		close(sv[0]);
+		close(sv[1]);
+	}
+}
+
 /* An encoded view, and a writer job framed as the DBPROC target reads it. */
 static void
 binary_seeds(const char *dir)
@@ -138,6 +187,7 @@ binary_seeds(const char *dir)
 	stream[1] = 0;
 	memcpy(stream + 2, &job, sizeof(job));
 	write_file(dir, "dbproc", "job", stream, sizeof(stream));
+	control_seeds(dir);
 }
 #endif
 

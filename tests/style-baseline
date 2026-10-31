@@ -19,7 +19,6 @@ long	tests/bench_ui.c	10
 long	tests/test_ui_layout.c	12
 longfunc	accounting.c	2
 longfunc	analysis.c	2
-longfunc	asn_source.c	1
 longfunc	capture_child.c	1
 longfunc	capture_io.c	1
 longfunc	capture_session.c	1

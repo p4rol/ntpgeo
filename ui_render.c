@@ -789,7 +789,7 @@ ui_ranked_table(struct ui_render_context *ctx,
 	const char *headers[UI_RANKED_MAX], *values[UI_RANKED_MAX];
 	int columns =
 	    layout->columns < UI_RANKED_MAX ? layout->columns : UI_RANKED_MAX;
-	int widths[UI_RANKED_MAX], omitted = 0, shown, rows_left;
+	int widths[UI_RANKED_MAX] = {0}, omitted = 0, shown, rows_left;
 	int sort = ctx->ui->sort_column[layout->table];
 	int width = ctx->view->environment.width > 0 ?
 	    ctx->view->environment.width :

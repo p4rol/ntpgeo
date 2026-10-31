@@ -1,0 +1,104 @@
+# ntpgeo-kinds 1
+# Invented prefixes, of the lengths in the real lists, with their
+# kinds and regions: the lists' terms differ, and some allow no copy.
+# fetched 2026-10-31T02:42:10Z providers 15
+161.206.24.0/24	aws	us-west-2
+176.149.76.0/23	aws	us-east-1
+16.250.167.0/24	azure	westeurope
+15.191.119.160/28	azure	westus
+142.138.34.0/24	azure	malaysiasouth
+100.185.36.0/24	azure	uaenorth
+143.45.203.0/24	starlink	Buenos Aires, AR
+208.213.156.24/32	relay	The Hague, NL
+121.106.151.233/32	relay	Welkom, ZA
+139.134.79.137/32	relay	San Francisco, US
+20.36.124.97/32	relay	Washington, US
+196.160.49.158/32	relay	Shubra al Khaymah, EG
+101.80.70.236/32	relay	Saint-Denis, RE
+108.49.60.0/22	aws	GLOBAL
+94.150.169.144/31	relay	DUBLIN, IE
+49.227.223.38/31	relay	SAN ANGELO, US
+122.104.174.110/31	relay	MIAMI, US
+68.228.54.0/24	linode	Singapore, SG
+55.127.5.170/31	relay	Milwaukee, US
+45.18.45.56/31	relay	Birmingham, US
+220.59.166.130/31	relay	Macon, US
+70.174.76.66/31	relay	Amarillo, US
+209.88.65.0/24	linode	Chicago, US
+5397:2cd3:ca4e:2300::/56	aws	ap-south-1
+5d47:da45:c694:14e3::/64	azure	centralus
+482c:1e98:ed00::/40	starlink	Toronto, CA
+4aad:3bf5:ca08::/45	relay	Montevallo, US
+4260:3607:8020::/45	relay	Carrizo Springs, US
+55cb:9e7f:39d3:4e05::/64	relay	Waterbury, US
+5bf3:36c7:7e15:f965::/64	relay	US
+4091:ba7c:5755:10f9::/64	relay	Hobe Sound, US
+445d:e1cc:d827:e589::/64	relay	Brookville, US
+5e69:343b:1251:ddc6::/64	relay	Warsaw, US
+4970:7e63:e55b:48f2::/64	relay	Monroe, US
+45cf:efb5:b9b9:602c::/64	relay	Owosso, US
+4d20:9097:cb00:94f3::/64	relay	Ladera Ranch, US
+47c3:5638:4fe:fff2::/64	relay	Ruckersville, US
+4964:2db4:86cb:af2::/64	relay	Malone, US
+4d85:da92:f15d:a278::/64	relay	Fruktovaya, RU
+49ee:928d:68e1:5413::/64	relay	Fujimi, JP
+44f2:d678:a017:6eaf::/64	relay	Hobbema, CA
+4eb5:3138:7f9b:dc15::/64	relay	Fondi, IT
+4f2c:84c5:aa01:402c::/64	relay	Monterrey, MX
+4172:86c1:151e:9543::/64	relay	Okanogan, US
+5c16:5a30:37d:e6a2::/64	relay	Colusa, US
+5427:2d7d:7e0:a2f1::/64	relay	Chungbuk, KR
+524c:e433:2b2e:56e7::/64	relay	Guyuan, CN
+59f6:409f:a5a2:8c3c::/64	relay	Saint Davids, GB
+4e41:dcc7:c21f:fe2f::/64	relay	Aksaray, TR
+5e3c:3f48:9d0f:768c::/64	relay	Stara, PL
+525e:72e:b479:1846::/64	relay	Ramonville-Saint-Agne, FR
+5c9a:df59:5ad0:c2d3::/64	relay	Hamilton, BM
+4255:f5b3:ed6b:a3f1::/64	relay	Flora Vista, US
+443e:8a45:a960:8aad::/64	relay	Munfordville, US
+4cef:55f9:a374:9bc6::/64	relay	Hallettsville, US
+4911:916a:2832:9df::/64	relay	Shenandoah, US
+4d6b:d18d:edb1:c4d9::/64	relay	Checotah, US
+4d65:9a2a:6a3c:c57c::/64	relay	Decatur, US
+4c7f:b38d:c88d:6138::/64	relay	California, US
+4e5f:83bb:ffa2:348d::/64	relay	Mosinee, US
+4c02:cc0e:cf97:477c::/64	relay	Calvert City, US
+4167:1cf8:d260:e46a::/64	relay	Fulshear, US
+51e4:7fb2:fb95:eda5::/64	relay	Oskaloosa, US
+5d57:4055:ee27:738e::/64	relay	Adair, US
+517a:c440:569b:e1c9::/64	relay	Brent, US
+5eec:432:67dc:5554::/64	relay	Aurora, US
+4a4c:3c6b:4c4f:300c::/64	relay	Lancaster, US
+44d8:1912:2f57:818a::/64	relay	Sundargarh, IN
+557f:f9f0:862e:b45f::/64	relay	La Carlota, AR
+52fb:76e0:bb01:8a52::/64	relay	Shymkent, KZ
+41fc:78f1:49a2:8f5e::/64	relay	Ilha Solteira, BR
+4725:6308:c455:ca02::/64	relay	Vere, BR
+47a0:65c0:f911:b96e::/64	relay	Wismar, DE
+464e:fd66:7214:b4cd::/64	relay	Krefeld, DE
+4df9:98e8:dc21:958::/64	relay	Las Palmas de Gran Canaria, ES
+453c:e875:f814:4ebf::/64	relay	New Bavaria, US
+4373:533d:7f3b:cebf::/64	relay	Frankfort, US
+4bbb:cae4:2a24:c976::/64	relay	Townsend, US
+4943:1d4c:1235:725b::/64	relay	Douglas, US
+56b6:aa1:26b:af30::/60	relay	Troy, US
+41c1:f467:1037:468e::/64	relay	Mount Holly, US
+4782:7ea9:541c:226c::/64	relay	Homosassa, US
+4881:fe47:3417:18e5::/64	relay	Butler, US
+5035:c163:b30:17f5::/64	relay	Washington, US
+59f3:e01f:fc7b:69b7::/64	relay	Midlothian, US
+49e4:2659:db0c:b5ba::/64	relay	Owosso, US
+555a:7903:5394:8401::/64	relay	Cape Canaveral, US
+4584:e2b4:6660:5efa::/64	relay	Granville, US
+5e57:851:e173:6ef8::/64	relay	Adairsville, US
+436e:c663:48a7:7e5e::/64	relay	Morgantown, US
+4851:528d:be0a:5ee2::/64	relay	Williamsburg, US
+4269:a08:6e57:47f3::/64	relay	Stowe, US
+50ac:c47b:fded:55c2::/64	relay	Skovde, SE
+53b4:1e18:51cf:d970::/64	relay	Bredsten, DK
+5844:2afb:4dbe:8000::/52	relay	LAFAYETTE, US
+46d9:4240:e53c:e000::/52	relay	NORTH PLATTE, US
+45bf:8384:bac8::/45	relay	Simcoe, CA
+5bda:9deb:dfb0::/45	relay	Warsaw, US
+54ba:13ed:ce60::/45	relay	Teodoro Sampaio, BR
+4f61:63c6:a60::/45	relay	Keosauqua, US
