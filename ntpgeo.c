@@ -849,7 +849,6 @@ run_capture(int live)
 		    "setup-dbip.sh",
 		    strcmp(options.geoip_path, DEFAULT_GEOIP) == 0,
 		    (time_t)geoip.mmdb.metadata.build_epoch, 45, time(NULL));
-	log_info("checking/updating ASN database");
 	asn_deprecated();
 	log_info("loading ASN ranges");
 	if (asn_load() == -1) {
