@@ -1267,6 +1267,16 @@ The registration helper also checks each registry's
 checksum.
 Health shows how much each file changed since the one before.
 .Pp
+The database writer, the only process that can write the database, does
+not trust what the main process sends it: every row is checked (country
+codes, address families, minutes, times) and the counts must add up (a
+country's packets are its IPv4 and IPv6 ones, requests are data packets,
+the minute's totals cover its networks') before anything is written; a
+job that fails is not written and counts as a failed write.
+Every SQLite connection runs in defensive mode, and the reports' also with
+untrusted schema and every page's cells checked, so a crafted database
+file cannot run functions from its views.
+.Pp
 The reference data is not signed by its sources.
 False entries in it can make the figures wrong; the strict parsers, their
 fuzzing and the checks above are there so that they cannot do more.

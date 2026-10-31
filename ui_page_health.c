@@ -1052,6 +1052,40 @@ health_registry_rows(struct ui_render_context *ctx,
 	return n;
 }
 
+/* Appends ", changed X" when the helper recorded a change and it fits. */
+static void
+health_changed(char *out, size_t size, const char *changed)
+{
+	if (changed != NULL && changed[0] &&
+	    strlen(out) + 12 + strlen(changed) < size) {
+		strlcat(out, ", changed ", size);
+		strlcat(out, changed, size);
+	}
+}
+
+/* The country database: its type, when it was built, and the change. */
+static int
+health_geoip_rows(struct ui_render_context *ctx,
+    const struct ui_health_view *view, char cells[][8][64], int n)
+{
+	char value[64], other[64];
+	/* DB-IP's licence (CC BY 4.0) asks for this credit where it shows. */
+	int dbip = view->geoip_type != NULL &&
+	    strncmp(view->geoip_type, "DBIP", 4) == 0;
+
+	health_value_row(cells[n++], "Country database",
+	    view->geoip_type != NULL ? view->geoip_type : "not loaded",
+	    dbip ? "IP geolocation by DB-IP" : "country lookups");
+	health_age(ctx, (time_t)view->geoip_built, GEOIP_STALE_DAYS, other,
+	    sizeof(other));
+	strlcpy(value, dbip ? "ntpgeo-dbip, monthly" : "see setup-dbip.sh",
+	    sizeof(value));
+	health_changed(value, sizeof(value), view->geoip_changed);
+	health_value_row(cells[n++], "Country data built",
+	    view->geoip_type != NULL ? other : "N/A", value);
+	return n;
+}
+
 /* Lookups and the data they use. */
 static void
 health_section_lookups(struct ui_render_context *ctx,
@@ -1062,7 +1096,6 @@ health_section_lookups(struct ui_render_context *ctx,
 
 	static const char *const lookup_headers[] = {"Lookup", "Count",
 	    "Meaning"};
-	int dbip;
 	n = 0;
 	ui_format_count(value, sizeof(value),
 	    ctx->view->traffic.diagnostics[0]);
@@ -1091,17 +1124,7 @@ health_section_lookups(struct ui_render_context *ctx,
 	ui_format_count(value, sizeof(value), ctx->view->health.ipv6_data);
 	health_value_row(cells[n++], "Observed IPv6", value,
 	    "IPv6 packets seen");
-	/* DB-IP's licence (CC BY 4.0) asks for this credit where it shows. */
-	dbip = view->geoip_type != NULL &&
-	    strncmp(view->geoip_type, "DBIP", 4) == 0;
-	health_value_row(cells[n++], "Country database",
-	    view->geoip_type != NULL ? view->geoip_type : "not loaded",
-	    dbip ? "IP geolocation by DB-IP" : "country lookups");
-	health_age(ctx, (time_t)view->geoip_built, GEOIP_STALE_DAYS, other,
-	    sizeof(other));
-	health_value_row(cells[n++], "Country data built",
-	    view->geoip_type != NULL ? other : "N/A",
-	    dbip ? "ntpgeo-dbip, monthly" : "see setup-dbip.sh");
+	n = health_geoip_rows(ctx, view, cells, n);
 	if (view->asn_off)
 		health_value_row(cells[n++], "IPtoASN ranges", "off",
 		    "no network lookups");
@@ -1109,6 +1132,7 @@ health_section_lookups(struct ui_render_context *ctx,
 		ui_format_count(value, sizeof(value), view->asn_ranges);
 		health_age(ctx, view->asn_file_time, DAILY_STALE_DAYS, other,
 		    sizeof(other));
+		health_changed(other, sizeof(other), view->asn_changed);
 		health_value_row(cells[n++], "IPtoASN ranges", value, other);
 	}
 	if (ctx->ui->peeringdb != NULL) {

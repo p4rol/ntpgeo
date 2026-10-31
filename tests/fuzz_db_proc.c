@@ -58,11 +58,29 @@ clean_job(struct db_proc_job *header, struct history_group *groups,
 	    sizeof(header->job.history.session));
 	header->job.group_count = ng;
 	header->job.source_count = nr;
+	header->job.countries[0].v4 = 7;
+	header->job.countries[0].v6 = 2;
+	header->job.countries[0].total = 9;
 	memset(groups, 0, ng * sizeof(*groups));
 	for (i = 0; i < ng; i++) {
+		struct history_protocol *c = &groups[i].counts;
+
 		groups[i].family = i % 2 ? AF_INET6 : AF_INET;
 		strlcpy(groups[i].country, i % 3 ? "NL" : "??", 3);
 		groups[i].used = 1;
+		/* Three data packets, two of them requests, one control. */
+		c->outcomes[0] = 3;
+		c->outcomes[1] = 1;
+		c->requests = 2;
+		c->versions[4] = 4;
+		c->modes[3] = 3;
+		c->modes[6] = 1;
+		header->job.history.protocol.outcomes[0] += 3;
+		header->job.history.protocol.outcomes[1] += 1;
+		header->job.history.protocol.requests += 2;
+		header->job.history.protocol.versions[4] += 4;
+		header->job.history.protocol.modes[3] += 3;
+		header->job.history.protocol.modes[6] += 1;
 	}
 	memset(rows, 0, nr * sizeof(*rows));
 	for (i = 0; i < nr; i++) {
@@ -76,15 +94,63 @@ clean_job(struct db_proc_job *header, struct history_group *groups,
 	}
 }
 
-/* One field somewhere set out of range. */
+/* Counts that do not add up, each field in range. */
+static void
+break_count(struct db_proc_job *header, struct history_group *groups,
+    size_t ng, int which)
+{
+	struct history_protocol *p = &header->job.history.protocol;
+	size_t g = ng ? (size_t)(next() % ng) : 0;
+
+	switch (which) {
+	case 0:
+		header->job.countries[0].total = 8;
+		break;
+	case 1:
+		if (ng) {
+			groups[g].counts.requests = 4;
+			break;
+		}
+		p->requests = 1;
+		break;
+	case 2:
+		if (ng) {
+			groups[g].counts.modes[3] = 9;
+			break;
+		}
+		p->versions[0] = 1;
+		break;
+	default:
+		/* The minute counts less than its groups. */
+		if (ng) {
+			p->outcomes[0] = p->requests = 0;
+			p->versions[4] = p->modes[3] = p->modes[6] = 0;
+			break;
+		}
+		header->job.countries[1].v4 = 1;
+	}
+}
+
+/* One field somewhere set out of range, or counts that do not add up. */
 static void
 break_field(struct db_proc_job *header, struct history_group *groups,
     size_t ng, struct source_persist_row *rows, size_t nr)
 {
 	size_t r = nr ? (size_t)(next() % nr) : 0;
 	size_t g = ng ? (size_t)(next() % ng) : 0;
+	int which = (int)(next() % 16);
 
-	switch (next() % 12) {
+	if (which >= 12) {
+		break_count(header, groups, ng, which - 12);
+		return;
+	}
+	if (which == 9 && nr) {
+		rows[r].interval_count = 2;
+		rows[r].interval_min = 5;
+		rows[r].interval_max = 1;
+		return;
+	}
+	switch (which) {
 	case 0:
 		header->job.minute = 0;
 		break;
@@ -128,13 +194,6 @@ break_field(struct db_proc_job *header, struct history_group *groups,
 	case 8:
 		if (nr) {
 			rows[r].minute_first_seen = NAN;
-			break;
-		}
-		header->job.minute = 0;
-		break;
-	case 9:
-		if (nr) {
-			rows[r].interval_min = -1;
 			break;
 		}
 		header->job.minute = 0;

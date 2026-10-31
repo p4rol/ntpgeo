@@ -32,6 +32,8 @@ struct asn_table {
 	struct asn_range *ranges;
 	size_t count, capacity;
 	uint64_t malformed, unrouted;
+	/* From ntpgeo-networks' "# fetched" line, or "". */
+	char fetched[11], changed[16];
 };
 
 enum {

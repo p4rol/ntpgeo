@@ -6,6 +6,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "fetched.h"
 #include "asn_table.h"
 
 #define ASN_TABLE_INITIAL_CAPACITY 4096
@@ -49,12 +50,25 @@ append(struct asn_table *t, const struct asn_range *r)
 	return 0;
 }
 
+/* ntpgeo-networks' header: the date and the change, not a row. */
+static void
+header_line(struct asn_table *t, char *line)
+{
+	if (strncmp(line, "# fetched ", 10) != 0 || strlen(line) < 20)
+		return;
+	memcpy(t->fetched, line + 10, 10);
+	t->fetched[10] = '\0';
+	line[strcspn(line, "\r\n")] = '\0';
+	fetched_changed(line, t->changed, sizeof(t->changed));
+}
+
 int
 asn_table_parse(struct asn_table *t, FILE *f)
 {
 	char line[4096];
 	asn_table_clear(t);
 	t->malformed = t->unrouted = 0;
+	t->fetched[0] = t->changed[0] = '\0';
 	while (fgets(line, sizeof(line), f) != NULL) {
 		char *a, *n, *cc, *org;
 		char *fields[6];
@@ -69,6 +83,10 @@ asn_table_parse(struct asn_table *t, FILE *f)
 			while (fgets(line, sizeof(line), f) != NULL &&
 			    strchr(line, '\n') == NULL)
 				;
+			continue;
+		}
+		if (line[0] == '#') {
+			header_line(t, line);
 			continue;
 		}
 		a = line;

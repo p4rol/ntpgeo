@@ -165,6 +165,61 @@ registration(void)
 	unlink(registry);
 }
 
+/*
+ * A crafted file: a view calling a built-in function SQLite marks neither
+ * innocuous nor direct-only, so the view works only where the schema is
+ * trusted. An ordinary connection can read it; a report's cannot, while
+ * the file's tables still read.
+ */
+static void
+crafted_view(void)
+{
+	struct database database;
+	sqlite3 *db;
+	sqlite3_stmt *st;
+	char name[64], sql[256];
+	int narg;
+
+	assert(sqlite3_open_v2(path, &db, SQLITE_OPEN_READWRITE, NULL) ==
+	    SQLITE_OK);
+	/* SQLITE_INNOCUOUS 0x200000, SQLITE_DIRECTONLY 0x80000. */
+	assert(sqlite3_prepare_v2(db,
+		   "SELECT name, narg FROM pragma_function_list WHERE builtin "
+		   "AND flags & 2621440 = 0 AND narg IN (0, 1) "
+		   "ORDER BY name LIMIT 1",
+		   -1, &st, NULL) == SQLITE_OK);
+	if (sqlite3_step(st) != SQLITE_ROW) {
+		/* Every built-in is innocuous here: nothing to show. */
+		sqlite3_finalize(st);
+		sqlite3_close(db);
+		printf("crafted view check skipped: no such function\n");
+		return;
+	}
+	strlcpy(name, (const char *)sqlite3_column_text(st, 0), sizeof(name));
+	narg = sqlite3_column_int(st, 1);
+	sqlite3_finalize(st);
+	snprintf(sql, sizeof(sql), "CREATE VIEW crafted AS SELECT %s(%s) AS x",
+	    name, narg ? "1" : "");
+	assert(sqlite3_exec(db, sql, NULL, NULL, NULL) == SQLITE_OK);
+	assert(sqlite3_exec(db, "SELECT * FROM crafted", NULL, NULL, NULL) ==
+	    SQLITE_OK);
+	sqlite3_close(db);
+
+	database_init(&database, path);
+	assert(database_open_readonly(&database) == 0);
+	assert(sqlite3_exec(database.handle, "SELECT * FROM crafted", NULL,
+		   NULL, NULL) != SQLITE_OK);
+	assert(sqlite3_exec(database.handle, "SELECT count(*) FROM traffic",
+		   NULL, NULL, NULL) == SQLITE_OK);
+	(void)database_close(&database);
+
+	assert(sqlite3_open_v2(path, &db, SQLITE_OPEN_READWRITE, NULL) ==
+	    SQLITE_OK);
+	assert(sqlite3_exec(db, "DROP VIEW crafted", NULL, NULL, NULL) ==
+	    SQLITE_OK);
+	sqlite3_close(db);
+}
+
 /* A report's connection takes the file as untrusted. */
 static void
 defensive(void)
@@ -190,6 +245,7 @@ defensive(void)
 	    sqlite3_step(st) == SQLITE_ROW && sqlite3_column_int(st, 0) == 0);
 	sqlite3_finalize(st);
 	(void)database_close(&database);
+	crafted_view();
 }
 
 int

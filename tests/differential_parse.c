@@ -57,12 +57,31 @@ accepted(const char *format, const char *line)
 	return ok;
 }
 
+/*
+ * A whole IPtoASN file from stdin, as ntpgeo loads it: "ranges malformed
+ * fetched changed" ("-" for an empty field).
+ */
+static int
+networks_file(void)
+{
+	struct asn_table t = {0};
+	int rc = asn_table_parse(&t, stdin);
+
+	printf("%zu %llu %s %s\n", rc == ASN_TABLE_OK ? t.count : 0,
+	    (unsigned long long)t.malformed, t.fetched[0] ? t.fetched : "-",
+	    t.changed[0] ? t.changed : "-");
+	asn_table_clear(&t);
+	return 0;
+}
+
 int
 main(int argc, char *argv[])
 {
 	char line[8192];
 	size_t n;
 
+	if (argc == 2 && strcmp(argv[1], "networks-file") == 0)
+		return networks_file();
 	if (argc != 2)
 		return 2;
 	while (fgets(line, sizeof(line), stdin) != NULL) {

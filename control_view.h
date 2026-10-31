@@ -33,7 +33,8 @@ struct control_view_head {
 	struct ui_health_view health;
 	char health_text[32], ipv6[16], filter[32], wait_mode[16],
 	    peeringdb[16], geoip_type[64], clouds[16], registry[16],
-	    registry_fetched[11], registry_changed[16];
+	    registry_fetched[11], registry_changed[16], asn_changed[16],
+	    geoip_changed[16];
 	struct control_view_settings settings;
 	int has_snapshot;
 	struct analysis_result snapshot;

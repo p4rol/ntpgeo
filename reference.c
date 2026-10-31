@@ -6,6 +6,8 @@
 #include <string.h>
 #include <unistd.h>
 
+#include "fetched.h"
+#include "filecheck.h"
 #include "log.h"
 #include "reference.h"
 
@@ -39,6 +41,29 @@ reference_freshness(const char *what, const char *script, int found,
 		  "running? doas sh %s/%s",
 	    what, days == 1 ? "is" : "are", days, REFERENCE_SETUP_DIR, script);
 	return 1;
+}
+
+void
+reference_info_changed(const char *path, char *out, size_t size)
+{
+	char line[256], error[256];
+	FILE *f;
+	int fd;
+
+	out[0] = '\0';
+	if ((fd = filecheck_open(path, FILECHECK_DATA, error,
+		 sizeof(error))) == -1)
+		return;
+	if ((f = fdopen(fd, "r")) == NULL) {
+		close(fd);
+		return;
+	}
+	while (fgets(line, sizeof(line), f) != NULL) {
+		line[strcspn(line, "\n")] = '\0';
+		if (strncmp(line, "# fetched ", 10) == 0)
+			fetched_changed(line, out, size);
+	}
+	fclose(f);
 }
 
 /*

@@ -108,7 +108,15 @@ grep -qF 'address max-memory: 128.0 MiB' "$work/memory" || fail "configured budg
 
 # Changes, and what is refused. Without root the data size limit may keep
 # the most allowed at the starting budget, so lower it, then ask for more.
-[ "$("$ctl" -S "$sock" memory 64M)" = 'address max-memory 64.0 MiB' ] || fail "memory change"
+"$ctl" -S "$sock" memory 64M >"$work/budget" || fail "memory change refused"
+grep -qx 'address max-memory 64.0 MiB ([0-9,]* addresses; [0-9,]* kept)' "$work/budget" ||
+    fail "memory change reply: $(cat "$work/budget")"
+# The boundaries: 16M exactly is the least, one byte less is refused, and
+# the largest size there is is capped at the most allowed.
+"$ctl" -S "$sock" memory 16M | grep -q '^address max-memory 16.0 MiB (' || fail "16M refused"
+if "$ctl" -S "$sock" memory 16777215 2>/dev/null; then fail "16M less a byte accepted"; fi
+"$ctl" -S "$sock" memory 9223372036854775807 | grep -qF ', the most allowed: ' || fail "the largest size not capped"
+"$ctl" -S "$sock" memory 64M >/dev/null || fail "64M again"
 "$ctl" -S "$sock" -s memory | grep -qF 'address max-memory: 64.0 MiB' || fail "memory change not shown"
 "$ctl" -S "$sock" memory 1024G | grep -qF ', the most allowed: ' || fail "no cap reported"
 if "$ctl" -S "$sock" memory 1M 2>/dev/null; then fail "1M accepted"; fi

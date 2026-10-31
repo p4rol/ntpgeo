@@ -92,6 +92,23 @@ def metadata(path):
     return kind.group(1), int(epoch.group(1))
 
 
+def write_info(path, epoch, size, previous_size):
+    """PATH.info: when it was fetched and built, its size and how much that
+    changed, for Health; the database itself is binary."""
+    fetched = datetime.datetime.now(datetime.timezone.utc)
+    built = datetime.datetime.fromtimestamp(epoch, datetime.timezone.utc)
+    changed = ("" if not previous_size else " changed %.1f%%" %
+               (100.0 * abs(size - previous_size) / previous_size))
+    fd, temporary = tempfile.mkstemp(prefix=".dbip-info-",
+                                     dir=os.path.dirname(os.path.abspath(path)))
+    with os.fdopen(fd, "w", encoding="ascii") as out:
+        out.write("# ntpgeo-dbip 1\n# fetched %s built %s bytes %d%s\n" %
+                  (fetched.strftime("%Y-%m-%dT%H:%M:%SZ"),
+                   built.strftime("%Y-%m-%d"), size, changed))
+    os.chmod(temporary, 0o644)
+    os.rename(temporary, path + ".info")
+
+
 def install(body, path, force, accept=False):
     directory = os.path.dirname(os.path.abspath(path))
     try:
@@ -124,7 +141,9 @@ def install(body, path, force, accept=False):
             if epoch <= current:
                 os.unlink(temporary)
                 return kind, epoch, False
+        previous_size = os.path.getsize(path) if os.path.exists(path) else 0
         os.rename(temporary, path)
+        write_info(path, epoch, len(data), previous_size)
         return kind, epoch, True
     except BaseException:
         try:

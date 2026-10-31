@@ -118,6 +118,8 @@ struct ui_health_view {
 	 * file's time; all read at startup.
 	 */
 	const char *geoip_type;
+	/* "2.1%" since the previous network file and country database. */
+	const char *asn_changed, *geoip_changed;
 	uint64_t geoip_built, asn_ranges;
 	time_t asn_file_time, peeringdb_file_time;
 	int asn_off;

@@ -38,7 +38,17 @@ gzip -c "$work/source.tsv" >"$work/source.tsv.gz"
 
 "$python" "$helper" -o "$out" --input "$work/source.tsv.gz" --minimum 1 2>"$work/err" ||
     problem "good file refused: $(cat "$work/err")"
-[ "$(wc -l <"$out" | tr -d ' ')" = 4 ] || problem "expected 4 ranges, got: $(cat "$out")"
+[ "$(grep -vc '^#' "$out")" = 4 ] || problem "expected 4 ranges, got: $(cat "$out")"
+head -1 "$out" | grep -qx '# ntpgeo-networks 1' || problem "no header"
+sed -n 2p "$out" | grep -q '^# fetched 20[0-9-]*T[0-9:]*Z ranges 4$' || problem "second line: $(sed -n 2p "$out")"
+# ntpgeo reads the file with its header: four ranges, nothing malformed,
+# the date; and a file from before 3.56.0, without one, the same ranges.
+if [ -x ./tests/differential_parse ]; then
+	./tests/differential_parse networks-file <"$out" | grep -q '^4 0 20[0-9-]* -$' ||
+	    problem "ntpgeo reads: $(./tests/differential_parse networks-file <"$out")"
+	grep -v '^#' "$out" | ./tests/differential_parse networks-file | grep -qx '4 0 - -' ||
+	    problem "a headerless file no longer loads"
+fi
 grep -q '^1.0.4.0	1.0.7.255	38803	AU	WPL-AS-AP' "$out" || problem "a good row was lost"
 grep -q '	0	None	Not routed$' "$out" || problem "the unrouted row was lost"
 grep -q '7 malformed lines left out' "$work/err" || problem "message: $(cat "$work/err")"
@@ -61,8 +71,11 @@ cmp -s "$work/many.tsv" "$out" || problem "a refused run changed the file"
 "$python" "$helper" -o "$out" --input "$work/source.tsv.gz" --minimum 1 --accept-change >"$work/log" 2>"$work/err" ||
     problem "--accept-change did not install: $(cat "$work/err")"
 grep -q 'changed [0-9.]*% since the previous file' "$work/log" || problem "no changed figure"
-cmp -s "$work/before" "$out" || problem "--accept-change installed something else"
+sed 1,2d "$work/before" >"$work/before.rows"
+sed 1,2d "$out" | cmp -s "$work/before.rows" - || problem "--accept-change installed something else"
+sed -n 2p "$out" | grep -q ' changed [0-9.]*%$' || problem "no changed figure on the fetched line"
 
+cp "$out" "$work/before.accepted"
 # Failures keep the earlier file and leave no temporary file.
 if "$python" "$helper" -o "$out" --input "$work/source.tsv.gz" 2>"$work/err"; then
 	problem "4 ranges accepted with the default minimum"
@@ -77,7 +90,7 @@ if "$python" "$helper" -o "$out" -u http://example.invalid/x.gz -t 1 2>"$work/er
 	problem "a plain http URL accepted"
 fi
 grep -q 'must start with https://' "$work/err" || problem "message: $(cat "$work/err")"
-cmp -s "$work/before" "$out" || problem "a failed run changed the file"
+cmp -s "$work/before.accepted" "$out" || problem "a failed run changed the file"
 [ -z "$(find "$work" -name '.networks.*')" ] || problem "a temporary file was left"
 
 [ "$fail" = 0 ] || exit 1

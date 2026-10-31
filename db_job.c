@@ -82,6 +82,16 @@ seconds(double t)
 	return isfinite(t) && t >= 0;
 }
 
+/*
+ * A difference of packet times: finite. Not necessarily positive: a clock
+ * stepped back makes it negative, and the minute is still real.
+ */
+static int
+time_difference(double t)
+{
+	return isfinite(t);
+}
+
 /* A minute: after the epoch and not after the next one. */
 static int
 minute(uint64_t m, time_t now)
@@ -97,10 +107,56 @@ row_valid(const struct source_persist_row *r, time_t now)
 	    r->minute_client_requests <= r->minute_packets &&
 	    seconds(r->minute_first_seen) && seconds(r->minute_last_seen) &&
 	    seconds(r->minute_client_first) && seconds(r->minute_client_last) &&
-	    seconds(r->interval_sum) && seconds(r->interval_min) &&
-	    seconds(r->interval_max) &&
+	    time_difference(r->interval_sum) &&
+	    time_difference(r->interval_min) &&
+	    time_difference(r->interval_max) &&
+	    (r->interval_count == 0 || r->interval_min <= r->interval_max) &&
 	    seconds(r->minute_first_interval_prev) &&
-	    seconds(r->minute_first_interval);
+	    time_difference(r->minute_first_interval);
+}
+
+/*
+ * One set of protocol counts as session_flush.c keeps them: the version
+ * and the mode are counted together, on data, control and private
+ * packets only, and never as 0; requests are mode 3 data packets.
+ */
+static int
+protocol_valid(const struct history_protocol *p)
+{
+	uint64_t versions = 0, modes = 0;
+	size_t i;
+
+	if (p->versions[0] != 0 || p->modes[0] != 0 ||
+	    p->requests > p->outcomes[0])
+		return 0;
+	for (i = 1; i < 5; i++)
+		versions += p->versions[i];
+	for (i = 1; i < 8; i++)
+		modes += p->modes[i];
+	return versions == modes &&
+	    versions <= p->outcomes[0] + p->outcomes[1] + p->outcomes[2];
+}
+
+/*
+ * The minute's counts cover its groups': equal, or more when groups past
+ * HISTORY_GROUP_LIMIT went uncounted.
+ */
+static int
+period_covers_groups(const struct history_protocol *period,
+    const struct history_group *groups, size_t count)
+{
+	uint64_t outcomes[5] = {0}, requests = 0;
+	size_t g, i;
+
+	for (g = 0; g < count; g++) {
+		for (i = 0; i < 5; i++)
+			outcomes[i] += groups[g].counts.outcomes[i];
+		requests += groups[g].counts.requests;
+	}
+	for (i = 0; i < 5; i++)
+		if (outcomes[i] > period->outcomes[i])
+			return 0;
+	return requests <= period->requests;
 }
 
 static int
@@ -108,7 +164,7 @@ group_valid(const struct history_group *g)
 {
 	return (g->family == 0 || g->family == AF_INET ||
 		   g->family == AF_INET6) &&
-	    code(g->country);
+	    code(g->country) && protocol_valid(&g->counts);
 }
 
 int
@@ -132,10 +188,16 @@ db_job_valid(const struct writer_job *w, time_t now, char *why, size_t size)
 		return 0;
 	}
 	for (i = 0; i < NCOUNTRY; i++)
-		if (!code(job->countries[i].code)) {
+		if (!code(job->countries[i].code) ||
+		    job->countries[i].total !=
+			job->countries[i].v4 + job->countries[i].v6) {
 			snprintf(why, size, "country slot %zu", i);
 			return 0;
 		}
+	if (!protocol_valid(&job->history.protocol)) {
+		snprintf(why, size, "the minute's protocol counts");
+		return 0;
+	}
 	if (!text(job->history.session, sizeof(job->history.session))) {
 		snprintf(why, size, "session id");
 		return 0;
@@ -145,6 +207,11 @@ db_job_valid(const struct writer_job *w, time_t now, char *why, size_t size)
 			snprintf(why, size, "group %zu", i);
 			return 0;
 		}
+	if (!period_covers_groups(&job->history.protocol, groups,
+		job->group_count)) {
+		snprintf(why, size, "groups count more than the minute");
+		return 0;
+	}
 	for (i = 0; i < job->source_count; i++)
 		if (!row_valid(&rows[i], now)) {
 			snprintf(why, size, "address row %zu", i);

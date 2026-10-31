@@ -32,6 +32,29 @@ drain(FILE *err)
 	return logged;
 }
 
+/* ntpgeo-dbip's side file: its changed figure, or nothing. */
+static void
+info_file(const char *dir)
+{
+	char info[96], changed[16];
+	FILE *f;
+
+	snprintf(info, sizeof(info), "%s/db.mmdb.info", dir);
+	assert((f = fopen(info, "w")) != NULL);
+	fputs("# ntpgeo-dbip 1\n# fetched 2026-10-31T05:23:00Z built "
+	      "2026-10-01 bytes 4033189 changed 1.2%\n",
+	    f);
+	fclose(f);
+	reference_info_changed(info, changed, sizeof(changed));
+	assert(strcmp(changed, "1.2%") == 0);
+	assert(chmod(info, 0666) == 0); /* refused by the file check */
+	reference_info_changed(info, changed, sizeof(changed));
+	assert(changed[0] == '\0');
+	unlink(info);
+	reference_info_changed(info, changed, sizeof(changed));
+	assert(changed[0] == '\0');
+}
+
 int
 main(void)
 {
@@ -90,6 +113,7 @@ main(void)
 	assert(reference_clouds_load(&kinds, path, "/nonexistent", &file) ==
 	    -1);
 	(void)drain(err);
+	info_file(dir);
 	unlink(path);
 	rmdir(dir);
 	fprintf(stdout, "reference warning tests passed: missing, old, "

@@ -53,6 +53,12 @@ control_view_encode(const char *version, const struct live_view_sample *sample,
 	strlcpy(head->registry_changed,
 	    health->registry_changed ? health->registry_changed : "",
 	    sizeof(head->registry_changed));
+	strlcpy(head->asn_changed, health->asn_changed ? health->asn_changed :
+							   "",
+	    sizeof(head->asn_changed));
+	strlcpy(head->geoip_changed,
+	    health->geoip_changed ? health->geoip_changed : "",
+	    sizeof(head->geoip_changed));
 	head->settings = *settings;
 	if (snapshot != NULL) {
 		head->has_snapshot = 1;
@@ -191,6 +197,10 @@ control_view_decode(const char *version, void *buffer, size_t length,
 	    head->registry_fetched, sizeof(head->registry_fetched));
 	view->health.registry_changed = control_view_text(
 	    head->registry_changed, sizeof(head->registry_changed));
+	view->health.asn_changed =
+	    control_view_text(head->asn_changed, sizeof(head->asn_changed));
+	view->health.geoip_changed = control_view_text(head->geoip_changed,
+	    sizeof(head->geoip_changed));
 	view->settings = head->settings;
 	if (head->has_snapshot &&
 	    (rc = control_view_rewire(view, head, p)) != CONTROL_VIEW_OK) {

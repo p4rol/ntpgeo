@@ -12,6 +12,7 @@ _ntpgeo (cron). Nothing about the traffic is sent.
 """
 
 import argparse
+import datetime
 import gzip
 import io
 import ipaddress
@@ -145,7 +146,14 @@ def plausible(old, lines, accept):
     return 100.0 * (len(set(old) ^ set(new)) + moved) / len(old)
 
 
-def write(path, lines):
+def write(path, lines, changed=None):
+    """The ranges after two comment lines ntpgeo reads for Health."""
+    lines = ["# ntpgeo-networks 1",
+             "# fetched %s ranges %d%s" % (
+                 datetime.datetime.now(datetime.timezone.utc).strftime(
+                     "%Y-%m-%dT%H:%M:%SZ"), len(lines),
+                 "" if changed is None else " changed %.1f%%" % changed)
+             ] + lines
     directory = os.path.dirname(os.path.abspath(path))
     fd, temporary = tempfile.mkstemp(prefix=".networks.", dir=directory)
     try:
@@ -187,7 +195,7 @@ def main():
             body = fetch(args.url, args.timeout)
         lines, dropped = convert(inflate(body), args.minimum)
         changed = plausible(previous(args.output), lines, args.accept_change)
-        write(args.output, lines)
+        write(args.output, lines, changed)
     except (Failure, OSError, ValueError) as error:
         print("ntpgeo-networks: %s; the earlier file is kept" % error,
               file=sys.stderr)

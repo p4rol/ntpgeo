@@ -703,6 +703,56 @@ test includes a `.c` file.
 - Health samples free space once a minute (`disk_trend.h`) and estimates
   when the file system is full from the last day, or the last hour.
 
+## The database writer's input (3.54.0, 3.56.0)
+
+The writer process (`db_proc.c`) owns the only connection that writes the
+database. Its jobs come over imsg from the main process, which parses every
+downloaded file, so `db_job.c` treats them as untrusted:
+
+- `db_job_receive()` takes a job's fixed part (`DB_PROC_JOB`), refusing
+  counts over `HISTORY_GROUP_LIMIT` or the payload limit, then its groups
+  and address rows in pieces (`DB_PROC_DATA`), refusing a piece longer than
+  what remains. A malformed message stops the writer.
+- `db_job_valid()` runs on a complete job before `writer_run()`:
+  - fields: country codes (`""`, `??` or two capitals, terminated),
+    families, minutes (not 0, not past the next one), times finite and not
+    negative, the session id;
+  - counts: each country slot's total is its IPv4 plus IPv6 packets; in
+    each group and in the minute, requests are at most the data packets,
+    versions and modes are counted on the same packets, and never more than
+    the data, control and private ones; the minute's outcomes cover the
+    sum of its groups' (equal, or more when groups past the limit went
+    uncounted); interval minimum at most maximum.
+  - Differences of packet times (intervals) need only be finite: a clock
+    stepped back makes them negative and the minute is still real.
+- A job that fails is answered as a failed write (`DB_PROC_DONE`, -1),
+  logged with the reason, and nothing of it is written.
+- The pointers in `struct flush_job` are the main process's and are
+  cleared before the SQL layer sees the job.
+
+## Testing
+
+| What | Where | Runs |
+|---|---|---|
+| Unit and end-to-end tests | `tests/test_*.c`, `tests/test_*.sh` | `make test` |
+| Deterministic fuzzers: packets, GeoIP with accounting, IPtoASN, PeeringDB, kinds, registration, configuration, view decoder, control socket, writer, history rows | `tests/fuzz_*.c` | `make test` (`test-fuzz`) |
+| libFuzzer entry points under a deterministic driver | `tests/fuzz/` | `make test` (`test-fuzz-drivers`) |
+| libFuzzer, coverage-guided, with AddressSanitizer: packet, IPtoASN, channel, kinds, registration, PeeringDB | `.github/workflows/fuzz.yml` | each push (5 min) and weekly (1 h) |
+| Helpers against parsers: every line a helper writes is one ntpgeo accepts | `tests/test_differential.sh` | `make test` |
+| Hostile names on every page | `tests/test_ui_pages.c` | `make test` |
+| Spoofed flood through the capture path | `tests/test_flood.sh` | `make test-stress` |
+| The whole suite under UBSan | `make test-ubsan` | each release |
+
+The deterministic fuzzers build inputs from pieces of each format plus
+random bytes, from a fixed seed (`./tests/fuzz_X ITERATIONS SEED` runs
+more), and check what the parser accepts against an independent
+reference: a brute-force longest match, a linear scan, a second parse, the
+buffer's bounds. They are built with UBSan in trap mode and run with
+`MALLOC_OPTIONS=CFGJS` (guard pages, junk, canaries). libFuzzer in CI
+instead keeps whichever mutated input reaches new code, and its
+AddressSanitizer finds overruns inside an allocation that OpenBSD's malloc
+cannot.
+
 ## Reading files without root (3.50.0)
 
 Every program drops root before it parses a file that is not root's own,

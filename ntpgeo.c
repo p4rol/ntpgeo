@@ -10,7 +10,7 @@
 #include "coordinator.h"
 #include "log.h"
 
-#define VERSION "3.55.0"
+#define VERSION "3.56.0"
 
 struct coordinator_clock coordinator_clock = {clock_gettime, time};
 const char coordinator_version[] = VERSION;
@@ -57,6 +57,8 @@ static const char *peeringdb_status = "off";
 /* Address kinds and registration ranges; read-only after startup. */
 struct cloud_table cloud_table;
 static struct registry_table registry_table;
+/* How much the DB-IP database changed, from ntpgeo-dbip's .info file. */
+static char geoip_changed[16];
 static struct reference_file cloud_file = {"off", 0},
 			     registry_file = {"off", 0};
 /* Modification times of the lookup files as loaded, for Health. */
@@ -843,6 +845,9 @@ run_capture(int live)
 		db_close();
 		return 1;
 	}
+	if (strcmp(options.geoip_path, DEFAULT_GEOIP) == 0)
+		reference_info_changed(DEFAULT_GEOIP ".info", geoip_changed,
+		    sizeof(geoip_changed));
 	/* Not the DB-IP file: the GeoLite fallback, or none. */
 	if (!options.geoip_set)
 		(void)reference_freshness("DB-IP country database",
@@ -1328,6 +1333,8 @@ collect_ui_health(struct ui_health_view *result)
 		registry_table.v4_count + registry_table.v6_count,
 	    .registry_fetched = registry_table.fetched,
 	    .registry_changed = registry_table.changed,
+	    .asn_changed = asn_table.changed,
+	    .geoip_changed = geoip_changed,
 	    .backlog = backlog,
 	    .flush_ms = flush_ms,
 	    .dropped = dropped,

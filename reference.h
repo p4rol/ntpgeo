@@ -35,6 +35,13 @@ struct reference_file {
 int reference_freshness(const char *what, const char *script, int found,
     time_t time, int stale_days, time_t now);
 
+/*
+ * The "changed N%" of a helper's small side file (ntpgeo-dbip writes one
+ * beside its binary database) into out; "" when absent, refused by the
+ * file check, or without one.
+ */
+void reference_info_changed(const char *path, char *out, size_t size);
+
 /* 0, or -1 when a file named explicitly did not load. */
 int reference_clouds_load(struct cloud_table *, const char *path,
     const char *default_path, struct reference_file *);

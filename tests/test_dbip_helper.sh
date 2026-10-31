@@ -22,6 +22,8 @@ gzip -c "$source" >"$work/good.gz"
 "$python" "$helper" -o "$out" --input "$work/good.gz" >"$work/log" 2>&1 ||
     problem "a good file was refused: $(cat "$work/log")"
 cmp -s "$out" "$source" || problem "the installed file differs from the input"
+grep -q '^# fetched 20[0-9-]*T[0-9:]*Z built 20[0-9-]* bytes [0-9]*$' "$out.info" ||
+    problem "no .info file: $(cat "$out.info" 2>/dev/null)"
 grep -q "installed" "$work/log" || problem "no installed message"
 "$python" "$helper" -o "$out" --input "$work/good.gz" >"$work/log" 2>&1 ||
     problem "the same file again failed"
@@ -53,5 +55,6 @@ cmp -s "$out" "$work/big.mmdb" || problem "a refused file replaced the old one"
 "$python" "$helper" -o "$out" --input "$work/good.gz" --accept-change >"$work/log" 2>&1 ||
     problem "--accept-change did not install: $(cat "$work/log")"
 cmp -s "$out" "$source" || problem "--accept-change installed something else"
+grep -q ' changed [0-9.]*%$' "$out.info" || problem "the .info file has no changed figure: $(cat "$out.info")"
 [ "$fail" = 0 ] || exit 1
 echo "DB-IP helper tests passed: install, already current, garbage refused, other databases refused, a much smaller file refused"

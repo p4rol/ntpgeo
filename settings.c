@@ -262,8 +262,9 @@ control_tracking(void *context, int on, struct control_end *end)
 static void
 control_budget(void *context, uint64_t bytes, struct control_end *end)
 {
-	char budget[32], most[32];
+	char budget[32], most[32], count[32], kept[32], going[48];
 	uint64_t applied;
+	size_t limit, now_kept;
 
 	(void)context;
 	if (bytes < (uint64_t)OPTIONS_MEMORY_MIN) {
@@ -273,13 +274,26 @@ control_budget(void *context, uint64_t bytes, struct control_end *end)
 		return;
 	}
 	applied = settings_apply(-1, bytes);
+	owned_lock_acquire(&state_lock);
+	limit = accounting.source_budget_count;
+	now_kept = accounting.live_source_store.count;
+	owned_lock_release(&state_lock);
 	ui_format_bytes(budget, sizeof(budget), applied);
 	ui_format_bytes(most, sizeof(most), memory_budget_max);
+	ui_format_count(count, sizeof(count), limit);
+	ui_format_count(kept, sizeof(kept), now_kept);
+	/* Lowered under what is kept: the oldest go over the next passes. */
+	going[0] = '\0';
+	if (now_kept > limit) {
+		char n[32];
+		ui_format_count(n, sizeof(n), now_kept - limit);
+		snprintf(going, sizeof(going), ", the oldest %s go", n);
+	}
 	log_info("ntpgeoctl: address max-memory %s", budget);
 	snprintf(end->message, sizeof(end->message),
-	    "address max-memory %s%s%s", budget,
+	    "address max-memory %s%s%s (%s addresses; %s kept%s)", budget,
 	    bytes > memory_budget_max ? ", the most allowed: " : "",
-	    bytes > memory_budget_max ? most : "");
+	    bytes > memory_budget_max ? most : "", count, kept, going);
 }
 
 /*

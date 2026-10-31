@@ -79,6 +79,29 @@ doas install -m 644 ~/.ntpgeo-signing/ntpgeo-local-pkg.pub /etc/signify/
 key is not in git. Without it, packages are unsigned and need
 `pkg_add -D unsigned` (`NTPGEO_UNSIGNED=1` for `pkg/deploy.sh`).
 
+## Releasing
+
+Every release passes, in order:
+
+1. `make test`: the suite, with the deterministic fuzzers, the
+   differential test of the helpers against the parsers, and the hostile
+   names test.
+2. The golden replay: `validate-version.sh VERSION PREVIOUS_GOLDEN LABEL`
+   on the build host, which builds from a clean copy of the source,
+   replays the characterization cases three times and compares them with
+   the previous release's, allowing only declared changes.
+3. The stress tests, `make test-stress`, including the spoofed flood
+   (`tests/test_flood.sh`); `validate-version.sh` runs them.
+4. `make test-ubsan`: the whole suite built with UBSan in trap mode (not
+   its function check, which OpenBSD's execute-only text defeats);
+   `validate-version.sh` runs it from 3.56.0.
+5. `make package package-check`.
+6. A root rehearsal on scratch paths when the capture path changes:
+   capture, `ntpgeoctl live` and a report run with `doas`, checked for no
+   warnings, no refused jobs, and the users each process runs as.
+7. The GitHub "Fuzzing" workflow green on the release commit
+   (libFuzzer with AddressSanitizer on Linux).
+
 ## Deploying a release
 
 1. Build, test and validate as usual; `make package package-check`.

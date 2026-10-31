@@ -3,6 +3,25 @@
 What changed for people who run ntpgeo. Each release adds an entry here;
 `make test` checks that the current version has one.
 
+## 3.56.0
+
+- **The writer checks that counts add up**, not only each field: a
+  country's packets are its IPv4 and IPv6 ones, requests are data
+  packets, versions and modes are counted on the same packets, and the
+  minute's totals cover its networks'. Intervals need only be finite now:
+  a clock stepped back makes them negative, and 3.54.0 would have refused
+  that minute.
+- `ntpgeoctl memory` says how many addresses the budget holds and how many
+  are kept, and how many of the oldest go when it is lowered below that.
+- Health shows "changed x%" for the network file (ntpgeo-networks now
+  writes a header, which ntpgeo reads; older files still load) and for
+  DB-IP's country database (ntpgeo-dbip writes `dbip-country-lite.mmdb.info`
+  beside it).
+- `validate-version.sh` runs `make test-ubsan`; `docs/packaging.md` lists
+  the release checklist. A test shows a crafted database's view refused
+  by a report's connection. The manual and `docs/design.md` describe the
+  writer's checks, SQLite's settings and the tests.
+
 ## 3.55.0
 
 - **Fixed: the address memory budget could be overrun.** While the address

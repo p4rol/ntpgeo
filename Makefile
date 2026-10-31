@@ -411,7 +411,7 @@ test: test-clouds
 .PHONY: test-clouds
 
 # The IPtoASN helper on saved downloads.
-test-networks-helper:
+test-networks-helper: tests/differential_parse
 	@sh tests/test_networks_helper.sh pkg/ntpgeo-networks ./${PROG}
 
 test: test-networks-helper
