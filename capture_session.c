@@ -325,8 +325,9 @@ capture_session_database_owner(const char *db_path, uid_t *uid, gid_t *gid,
  * Once the capture process holds BPF, nothing here needs root: become the
  * owner of the database directory. Not root: nothing to change.
  */
-int
-capture_session_drop_privileges(const char *db_path)
+/* As root: become the database directory's owner, for good. */
+static int
+drop_to_database_owner(const char *db_path, int announce)
 {
 	char error[PATH_MAX * 3 + 160], warning[PATH_MAX + 80];
 	uid_t uid;
@@ -345,8 +346,26 @@ capture_session_drop_privileges(const char *db_path)
 		log_warnx("cannot drop privileges: %s", strerror(errno));
 		return -1;
 	}
-	log_info("main process dropped privileges to uid=%u gid=%u "
-		 "(database directory owner)",
-	    (unsigned int)uid, (unsigned int)gid);
+	/* Root must be gone for good, not only set aside. */
+	if (uid != 0 && (setuid(0) != -1 || geteuid() == 0)) {
+		log_warnx("cannot drop privileges: root still reachable");
+		return -1;
+	}
+	if (announce)
+		log_info("main process dropped privileges to uid=%u gid=%u "
+			 "(database directory owner)",
+		    (unsigned int)uid, (unsigned int)gid);
 	return 0;
+}
+
+int
+capture_session_drop_privileges(const char *db_path)
+{
+	return drop_to_database_owner(db_path, 1);
+}
+
+int
+capture_session_drop_for_report(const char *db_path)
+{
+	return drop_to_database_owner(db_path, 0);
 }

@@ -2,13 +2,25 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "filecheck.h"
 #include "geoip.h"
 #include "log.h"
 
 int
 geoip_open(struct geoip *g, const char *path)
 {
-	int status = MMDB_open(path, MMDB_MODE_MMAP, &g->mmdb);
+	char error[1024];
+	int status;
+
+	/*
+	 * libmaxminddb opens by name: the file and its directory are checked
+	 * first, so only a trusted user could swap it in between.
+	 */
+	if (filecheck_path(path, FILECHECK_DATA, error, sizeof(error)) == -1) {
+		log_warnx("cannot open GeoIP database: %s", error);
+		return -1;
+	}
+	status = MMDB_open(path, MMDB_MODE_MMAP, &g->mmdb);
 	if (status != MMDB_SUCCESS) {
 		log_warnx("cannot open GeoIP database %s: %s", path,
 		    MMDB_strerror(status));

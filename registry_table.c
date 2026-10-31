@@ -6,8 +6,10 @@
 #include <errno.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 
 #include "registry_table.h"
+#include "filecheck.h"
 
 enum {
 	LINE_MAX_BYTES = 128,
@@ -222,12 +224,15 @@ int
 registry_table_load(struct registry_table *t, const char *path,
     char *error, size_t size)
 {
-	FILE *f = fopen(path, "r");
-	int rc;
+	FILE *f;
+	int fd, rc;
 
-	if (f == NULL) {
-		memset(t, 0, sizeof(*t));
+	memset(t, 0, sizeof(*t));
+	if ((fd = filecheck_open(path, FILECHECK_DATA, error, size)) == -1)
+		return -1;
+	if ((f = fdopen(fd, "r")) == NULL) {
 		snprintf(error, size, "%s: %s", path, strerror(errno));
+		close(fd);
 		return -1;
 	}
 	rc = registry_table_parse(t, f, error, size);

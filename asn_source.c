@@ -11,17 +11,26 @@
 
 #include "asn_fetch.h"
 #include "asn_source.h"
+#include "filecheck.h"
 #include "capture_child.h"
 #include "log.h"
 
 int
 asn_source_load(struct asn_table *t, const char *path, int report)
 {
-	FILE *f = fopen(path, "r");
-	int rc;
-	if (f == NULL) {
+	char error[PATH_MAX + 128];
+	FILE *f;
+	int fd, rc;
+
+	if ((fd = filecheck_open(path, FILECHECK_DATA, error, sizeof(error))) ==
+	    -1) {
+		log_warnx("unable to open ASN database: %s", error);
+		return -1;
+	}
+	if ((f = fdopen(fd, "r")) == NULL) {
 		log_warnx("unable to open ASN database %s: %s", path,
 		    strerror(errno));
+		close(fd);
 		return -1;
 	}
 	rc = asn_table_parse(t, f);

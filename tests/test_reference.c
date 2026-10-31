@@ -3,6 +3,8 @@
  * old one name their setup script, a fresh or explicitly named one is
  * quiet, and "off" is quiet.
  */
+#include <sys/stat.h>
+
 #include <assert.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -79,6 +81,15 @@ main(void)
 	    strcmp(file.status, "loaded") == 0);
 	assert(strstr(drain(err), "warning") == NULL);
 	cloud_table_clear(&kinds);
+	/* Writable by group: a default file is skipped with a warning... */
+	assert(chmod(path, 0664) == 0);
+	assert(reference_clouds_load(&kinds, path, path, &file) == 0 &&
+	    strcmp(file.status, "unreadable") == 0 && kinds.count == 0);
+	assert(strstr(drain(err), "writable by group") != NULL);
+	/* ...and a file named explicitly stops ntpgeo. */
+	assert(reference_clouds_load(&kinds, path, "/nonexistent", &file) ==
+	    -1);
+	(void)drain(err);
 	unlink(path);
 	rmdir(dir);
 	fprintf(stdout, "reference warning tests passed: missing, old, "

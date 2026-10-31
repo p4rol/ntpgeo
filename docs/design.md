@@ -703,6 +703,25 @@ test includes a `.c` file.
 - Health samples free space once a minute (`disk_trend.h`) and estimates
   when the file system is full from the last day, or the last hour.
 
+## Reading files without root (3.50.0)
+
+Every program drops root before it parses a file that is not root's own,
+and every file is opened through `filecheck.c` (regular file, no symbolic
+link, trusted owner, not writable by group or others, its directory
+likewise unless sticky; checked on the open descriptor).
+
+| Program | Reads as root | Drops to | Then reads | Then |
+|---|---|---|---|---|
+| capture, live | the configuration | the database directory's owner | country database, IPtoASN, PeeringDB, kinds, registration | `pledge`, `unveil` |
+| reports | the configuration | the database directory's owner | the database; kinds, registration and country database for `kinds` and `countries` | report sandbox |
+| `ntpgeoctl live` | the configuration | `_ntpgeo` (or `nobody`) | PeeringDB, kinds, with only their directories unveiled | `pledge("stdio tty")` |
+| vacuum | the configuration | the database directory's owner | the database | |
+
+The configuration is trusted only from root or the running user;
+reference files also from `_ntpgeo`, their writer. The country database is
+checked by path just before libmaxminddb opens it, the one remaining
+check-then-use; the directory check limits who could swap it.
+
 ## Locking
 
 Three threads share state: the capture thread (owner of all live accounting),

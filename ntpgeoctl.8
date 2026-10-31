@@ -143,3 +143,14 @@ A change that was refused also exits with 1.
 .Sh SEE ALSO
 .Xr ntpgeo.conf 5 ,
 .Xr ntpgeo 8
+.Sh SECURITY CONSIDERATIONS
+Run as root,
+.Cm live
+reads the configuration, then becomes
+.Dq _ntpgeo
+(or
+.Dq nobody
+without that user) before it reads the PeeringDB names and the address
+kinds, and can see only their directories.
+The files must pass the checks described in
+.Xr ntpgeo 8 .

@@ -12,7 +12,10 @@
 
 #include <err.h>
 #include <errno.h>
+#include <grp.h>
+#include <limits.h>
 #include <poll.h>
+#include <pwd.h>
 #include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -357,8 +360,53 @@ attach_pass(struct attach *a, struct live_terminal *t, struct ui_context *ui,
 }
 
 /*
+ * Run as root (doas), nothing is parsed with root: become _ntpgeo, the
+ * user that writes the files read next, so a parser bug gains nothing
+ * new; nobody where there is no _ntpgeo (a source install).
+ */
+static void
+attach_drop_root(void)
+{
+	struct passwd *pw;
+
+	if (geteuid() != 0)
+		return;
+	if ((pw = getpwnam("_ntpgeo")) == NULL &&
+	    (pw = getpwnam("nobody")) == NULL)
+		errx(1, "no _ntpgeo or nobody user to run as");
+	if (setgroups(1, &pw->pw_gid) == -1 ||
+	    setresgid(pw->pw_gid, pw->pw_gid, pw->pw_gid) == -1 ||
+	    setresuid(pw->pw_uid, pw->pw_uid, pw->pw_uid) == -1)
+		err(1, "cannot drop privileges");
+	if (setuid(0) != -1 || geteuid() == 0)
+		errx(1, "cannot drop privileges: root still reachable");
+}
+
+/* Only the directory of a file to read is visible, read-only. */
+static void
+attach_unveil(const char *path)
+{
+	char dir[PATH_MAX], *slash;
+
+	if (strcmp(path, "off") == 0)
+		return;
+	if (strlcpy(dir, path, sizeof(dir)) >= sizeof(dir))
+		errx(1, "%s: name too long", path);
+	if ((slash = strrchr(dir, '/')) == NULL)
+		strlcpy(dir, ".", sizeof(dir));
+	else if (slash == dir)
+		slash[1] = '\0';
+	else
+		*slash = '\0';
+	if (unveil(dir, "r") == -1 && errno != ENOENT)
+		err(1, "unveil %s", dir);
+}
+
+/*
  * The PeeringDB names and address kinds the capture uses, from its
- * configuration; a table that does not load is left out of the display.
+ * configuration (root's file, read as root); the two data files are read
+ * without root and with only their directories visible. A table that does
+ * not load is left out of the display.
  */
 static void
 attach_tables(const char *conf_path, int explicit_conf,
@@ -369,6 +417,13 @@ attach_tables(const char *conf_path, int explicit_conf,
 
 	if (parse_config(conf_path, explicit_conf, &o) == -1)
 		exit(1);
+	attach_drop_root();
+	attach_unveil(o.peeringdb_path);
+	attach_unveil(o.cloud_path);
+	if (unveil(NULL, NULL) == -1)
+		err(1, "unveil");
+	if (pledge("stdio rpath tty", NULL) == -1)
+		err(1, "pledge");
 	memset(names, 0, sizeof(*names));
 	memset(kinds, 0, sizeof(*kinds));
 	if (strcmp(o.peeringdb_path, "off") != 0 &&

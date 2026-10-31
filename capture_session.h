@@ -73,5 +73,10 @@ int capture_session_database_owner(const char *db_path, uid_t *uid, gid_t *gid,
     char *error, size_t size, char *warning, size_t warning_size);
 /* As root: become that owner, or fail. Not root: nothing to do. */
 int capture_session_drop_privileges(const char *db_path);
+/*
+ * The same for a report run as root, quietly: it reads the database and
+ * the reference files as the database owner, as capture does.
+ */
+int capture_session_drop_for_report(const char *db_path);
 
 #endif

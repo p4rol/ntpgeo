@@ -3,6 +3,20 @@
 What changed for people who run ntpgeo. Each release adds an entry here;
 `make test` checks that the current version has one.
 
+## 3.50.0
+
+- **Nothing is parsed as root.** `ntpgeoctl live` reads the configuration,
+  then becomes `_ntpgeo` and can see only the PeeringDB and kinds files'
+  directories before reading them. Reports run as root change to the
+  database owner, as capture does, before they open anything.
+- **Files others can change are refused.** The configuration and every
+  reference file must be a regular file (not a symbolic link), owned by
+  root, the running user or `_ntpgeo` (the configuration: root or the
+  running user), and neither it nor its directory writable by group or
+  others. The check is made on the open file. A refused default
+  reference file is left out with a warning naming the fix; a file named
+  explicitly stops ntpgeo.
+
 ## 3.49.0
 
 - `ntpgeo countries` adds a table, with the registration ranges loaded:

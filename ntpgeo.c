@@ -10,7 +10,7 @@
 #include "coordinator.h"
 #include "log.h"
 
-#define VERSION "3.49.0"
+#define VERSION "3.50.0"
 
 struct coordinator_clock coordinator_clock = {clock_gettime, time};
 const char coordinator_version[] = VERSION;
@@ -1544,6 +1544,12 @@ main(int argc, char **argv)
 		    sizeof(options.geoip_path));
 	reports = report_context_from_options();
 	report_retention_note();
+	/* No report parses a file as root (vacuum drops by itself). */
+	if (options.command != COMMAND_CAPTURE &&
+	    options.command != COMMAND_LIVE &&
+	    options.command != COMMAND_VACUUM &&
+	    capture_session_drop_for_report(options.db_path) == -1)
+		return 1;
 
 	switch (options.command) {
 	case COMMAND_CAPTURE:

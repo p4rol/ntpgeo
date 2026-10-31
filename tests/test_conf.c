@@ -3,6 +3,7 @@
  * line number, a missing file, and the command line overriding the file.
  */
 #include <sys/socket.h>
+#include <sys/stat.h>
 
 #include <assert.h>
 #include <fcntl.h>
@@ -156,6 +157,22 @@ test_missing(void)
 	assert(parse_config("/nonexistent/ntpgeo.conf", 1, &o) == -1);
 }
 
+/* A configuration others can change is refused, whatever it says. */
+static void
+test_writable(void)
+{
+	struct options o;
+
+	write_conf("capture on em0\n");
+	assert(chmod(conf_path, 0664) == 0);
+	options_init(&o);
+	assert(parse_config(conf_path, 1, &o) == -1);
+	assert(chmod(conf_path, 0646) == 0);
+	assert(parse_config(conf_path, 1, &o) == -1);
+	assert(chmod(conf_path, 0600) == 0);
+	assert(parse("capture on em0\n", &o) == 0);
+}
+
 /* argv as options_parse sees it. */
 static int
 run(struct options *o, int *status, const char *a0, const char *a1,
@@ -239,6 +256,7 @@ main(void)
 	test_settings();
 	test_errors();
 	test_missing();
+	test_writable();
 	test_command_line();
 	unlink(conf_path);
 	unlink(log_path);

@@ -1,7 +1,9 @@
 #include <errno.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 
+#include "filecheck.h"
 #include "peeringdb.h"
 
 /* PeeringDB's info_type and info_scope values; anything else is "other". */
@@ -272,10 +274,15 @@ int
 peeringdb_load(struct peeringdb_table *t, const char *path, char *error,
     size_t size)
 {
-	FILE *f = fopen(path, "r");
-	if (f == NULL) {
-		memset(t, 0, sizeof(*t));
+	FILE *f;
+	int fd;
+
+	memset(t, 0, sizeof(*t));
+	if ((fd = filecheck_open(path, FILECHECK_DATA, error, size)) == -1)
+		return -1;
+	if ((f = fdopen(fd, "r")) == NULL) {
 		snprintf(error, size, "%s: %s", path, strerror(errno));
+		close(fd);
 		return -1;
 	}
 	int rc = peeringdb_parse(t, f, error, size);

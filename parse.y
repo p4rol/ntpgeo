@@ -13,7 +13,9 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 
+#include "filecheck.h"
 #include "options.h"
 #include "log.h"
 
@@ -496,7 +498,8 @@ nodigits:
 int
 parse_config(const char *filename, int must_exist, struct options *o)
 {
-	int errors;
+	char error[PATH_MAX + 128];
+	int errors, fd;
 
 	conf = o;
 	conf_set = 0;
@@ -505,10 +508,16 @@ parse_config(const char *filename, int must_exist, struct options *o)
 	memset(file, 0, sizeof(*file));
 	file->name = filename;
 	file->lineno = 1;
-	if ((file->stream = fopen(filename, "r")) == NULL) {
+	if ((fd = filecheck_open(filename, FILECHECK_CONFIG, error,
+	    sizeof(error))) == -1) {
 		if (errno == ENOENT && !must_exist)
 			return (0);
+		log_warnx("%s", error);
+		return (-1);
+	}
+	if ((file->stream = fdopen(fd, "r")) == NULL) {
 		log_warn("%s", filename);
+		close(fd);
 		return (-1);
 	}
 	yyparse();

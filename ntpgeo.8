@@ -1203,6 +1203,36 @@ raises its own data size limit to fit the address memory budget
 the processes it starts later inherit that limit.
 .Pp
 Files are created readable by their owner only.
+The configuration file and the reference files (the country database,
+the IPtoASN networks, the PeeringDB names, the address kinds and the
+registration ranges) are opened only when nobody else can change them:
+each must be a regular file, not a symbolic link, owned by root, the
+running user or
+.Dq _ntpgeo
+(the configuration: root or the running user), and neither it nor its
+directory may be writable by group or others.
+A file that fails is refused with the fix, such as
+.Ql chmod go-w ;
+a default reference file is then left out with a warning, and anything
+named explicitly stops
+.Nm .
+The checks are made on the open file, so it cannot be swapped between
+check and use; the country database, which libmaxminddb opens by name, is
+checked just before.
+.Pp
+Nothing is parsed as root.
+Capture and live read the reference files after changing to the
+database directory's owner, and the reports change to that owner before
+they open anything.
+.Xr ntpgeoctl 8
+reads the configuration as root, then becomes
+.Dq _ntpgeo
+and sees only the two files' directories before it reads them.
+.Pp
+The reference data is not signed by its sources.
+False entries in it can make the figures wrong; the strict parsers, their
+fuzzing and the checks above are there so that they cannot do more.
+.Pp
 Because only inbound packets are seen, the host's own queries to its
 upstream NTP servers are not counted.
 .Pp

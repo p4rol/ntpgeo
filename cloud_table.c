@@ -7,8 +7,10 @@
 #include <limits.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 
 #include "cloud_table.h"
+#include "filecheck.h"
 
 static const char *const provider_keys[CLOUD_PROVIDERS] = {"", "aws",
     "google", "azure", "oracle", "cloudflare", "digitalocean", "linode",
@@ -451,12 +453,15 @@ int
 cloud_table_load(struct cloud_table *t, const char *path, char *error,
     size_t size)
 {
-	FILE *f = fopen(path, "r");
-	int rc;
+	FILE *f;
+	int fd, rc;
 
-	if (f == NULL) {
-		memset(t, 0, sizeof(*t));
+	memset(t, 0, sizeof(*t));
+	if ((fd = filecheck_open(path, FILECHECK_DATA, error, size)) == -1)
+		return -1;
+	if ((f = fdopen(fd, "r")) == NULL) {
 		snprintf(error, size, "%s: %s", path, strerror(errno));
+		close(fd);
 		return -1;
 	}
 	rc = cloud_table_parse(t, f, error, size);

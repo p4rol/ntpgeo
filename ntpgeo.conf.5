@@ -135,3 +135,10 @@ address max-memory 4G
 .Sh SEE ALSO
 .Xr ntpgeo 8 ,
 .Xr ntpgeoctl 8
+.Sh SECURITY CONSIDERATIONS
+The file is read only when it is a regular file owned by root (or by the
+user running
+.Nm ntpgeo ) ,
+and neither it nor its directory is writable by group or others; the
+files it names are checked the same way, see
+.Xr ntpgeo 8 .
