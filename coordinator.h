@@ -120,7 +120,6 @@
 #include "analysis_service.h"
 #include "analysis_snapshot.h"
 #include "analysis_worker.h"
-#include "asn_fetch.h"
 #include "asn_table.h"
 #include "capture_channel.h"
 #include "capture_child.h"

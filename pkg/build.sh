@@ -2,7 +2,7 @@
 # Builds ntpgeo-VERSION.tgz in the current directory with pkg_create(1)
 # from pkg/PLIST, without the ports tree, and signs it with pkg_sign(1)
 # when the secret key exists. Dependencies are the installed versions of
-# sqlite3, curl, libmaxminddb and python 3 (for the PeeringDB helper), as
+# sqlite3, libmaxminddb and python 3 (for the helpers), as
 # minimums.
 set -eu
 prog=${1:?usage: pkg/build.sh PROGRAM [SECRET-KEY]}
@@ -25,15 +25,16 @@ install -c -m 644 pkg/ntpgeo.conf "$fake/usr/local/share/examples/ntpgeo/ntpgeo.
 install -c -m 555 pkg/ntpgeo-peeringdb "$fake/usr/local/libexec/ntpgeo/ntpgeo-peeringdb"
 install -c -m 555 pkg/ntpgeo-dbip "$fake/usr/local/libexec/ntpgeo/ntpgeo-dbip"
 install -c -m 555 pkg/ntpgeo-kinds "$fake/usr/local/libexec/ntpgeo/ntpgeo-kinds"
+install -c -m 555 pkg/ntpgeo-networks "$fake/usr/local/libexec/ntpgeo/ntpgeo-networks"
 install -c -m 555 pkg/ntpgeo-registry "$fake/usr/local/libexec/ntpgeo/ntpgeo-registry"
 install -c -m 444 ntpgeo.8 "$fake/usr/local/man/man8/ntpgeo.8"
-for setup in dbip kinds peeringdb registry; do
+for setup in dbip kinds networks peeringdb registry; do
 	install -c -m 555 "pkg/setup-$setup.sh" "$fake/usr/local/share/ntpgeo/setup-$setup.sh"
 done
 install -c -m 555 ntpgeo.rc "$fake/etc/rc.d/ntpgeo"
 
 set --
-for dependency in 'databases/sqlite3:sqlite3-*' 'net/curl:curl-*' 'net/libmaxminddb:libmaxminddb-*' \
+for dependency in 'databases/sqlite3:sqlite3-*' 'net/libmaxminddb:libmaxminddb-*' \
     'lang/python/3:python->=3.9,<4'; do
 	spec=${dependency#*:}
 	installed=$(pkg_info -e "$spec" | sed -n 's/^inst://p' | head -1)

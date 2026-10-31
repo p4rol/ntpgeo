@@ -27,17 +27,19 @@ for line in "@name ntpgeo-$version" \
     "libexec/ntpgeo/" "libexec/ntpgeo/ntpgeo-peeringdb" "@sample /var/db/ntpgeo-peeringdb/"; do
 	grep -qxF "$line" "$contents" || problem "missing: $line"
 done
-for stem in sqlite3 curl libmaxminddb; do
+for stem in sqlite3 libmaxminddb; do
 	grep -q "^@depend [a-z]*/$stem:$stem-\*:$stem-" "$contents" || problem "no dependency on $stem"
 done
 grep -q '^@depend lang/python/3:python->=3.9,<4:python-3' "$contents" || problem "no dependency on python 3"
 # The PeeringDB directory is _ntpgeo's, 0755, right before the database directory.
-grep -A7 -xF '@mode 0755' "$contents" | tr '\n' ' ' | grep -qF '@mode 0755 @owner _ntpgeo @group _ntpgeo @sample /var/db/ntpgeo-peeringdb/ @sample /var/db/ntpgeo-dbip/ @sample /var/db/ntpgeo-kinds/ @sample /var/db/ntpgeo-registry/ @mode 0700' ||
+grep -A8 -xF '@mode 0755' "$contents" | tr '\n' ' ' | grep -qF '@mode 0755 @owner _ntpgeo @group _ntpgeo @sample /var/db/ntpgeo-peeringdb/ @sample /var/db/ntpgeo-dbip/ @sample /var/db/ntpgeo-kinds/ @sample /var/db/ntpgeo-networks/ @sample /var/db/ntpgeo-registry/ @mode 0700' ||
     problem "PeeringDB, DB-IP, kinds and registry directory annotations"
 cmp -s "$work/libexec/ntpgeo/ntpgeo-peeringdb" pkg/ntpgeo-peeringdb || problem "packaged helper differs from pkg/ntpgeo-peeringdb"
 cmp -s "$work/libexec/ntpgeo/ntpgeo-dbip" pkg/ntpgeo-dbip || problem "packaged helper differs from pkg/ntpgeo-dbip"
 cmp -s "$work/libexec/ntpgeo/ntpgeo-kinds" pkg/ntpgeo-kinds || problem "packaged helper differs from pkg/ntpgeo-kinds"
 cmp -s "$work/libexec/ntpgeo/ntpgeo-registry" pkg/ntpgeo-registry || problem "packaged helper differs from pkg/ntpgeo-registry"
+cmp -s "$work/libexec/ntpgeo/ntpgeo-networks" pkg/ntpgeo-networks || problem "packaged helper differs from pkg/ntpgeo-networks"
+grep -q "^@depend net/curl" "$contents" && problem "curl is still a dependency"
 # The directory comes last, after its mode and owner.
 tail -4 "$contents" | tr '\n' ' ' | grep -qxF '@mode 0700 @owner _ntpgeodb @group _ntpgeodb @sample /var/db/ntpgeo/ ' ||
     problem "database directory is not 0700 _ntpgeodb at the end: $(tail -4 "$contents" | tr '\n' ' ')"
@@ -45,10 +47,10 @@ tail -4 "$contents" | tr '\n' ' ' | grep -qxF '@mode 0700 @owner _ntpgeodb @grou
 files=$(grep -E '^@(file|bin|man|rcscript|lib|shell|so|static-lib|info) ' "$contents" | awk '{print $2}' | sort | tr '\n' ' ')
 [ "$files" = "/etc/rc.d/ntpgeo man/man5/ntpgeo.conf.5 man/man8/ntpgeo.8 man/man8/ntpgeoctl.8 sbin/ntpgeo sbin/ntpgeoctl " ] ||
     problem "unexpected files: $files"
-[ "$(grep -c '^@sample ' "$contents")" = 6 ] || problem "expected five @sample directories and the configuration file"
+[ "$(grep -c '^@sample ' "$contents")" = 7 ] || problem "expected six @sample directories and the configuration file"
 cmp -s "$work/share/examples/ntpgeo/ntpgeo.conf" pkg/ntpgeo.conf || problem "packaged example differs from pkg/ntpgeo.conf"
 # The setup scripts deploy.sh runs, and the warnings name.
-for setup in dbip kinds peeringdb registry; do
+for setup in dbip kinds networks peeringdb registry; do
 	cmp -s "$work/share/ntpgeo/setup-$setup.sh" "pkg/setup-$setup.sh" || problem "packaged setup-$setup.sh differs"
 done
 # The example, every setting commented out, is a valid configuration.

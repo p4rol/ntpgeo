@@ -75,18 +75,22 @@ The same as
 The IPtoASN network database, or
 .Cm off
 to skip network lookups; the default is
-.Pa /var/db/ntpgeo/ip2asn-combined.tsv ,
-downloaded when it is missing or a day old.
+.Pa /var/db/ntpgeo-networks/ip2asn-combined.tsv ,
+which
+.Pa ntpgeo-networks
+keeps current.
 The same as
 .Fl a .
 .It Ic network database from Ar url
-Where the default network database is downloaded from; the default is
-.Lk https://iptoasn.com/data/ip2asn-combined.tsv.gz .
+Deprecated and ignored, with a warning:
+.Xr ntpgeo 8
+no longer downloads the network database;
+.Pa ntpgeo-networks
+does, and takes another address with its own
+.Fl u .
 Only
 .Ql https://
 addresses are accepted.
-The same as
-.Fl u .
 .It Ic network names Ar path | Cm off
 The PeeringDB network names file, or
 .Cm off ;

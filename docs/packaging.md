@@ -27,7 +27,7 @@ deploys a release.
 | `@sample /var/db/ntpgeo-registry/` | the registration ranges directory, `0755 _ntpgeo` |
 | `@sample /var/db/ntpgeo/` | the database directory, `0700 _ntpgeodb` |
 
-Dependencies are sqlite3, curl, libmaxminddb and python 3 (for the
+Dependencies are sqlite3, libmaxminddb and python 3 (for the
 PeeringDB helper), with the versions installed on the build host as
 minimums. libpcap and zlib are in base. The package installs the setup
 scripts in `/usr/local/share/ntpgeo/`: `setup-peeringdb.sh` fetches the

@@ -16,7 +16,9 @@
 /* DB-IP lite, kept current by ntpgeo-dbip; else MaxMind's old free file. */
 #define DEFAULT_GEOIP "/var/db/ntpgeo-dbip/dbip-country-lite.mmdb"
 #define FALLBACK_GEOIP "/var/db/GeoIP/GeoLite2-Country.mmdb"
-#define DEFAULT_ASN_MODE "/var/db/ntpgeo/ip2asn-combined.tsv"
+#define DEFAULT_ASN_MODE "/var/db/ntpgeo-networks/ip2asn-combined.tsv"
+/* Where ntpgeo itself kept the file before 3.52.0; read until replaced. */
+#define OLD_ASN_MODE "/var/db/ntpgeo/ip2asn-combined.tsv"
 #define DEFAULT_ASN_URL "https://iptoasn.com/data/ip2asn-combined.tsv.gz"
 #define DEFAULT_PEERINGDB "/var/db/ntpgeo-peeringdb/networks.tsv"
 #define DEFAULT_CLOUDS "/var/db/ntpgeo-kinds/kinds.tsv"

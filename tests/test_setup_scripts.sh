@@ -34,11 +34,11 @@ case "\$*" in
 esac
 EOF
 chmod +x "$bin"/*
-for helper in dbip kinds peeringdb registry; do
+for helper in dbip kinds networks peeringdb registry; do
 	printf '#!/bin/sh\n' >"$work/prefix/libexec/ntpgeo/ntpgeo-$helper"
 	chmod +x "$work/prefix/libexec/ntpgeo/ntpgeo-$helper"
 done
-for dir in ntpgeo-dbip ntpgeo-kinds ntpgeo-peeringdb ntpgeo-registry; do
+for dir in ntpgeo-dbip ntpgeo-kinds ntpgeo-networks ntpgeo-peeringdb ntpgeo-registry; do
 	mkdir -p "$work/db/$dir"
 done
 
@@ -50,7 +50,7 @@ fetches() { grep -c "ntpgeo-$1 " "$work/fetches" 2>/dev/null || true; }
 
 printf '0 3 * * * /usr/bin/true\n%s\n' "41 5 * * * $work/prefix/libexec/ntpgeo/ntpgeo-clouds -o x" >"$work/crontab"
 # No file yet: fetched.
-for setup in dbip kinds peeringdb registry; do
+for setup in dbip kinds networks peeringdb registry; do
 	run $setup
 	[ "$(fetches $setup)" = 1 ] || problem "setup-$setup.sh did not fetch a missing file"
 done
@@ -60,14 +60,15 @@ grep -qxF '0 3 * * * /usr/bin/true' "$work/crontab" || problem "another crontab 
 grep -q -- '--organizations' "$work/crontab" || problem "no organizations line"
 # Fresh files: not fetched, the lines kept once.
 touch "$work/db/ntpgeo-dbip/dbip-country-lite.mmdb" "$work/db/ntpgeo-kinds/kinds.tsv" \
-    "$work/db/ntpgeo-peeringdb/networks.tsv" "$work/db/ntpgeo-registry/registry.tsv"
+    "$work/db/ntpgeo-peeringdb/networks.tsv" "$work/db/ntpgeo-registry/registry.tsv" \
+    "$work/db/ntpgeo-networks/ip2asn-combined.tsv"
 printf 'h\nf\n' >"$work/db/ntpgeo-peeringdb/networks.tsv"
-for setup in dbip kinds peeringdb registry; do
+for setup in dbip kinds networks peeringdb registry; do
 	run $setup
 	[ "$(fetches $setup)" = 1 ] || problem "setup-$setup.sh fetched a fresh file"
 	grep -q 'not fetched' "$work/out" || problem "setup-$setup.sh did not say why"
 done
-[ "$(wc -l <"$work/crontab" | tr -d ' ')" = 6 ] || problem "crontab lines doubled: $(cat "$work/crontab")"
+[ "$(wc -l <"$work/crontab" | tr -d ' ')" = 7 ] || problem "crontab lines doubled: $(cat "$work/crontab")"
 # -f fetches anyway; an old file is fetched.
 run kinds -f
 [ "$(fetches kinds)" = 2 ] || problem "-f did not fetch"

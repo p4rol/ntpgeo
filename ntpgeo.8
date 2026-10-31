@@ -149,7 +149,7 @@ gives up root once capture has started, as described in
 .Ss Install
 Install the libraries, then build a package and install it:
 .Bd -literal -offset indent
-# pkg_add libmaxminddb sqlite3 curl
+# pkg_add libmaxminddb sqlite3
 $ make package
 # pkg_add ./ntpgeo-VERSION.tgz
 .Ed
@@ -604,10 +604,12 @@ and
 The IPtoASN network database to use, or
 .Cm off
 to skip network lookups.
-The default file is downloaded when it is missing or a day old; a file
-given with
+The default file is kept current by
+.Pa /usr/local/libexec/ntpgeo/ntpgeo-networks ;
+without it there are no network lookups, with a warning.
+A file given with
 .Fl a
-is never downloaded.
+must load.
 For
 .Cm capture
 and
@@ -801,15 +803,22 @@ and
 .It Fl s Ar hours
 The report period: 1, 6, 12, 24, 48 or 72 hours.
 .It Fl U
-Download the default IPtoASN file now, before capture starts.
+Deprecated and ignored, with a warning:
+.Nm
+no longer downloads the IPtoASN file;
+.Pa ntpgeo-networks
+does.
 .It Fl u Ar url
-Download the IPtoASN file from
-.Ar url
-instead of
-.Lk https://iptoasn.com/data/ip2asn-combined.tsv.gz .
+Deprecated and ignored, with a warning; it was the download address,
+.Lk https://iptoasn.com/data/ip2asn-combined.tsv.gz
+by default.
+Give another address to
+.Pa ntpgeo-networks
+with its own
+.Fl u .
 Only
 .Ql https://
-addresses are accepted, also for redirects.
+addresses are accepted.
 .It Fl V
 Print the version and exit.
 .It Fl v
@@ -939,11 +948,23 @@ set up once with
 .Ql doas sh /usr/local/share/ntpgeo/setup-registry.sh .
 Nothing is replaced unless every registry's file was read; nothing about
 your traffic is sent.
-.It Pa /var/db/ntpgeo/ip2asn-combined.tsv
-The default network database, refreshed daily.
-Before 3.14.0 it was in
-.Pa /var/db/GeoIP ;
-copy it over or let the next start download it.
+.It Pa /var/db/ntpgeo-networks/ip2asn-combined.tsv
+The default network database: IPtoASN's ranges with their AS numbers,
+countries and names.
+Written daily at 03:47 by
+.Pa /usr/local/libexec/ntpgeo/ntpgeo-networks
+running as
+.Dq _ntpgeo ,
+which downloads one file over HTTPS, keeps only the lines
+.Nm
+can read, and keeps the earlier file when anything fails; set up once
+with
+.Ql doas sh /usr/local/share/ntpgeo/setup-networks.sh .
+Until it exists,
+.Pa /var/db/ntpgeo/ip2asn-combined.tsv ,
+which
+.Nm
+itself downloaded before 3.52.0, is read instead.
 .It Pa /var/db/ntpgeo-peeringdb/networks.tsv
 The default PeeringDB names file: one line per network with its name,
 other name, type, scope, PeeringDB id and organization.
@@ -1095,11 +1116,11 @@ At startup capture prints how many networks were loaded.
 A broken default file gives a warning naming the line, and network names
 come from IPtoASN until it is fixed; the helper writes a new one every
 night.
-.It ASN update failed
-The daily IPtoASN download failed; the existing file is used.
-Without any file, capture does not start: use
-.Fl a Cm off
-or fix the network.
+.It warning: no IPtoASN networks
+The default network database is missing: there are no network lookups
+until
+.Ql doas sh /usr/local/share/ntpgeo/setup-networks.sh
+has fetched it.
 .It permission denied on the BPF device
 Capture from an interface needs root.
 Replays with
@@ -1189,8 +1210,9 @@ The main process never parses packets; it changes to the owner of the
 database directory, and refuses to start if that owner is root.
 Only a separate database writer process opens the database and can write
 to its directory; the main process can then write no files at all.
-The daily IPtoASN download also runs in a separate, restricted process,
-over HTTPS only.
+It makes no network connections: the reference files are downloaded by
+separate helpers running as
+.Dq _ntpgeo .
 All four processes limit themselves with
 .Xr pledge 2 ,
 and all but the capture process with

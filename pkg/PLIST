@@ -10,6 +10,7 @@
 libexec/ntpgeo/
 libexec/ntpgeo/ntpgeo-dbip
 libexec/ntpgeo/ntpgeo-kinds
+libexec/ntpgeo/ntpgeo-networks
 libexec/ntpgeo/ntpgeo-peeringdb
 libexec/ntpgeo/ntpgeo-registry
 @man man/man8/ntpgeo.8
@@ -18,6 +19,7 @@ libexec/ntpgeo/ntpgeo-registry
 share/ntpgeo/
 share/ntpgeo/setup-dbip.sh
 share/ntpgeo/setup-kinds.sh
+share/ntpgeo/setup-networks.sh
 share/ntpgeo/setup-peeringdb.sh
 share/ntpgeo/setup-registry.sh
 share/examples/ntpgeo/
@@ -30,6 +32,7 @@ share/examples/ntpgeo/ntpgeo.conf
 @sample /var/db/ntpgeo-peeringdb/
 @sample /var/db/ntpgeo-dbip/
 @sample /var/db/ntpgeo-kinds/
+@sample /var/db/ntpgeo-networks/
 @sample /var/db/ntpgeo-registry/
 @mode 0700
 @owner _ntpgeodb

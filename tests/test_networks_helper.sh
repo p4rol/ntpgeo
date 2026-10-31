@@ -1,0 +1,71 @@
+#!/bin/sh
+# The ntpgeo-networks helper on saved downloads: the lines it keeps and
+# leaves out, the file ntpgeo then loads, and every failure keeping the
+# earlier file (too few ranges, broken gzip, a plain http URL). Needs
+# python3; skips without it.
+set -eu
+helper=${1:?usage: test_networks_helper.sh HELPER [PROGRAM]}
+prog=${2-}
+python=$(command -v python3 || true)
+if [ -z "$python" ]; then
+	echo "networks helper test skipped: needs python3"
+	exit 0
+fi
+work=$(mktemp -d "${TMPDIR:-/tmp}/ntpgeo-networks-helper.XXXXXXXX")
+trap 'rm -rf "$work"' 0
+fail=0
+problem() { printf 'networks helper check failed: %s\n' "$*" >&2; fail=1; }
+out=$work/ip2asn-combined.tsv
+
+# Good rows of both families and an unrouted one; then a row with too few
+# fields, reversed addresses, mixed families, a bad AS number, a bad
+# country, a long name, and None on a routed range.
+long=$(printf '%0130d' 0)
+{
+	printf '1.0.0.0\t1.0.0.255\t13335\tUS\tCLOUDFLARENET\n'
+	printf '1.0.4.0\t1.0.7.255\t38803\tAU\tWPL-AS-AP Wirefreebroadband Pty Ltd\n'
+	printf '2001:200::\t2001:200:ffff:ffff:ffff:ffff:ffff:ffff\t2500\tJP\tWIDE-BB WIDE Project\n'
+	printf '0.0.0.0\t0.255.255.255\t0\tNone\tNot routed\n'
+	printf '1.0.8.0\t1.0.8.255\t4134\n'
+	printf '1.0.9.255\t1.0.9.0\t4134\tCN\tReversed\n'
+	printf '1.0.10.0\t2001::\t4134\tCN\tMixed\n'
+	printf '1.0.11.0\t1.0.11.255\tAS4134\tCN\tBad number\n'
+	printf '1.0.12.0\t1.0.12.255\t4134\tCHN\tBad country\n'
+	printf '1.0.13.0\t1.0.13.255\t4134\tCN\t%s\n' "$long"
+	printf '1.0.14.0\t1.0.14.255\t4134\tNone\tRouted without country\n'
+} >"$work/source.tsv"
+gzip -c "$work/source.tsv" >"$work/source.tsv.gz"
+
+"$python" "$helper" -o "$out" --input "$work/source.tsv.gz" --minimum 1 2>"$work/err" ||
+    problem "good file refused: $(cat "$work/err")"
+[ "$(wc -l <"$out" | tr -d ' ')" = 4 ] || problem "expected 4 ranges, got: $(cat "$out")"
+grep -q '^1.0.4.0	1.0.7.255	38803	AU	WPL-AS-AP' "$out" || problem "a good row was lost"
+grep -q '	0	None	Not routed$' "$out" || problem "the unrouted row was lost"
+grep -q '7 malformed lines left out' "$work/err" || problem "message: $(cat "$work/err")"
+[ "$(stat -f %Lp "$out")" = 644 ] || problem "the file is not 0644"
+if [ -n "$prog" ]; then
+	printf 'network database "%s"\n' "$out" >"$work/ntpgeo.conf"
+	chmod 600 "$work/ntpgeo.conf"
+	"$prog" -n -f "$work/ntpgeo.conf" 2>/dev/null || problem "ntpgeo -n rejected the configuration"
+fi
+
+# Failures keep the earlier file and leave no temporary file.
+cp "$out" "$work/before"
+if "$python" "$helper" -o "$out" --input "$work/source.tsv.gz" 2>"$work/err"; then
+	problem "4 ranges accepted with the default minimum"
+fi
+grep -q 'only 4 ranges' "$work/err" || problem "message: $(cat "$work/err")"
+printf 'not gzip' >"$work/broken.gz"
+if "$python" "$helper" -o "$out" --input "$work/broken.gz" --minimum 1 2>"$work/err"; then
+	problem "broken gzip accepted"
+fi
+grep -q 'not valid gzip data' "$work/err" || problem "message: $(cat "$work/err")"
+if "$python" "$helper" -o "$out" -u http://example.invalid/x.gz -t 1 2>"$work/err"; then
+	problem "a plain http URL accepted"
+fi
+grep -q 'must start with https://' "$work/err" || problem "message: $(cat "$work/err")"
+cmp -s "$work/before" "$out" || problem "a failed run changed the file"
+[ -z "$(find "$work" -name '.networks.*')" ] || problem "a temporary file was left"
+
+[ "$fail" = 0 ] || exit 1
+echo "networks helper tests passed: rows kept and left out, failures keep the earlier file, https only"

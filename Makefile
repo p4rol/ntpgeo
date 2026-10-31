@@ -16,7 +16,7 @@ COORDINATOR_TEST_CFLAGS=	-Wno-thread-safety-analysis
 # Tests that fake MaxMind replace geoip.o's calls at link time.
 GEOIP_WRAPS= -Wl,--wrap=MMDB_lookup_sockaddr -Wl,--wrap=MMDB_get_value
 
-LDADD+=		-L/usr/local/lib -lpcap -lmaxminddb -lsqlite3 -lcurl -lz -lutil -pthread
+LDADD+=		-L/usr/local/lib -lpcap -lmaxminddb -lsqlite3 -lutil -pthread
 
 MAN=		ntpgeo.8 ntpgeo.conf.5 ntpgeoctl.8
 # ntpgeoctl is the same program, as ntpctl is ntpd.
@@ -29,10 +29,10 @@ UI_OBJECTS= ui_page_dispatch.o ui_page_country.o ui_page_sources.o ui_page_netwo
 UI_HEADERS= peeringdb.h cloud_table.h ui_view_input.h ui_context.h ui_frame.h ui_help.h ui_render.h ui_row.h ui_format.h ui_presentation.h ui_catalog.h analysis_snapshot.h analysis_types.h db_value_types.h observability_stats.h polling_stats.h association_model.h
 STANDALONE_HEADERS= capture_schedule.h observability_stats.h polling_stats.h association_model.h historical_stats.h source_capacity.h analysis_types.h analysis_snapshot.h snapshot_store.h analysis_service.h analysis_worker.h db_writer_sql.h ui_view_input.h shutdown_result.h shutdown_report.h history_query.h ui_format.h ui_presentation.h ui_catalog.h
 
-SRCS+= database.c analysis.c packet_parse.c capture_record.c capture_channel.c capture_child.c asn_table.c asn_fetch.c packet_counters.c owned_lock.c options.c sandbox.c reports.c live_terminal.c live_view.c accounting.c state_lock.c geoip.c poll_scheduler.c session_flush.c asn_source.c capture_session.c analysis_bridge.c db_proc.c seen_store.c
-APPLICATION_HEADERS+= db_proc.h disk_trend.h seen_store.h log.h peeringdb.h database.h source_persist_types.h analysis.h packet_parse.h capture_record.h capture_channel.h capture_child.h asn_table.h asn_fetch.h owned_lock.h thread_safety.h packet_counters.h options.h sandbox.h reports.h live_terminal.h live_view.h accounting.h state_lock.h geoip.h poll_scheduler.h session_flush.h asn_source.h capture_session.h analysis_bridge.h coordinator.h
+SRCS+= database.c analysis.c packet_parse.c capture_record.c capture_channel.c capture_child.c asn_table.c packet_counters.c owned_lock.c options.c sandbox.c reports.c live_terminal.c live_view.c accounting.c state_lock.c geoip.c poll_scheduler.c session_flush.c asn_source.c capture_session.c analysis_bridge.c db_proc.c seen_store.c
+APPLICATION_HEADERS+= db_proc.h disk_trend.h seen_store.h log.h peeringdb.h database.h source_persist_types.h analysis.h packet_parse.h capture_record.h capture_channel.h capture_child.h asn_table.h owned_lock.h thread_safety.h packet_counters.h options.h sandbox.h reports.h live_terminal.h live_view.h accounting.h state_lock.h geoip.h poll_scheduler.h session_flush.h asn_source.h capture_session.h analysis_bridge.h coordinator.h
 APPLICATION_HEADERS+= tests/ui_application_fixture.h tests/source_store_faults.h
-APPLICATION_OBJECTS+= database.o analysis.o packet_parse.o capture_record.o capture_channel.o capture_child.o asn_table.o asn_fetch.o packet_counters.o owned_lock.o options.o sandbox.o reports.o live_terminal.o live_view.o accounting.o state_lock.o geoip.o poll_scheduler.o session_flush.o asn_source.o capture_session.o analysis_bridge.o db_proc.o seen_store.o
+APPLICATION_OBJECTS+= database.o analysis.o packet_parse.o capture_record.o capture_channel.o capture_child.o asn_table.o packet_counters.o owned_lock.o options.o sandbox.o reports.o live_terminal.o live_view.o accounting.o state_lock.o geoip.o poll_scheduler.o session_flush.o asn_source.o capture_session.o analysis_bridge.o db_proc.o seen_store.o
 # The configuration file (yacc) and the control socket with ntpgeoctl.
 SRCS+= parse.y control.c ntpgeoctl.c settings.c vacuum.c control_view.c attach.c cloud_table.c ui_page_kinds.c registry_table.c reference.c filecheck.c
 APPLICATION_HEADERS+= control.h vacuum.h hll.h control_view.h cloud_table.h registry_table.h reference.h filecheck.h
@@ -41,7 +41,7 @@ STANDALONE_HEADERS+= control.h vacuum.h hll.h control_view.h cloud_table.h regis
 # yacc's skeleton keeps parser states in shorts.
 parse.o: parse.c options.h log.h
 	${CC} ${CFLAGS} ${CPPFLAGS} -Wno-implicit-int-conversion -c -o ${.TARGET} parse.c
-STANDALONE_HEADERS+= db_proc.h disk_trend.h seen_store.h log.h peeringdb.h database.h source_persist_types.h analysis.h packet_parse.h capture_record.h capture_channel.h capture_child.h asn_table.h asn_fetch.h owned_lock.h thread_safety.h packet_counters.h options.h sandbox.h reports.h live_terminal.h live_view.h accounting.h state_lock.h geoip.h poll_scheduler.h session_flush.h asn_source.h capture_session.h analysis_bridge.h
+STANDALONE_HEADERS+= db_proc.h disk_trend.h seen_store.h log.h peeringdb.h database.h source_persist_types.h analysis.h packet_parse.h capture_record.h capture_channel.h capture_child.h asn_table.h owned_lock.h thread_safety.h packet_counters.h options.h sandbox.h reports.h live_terminal.h live_view.h accounting.h state_lock.h geoip.h poll_scheduler.h session_flush.h asn_source.h capture_session.h analysis_bridge.h
 
 ntpgeo.o ${APPLICATION_TESTS}: ${APPLICATION_HEADERS}
 # The coordinator's own tests link ntpgeo.c built with main renamed.
@@ -406,6 +406,13 @@ CLEANFILES+= tests/test_cloud_table
 test: test-clouds
 .PHONY: test-clouds
 
+# The IPtoASN helper on saved downloads.
+test-networks-helper:
+	@sh tests/test_networks_helper.sh pkg/ntpgeo-networks ./${PROG}
+
+test: test-networks-helper
+.PHONY: test-networks-helper
+
 # The registration ranges: the table, and the helper on saved files.
 tests/test_registry_table: tests/test_registry_table.c registry_table.o registry_table.h
 	${CC} ${CFLAGS} ${CPPFLAGS} -o ${.TARGET} tests/test_registry_table.c registry_table.o filecheck.o
@@ -515,18 +522,6 @@ test: test-capture-e2e
 .PHONY: test-capture-e2e
 
 asn_table.o: asn_table.c asn_table.h
-asn_fetch.o: asn_fetch.c asn_fetch.h capture_child.h
-
-# The ASN download child against a local one-shot HTTP server.
-tests/test_asn_fetch: tests/test_asn_fetch.c asn_fetch.o capture_child.o capture_record.o capture_channel.o capture_io.o packet_parse.o log.o
-	${CC} ${CFLAGS} ${CPPFLAGS} -o ${.TARGET} tests/test_asn_fetch.c asn_fetch.o capture_child.o capture_record.o capture_channel.o capture_io.o packet_parse.o log.o -L/usr/local/lib -lpcap -lcurl -lz -lutil
-
-test-asn-fetch: tests/test_asn_fetch
-	@./tests/test_asn_fetch
-
-CLEANFILES+= tests/test_asn_fetch
-test: test-asn-fetch
-.PHONY: test-asn-fetch
 
 # libFuzzer entry points (tests/fuzz). Linux CI builds them with libFuzzer
 # and AddressSanitizer; here a deterministic driver runs the same entry

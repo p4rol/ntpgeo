@@ -1,0 +1,148 @@
+#!/usr/local/bin/python3
+"""Keep the IPtoASN network ranges ntpgeo reads current.
+
+Downloads the IPtoASN combined file over HTTPS (one gzip file, never one
+request per address), checks every line as ntpgeo's parser will (five
+tab-separated fields: first and last address of one family in order, an
+AS number, a two-letter country or None, a name), keeps the lines that
+pass and writes them atomically. Nothing is replaced unless the result
+has at least 100,000 ranges; a failure keeps the previous file and exits
+non-zero with one line on stderr. Standard library only. Run daily as
+_ntpgeo (cron). Nothing about the traffic is sent.
+"""
+
+import argparse
+import gzip
+import io
+import ipaddress
+import os
+import sys
+import tempfile
+import urllib.request
+
+URL = "https://iptoasn.com/data/ip2asn-combined.tsv.gz"
+MAX_DOWNLOAD = 64 * 1024 * 1024
+MAX_OUTPUT = 512 * 1024 * 1024
+MIN_RANGES = 100000
+
+
+class Failure(Exception):
+    pass
+
+
+def fetch(url, timeout):
+    if not url.startswith("https://"):
+        raise Failure("the URL must start with https://")
+    request = urllib.request.Request(
+        url, headers={"User-Agent": "ntpgeo-networks/1"})
+    with urllib.request.urlopen(request, timeout=timeout) as response:
+        if response.status != 200:
+            raise Failure("HTTP %d" % response.status)
+        body = response.read(MAX_DOWNLOAD + 1)
+    if len(body) > MAX_DOWNLOAD:
+        raise Failure("download larger than %d bytes" % MAX_DOWNLOAD)
+    return body
+
+
+def inflate(body):
+    """The decompressed text, at most MAX_OUTPUT bytes."""
+    try:
+        with gzip.GzipFile(fileobj=io.BytesIO(body)) as f:
+            data = f.read(MAX_OUTPUT + 1)
+    except (OSError, EOFError) as error:
+        raise Failure("not valid gzip data: %s" % error)
+    if len(data) > MAX_OUTPUT:
+        raise Failure("decompressed data larger than %d bytes" % MAX_OUTPUT)
+    return data.decode("utf-8", "replace")
+
+
+def valid(line):
+    """A line asn_table.c accepts."""
+    fields = line.split("\t")
+    if len(fields) != 5:
+        return False
+    first, last, asn, country, name = fields
+    try:
+        a = ipaddress.ip_address(first)
+        b = ipaddress.ip_address(last)
+        number = int(asn)
+    except ValueError:
+        return False
+    if a.version != b.version or int(a) > int(b):
+        return False
+    if not asn.isdigit() or not 0 <= number <= 4294967295:
+        return False
+    # None only for unrouted ranges (AS 0); otherwise two letters.
+    if not ((number == 0 and country == "None") or
+            (len(country) == 2 and country.isascii() and
+             country.isalpha())):
+        return False
+    # ntpgeo keeps names shorter than 128 bytes.
+    return "\0" not in name and len(name.encode("utf-8")) < 128
+
+
+def convert(text, minimum):
+    kept, dropped = [], 0
+    for line in text.splitlines():
+        if valid(line):
+            kept.append(line)
+        elif line:
+            dropped += 1
+    if len(kept) < minimum:
+        raise Failure("only %d ranges; refusing to replace the file" %
+                      len(kept))
+    return kept, dropped
+
+
+def write(path, lines):
+    directory = os.path.dirname(os.path.abspath(path))
+    fd, temporary = tempfile.mkstemp(prefix=".networks.", dir=directory)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as out:
+            for line in lines:
+                out.write(line + "\n")
+            out.flush()
+            os.fsync(out.fileno())
+        os.chmod(temporary, 0o644)
+        os.rename(temporary, path)
+    except BaseException:
+        try:
+            os.unlink(temporary)
+        except OSError:
+            pass
+        raise
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("-o", dest="output", required=True)
+    parser.add_argument("-u", dest="url", default=URL,
+                        help="another https:// source of the same file")
+    parser.add_argument("-t", dest="timeout", type=int, default=120)
+    parser.add_argument("--input", help="convert a saved .tsv.gz instead "
+                        "of downloading (tests)")
+    parser.add_argument("--minimum", type=int, default=MIN_RANGES,
+                        help=argparse.SUPPRESS)
+    args = parser.parse_args()
+    try:
+        if args.input:
+            with open(args.input, "rb") as f:
+                body = f.read(MAX_DOWNLOAD + 1)
+            if len(body) > MAX_DOWNLOAD:
+                raise Failure("input larger than %d bytes" % MAX_DOWNLOAD)
+        else:
+            body = fetch(args.url, args.timeout)
+        lines, dropped = convert(inflate(body), args.minimum)
+        write(args.output, lines)
+    except (Failure, OSError, ValueError) as error:
+        print("ntpgeo-networks: %s; the earlier file is kept" % error,
+              file=sys.stderr)
+        return 1
+    if dropped:
+        print("ntpgeo-networks: %d malformed lines left out" % dropped,
+              file=sys.stderr)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

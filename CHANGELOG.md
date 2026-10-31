@@ -3,6 +3,22 @@
 What changed for people who run ntpgeo. Each release adds an entry here;
 `make test` checks that the current version has one.
 
+## 3.52.0
+
+- **ntpgeo downloads nothing.** The IPtoASN file is kept by a new helper,
+  `ntpgeo-networks`, running daily at 03:47 as `_ntpgeo` like the
+  others: one HTTPS download, every line checked as ntpgeo will read it,
+  the earlier file kept on any failure. It writes
+  `/var/db/ntpgeo-networks/ip2asn-combined.tsv`; until that exists, the
+  file ntpgeo downloaded itself (`/var/db/ntpgeo/`) is read. deploy.sh
+  runs the new `setup-networks.sh`.
+- The download child, which ran with the database owner's rights, is
+  gone, and with it **libcurl**: it is no longer a dependency.
+- `-U`, `-u` and `network database from` still parse but are ignored,
+  with a warning; give another address to `ntpgeo-networks -u`.
+- The default network file missing now means no network lookups with a
+  warning naming the script, not a capture that refuses to start.
+
 ## 3.51.0
 
 - New fuzzers, part of `make test`: the address kinds file, the

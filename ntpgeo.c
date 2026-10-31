@@ -10,7 +10,7 @@
 #include "coordinator.h"
 #include "log.h"
 
-#define VERSION "3.51.0"
+#define VERSION "3.52.0"
 
 struct coordinator_clock coordinator_clock = {clock_gettime, time};
 const char coordinator_version[] = VERSION;
@@ -288,23 +288,54 @@ db_shutdown(unsigned int timeout_ms)
 	return db_shutdown_with_result(timeout_ms, NULL);
 }
 
-/* The default ASN table refreshes itself daily; explicit paths never do. */
-static int
-asn_provision(void)
+/*
+ * ntpgeo no longer downloads the IPtoASN file: ntpgeo-networks keeps it.
+ * The options that drove the download still parse, with a warning.
+ */
+static void
+asn_deprecated(void)
 {
-	if (strcmp(options.asn_mode, "off") == 0 ||
-	    strcmp(options.asn_mode, DEFAULT_ASN_MODE) != 0)
-		return 0;
-	return asn_source_refresh(&asn_table, options.asn_mode, options.asn_url,
-	    options.asn_force_update);
+	if (options.asn_force_update ||
+	    strcmp(options.asn_url, DEFAULT_ASN_URL) != 0)
+		log_warnx("warning: -U, -u and \"network database from\" "
+			  "are deprecated and ignored: ntpgeo-networks keeps "
+			  "the IPtoASN file (doas sh %s/setup-networks.sh)",
+		    REFERENCE_SETUP_DIR);
 }
 
+/*
+ * The default file missing is no network lookups, with the warning that
+ * names its setup script; a file named with -a must load.
+ */
 static int
 asn_load(void)
 {
 	if (strcmp(options.asn_mode, "off") == 0)
 		return 0;
-	return asn_source_load(&asn_table, options.asn_mode, 1);
+	/* Until ntpgeo-networks writes it, the file 3.51.0 downloaded. */
+	if (strcmp(options.asn_mode, DEFAULT_ASN_MODE) == 0 &&
+	    access(DEFAULT_ASN_MODE, F_OK) == -1 &&
+	    access(OLD_ASN_MODE, R_OK) == 0)
+		strlcpy(options.asn_mode, OLD_ASN_MODE,
+		    sizeof(options.asn_mode));
+	if (strcmp(options.asn_mode, DEFAULT_ASN_MODE) == 0 &&
+	    access(options.asn_mode, F_OK) == -1 && errno == ENOENT) {
+		(void)reference_freshness("IPtoASN networks",
+		    "setup-networks.sh", 0, 0, 3, time(NULL));
+		strlcpy(options.asn_mode, "off", sizeof(options.asn_mode));
+		return 0;
+	}
+	if (asn_source_load(&asn_table, options.asn_mode, 1) == -1)
+		return -1;
+	if (strcmp(options.asn_mode, DEFAULT_ASN_MODE) == 0)
+		(void)reference_freshness("IPtoASN networks",
+		    "setup-networks.sh", 1, file_time(options.asn_mode), 3,
+		    time(NULL));
+	else if (strcmp(options.asn_mode, OLD_ASN_MODE) == 0)
+		(void)reference_freshness("IPtoASN networks from "
+					  "ntpgeo-networks",
+		    "setup-networks.sh", 0, 0, 3, time(NULL));
+	return 0;
 }
 
 /*
@@ -819,7 +850,7 @@ run_capture(int live)
 		    strcmp(options.geoip_path, DEFAULT_GEOIP) == 0,
 		    (time_t)geoip.mmdb.metadata.build_epoch, 45, time(NULL));
 	log_info("checking/updating ASN database");
-	(void)asn_provision();
+	asn_deprecated();
 	log_info("loading ASN ranges");
 	if (asn_load() == -1) {
 		capture_close();

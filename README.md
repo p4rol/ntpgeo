@@ -44,7 +44,7 @@ Press `?` on any page for a plain-English guide to it.
 
 ## Install
 
-You need libmaxminddb, sqlite3 and curl from packages. The country
+You need libmaxminddb and sqlite3 from packages, and python3 for the helpers. The country
 database is DB-IP's free country file, fetched and kept current monthly by
 `setup-dbip.sh` after installing the package (IP geolocation by
 [DB-IP](https://db-ip.com), CC BY 4.0); a MaxMind GeoLite2 file kept by
@@ -58,7 +58,7 @@ tree); run each once with `doas sh`, or let `pkg/deploy.sh` run them after
 it installs. A file still fresh is not fetched again.
 
 ```sh
-doas pkg_add libmaxminddb sqlite3 curl
+doas pkg_add libmaxminddb sqlite3 python3
 make package
 doas pkg_add -D unsigned ./ntpgeo-VERSION.tgz
 ```
