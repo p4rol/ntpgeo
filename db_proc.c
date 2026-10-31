@@ -15,6 +15,7 @@
 #include <unistd.h>
 
 #include "database.h"
+#include "db_job.h"
 #include "db_proc.h"
 #include "log.h"
 #include "sandbox.h"
@@ -268,14 +269,6 @@ writer_reply(struct imsgbuf *ibuf, const struct db_writer_sql *sql, int result)
 	return imsgbuf_flush(ibuf);
 }
 
-/* A job being received: its fixed part, then its arrays. */
-struct writer_job {
-	struct db_proc_job header;
-	char *payload;
-	size_t expected;
-	size_t received;
-	int pending;
-};
 
 /* Keeps only the channel, as fd 3, and ignores stop signals. */
 static int
@@ -307,44 +300,6 @@ writer_setup(int fd)
 	return fd;
 }
 
-/* Takes one message into w. 0, or -1 on a malformed message. */
-static int
-writer_receive(struct writer_job *w, struct imsg *imsg)
-{
-	struct flush_job *job = &w->header.job;
-	size_t len;
-
-	switch (imsg_get_type(imsg)) {
-	case DB_PROC_JOB:
-		if (w->pending ||
-		    imsg_get_data(imsg, &w->header, sizeof(w->header)) == -1)
-			return -1;
-		if (job->group_count > HISTORY_GROUP_LIMIT ||
-		    job->source_count >
-			DB_WRITER_PAYLOAD_LIMIT / sizeof(*job->persist_rows))
-			return -1;
-		w->expected = job->group_count * sizeof(*job->groups) +
-		    job->source_count * sizeof(*job->persist_rows);
-		free(w->payload);
-		w->payload = w->expected != 0 ? malloc(w->expected) : NULL;
-		if (w->expected != 0 && w->payload == NULL)
-			return -1;
-		w->received = 0;
-		w->pending = 1;
-		return 0;
-	case DB_PROC_DATA:
-		/* imsg_get_data() consumes: take the length first. */
-		len = imsg_get_len(imsg);
-		if (!w->pending || len > w->expected - w->received ||
-		    imsg_get_data(imsg, w->payload + w->received, len) == -1)
-			return -1;
-		w->received += len;
-		return 0;
-	default:
-		return -1;
-	}
-}
-
 /* Writes a fully received job: 0 written, -1 not. */
 static int
 writer_run(struct db_writer_sql *sql, struct writer_job *w)
@@ -358,18 +313,30 @@ writer_run(struct db_writer_sql *sql, struct writer_job *w)
 	job.persist_rows = job.source_count != 0 ?
 	    (struct source_persist_row *)(void *)(w->payload + group_bytes) :
 	    NULL;
+	job.sources = NULL; /* the main process's pointers mean nothing here */
 	writer_losses = w->header.losses;
 	atomic_store(&writer_tainted, w->header.history_tainted);
 	w->pending = 0;
 	return db_writer_sql_process(sql, &job);
 }
 
-/* Writes a received job, reads the oldest minute kept, and answers. */
+/*
+ * Writes a received job, reads the oldest minute kept, and answers. A job
+ * with a row out of range is not written: it answers as a failed write.
+ */
 static int
 writer_reply_job(struct imsgbuf *ibuf, struct db_writer_sql *sql,
     struct writer_job *w)
 {
-	int result = writer_run(sql, w);
+	char why[96];
+	int result;
+
+	if (!db_job_valid(w, time(NULL), why, sizeof(why))) {
+		log_warnx("database writer: job refused: %s", why);
+		w->pending = 0;
+		result = -1;
+	} else
+		result = writer_run(sql, w);
 
 	db_writer_sql_oldest(sql);
 	return writer_reply(ibuf, sql, result);
@@ -428,7 +395,7 @@ db_proc_main(int fd, const char *db_path, unsigned int retention)
 				break; /* end of file: capture stopped */
 			continue;
 		}
-		n = writer_receive(&w, &imsg);
+		n = db_job_receive(&w, &imsg);
 		imsg_free(&imsg);
 		if (n == -1) {
 			log_warnx("database writer: malformed message; "

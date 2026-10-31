@@ -697,6 +697,12 @@ database_open(struct database *database)
 		database_error(database, rc);
 		goto fail;
 	}
+	/* No writable_schema and the like, even from a crafted file. */
+	if (sqlite3_db_config(database->handle, SQLITE_DBCONFIG_DEFENSIVE, 1,
+		NULL) != SQLITE_OK) {
+		database_error(database, SQLITE_ERROR);
+		goto fail;
+	}
 	if (database_schema_version(database, &schema) == -1 ||
 	    database_exec(database, "BEGIN IMMEDIATE;") == -1 ||
 	    database_schema_version(database, &schema) == -1)
@@ -763,6 +769,23 @@ fail:
 	return -1;
 }
 
+/*
+ * A reader takes the file as untrusted: defensive mode, no functions with
+ * side effects in its views or triggers, and every page's cells checked.
+ */
+int
+database_reader_defensive(sqlite3 *db)
+{
+	if (sqlite3_db_config(db, SQLITE_DBCONFIG_DEFENSIVE, 1, NULL) !=
+		SQLITE_OK ||
+	    sqlite3_db_config(db, SQLITE_DBCONFIG_TRUSTED_SCHEMA, 0, NULL) !=
+		SQLITE_OK ||
+	    sqlite3_exec(db, "PRAGMA cell_size_check=ON;", NULL, NULL,
+		NULL) != SQLITE_OK)
+		return -1;
+	return 0;
+}
+
 int
 database_open_readonly(struct database *database)
 {
@@ -788,6 +811,10 @@ database_open_readonly(struct database *database)
 	rc = sqlite3_busy_timeout(database->handle, 5000);
 	if (rc != SQLITE_OK) {
 		database_error(database, rc);
+		goto fail;
+	}
+	if (database_reader_defensive(database->handle) == -1) {
+		database_error(database, SQLITE_ERROR);
 		goto fail;
 	}
 	if (database_exec(database, "PRAGMA temp_store=MEMORY;") == -1 ||

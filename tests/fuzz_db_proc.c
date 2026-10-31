@@ -1,0 +1,278 @@
+#include <sys/types.h>
+#include <sys/queue.h>
+#include <sys/socket.h>
+#include <sys/uio.h>
+
+#include <assert.h>
+#include <imsg.h>
+#include <limits.h>
+#include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <time.h>
+#include <unistd.h>
+
+#include "../db_job.h"
+#include "../historical_stats.h"
+#include "../source_persist_types.h"
+
+/*
+ * Deterministic mutation fuzzing of the database writer's input: jobs sent
+ * over a real imsg channel, as the main process sends them, with a field
+ * of one row or group set out of range, counts inflated, pieces cut,
+ * resized, sent after their job ended or before it began, and a second job
+ * before the first is complete. The writer's receive must refuse what does
+ * not add up, and its row check must refuse every job with a field out of
+ * range and accept every clean one. No database: only the receiving side
+ * runs. Built with UBSan in trap mode and run with guard-page malloc.
+ */
+#ifdef NDEBUG
+#error "fuzz_db_proc requires assertions"
+#endif
+
+static uint64_t state = UINT64_C(0x2545f4914f6cdd1d);
+
+static uint64_t
+next(void)
+{
+	state ^= state << 13;
+	state ^= state >> 7;
+	state ^= state << 17;
+	return state;
+}
+
+static time_t now = 1800000000;
+
+static void
+clean_job(struct db_proc_job *header, struct history_group *groups,
+    size_t ng, struct source_persist_row *rows, size_t nr)
+{
+	size_t i;
+
+	memset(header, 0, sizeof(*header));
+	header->job.minute = (uint64_t)now / 60;
+	strlcpy(header->job.countries[0].code, "US", CODELEN);
+	strlcpy(header->job.countries[1].code, "??", CODELEN);
+	strlcpy(header->job.history.session, "0123456789abcdef",
+	    sizeof(header->job.history.session));
+	header->job.group_count = ng;
+	header->job.source_count = nr;
+	memset(groups, 0, ng * sizeof(*groups));
+	for (i = 0; i < ng; i++) {
+		groups[i].family = i % 2 ? AF_INET6 : AF_INET;
+		strlcpy(groups[i].country, i % 3 ? "NL" : "??", 3);
+		groups[i].used = 1;
+	}
+	memset(rows, 0, nr * sizeof(*rows));
+	for (i = 0; i < nr; i++) {
+		rows[i].family = AF_INET;
+		strlcpy(rows[i].country, "DE", CODELEN);
+		rows[i].minute = header->job.minute;
+		rows[i].minute_packets = 5;
+		rows[i].minute_client_requests = 3;
+		rows[i].minute_first_seen = (double)now;
+		rows[i].minute_last_seen = (double)now + 30;
+	}
+}
+
+/* One field somewhere set out of range. */
+static void
+break_field(struct db_proc_job *header, struct history_group *groups,
+    size_t ng, struct source_persist_row *rows, size_t nr)
+{
+	size_t r = nr ? (size_t)(next() % nr) : 0;
+	size_t g = ng ? (size_t)(next() % ng) : 0;
+
+	switch (next() % 12) {
+	case 0:
+		header->job.minute = 0;
+		break;
+	case 1:
+		header->job.minute = (uint64_t)now / 60 + 100;
+		break;
+	case 2:
+		memset(header->job.countries[next() % NCOUNTRY].code, 'X',
+		    CODELEN);
+		break;
+	case 3:
+		memset(header->job.history.session, 'a',
+		    sizeof(header->job.history.session));
+		break;
+	case 4:
+		if (ng) {
+			groups[g].family = 99;
+			break;
+		}
+		/* FALLTHROUGH */
+	case 5:
+		if (ng) {
+			strlcpy(groups[g].country, "\x1b[", 3);
+			break;
+		}
+		/* FALLTHROUGH */
+	case 6:
+		if (nr) {
+			rows[r].family = 0;
+			break;
+		}
+		header->job.minute = 0;
+		break;
+	case 7:
+		if (nr) {
+			rows[r].minute_client_requests = 6;
+			break;
+		}
+		header->job.minute = 0;
+		break;
+	case 8:
+		if (nr) {
+			rows[r].minute_first_seen = NAN;
+			break;
+		}
+		header->job.minute = 0;
+		break;
+	case 9:
+		if (nr) {
+			rows[r].interval_min = -1;
+			break;
+		}
+		header->job.minute = 0;
+		break;
+	case 10:
+		if (nr) {
+			memcpy(rows[r].country, "de", CODELEN);
+			break;
+		}
+		header->job.minute = 0;
+		break;
+	default:
+		if (nr) {
+			rows[r].minute = 0;
+			break;
+		}
+		header->job.minute = 0;
+	}
+}
+
+/*
+ * Sends one job as the main process would, the framing sometimes wrong:
+ * mode 0 inflates its row count, 1 leaves out its header, 2 sends the
+ * header twice, 3 adds a piece too many, 4 an unknown message.
+ */
+static void
+send_job(struct imsgbuf *out, struct db_proc_job *header,
+    const unsigned char *payload, size_t length, int garbled, int mode)
+{
+	size_t offset, piece;
+
+	if (garbled && mode == 0)
+		header->job.source_count = (size_t)next();
+	if (!(garbled && mode == 1))
+		assert(imsg_compose(out, DB_PROC_JOB, 0, 0, -1, header,
+		    sizeof(*header)) != -1);
+	if (garbled && mode == 2)
+		assert(imsg_compose(out, DB_PROC_JOB, 0, 0, -1, header,
+		    sizeof(*header)) != -1);
+	for (offset = 0; offset < length; offset += piece) {
+		piece = 1 + (size_t)(next() % 600);
+		if (piece > length - offset)
+			piece = length - offset;
+		assert(imsg_compose(out, DB_PROC_DATA, 0, 0, -1,
+		    payload + offset, piece) != -1);
+	}
+	if (garbled && mode == 3)
+		assert(imsg_compose(out, DB_PROC_DATA, 0, 0, -1, payload, 8) !=
+		    -1);
+	if (garbled && mode == 4)
+		assert(imsg_compose(out, 99, 0, 0, -1, NULL, 0) != -1);
+	assert(imsgbuf_flush(out) == 0);
+}
+
+/* Takes everything sent into w; 1 when a message was refused. */
+static int
+receive_job(struct imsgbuf *in, struct writer_job *w)
+{
+	struct imsg imsg;
+	int bad = 0;
+
+	w->pending = 0;
+	while (!bad && imsgbuf_read(in) == 1)
+		while (imsgbuf_get(in, &imsg) == 1) {
+			bad = db_job_receive(w, &imsg) == -1;
+			imsg_free(&imsg);
+			assert(w->received <= w->expected);
+			if (bad)
+				break;
+		}
+	return bad;
+}
+
+int
+main(int argc, char **argv)
+{
+	static struct history_group groups[64];
+	static struct source_persist_row rows[64];
+	struct db_proc_job header;
+	struct imsgbuf out, in;
+	struct writer_job w;
+	unsigned long i, iterations = argc > 1 ?
+	    (unsigned long)strtonum(argv[1], 0, 10000000, NULL) :
+	    4000;
+	unsigned long accepted = 0, refused = 0, malformed = 0;
+	unsigned char payload[sizeof(groups) + sizeof(rows)];
+	size_t ng, nr, length;
+	uint64_t seed;
+	int sv[2], broken, garbled, valid;
+	char why[96];
+
+	if (argc > 2)
+		state = (uint64_t)strtonum(argv[2], 0, LLONG_MAX, NULL) | 1;
+	seed = state;
+	if (iterations == 0)
+		return 2;
+	memset(&w, 0, sizeof(w));
+	for (i = 0; i < iterations; i++) {
+		assert(socketpair(AF_UNIX, SOCK_STREAM, 0, sv) == 0);
+		assert(imsgbuf_init(&out, sv[0]) == 0 &&
+		    imsgbuf_init(&in, sv[1]) == 0);
+		ng = (size_t)(next() % 8);
+		nr = (size_t)(next() % 8);
+		clean_job(&header, groups, ng, rows, nr);
+		if ((broken = next() % 2 == 0))
+			break_field(&header, groups, ng, rows, nr);
+		memcpy(payload, groups, ng * sizeof(*groups));
+		memcpy(payload + ng * sizeof(*groups), rows,
+		    nr * sizeof(*rows));
+		length = ng * sizeof(*groups) + nr * sizeof(*rows);
+		garbled = next() % 4 == 0;
+		send_job(&out, &header, payload, length, garbled,
+		    (int)(next() % 5));
+		close(sv[0]);
+		if (receive_job(&in, &w)) {
+			malformed++;
+		} else if (w.pending && w.received == w.expected) {
+			valid = db_job_valid(&w, now, why, sizeof(why));
+			/* A field out of range is always caught. */
+			assert(!broken || (!valid && why[0] != '\0'));
+			assert(broken || garbled || valid);
+			if (valid)
+				accepted++;
+			else
+				refused++;
+		} else {
+			/* Incomplete: never valid. */
+			assert(!db_job_valid(&w, now, why, sizeof(why)));
+			malformed++;
+		}
+		imsgbuf_clear(&out);
+		imsgbuf_clear(&in);
+		close(sv[1]);
+	}
+	free(w.payload);
+	printf("writer input fuzzing passed: %lu jobs (%lu accepted, %lu "
+	       "refused by the row check, %lu malformed), seed %llu\n",
+	    iterations, accepted, refused, malformed,
+	    (unsigned long long)seed);
+	return 0;
+}

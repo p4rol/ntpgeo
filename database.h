@@ -39,6 +39,8 @@ void database_usage(const char *path, struct database_usage *);
 /* Under 1 GB or under 10% free: the disk is nearly full. */
 int database_disk_low(const struct database_usage *);
 int database_open_readonly(struct database *);
+/* Untrusted-file settings for a read-only connection: 0 or -1. */
+int database_reader_defensive(sqlite3 *);
 int database_close(struct database *);
 /*
  * path.lock beside the database, locked exclusively with flock(2) without

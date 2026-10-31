@@ -29,10 +29,10 @@ UI_OBJECTS= ui_page_dispatch.o ui_page_country.o ui_page_sources.o ui_page_netwo
 UI_HEADERS= peeringdb.h cloud_table.h fetched.h ui_view_input.h ui_context.h ui_frame.h ui_help.h ui_render.h ui_row.h ui_format.h ui_presentation.h ui_catalog.h analysis_snapshot.h analysis_types.h db_value_types.h observability_stats.h polling_stats.h association_model.h
 STANDALONE_HEADERS= capture_schedule.h observability_stats.h polling_stats.h association_model.h historical_stats.h source_capacity.h analysis_types.h analysis_snapshot.h snapshot_store.h analysis_service.h analysis_worker.h db_writer_sql.h ui_view_input.h shutdown_result.h shutdown_report.h history_query.h ui_format.h ui_presentation.h ui_catalog.h
 
-SRCS+= database.c analysis.c packet_parse.c capture_record.c capture_channel.c capture_child.c asn_table.c packet_counters.c owned_lock.c options.c sandbox.c reports.c live_terminal.c live_view.c accounting.c state_lock.c geoip.c poll_scheduler.c session_flush.c asn_source.c capture_session.c analysis_bridge.c db_proc.c seen_store.c
-APPLICATION_HEADERS+= db_proc.h disk_trend.h seen_store.h log.h peeringdb.h database.h source_persist_types.h analysis.h packet_parse.h capture_record.h capture_channel.h capture_child.h asn_table.h owned_lock.h thread_safety.h packet_counters.h options.h sandbox.h reports.h live_terminal.h live_view.h accounting.h state_lock.h geoip.h poll_scheduler.h session_flush.h asn_source.h capture_session.h analysis_bridge.h coordinator.h
+SRCS+= database.c analysis.c packet_parse.c capture_record.c capture_channel.c capture_child.c asn_table.c packet_counters.c owned_lock.c options.c sandbox.c reports.c live_terminal.c live_view.c accounting.c state_lock.c geoip.c poll_scheduler.c session_flush.c asn_source.c capture_session.c analysis_bridge.c db_proc.c db_job.c seen_store.c
+APPLICATION_HEADERS+= db_proc.h db_job.h disk_trend.h seen_store.h log.h peeringdb.h database.h source_persist_types.h analysis.h packet_parse.h capture_record.h capture_channel.h capture_child.h asn_table.h owned_lock.h thread_safety.h packet_counters.h options.h sandbox.h reports.h live_terminal.h live_view.h accounting.h state_lock.h geoip.h poll_scheduler.h session_flush.h asn_source.h capture_session.h analysis_bridge.h coordinator.h
 APPLICATION_HEADERS+= tests/ui_application_fixture.h tests/source_store_faults.h
-APPLICATION_OBJECTS+= database.o analysis.o packet_parse.o capture_record.o capture_channel.o capture_child.o asn_table.o packet_counters.o owned_lock.o options.o sandbox.o reports.o live_terminal.o live_view.o accounting.o state_lock.o geoip.o poll_scheduler.o session_flush.o asn_source.o capture_session.o analysis_bridge.o db_proc.o seen_store.o
+APPLICATION_OBJECTS+= database.o analysis.o packet_parse.o capture_record.o capture_channel.o capture_child.o asn_table.o packet_counters.o owned_lock.o options.o sandbox.o reports.o live_terminal.o live_view.o accounting.o state_lock.o geoip.o poll_scheduler.o session_flush.o asn_source.o capture_session.o analysis_bridge.o db_proc.o db_job.o seen_store.o
 # The configuration file (yacc) and the control socket with ntpgeoctl.
 SRCS+= parse.y control.c ntpgeoctl.c settings.c vacuum.c control_view.c attach.c cloud_table.c ui_page_kinds.c registry_table.c reference.c filecheck.c
 APPLICATION_HEADERS+= control.h vacuum.h hll.h control_view.h cloud_table.h registry_table.h reference.h filecheck.h fetched.h
@@ -41,7 +41,7 @@ STANDALONE_HEADERS+= control.h vacuum.h hll.h control_view.h cloud_table.h regis
 # yacc's skeleton keeps parser states in shorts.
 parse.o: parse.c options.h log.h
 	${CC} ${CFLAGS} ${CPPFLAGS} -Wno-implicit-int-conversion -c -o ${.TARGET} parse.c
-STANDALONE_HEADERS+= db_proc.h disk_trend.h seen_store.h log.h peeringdb.h database.h source_persist_types.h analysis.h packet_parse.h capture_record.h capture_channel.h capture_child.h asn_table.h owned_lock.h thread_safety.h packet_counters.h options.h sandbox.h reports.h live_terminal.h live_view.h accounting.h state_lock.h geoip.h poll_scheduler.h session_flush.h asn_source.h capture_session.h analysis_bridge.h
+STANDALONE_HEADERS+= db_proc.h db_job.h disk_trend.h seen_store.h log.h peeringdb.h database.h source_persist_types.h analysis.h packet_parse.h capture_record.h capture_channel.h capture_child.h asn_table.h owned_lock.h thread_safety.h packet_counters.h options.h sandbox.h reports.h live_terminal.h live_view.h accounting.h state_lock.h geoip.h poll_scheduler.h session_flush.h asn_source.h capture_session.h analysis_bridge.h
 
 ntpgeo.o ${APPLICATION_TESTS}: ${APPLICATION_HEADERS}
 # The coordinator's own tests link ntpgeo.c built with main renamed.
@@ -483,19 +483,29 @@ tests/fuzz_conf: tests/fuzz_conf.c parse.c options.c options.h filecheck.c log.c
 tests/fuzz_control_view: tests/fuzz_control_view.c control_view.c control_view.h
 	${CC} ${CFLAGS} ${CPPFLAGS} ${FUZZ_CFLAGS} -o ${.TARGET} tests/fuzz_control_view.c control_view.c
 
-test-fuzz: tests/fuzz_packet tests/fuzz_parsers tests/fuzz_asn tests/fuzz_peeringdb tests/fuzz_history_rows tests/fuzz_cloud_table tests/fuzz_registry_table tests/fuzz_conf tests/fuzz_control_view test-packet-parse
+# The two parsers of input from outside a process: the control socket's
+# requests (from wheel) and the database writer's jobs (from main).
+tests/fuzz_control: tests/fuzz_control.c control.c control.h log.c
+	${CC} ${CFLAGS} ${CPPFLAGS} ${FUZZ_CFLAGS} -o ${.TARGET} tests/fuzz_control.c control.c log.c -lutil
+
+tests/fuzz_db_proc: tests/fuzz_db_proc.c db_job.c db_job.h db_proc.h
+	${CC} ${CFLAGS} ${CPPFLAGS} ${FUZZ_CFLAGS} -o ${.TARGET} tests/fuzz_db_proc.c db_job.c -lutil
+
+test-fuzz: tests/fuzz_packet tests/fuzz_parsers tests/fuzz_asn tests/fuzz_peeringdb tests/fuzz_history_rows tests/fuzz_cloud_table tests/fuzz_registry_table tests/fuzz_conf tests/fuzz_control_view tests/fuzz_control tests/fuzz_db_proc test-packet-parse
 	@MALLOC_OPTIONS=CFGJS timeout -s KILL 600 ./tests/fuzz_asn 4000
 	@MALLOC_OPTIONS=CFGJS timeout -s KILL 600 ./tests/fuzz_peeringdb 4000
 	@MALLOC_OPTIONS=CFGJS timeout -s KILL 600 ./tests/fuzz_cloud_table 4000
 	@MALLOC_OPTIONS=CFGJS timeout -s KILL 600 ./tests/fuzz_registry_table 4000
 	@MALLOC_OPTIONS=CFGJS timeout -s KILL 600 ./tests/fuzz_conf 4000
 	@MALLOC_OPTIONS=CFGJS timeout -s KILL 600 ./tests/fuzz_control_view 4000
+	@MALLOC_OPTIONS=CFGJS timeout -s KILL 600 ./tests/fuzz_control 1000
+	@MALLOC_OPTIONS=CFGJS timeout -s KILL 600 ./tests/fuzz_db_proc 4000
 	@MALLOC_OPTIONS=CFGJS timeout -s KILL 600 ./tests/fuzz_packet ${FUZZ_ITERATIONS}
 	@MALLOC_OPTIONS=CFGJS timeout -s KILL 600 ./tests/fuzz_parsers ${FUZZ_ITERATIONS}
 	@MALLOC_OPTIONS=CFGJS timeout -s KILL 600 ./tests/fuzz_history_rows ${FUZZ_ROW_ITERATIONS}
 
 CLEANFILES+= tests/fuzz_packet tests/fuzz_parsers tests/fuzz_asn tests/fuzz_history_rows
-CLEANFILES+= tests/fuzz_cloud_table tests/fuzz_registry_table tests/fuzz_conf tests/fuzz_control_view
+CLEANFILES+= tests/fuzz_cloud_table tests/fuzz_registry_table tests/fuzz_conf tests/fuzz_control_view tests/fuzz_control tests/fuzz_db_proc
 test: test-fuzz
 .PHONY: test-fuzz test-packet-parse
 
@@ -776,7 +786,7 @@ test-poll-scheduler: tests/test_poll_scheduler
 	@./tests/test_poll_scheduler
 
 # Session history and persistence on their own, with a real database and writer.
-SESSION_FLUSH_OBJECTS= session_flush.o accounting.o seen_store.o poll_scheduler.o packet_counters.o state_lock.o owned_lock.o database.o db_writer.o db_writer_sql.o db_sql_context.o history_query.o diagnostics.o log.o db_proc.o sandbox.o
+SESSION_FLUSH_OBJECTS= session_flush.o accounting.o seen_store.o poll_scheduler.o packet_counters.o state_lock.o owned_lock.o database.o db_writer.o db_writer_sql.o db_sql_context.o history_query.o diagnostics.o log.o db_proc.o db_job.o sandbox.o
 tests/test_session_flush: tests/test_session_flush.c ${SESSION_FLUSH_OBJECTS} session_flush.h
 	${CC} ${CFLAGS} ${CPPFLAGS} -o ${.TARGET} tests/test_session_flush.c ${SESSION_FLUSH_OBJECTS} -L/usr/local/lib -lsqlite3 -lutil -pthread -Wl,--wrap=calloc
 
@@ -788,7 +798,7 @@ test: test-session-flush
 .PHONY: test-session-flush
 
 # The database writer process on its own, with a scratch database.
-DB_PROC_OBJECTS= db_proc.o database.o db_writer_sql.o db_sql_context.o sandbox.o log.o
+DB_PROC_OBJECTS= db_proc.o db_job.o database.o db_writer_sql.o db_sql_context.o sandbox.o log.o
 tests/test_db_proc: tests/test_db_proc.c ${DB_PROC_OBJECTS} db_proc.h
 	${CC} ${CFLAGS} ${CPPFLAGS} -o ${.TARGET} tests/test_db_proc.c ${DB_PROC_OBJECTS} -L/usr/local/lib -lsqlite3 -lutil -pthread
 

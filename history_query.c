@@ -272,7 +272,13 @@ history_query_open(struct history_query *query, const char *path)
 	}
 	query->readonly = 1;
 	query->owned = 1;
-	if (sqlite3_busy_timeout(query->database, 5000) != SQLITE_OK ||
+	/* The file is untrusted: see database_reader_defensive(). */
+	if (sqlite3_db_config(query->database, SQLITE_DBCONFIG_DEFENSIVE, 1,
+		NULL) != SQLITE_OK ||
+	    sqlite3_db_config(query->database, SQLITE_DBCONFIG_TRUSTED_SCHEMA,
+		0, NULL) != SQLITE_OK ||
+	    history_query_exec(query, "PRAGMA cell_size_check=ON") == -1 ||
+	    sqlite3_busy_timeout(query->database, 5000) != SQLITE_OK ||
 	    history_query_exec(query, "PRAGMA temp_store=MEMORY") == -1 ||
 	    history_query_exec(query, "BEGIN") == -1) {
 		(void)snprintf(saved_error, sizeof(saved_error), "%s",

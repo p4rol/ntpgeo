@@ -3,6 +3,20 @@
 What changed for people who run ntpgeo. Each release adds an entry here;
 `make test` checks that the current version has one.
 
+## 3.54.0
+
+- **The database writer checks every row** before writing a job:
+  country codes, address families, minutes (not zero, not in the future),
+  requests within packets, times finite and not negative, session text.
+  A job with a row out of range is not written and counts as a failed
+  write. Its input comes from the main process, which parses every
+  downloaded file, so it is no longer trusted.
+- **SQLite takes files as untrusted.** Every connection runs in defensive
+  mode; read-only ones (reports, history queries) also turn off trusted
+  schema and check every page's cells.
+- New fuzzers for the control socket's requests (input from any member of
+  wheel) and the writer's jobs.
+
 ## 3.53.0
 
 - **The helpers' downloads stay on HTTPS**: a redirect to any other

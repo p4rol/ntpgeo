@@ -165,6 +165,33 @@ registration(void)
 	unlink(registry);
 }
 
+/* A report's connection takes the file as untrusted. */
+static void
+defensive(void)
+{
+	struct database database;
+	sqlite3_stmt *st;
+
+	database_init(&database, path);
+	assert(database_open_readonly(&database) == 0);
+	assert(sqlite3_prepare_v2(database.handle, "PRAGMA trusted_schema", -1,
+		   &st, NULL) == SQLITE_OK &&
+	    sqlite3_step(st) == SQLITE_ROW && sqlite3_column_int(st, 0) == 0);
+	sqlite3_finalize(st);
+	assert(sqlite3_prepare_v2(database.handle, "PRAGMA cell_size_check",
+		   -1, &st, NULL) == SQLITE_OK &&
+	    sqlite3_step(st) == SQLITE_ROW && sqlite3_column_int(st, 0) == 1);
+	sqlite3_finalize(st);
+	/* Defensive mode: the schema cannot be made writable. */
+	assert(sqlite3_exec(database.handle, "PRAGMA writable_schema=ON",
+		   NULL, NULL, NULL) == SQLITE_OK);
+	assert(sqlite3_prepare_v2(database.handle, "PRAGMA writable_schema",
+		   -1, &st, NULL) == SQLITE_OK &&
+	    sqlite3_step(st) == SQLITE_ROW && sqlite3_column_int(st, 0) == 0);
+	sqlite3_finalize(st);
+	(void)database_close(&database);
+}
+
 int
 main(void)
 {
@@ -214,6 +241,7 @@ main(void)
 	assert(access(missing, F_OK) == -1);
 
 	registration();
+	defensive();
 	assert(unlink(path) == 0);
 	(void)rmdir(directory);
 	puts("report module tests passed: top, country, countries, status, "
