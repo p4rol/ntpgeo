@@ -456,14 +456,32 @@ test-packet-parse: packet_parse.o
 		echo 'packet_parse.o imports a runtime dependency' >&2; exit 1; fi
 	@echo 'packet parser links standalone (memcpy/memset only)'
 
-test-fuzz: tests/fuzz_packet tests/fuzz_parsers tests/fuzz_asn tests/fuzz_peeringdb tests/fuzz_history_rows test-packet-parse
+# The reference files, the configuration and the ntpgeoctl view decoder.
+tests/fuzz_cloud_table: tests/fuzz_cloud_table.c cloud_table.c cloud_table.h filecheck.c
+	${CC} ${CFLAGS} ${CPPFLAGS} ${FUZZ_CFLAGS} -o ${.TARGET} tests/fuzz_cloud_table.c cloud_table.c filecheck.c
+
+tests/fuzz_registry_table: tests/fuzz_registry_table.c registry_table.c registry_table.h filecheck.c
+	${CC} ${CFLAGS} ${CPPFLAGS} ${FUZZ_CFLAGS} -o ${.TARGET} tests/fuzz_registry_table.c registry_table.c filecheck.c
+
+tests/fuzz_conf: tests/fuzz_conf.c parse.c options.c options.h filecheck.c log.c
+	${CC} ${CFLAGS} ${CPPFLAGS} ${FUZZ_CFLAGS} -Wno-implicit-int-conversion -o ${.TARGET} tests/fuzz_conf.c parse.c options.c filecheck.c log.c
+
+tests/fuzz_control_view: tests/fuzz_control_view.c control_view.c control_view.h
+	${CC} ${CFLAGS} ${CPPFLAGS} ${FUZZ_CFLAGS} -o ${.TARGET} tests/fuzz_control_view.c control_view.c
+
+test-fuzz: tests/fuzz_packet tests/fuzz_parsers tests/fuzz_asn tests/fuzz_peeringdb tests/fuzz_history_rows tests/fuzz_cloud_table tests/fuzz_registry_table tests/fuzz_conf tests/fuzz_control_view test-packet-parse
 	@MALLOC_OPTIONS=CFGJS timeout -s KILL 600 ./tests/fuzz_asn 4000
 	@MALLOC_OPTIONS=CFGJS timeout -s KILL 600 ./tests/fuzz_peeringdb 4000
+	@MALLOC_OPTIONS=CFGJS timeout -s KILL 600 ./tests/fuzz_cloud_table 4000
+	@MALLOC_OPTIONS=CFGJS timeout -s KILL 600 ./tests/fuzz_registry_table 4000
+	@MALLOC_OPTIONS=CFGJS timeout -s KILL 600 ./tests/fuzz_conf 4000
+	@MALLOC_OPTIONS=CFGJS timeout -s KILL 600 ./tests/fuzz_control_view 4000
 	@MALLOC_OPTIONS=CFGJS timeout -s KILL 600 ./tests/fuzz_packet ${FUZZ_ITERATIONS}
 	@MALLOC_OPTIONS=CFGJS timeout -s KILL 600 ./tests/fuzz_parsers ${FUZZ_ITERATIONS}
 	@MALLOC_OPTIONS=CFGJS timeout -s KILL 600 ./tests/fuzz_history_rows ${FUZZ_ROW_ITERATIONS}
 
 CLEANFILES+= tests/fuzz_packet tests/fuzz_parsers tests/fuzz_asn tests/fuzz_history_rows
+CLEANFILES+= tests/fuzz_cloud_table tests/fuzz_registry_table tests/fuzz_conf tests/fuzz_control_view
 test: test-fuzz
 .PHONY: test-fuzz test-packet-parse
 

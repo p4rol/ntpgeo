@@ -3,6 +3,17 @@
 What changed for people who run ntpgeo. Each release adds an entry here;
 `make test` checks that the current version has one.
 
+## 3.51.0
+
+- New fuzzers, part of `make test`: the address kinds file, the
+  registration file, the configuration parser and the `ntpgeoctl live`
+  view decoder; the PeeringDB fuzzer covers the version 2 file. Each
+  checks what it accepts as well as that it does not crash: every kinds
+  lookup equals a brute-force longest match, registration ranges stay
+  sorted and disjoint, an accepted configuration has every path
+  terminated and every value in range, and a decoded view's pointers
+  all lead into its own buffer. 500,000 extra cases found nothing.
+
 ## 3.50.0
 
 - **Nothing is parsed as root.** `ntpgeoctl live` reads the configuration,

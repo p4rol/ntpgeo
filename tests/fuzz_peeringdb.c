@@ -76,8 +76,12 @@ main(int argc, char **argv)
 		int q;
 		FILE *f = tmpfile();
 		assert(f != NULL);
+		/* Version 1, version 2 (with organizations), or none. */
+		int orgs = next() % 2 == 0;
 		if (next() % 8)
-			fputs(PEERINGDB_HEADER "\n", f);
+			fputs(orgs ? PEERINGDB_HEADER_ORGS "\n" :
+				     PEERINGDB_HEADER "\n",
+			    f);
 		unsigned int lines = (unsigned int)(next() % 20), asn = 0;
 		int broken = next() % 3 == 0;
 		for (l = 0; l < lines; l++) {
@@ -86,11 +90,18 @@ main(int argc, char **argv)
 			int n;
 			if (!broken || next() % 4) {
 				asn += 1 + (unsigned int)(next() % 1000);
-				fprintf(f, "%u\tNetwork %u\t%s\t%s\t%s\t%u\n",
+				static const char *const org[] = {
+				    "\t574\tGoogle", "\t\t", "\t7\t",
+				    "\t0\tZero", "\t\tName", "\t9\t\x01",
+				    "\t4294967296\tBig", ""};
+				fprintf(f, "%u\tNetwork %u\t%s\t%s\t%s\t%u%s\n",
 				    asn, asn, next() % 2 ? "" : "aka",
 				    next() % 3 ? "NSP" : "New Type",
 				    next() % 3 ? "Global" : "",
-				    1 + (unsigned int)(next() % 99999));
+				    1 + (unsigned int)(next() % 99999),
+				    !orgs	   ? "" :
+				    next() % 4 ? org[next() % 3] :
+						 org[next() % 8]);
 				continue;
 			}
 			fields = 1 + (unsigned int)(next() % 8);
@@ -125,7 +136,12 @@ main(int argc, char **argv)
 			    e->type < PEERINGDB_TYPES &&
 			    e->scope < PEERINGDB_SCOPES);
 			assert(e->name < table.pool_used &&
-			    e->aka < table.pool_used);
+			    e->aka < table.pool_used &&
+			    e->org_name < table.pool_used);
+			assert(strlen(peeringdb_org_name(&table, e)) <=
+			    PEERINGDB_TEXT_MAX);
+			assert(table.columns == 6 || table.columns == 8);
+			assert(table.columns == 8 || e->org == 0);
 			assert(strlen(peeringdb_name(&table, e)) <=
 			    PEERINGDB_TEXT_MAX);
 			assert(strlen(peeringdb_aka(&table, e)) <=
