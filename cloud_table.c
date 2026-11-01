@@ -16,15 +16,20 @@
 static const char *const provider_keys[CLOUD_PROVIDERS] = {"", "aws",
     "google", "azure", "oracle", "cloudflare", "digitalocean", "linode",
     "relay", "tor", "vultr", "fastly", "starlink", "googlebot", "bingbot",
-    "gptbot", "drop"};
+    "gptbot", "drop", "censys", "hetzner", "ovh", "contabo", "alibaba",
+    "tencent", "huawei-cloud"};
 static const char *const provider_names[CLOUD_PROVIDERS] = {"", "AWS",
     "Google Cloud", "Azure", "Oracle Cloud", "Cloudflare", "DigitalOcean",
     "Linode", "iCloud Private Relay", "Tor exits", "Vultr", "Fastly",
-    "Starlink", "Googlebot", "Bingbot", "GPTBot", "Spamhaus DROP"};
+    "Starlink", "Googlebot", "Bingbot", "GPTBot", "Spamhaus DROP", "Censys",
+    "Hetzner", "OVHcloud", "Contabo", "Alibaba Cloud", "Tencent Cloud",
+    "Huawei Cloud"};
 /* What each provider's addresses are; "" for none. */
 static const char *const provider_kinds[CLOUD_PROVIDERS] = {"", "cloud",
     "cloud", "cloud", "cloud", "cdn", "cloud", "cloud", "relay", "tor",
-    "cloud", "cdn", "satellite", "crawler", "crawler", "crawler", "abuse"};
+    "cloud", "cdn", "satellite", "crawler", "crawler", "crawler", "abuse",
+    "scanner", "hosting", "hosting", "hosting", "hosting", "hosting",
+    "hosting"};
 
 enum {
 	LINE_MAX_BYTES = 256,

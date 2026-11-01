@@ -61,6 +61,14 @@ enum cloud_provider {
 	CLOUD_BINGBOT,
 	CLOUD_GPTBOT,
 	CLOUD_DROP, /* Spamhaus DROP: hijacked and criminal netblocks */
+	/* By AS number (3.62.0): */
+	CLOUD_CENSYS, /* internet-wide scanners */
+	CLOUD_HETZNER,
+	CLOUD_OVH,
+	CLOUD_CONTABO,
+	CLOUD_ALIBABA,
+	CLOUD_TENCENT,
+	CLOUD_HUAWEI,
 	CLOUD_PROVIDERS
 };
 _Static_assert(CLOUD_PROVIDERS <= 32, "kinds: at most 32 slots");

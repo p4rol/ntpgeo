@@ -486,6 +486,13 @@ traffic from them is abuse or spoofed.
 DROP list \(co The Spamhaus Project SLU, used under its terms
 .Pq Lk https://www.spamhaus.org/drop/terms/ ;
 the credit shows wherever DROP figures do.
+.Sy scanner :
+Censys's internet-wide scanners, by their own AS numbers (398705, 398324).
+.Sy hosting :
+Hetzner, OVHcloud, Contabo, Alibaba Cloud, Tencent Cloud and Huawei Cloud,
+which publish no address list, by their AS numbers' ranges in the network
+file; each of those networks calls itself Content (hosting) in PeeringDB,
+so no ISP's home customers are counted.
 Two lines above the table: packets from unallocated addresses, which no
 regional registry has delegated and are almost certainly spoofed (with the
 registration ranges loaded), and each network type's share of the packets,
@@ -951,7 +958,12 @@ The address kinds: one line per prefix with its provider and region, from
 the lists AWS, Google Cloud, Azure, Oracle Cloud, Cloudflare, DigitalOcean,
 Linode, Vultr and Fastly publish, iCloud Private Relay's egress ranges, the
 Tor exit list, Starlink's geofeed, the crawlers' lists and the Spamhaus
-DROP list.
+DROP list; and, for Censys and the hosting companies, their AS numbers'
+ranges from the network file below, read with the same checks as
+.Nm
+applies (regular file, not linked, owned by root or
+.Dq _ntpgeo ,
+not writable by others, less than 3 days old).
 Every list is checked before it is used: no prefix broader than /8 (IPv4)
 or /16 (IPv6), at most 600,000 prefixes a list and 1,000,000 in all, only
 globally routed addresses, and DROP's record count and date against its

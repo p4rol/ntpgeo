@@ -336,8 +336,10 @@ ui_page_kinds_render(struct ui_render_context *ctx)
 	kinds_network_types(ctx, snapshot, t.total);
 	live_text(ctx,
 	    "cloud, cdn: published ranges; relay: iCloud Private Relay; tor: "
-	    "Tor exits; satellite: Starlink; crawler: search and AI bots; "
-	    "abuse: Spamhaus DROP. d: regions and countries.");
+	    "Tor exits; satellite: Starlink;");
+	live_text(ctx,
+	    "crawler: search and AI bots; abuse: Spamhaus DROP; scanner, "
+	    "hosting: by AS number. d: detail.");
 	/* The DROP terms ask for this credit where its data shows. */
 	if (ctx->ui->clouds->providers[CLOUD_DROP] != 0)
 		live_text(ctx, "DROP list (c) The Spamhaus Project SLU.");

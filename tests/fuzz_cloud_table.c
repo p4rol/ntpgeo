@@ -177,7 +177,8 @@ write_file(FILE *f)
 	static const char *const providers[] = {"aws", "google", "azure",
 	    "oracle", "cloudflare", "digitalocean", "linode", "relay", "tor",
 	    "vultr", "fastly", "starlink", "googlebot", "bingbot", "gptbot",
-	    "drop", "ibm", "", "AWS"};
+	    "drop", "censys", "hetzner", "ovh", "contabo", "alibaba", "tencent",
+	    "huawei-cloud", "ibm", "", "AWS"};
 	char prefix[96], region[96], seen[40][96];
 	unsigned int lines = (unsigned int)(next() % 40), l, n, k;
 	int broken = next() % 3 == 0;
@@ -204,7 +205,7 @@ write_file(FILE *f)
 			    sizeof(region));
 		}
 		fprintf(f, "%s\t%s\t%s", prefix,
-		    pick(providers, broken ? 19 : 16), region);
+		    pick(providers, broken ? 26 : 23), region);
 		if (broken && next() % 8 == 0)
 			fputs("\textra", f);
 		if (next() % 32 == 0)

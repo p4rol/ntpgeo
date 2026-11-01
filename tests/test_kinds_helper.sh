@@ -5,7 +5,8 @@
 # its earlier ranges, and no file without every provider. Every list is
 # checked: a prefix broader than /8 or /16 fails its provider, addresses
 # not globally routed are left out, and Spamhaus DROP's record count,
-# timestamp and copyright line are checked.
+# timestamp and copyright line are checked. The kinds by AS number come
+# from a network file read with ntpgeo's file checks.
 # Needs python3; skips without it.
 set -eu
 helper=${1:?usage: test_kinds_helper.sh HELPER [PROGRAM]}
@@ -58,6 +59,27 @@ printf '{"prefixes":[{"ipv4Prefix":"157.55.39.0/24"}]}\n' >"$in/bingbot.json"
 printf '{"prefixes":[{"ipv4Prefix":"132.196.86.0/24"},{"ipv4Prefix":"157.55.39.0/24"}]}\n' >"$in/gptbot.json"
 # DROP: one object per line, then the metadata; 10.0.0.0/8 is private and
 # left out; a DROP netblock inside AWS's ranges is reported as DROP.
+# The network file: IPtoASN lines; each AS kind's ranges become CIDRs
+# (88.198.0.0-88.198.2.255 is a /23 and a /24); other ASes are ignored.
+nets=$work/networks.tsv
+cat >"$nets" <<'EOF'
+1.0.0.0	1.0.0.255	13335	US	CLOUDFLARENET
+5.9.0.0	5.9.255.255	24940	DE	HETZNER-AS
+88.198.0.0	88.198.2.255	24940	DE	HETZNER-AS
+2a01:4f8::	2a01:4f8:ffff:ffff:ffff:ffff:ffff:ffff	24940	DE	HETZNER-AS
+5.161.0.0	5.161.255.255	213230	US	HETZNER-CLOUD2-AS
+66.132.148.0	66.132.148.255	398705	US	CENSYS-ARIN-02
+162.142.125.0	162.142.125.255	398324	US	CENSYS-ARIN-01
+51.38.0.0	51.38.255.255	16276	FR	OVH
+5.189.128.0	5.189.191.255	51167	DE	CONTABO
+144.126.128.0	144.126.159.255	40021	US	CONTABO-40021
+47.74.0.0	47.74.255.255	45102	CN	ALIBABA-CN-NET
+115.28.0.0	115.29.255.255	37963	CN	ALIBABA-CN-NET
+43.128.0.0	43.128.255.255	132203	CN	TENCENT-NET-AP-CN
+119.28.0.0	119.28.255.255	45090	CN	TENCENT-NET-AP
+1.178.32.0	1.178.63.255	136907	HK	HWCLOUDS-AS-AP
+EOF
+chmod 644 "$nets"
 now=$(date +%s)
 drop_meta() # records timestamp
 {
@@ -74,10 +96,10 @@ drop_meta() # records timestamp
 	drop_meta 1 "$now"
 } >"$in/drop_v6.json"
 
-"$python" "$helper" -o "$out" --input "$in" >"$work/log" 2>&1 ||
+"$python" "$helper" --networks "$nets" -o "$out" --input "$in" >"$work/log" 2>&1 ||
     problem "good lists refused: $(cat "$work/log")"
 head -1 "$out" | grep -qx '# ntpgeo-kinds 1' || problem "no header"
-sed -n 2p "$out" | grep -q '^# fetched 20[0-9-]*T[0-9:]*Z providers 16$' || problem "no fetched line"
+sed -n 2p "$out" | grep -q '^# fetched 20[0-9-]*T[0-9:]*Z providers 23$' || problem "no fetched line"
 sed -n 3p "$out" | grep -qx '# Spamhaus DROP: (c) 2026 The Spamhaus Project SLU, https://www.spamhaus.org/drop/terms/' ||
     problem "no DROP copyright line: $(sed -n 3p "$out")"
 for line in "3.5.140.0/22	aws	ap-northeast-2" "2600:1f00::/24	aws	us-east-1" \
@@ -91,13 +113,22 @@ for line in "3.5.140.0/22	aws	ap-northeast-2" "2600:1f00::/24	aws	us-east-1" \
     "2001:4860:4801:10::/64	googlebot	-" "66.249.64.0/27	googlebot	-" \
     "157.55.39.0/24	bingbot	-" "132.196.86.0/24	gptbot	-" \
     "1.10.16.0/20	drop	SBL256894" "2a06:e480::/29	drop	SBL510000" \
-    "3.5.140.0/24	drop	SBL2"; do
+    "3.5.140.0/24	drop	SBL2" \
+    "5.9.0.0/16	hetzner	DE" "88.198.0.0/23	hetzner	DE" \
+    "88.198.2.0/24	hetzner	DE" "2a01:4f8::/32	hetzner	DE" \
+    "5.161.0.0/16	hetzner	US" "66.132.148.0/24	censys	US" \
+    "162.142.125.0/24	censys	US" "51.38.0.0/16	ovh	FR" \
+    "5.189.128.0/18	contabo	DE" "144.126.128.0/19	contabo	US" \
+    "47.74.0.0/16	alibaba	CN" "115.28.0.0/15	alibaba	CN" \
+    "43.128.0.0/16	tencent	CN" "119.28.0.0/16	tencent	CN" \
+    "1.178.32.0/19	huawei-cloud	HK"; do
 	grep -qxF "$line" "$out" || problem "missing: $line"
 done
 [ "$(grep -c '^3.5.140.0/22	' "$out")" = 1 ] || problem "a duplicate prefix was kept"
 [ "$(grep -c '^157.55.39.0/24	' "$out")" = 1 ] || problem "a prefix two crawlers list was kept twice"
 grep -q '^20.0.0.0/8' "$out" && problem "a non-regional Azure tag was kept"
 grep -q '^10.0.0.0/8' "$out" && problem "a private network was kept"
+grep -q '^1.0.0.0/24' "$out" && problem "an AS not in the table was kept"
 [ "$(stat -f %Lp "$out")" = 644 ] || problem "the file is not 0644"
 if [ -n "$prog" ]; then
 	printf 'kind database "%s"\n' "$out" >"$work/ntpgeo.conf"
@@ -107,7 +138,7 @@ fi
 # One provider failing keeps its earlier ranges and says so.
 cp "$in/oracle.json" "$work/oracle.json.saved"
 rm "$in/oracle.json"
-if "$python" "$helper" -o "$out" --input "$in" >"$work/log" 2>&1; then
+if "$python" "$helper" --networks "$nets" -o "$out" --input "$in" >"$work/log" 2>&1; then
 	problem "a failed provider was not reported"
 fi
 grep -q 'kept the earlier list for oracle' "$work/log" || problem "no kept message"
@@ -115,7 +146,7 @@ grep -qxF "130.61.0.0/16	oracle	eu-frankfurt-1" "$out" || problem "the earlier o
 
 # The 3.41.0 clouds file serves as the earlier list too.
 sed '1s/.*/# ntpgeo-clouds 1/' "$out" >"$work/old.tsv"
-if "$python" "$helper" -o "$work/old.tsv" --input "$in" >"$work/log" 2>&1; then
+if "$python" "$helper" --networks "$nets" -o "$work/old.tsv" --input "$in" >"$work/log" 2>&1; then
 	problem "a failed provider was not reported (old file)"
 fi
 grep -qxF "130.61.0.0/16	oracle	eu-frankfurt-1" "$work/old.tsv" || problem "the old file's oracle ranges were lost"
@@ -126,12 +157,12 @@ cp "$out" "$work/before"
 { cat "$out"; i=0; while [ $i -lt 60 ]; do printf '52.%d.0.0/16\taws\tus-east-1\n' $i; i=$((i + 1)); done; } >"$work/big.tsv"
 cp "$work/oracle.json.saved" "$in/oracle.json"
 cp "$work/big.tsv" "$work/plaus.tsv"
-if "$python" "$helper" -o "$work/plaus.tsv" --input "$in" >"$work/log" 2>&1; then
+if "$python" "$helper" --networks "$nets" -o "$work/plaus.tsv" --input "$in" >"$work/log" 2>&1; then
 	problem "a provider losing most of its prefixes was accepted"
 fi
 grep -q 'aws fell from 62 to 2 prefixes' "$work/log" || problem "message: $(cat "$work/log")"
 cmp -s "$work/big.tsv" "$work/plaus.tsv" || problem "a refused run changed the file"
-"$python" "$helper" -o "$work/plaus.tsv" --input "$in" --accept-change >"$work/log" 2>&1 ||
+"$python" "$helper" --networks "$nets" -o "$work/plaus.tsv" --input "$in" --accept-change >"$work/log" 2>&1 ||
     problem "--accept-change did not install: $(cat "$work/log")"
 sed -n 2p "$work/plaus.tsv" | grep -q ' changed [0-9.]*%$' || problem "no changed figure"
 rm "$in/oracle.json"
@@ -142,7 +173,7 @@ rm "$in/oracle.json"
 cp "$out" "$work/checked.tsv"
 cp "$in/bingbot.json" "$work/bingbot.saved"
 printf '{"prefixes":[{"ipv4Prefix":"0.0.0.0/4"}]}\n' >"$in/bingbot.json"
-"$python" "$helper" -o "$work/checked.tsv" --input "$in" >"$work/log" 2>&1 &&
+"$python" "$helper" --networks "$nets" -o "$work/checked.tsv" --input "$in" >"$work/log" 2>&1 &&
     problem "a prefix broader than /8 was accepted"
 grep -q 'bingbot (0.0.0.0/4 is broader than /8)' "$work/log" || problem "broad: $(cat "$work/log")"
 grep -qxF "157.55.39.0/24	bingbot	-" "$work/checked.tsv" || problem "bingbot's earlier ranges were lost"
@@ -154,17 +185,38 @@ for bad in count missing stale; do
 	missing) grep -v metadata "$work/drop.saved" >"$in/drop_v4.json"; want='no metadata line' ;;
 	stale) sed "s/\"timestamp\":$now/\"timestamp\":$((now - 30 * 86400))/" "$work/drop.saved" >"$in/drop_v4.json"; want='is not recent' ;;
 	esac
-	"$python" "$helper" -o "$work/checked.tsv" --input "$in" >"$work/log" 2>&1 &&
+	"$python" "$helper" --networks "$nets" -o "$work/checked.tsv" --input "$in" >"$work/log" 2>&1 &&
 	    problem "a DROP list with a $bad problem was accepted"
 	grep -q "$want" "$work/log" || problem "DROP $bad: $(cat "$work/log")"
 	grep -qxF "1.10.16.0/20	drop	SBL256894" "$work/checked.tsv" || problem "DROP's earlier ranges were lost ($bad)"
 done
 cp "$work/drop.saved" "$in/drop_v4.json"
+# The network file as ntpgeo reads reference files: a stale, a
+# group-writable or a linked file, or one without an AS's ranges, keeps
+# the kinds by AS number from the earlier file.
+cp "$nets" "$work/nets.saved"
+for bad in stale writable link missing-as; do
+	cp "$work/nets.saved" "$nets"
+	chmod 644 "$nets"
+	case $bad in
+	stale) touch -t 202001010000 "$nets"; want='older than 3 days' ;;
+	writable) chmod 664 "$nets"; want='writable by group or others' ;;
+	link) mv "$nets" "$nets.real"; ln -s "$nets.real" "$nets"; want='network file' ;;
+	missing-as) grep -v '	136907	' "$work/nets.saved" >"$nets"; want='AS136907 has no ranges' ;;
+	esac
+	"$python" "$helper" --networks "$nets" -o "$work/checked.tsv" --input "$in" >"$work/log" 2>&1 &&
+	    problem "a $bad network file was accepted"
+	grep -q "$want" "$work/log" || problem "network file $bad: $(cat "$work/log")"
+	grep -qxF "1.178.32.0/19	huawei-cloud	HK" "$work/checked.tsv" || problem "the earlier AS kinds were lost ($bad)"
+	rm -f "$nets" "$nets.real"
+done
+cp "$work/nets.saved" "$nets"
+chmod 644 "$nets"
 # DROP came later: without it in the earlier file, it is left out and the
 # rest is written.
 grep -v '	drop	' "$out" >"$work/nodrop.tsv"
 rm "$in/drop_v4.json"
-"$python" "$helper" -o "$work/nodrop.tsv" --input "$in" >"$work/log" 2>&1 &&
+"$python" "$helper" --networks "$nets" -o "$work/nodrop.tsv" --input "$in" >"$work/log" 2>&1 &&
     problem "a missing DROP list was not reported"
 grep -q 'drop: .*left out until it can be fetched' "$work/log" || problem "optional: $(cat "$work/log")"
 grep -qxF "130.61.0.0/16	oracle	eu-frankfurt-1" "$work/nodrop.tsv" || problem "the rest was not written without DROP"
@@ -173,11 +225,11 @@ cp "$work/drop.saved" "$in/drop_v4.json"
 
 # Without an earlier list, nothing is written.
 cp "$out" "$work/before"
-if "$python" "$helper" -o "$work/fresh.tsv" --input "$in" >"$work/log" 2>&1; then
+if "$python" "$helper" --networks "$nets" -o "$work/fresh.tsv" --input "$in" >"$work/log" 2>&1; then
 	problem "a file was written without every provider"
 fi
 [ ! -e "$work/fresh.tsv" ] || problem "a partial file was written"
 [ -z "$(find "$work" -name '.kinds.*')" ] || problem "a temporary file was left"
 
 [ "$fail" = 0 ] || exit 1
-echo "kinds helper tests passed: every provider's format, duplicates, a failed provider kept, broad prefixes and private networks, DROP's checks and copyright, an optional provider, no partial file"
+echo "kinds helper tests passed: every provider's format, duplicates, a failed provider kept, broad prefixes and private networks, DROP's checks and copyright, kinds by AS number and the network file's checks, an optional provider, no partial file"

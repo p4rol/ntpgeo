@@ -3,6 +3,25 @@
 What changed for people who run ntpgeo. Each release adds an entry here;
 `make test` checks that the current version has one.
 
+## 3.62.0
+
+- **Kinds by AS number**, for networks that publish no address list:
+  - **scanner:** Censys's internet-wide scanners (AS398705, AS398324);
+  - **hosting:** Hetzner, OVHcloud, Contabo, Alibaba Cloud, Tencent Cloud
+    and Huawei Cloud.
+  The kinds helper turns each AS number's ranges in the IPtoASN network
+  file into prefixes; ntpgeo still does one prefix lookup per packet.
+  Each AS number was checked first against the network file and
+  PeeringDB: held by the company named, and declared Content (hosting),
+  so no ISP's home customers are labelled. AS398722, once listed for
+  Censys, announces nothing and is left out. On the build host's files that
+  is 3,811 more prefixes (333,120 in all).
+- The helper reads the network file with ntpgeo's own checks: a regular
+  file, not a symbolic link, owned by root or `_ntpgeo`, not writable by
+  group or others, and less than 3 days old; otherwise the kinds by AS
+  number keep their earlier ranges.
+- A published list wins over an AS-derived one on the same prefix.
+
 ## 3.61.0
 
 - **Spamhaus DROP** as an address kind ("abuse"): netblocks hijacked or

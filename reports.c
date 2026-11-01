@@ -1192,14 +1192,14 @@ cloud_report_print(const struct cloud_report *r, int hours, int limit,
 		totals[r->rows[i].provider].requests += r->rows[i].requests;
 		totals[r->rows[i].provider].addresses += r->rows[i].addresses;
 	}
-	printf("%-6s %-14s %12s %12s %12s %8s\n", "Kind", "Provider",
+	printf("%-7s %-14s %12s %12s %12s %8s\n", "Kind", "Provider",
 	    "Addresses", "Packets", "Requests", "Share");
 	for (p = CLOUD_NONE + 1; p < CLOUD_PROVIDERS; p++) {
 		ui_format_count(addresses, sizeof(addresses),
 		    totals[p].addresses);
 		ui_format_count(packets, sizeof(packets), totals[p].packets);
 		ui_format_count(requests, sizeof(requests), totals[p].requests);
-		printf("%-6s %-14s %12s %12s %12s %7.3f%%\n",
+		printf("%-7s %-14s %12s %12s %12s %7.3f%%\n",
 		    cloud_provider_kind(p), cloud_provider_name(p),
 		    addresses, packets, requests,
 		    r->packets ? 100.0 * (double)totals[p].packets /
