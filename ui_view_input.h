@@ -69,8 +69,6 @@ struct ui_health_view {
 	    index_failures, release_failures;
 	uint64_t dispatches, full_batches, gap_max_ns, batch_ms,
 	    duration_max_ns, buffer_req, buffer_eff;
-	uint64_t lock_acquisitions, lock_contended, lock_wait_max_ns,
-	    lock_hold_max_ns;
 	double lag_ms, lag_peak_ms, analysis_ms, analysis_peak_ms,
 	    analysis_age_peak_s;
 	/* The peak analysis pass: polling and copy parts of it. */

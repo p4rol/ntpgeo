@@ -56,8 +56,8 @@ struct control_status {
 	/* Analysis passes, ms: the last, the peak and the peak's parts. */
 	double analysis_ms, analysis_peak_ms, analysis_peak_polling_ms,
 	    analysis_peak_copy_ms;
-	/* The capture loop's longest gap; the state lock's longest hold. */
-	uint64_t gap_max_ns, lock_hold_max_ns, lock_wait_max_ns;
+	/* The capture loop's longest gap. */
+	uint64_t gap_max_ns;
 	/* Packets per cloud provider (cloud_table.h); clouds: ranges loaded. */
 	int clouds;
 	uint64_t cloud_packets[16];

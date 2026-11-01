@@ -3,6 +3,20 @@
 What changed for people who run ntpgeo. Each release adds an entry here;
 `make test` checks that the current version has one.
 
+## 3.58.0
+
+- **No writer thread.** The capture's poll loop now sends each finished
+  minute to the database writer process itself and handles its answer
+  when it comes, one minute at a time as before. The capture runs no
+  threads. The queue's limits, the counts of written, failed and lost
+  minutes, the losses written with each minute and the shutdown report
+  are unchanged. A large minute is written out across loop turns instead
+  of holding up a thread. If the writer process exits during capture,
+  the log says so and the remaining minutes are counted lost.
+- Health no longer shows "State lock" and "Lock wait / hold peak", and
+  `ntpgeoctl status`'s capture loop line shows only the longest gap: with
+  one thread there is no contention to measure.
+
 ## 3.57.0
 
 - Internal: clang's static analyzer runs at each release (`make

@@ -625,7 +625,7 @@ test: test-fuzz-drivers
 # Fast feedback: build, guards and unit-level tests in well under a minute.
 # The full suite takes about a minute with `make -j4 test` (it is parallel
 # safe) and under three sequentially; validation adds golden replay and stress.
-QUICK_TESTS= test-conf test-control test-control-e2e test-man test-ownership test-thread-safety test-lock-map test-headers test-ui-contracts test-ui-pages test-ui-layout test-ui-page-link test-capture-channel test-asn-fetch test-packet-parse test-history-query test-history-status test-history-stats test-history-rank test-history-legacy test-db-sql-context test-db-writer-sql test-analysis-runtime test-snapshot-store test-parser test-cli test-reports test-accounting test-poll-scheduler test-session-flush test-db-proc test-disk-trend test-source-store test-live-terminal test-sandbox test-capture-e2e
+QUICK_TESTS= test-conf test-control test-control-e2e test-man test-ownership test-thread-safety test-lock-map test-headers test-ui-contracts test-ui-pages test-ui-layout test-ui-page-link test-capture-channel test-asn-fetch test-packet-parse test-history-query test-history-status test-history-stats test-history-rank test-history-legacy test-db-sql-context test-db-writer-sql test-analysis-runtime test-snapshot-store test-parser test-cli test-reports test-accounting test-poll-scheduler test-session-flush test-session-pump test-db-proc test-disk-trend test-source-store test-live-terminal test-sandbox test-capture-e2e
 test-quick: ${PROG} ${QUICK_TESTS}
 	@echo "quick tests passed"
 
@@ -853,9 +853,15 @@ tests/test_session_flush: tests/test_session_flush.c ${SESSION_FLUSH_OBJECTS} se
 test-session-flush: tests/test_session_flush
 	@./tests/test_session_flush
 
-CLEANFILES+= tests/test_session_flush
-test: test-session-flush
-.PHONY: test-session-flush
+tests/test_session_pump: tests/test_session_pump.c ${SESSION_FLUSH_OBJECTS} session_flush.h db_proc.h
+	${CC} ${CFLAGS} ${CPPFLAGS} -o ${.TARGET} tests/test_session_pump.c ${SESSION_FLUSH_OBJECTS} -L/usr/local/lib -lsqlite3 -lutil -pthread
+
+test-session-pump: tests/test_session_pump
+	@./tests/test_session_pump
+
+CLEANFILES+= tests/test_session_flush tests/test_session_pump
+test: test-session-flush test-session-pump
+.PHONY: test-session-flush test-session-pump
 
 # The database writer process on its own, with a scratch database.
 DB_PROC_OBJECTS= db_proc.o db_job.o database.o db_writer_sql.o db_sql_context.o sandbox.o log.o

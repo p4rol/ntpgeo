@@ -462,9 +462,10 @@ instead of being implicitly initialized. Capture startup initializes/migrates.
 Normal shutdown enqueues the final partial minute and drains the DB separately
 from analysis stopping. Queue-space retry and drain each allow up to **5s**;
 drain timeout cancels pending jobs, calls `sqlite3_interrupt`, and checks the
-progress handler, with **1s** cancellation grace. SQLite busy waits in the worker
-are limited to 100ms. If the thread remains stuck in kernel I/O after grace,
-the process exits nonzero instead of freeing a still-live connection. Timeout
+progress handler, with **1s** cancellation grace. SQLite busy waits in the writer
+are limited to 100ms. If the writer process remains stuck in kernel I/O after
+grace, the main process stops waiting for it and counts its minute lost; the
+writer exits by itself when the I/O returns. Timeout
 and lost job/accounted-packet counts are reported; bounded shutdown does not
 promise unsaved data was persisted.
 
@@ -651,7 +652,7 @@ module.
 | `geoip.c`, `asn_table.c`, `asn_source.c`, `asn_fetch.c` | Country lookup; the ASN table, its loading and daily refresh through the download child |
 | `poll_scheduler.c` | Client polling evidence: recording, the dirty queue, rescans, the worker's batches |
 | `session_flush.c` | Session history for the open minute, flushing minutes to the writer, the database and writer lifecycle |
-| `database.c`, `db_writer.c`, `db_writer_sql.c`, `history_query.c` | Schema, the writer queue and thread, the SQL, historical queries |
+| `database.c`, `db_writer.c`, `db_writer_sql.c`, `history_query.c` | Schema, the writer queue (and, for tests, its thread), the SQL, historical queries |
 | `db_proc.c` | The database writer process and the main process's side of its imsg(3) channel |
 | `analysis.c`, `analysis_bridge.c`, `analysis_worker.c` | Analysis on a worker thread over copies of live state, and the published snapshot |
 | `live_terminal.c`, `live_view.c`, `ui_*.c` | The live display: terminal and keys, frame composition, pages |
@@ -775,11 +776,13 @@ check-then-use; the directory check limits who could swap it.
 
 ## Locking
 
-Three threads share state: the capture thread (owner of all live accounting),
-the analysis worker, and the writer thread. Since 3.26.0 the writer thread
-does not touch SQLite during capture: it hands each minute to the database
-writer process (`db_proc.c`) and waits for the result. That process is
-single-threaded and shares no memory with the main process.
+Since 3.58.0 the capture runs no threads. The main process's poll loop
+sends each finished minute to the database writer process (`db_proc.c`)
+over imsg, one at a time, and handles its answer when the writer's socket
+is readable (`session_flush_pump`, `session_flush_events`); analysis has run
+in the same loop since 3.38.0. The locks below remain, uncontended, until
+3.59.0 removes them; tests still start the writer thread and the analysis
+worker to exercise them.
 
 | Lock | Type | Guards |
 |---|---|---|

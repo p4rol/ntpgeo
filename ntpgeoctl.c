@@ -178,13 +178,7 @@ ctl_status(const struct control_status *s)
 		    b, c, d);
 	}
 	ui_format_duration(a, sizeof(a), (double)s->gap_max_ns, UI_TIME_NS, 1);
-	ui_format_duration(b, sizeof(b), (double)s->lock_hold_max_ns,
-	    UI_TIME_NS, 1);
-	ui_format_duration(c, sizeof(c), (double)s->lock_wait_max_ns,
-	    UI_TIME_NS, 1);
-	printf("capture loop: longest gap %s; state lock held at most %s, "
-	       "waited for at most %s\n",
-	    a, b, c);
+	printf("capture loop: longest gap %s\n", a);
 }
 
 static void

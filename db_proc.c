@@ -4,6 +4,7 @@
 #include <sys/wait.h>
 
 #include <errno.h>
+#include <fcntl.h>
 #include <imsg.h>
 #include <poll.h>
 #include <signal.h>
@@ -93,6 +94,13 @@ db_proc_start(struct db_proc *p, const char *db_path, unsigned int retention,
 	}
 	if (imsg_get_type(&imsg) == DB_PROC_READY) {
 		imsg_free(&imsg);
+		/* From here the main loop polls it: never block on it. */
+		if (fcntl(p->fd, F_SETFL, fcntl(p->fd, F_GETFL) | O_NONBLOCK) ==
+		    -1) {
+			snprintf(error, size, "fcntl: %s", strerror(errno));
+			db_proc_stop(p);
+			return -1;
+		}
 		return 0;
 	}
 	/* imsg_get_strbuf reads exactly its size: take the message's own. */
@@ -108,36 +116,52 @@ db_proc_start(struct db_proc *p, const char *db_path, unsigned int retention,
 	return -1;
 }
 
+/*
+ * Composes the job's arrays a piece at a time, keeping at most 64 pieces
+ * queued: a large job is not copied whole before the socket takes it.
+ */
 static int
-db_proc_send(struct db_proc *p, const void *data, size_t length)
+db_proc_fill(struct db_proc *p)
 {
-	const char *bytes = data;
 	size_t chunk;
+	int i;
 
-	while (length != 0) {
-		chunk = length < DB_PROC_CHUNK ? length : DB_PROC_CHUNK;
-		if (imsg_compose(&p->ibuf, DB_PROC_DATA, 0, 0, -1, bytes,
-			chunk) == -1)
-			return -1;
-		/* Bound the memory a large job queues before it is written. */
-		if (imsgbuf_queuelen(&p->ibuf) >= 64 &&
-		    imsgbuf_flush(&p->ibuf) == -1)
-			return -1;
-		bytes += chunk;
-		length -= chunk;
-	}
+	for (i = 0; i < 2; i++)
+		while (p->send_left[i] != 0 &&
+		    imsgbuf_queuelen(&p->ibuf) < 64) {
+			chunk = p->send_left[i] < DB_PROC_CHUNK ?
+			    p->send_left[i] :
+			    DB_PROC_CHUNK;
+			if (imsg_compose(&p->ibuf, DB_PROC_DATA, 0, 0, -1,
+				p->send[i], chunk) == -1)
+				return -1;
+			p->send[i] += chunk;
+			p->send_left[i] -= chunk;
+		}
 	return 0;
 }
 
+void
+db_proc_broken(struct db_proc *p)
+{
+	p->broken = 1;
+	p->in_flight = 0;
+	p->send_left[0] = p->send_left[1] = 0;
+}
+
 int
-db_proc_process(struct db_proc *p, const struct flush_job *job,
+db_proc_usable(const struct db_proc *p)
+{
+	return p != NULL && p->running && !p->broken;
+}
+
+int
+db_proc_submit(struct db_proc *p, const struct flush_job *job,
     const struct db_writer_sql_losses *losses, int history_tainted)
 {
 	struct db_proc_job header;
-	struct db_proc_done done;
-	struct imsg imsg;
 
-	if (p == NULL || !p->running)
+	if (!db_proc_usable(p) || p->in_flight)
 		return -1;
 	memset(&header, 0, sizeof(header));
 	header.job = *job;
@@ -151,24 +175,84 @@ db_proc_process(struct db_proc *p, const struct flush_job *job,
 	header.losses = *losses;
 	header.history_tainted = history_tainted;
 	if (imsg_compose(&p->ibuf, DB_PROC_JOB, 0, 0, -1, &header,
-		sizeof(header)) == -1 ||
-	    db_proc_send(p, job->groups,
-		header.job.group_count * sizeof(*job->groups)) == -1 ||
-	    db_proc_send(p, job->persist_rows,
-		header.job.source_count * sizeof(*job->persist_rows)) == -1 ||
-	    imsgbuf_flush(&p->ibuf) == -1)
+		sizeof(header)) == -1)
 		return -1;
-	if (db_proc_wait(p, &imsg) == -1)
+	p->send[0] = (const unsigned char *)job->groups;
+	p->send_left[0] = header.job.group_count * sizeof(*job->groups);
+	p->send[1] = (const unsigned char *)job->persist_rows;
+	p->send_left[1] = header.job.source_count * sizeof(*job->persist_rows);
+	p->in_flight = 1;
+	if (db_proc_fill(p) == -1 || imsgbuf_write(&p->ibuf) == -1)
 		return -1;
-	if (imsg_get_type(&imsg) != DB_PROC_DONE ||
-	    imsg_get_data(&imsg, &done, sizeof(done)) == -1)
-		done.result = -1;
-	else {
-		p->oldest_minute = done.oldest_minute;
-		p->purge_behind = done.purge_behind;
+	return 0;
+}
+
+short
+db_proc_events_wanted(const struct db_proc *p)
+{
+	return (short)(POLLIN |
+	    (imsgbuf_queuelen((struct imsgbuf *)&p->ibuf) > 0 ||
+		    p->send_left[0] != 0 || p->send_left[1] != 0 ?
+		POLLOUT :
+		0));
+}
+
+int
+db_proc_events(struct db_proc *p, short revents, int *result)
+{
+	struct db_proc_done done;
+	struct imsg imsg;
+	ssize_t n;
+	int gone = (revents & POLLNVAL) != 0;
+
+	if (!db_proc_usable(p))
+		return -1;
+	if ((revents & POLLOUT) &&
+	    (imsgbuf_write(&p->ibuf) == -1 || db_proc_fill(p) == -1 ||
+		imsgbuf_write(&p->ibuf) == -1))
+		return -1;
+	if (revents & (POLLIN | POLLHUP | POLLERR)) {
+		if ((n = imsgbuf_read(&p->ibuf)) == -1)
+			return -1;
+		/* 0: the writer went away; its answer may be here still. */
+		gone |= n == 0;
+	}
+	if ((n = imsgbuf_get(&p->ibuf, &imsg)) <= 0)
+		return n == 0 && !gone ? 0 : -1;
+	if (!p->in_flight || imsg_get_type(&imsg) != DB_PROC_DONE ||
+	    imsg_get_data(&imsg, &done, sizeof(done)) == -1) {
+		imsg_free(&imsg);
+		return -1;
 	}
 	imsg_free(&imsg);
-	return done.result == 0 ? 0 : -1;
+	p->in_flight = 0;
+	p->oldest_minute = done.oldest_minute;
+	p->purge_behind = done.purge_behind;
+	*result = done.result == 0 ? 0 : -1;
+	return 1;
+}
+
+int
+db_proc_process(struct db_proc *p, const struct flush_job *job,
+    const struct db_writer_sql_losses *losses, int history_tainted)
+{
+	struct pollfd pfd;
+	int n, result;
+
+	if (db_proc_submit(p, job, losses, history_tainted) == -1)
+		return -1;
+	for (;;) {
+		pfd = (struct pollfd){p->fd, db_proc_events_wanted(p), 0};
+		if (poll(&pfd, 1, INFTIM) == -1) {
+			if (errno == EINTR)
+				continue;
+			return -1;
+		}
+		if ((n = db_proc_events(p, pfd.revents, &result)) == -1)
+			return -1;
+		if (n == 1)
+			return result;
+	}
 }
 
 void

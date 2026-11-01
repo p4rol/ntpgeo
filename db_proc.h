@@ -14,10 +14,10 @@
 /*
  * The database writer process: during capture it is the only process that
  * opens the database. It is forked from the main process (already the
- * database owner, never root) before any thread starts, opens and prepares
- * the database, upgrades it if needed, pledges to the database directory
- * and then writes each minute the main process's writer thread sends it
- * over imsg(3), answering with the result. The main process keeps no
+ * database owner, never root), opens and prepares the database, upgrades
+ * it if needed, pledges to the database directory and then writes each
+ * minute the main process's poll loop sends it over imsg(3), one at a
+ * time, answering each with the result. The main process keeps no
  * database handle and no write access to the directory.
  *
  * Cancel without signals: the main process shuts down its sending side; the
@@ -26,9 +26,14 @@
  */
 struct db_proc {
 	pid_t pid;
-	int fd;
+	int fd; /* non-blocking once the writer is ready */
 	struct imsgbuf ibuf;
 	int running;
+	/* A job sent and not yet answered; the parts of it still to send. */
+	int in_flight;
+	int broken; /* the channel failed: nothing more is sent */
+	const unsigned char *send[2];
+	size_t send_left[2];
 	/* From the last reply: oldest minute kept, deletion left over. */
 	uint64_t oldest_minute;
 	int purge_behind;
@@ -62,12 +67,31 @@ struct db_proc_job {
  */
 int db_proc_start(struct db_proc *, const char *db_path,
     unsigned int retention, char *error, size_t size);
+/*
+ * Without blocking, for the main loop: submit queues one job (its arrays
+ * stay the caller's until it is answered); events_wanted is what to poll
+ * for; events, after poll(2), writes what the socket takes and reads.
+ * submit: 0, or -1 when a job is already in flight or the channel failed.
+ * events: 1 with *result (0 written, -1 not) when the job is answered, 0
+ * when not yet, -1 when the channel failed or the writer went away.
+ */
+int db_proc_submit(struct db_proc *, const struct flush_job *,
+    const struct db_writer_sql_losses *, int history_tainted);
+short db_proc_events_wanted(const struct db_proc *);
+int db_proc_events(struct db_proc *, short revents, int *result);
+/* After a failure: drop the job in flight and send nothing more. */
+void db_proc_broken(struct db_proc *);
+/* Running, and the channel has not failed. */
+int db_proc_usable(const struct db_proc *);
 /* Sends one job and waits for its result: 0 written, -1 not. */
 int db_proc_process(struct db_proc *, const struct flush_job *,
     const struct db_writer_sql_losses *, int history_tainted);
 /* Interrupts the job in progress; the writer then exits. */
 void db_proc_cancel(struct db_proc *);
-/* Wakes a thread still waiting for a reply after cancel: it gets -1. */
+/*
+ * Stops waiting for a reply after cancel (the writer is stuck in I/O): the
+ * channel is shut both ways; a waiting db_proc_process gets -1.
+ */
 void db_proc_abandon(struct db_proc *);
 /* Closes the channel and waits for the writer to finish and exit. */
 int db_proc_stop(struct db_proc *);

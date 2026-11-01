@@ -1,6 +1,7 @@
 #ifndef NTPGEO_SESSION_FLUSH_H
 #define NTPGEO_SESSION_FLUSH_H
 
+#include <poll.h>
 #include <stdatomic.h>
 #include <stdint.h>
 #include <time.h>
@@ -15,9 +16,10 @@
 
 /*
  * Session history and persistence: the open minute's per-group deltas and
- * totals, flushing each finished minute to the database writer thread, and
- * the database handle and writer lifecycle. Session state is guarded by
- * state_lock; the writer statistics by the writer queue's own lock.
+ * totals, queueing each finished minute for the database writer process
+ * (or, in tests, the writer thread), and the writer's lifecycle. Session
+ * state is guarded by state_lock; the writer statistics by the writer
+ * queue's own lock.
  */
 
 /* The writer queue holds at most this many payload bytes. */
@@ -61,6 +63,10 @@ struct session_flush {
 	struct db_proc *proc;
 	struct database database_state;
 	struct db_writer_context db_writer_context;
+	/* The minute sent to the writer process and not yet answered. */
+	struct flush_job inflight;
+	int inflight_set;
+	struct timespec inflight_start;
 	struct db_writer_sql db_writer_sql_state;
 	/* Writer statistics, under db_writer_context.queue.lock */
 	uint64_t db_backlog_highwater, db_jobs_dropped, db_last_flush_ms;
@@ -81,6 +87,16 @@ int session_flush_prepare(struct session_flush *);
 /* The writer thread's job processor; context is the session. */
 int session_flush_process(void *context, struct flush_job *);
 void session_flush_request_stop(struct session_flush *);
+/*
+ * Capture's writer process, from the poll loop: pump sends the next queued
+ * minute when none is in flight; pollfd gives what to poll for (0: no
+ * writer to poll); events handles poll(2)'s answer. wait_room returns when
+ * the queue has room for a minute, or at the deadline (monotonic ns).
+ */
+void session_flush_pump(struct session_flush *);
+int session_flush_pollfd(const struct session_flush *, struct pollfd *);
+void session_flush_events(struct session_flush *, short revents);
+void session_flush_wait_room(struct session_flush *, uint64_t deadline);
 /* Drains the writer within timeout_ms, cancelling SQLite after that. */
 int session_flush_shutdown(struct session_flush *, unsigned int timeout_ms,
     struct db_writer_result *);

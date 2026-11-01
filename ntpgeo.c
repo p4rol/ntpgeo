@@ -10,7 +10,7 @@
 #include "coordinator.h"
 #include "log.h"
 
-#define VERSION "3.57.0"
+#define VERSION "3.58.0"
 
 struct coordinator_clock coordinator_clock = {clock_gettime, time};
 const char coordinator_version[] = VERSION;
@@ -585,10 +585,10 @@ capture_close(void)
 int
 capture_poll_ready(int live)
 {
-	struct pollfd pollfds[3 + 1 + CONTROL_CLIENTS];
+	struct pollfd pollfds[4 + 1 + CONTROL_CLIENTS];
 	nfds_t poll_count = 0, control_index, control_count;
 	int stdin_index = -1, pcap_index = -1, stdout_index = -1;
-	int timeout, result;
+	int writer_index = -1, timeout, result;
 	if (live && terminal.tty_enabled) {
 		stdin_index = (int)poll_count;
 		pollfds[poll_count++] =
@@ -606,6 +606,8 @@ capture_poll_ready(int live)
 		stdout_index = (int)poll_count;
 		poll_count++;
 	}
+	if (session_flush_pollfd(&history_session, &pollfds[poll_count]))
+		writer_index = (int)poll_count++;
 	control_index = poll_count;
 	control_count = (nfds_t)control_pollfds(&control, &pollfds[poll_count],
 	    sizeof(pollfds) / sizeof(pollfds[0]) - poll_count);
@@ -645,6 +647,9 @@ capture_poll_ready(int live)
 	}
 	control_dispatch(&control, &pollfds[control_index], control_count,
 	    monotonic_ns());
+	if (writer_index != -1 && pollfds[writer_index].revents != 0)
+		session_flush_events(&history_session,
+		    pollfds[writer_index].revents);
 	if (stop_requested)
 		return 0;
 	if (stdout_index != -1)
@@ -677,20 +682,8 @@ finish_capture_state(int capture_failed, unsigned int timeout_ms)
 	final_flush = session_flush_counters(&history_session, 1);
 	owned_lock_release(&state_lock);
 	if (final_flush == -1) {
-		uint64_t deadline =
-		    monotonic_ns() + (uint64_t)timeout_ms * 1000000ULL;
-		ts_mutex_lock(&history_session.db_writer_context.queue.lock);
-		while (history_session.db_writer_context.queue.count ==
-			DB_QUEUE_CAPACITY &&
-		    !history_session.db_writer_context.queue.worker_exited &&
-		    monotonic_ns() < deadline) {
-			ts_mutex_unlock(
-			    &history_session.db_writer_context.queue.lock);
-			sqlite3_sleep(5);
-			ts_mutex_lock(
-			    &history_session.db_writer_context.queue.lock);
-		}
-		ts_mutex_unlock(&history_session.db_writer_context.queue.lock);
+		session_flush_wait_room(&history_session,
+		    monotonic_ns() + (uint64_t)timeout_ms * 1000000ULL);
 		owned_lock_acquire(&state_lock);
 		final_flush = session_flush_counters(&history_session, 1);
 		if (final_flush == -1) {
@@ -918,16 +911,7 @@ run_capture(int live)
 		db_close();
 		return 1;
 	}
-	if (db_writer_start(&history_session.db_writer_context.queue,
-		db_writer_worker, &history_session.db_writer_context) != 0) {
-		log_warnx("unable to start database worker");
-		live_terminal_restore(&terminal);
-		capture_close();
-		geoip_close(&geoip);
-		db_close();
-		return 1;
-	}
-	history_session.db_writer_context.queue.worker_started = 1;
+	/* Minutes go to the writer process from the poll loop: no thread. */
 	if (analysis_bridge_prepare(&analysis_state) != 0) {
 		log_warnx("unable to prepare analysis");
 		analysis_runtime_destroy(
@@ -1155,7 +1139,6 @@ collect_ui_health(struct ui_health_view *result)
 	time_t now;
 	size_t i;
 	struct pcap_stat ps;
-	struct owned_lock_stats lock_stats;
 	size_t backlog;
 	size_t growth_backlog, growth_units, callback_units, retired_bytes,
 	    source_blocks, index_bytes;
@@ -1176,7 +1159,6 @@ collect_ui_health(struct ui_health_view *result)
 	struct packet_counters counts;
 	uint64_t accounted, accounting_failed, ipv6_data, asn_unknown,
 	    asn_failures;
-	owned_lock_stats(&state_lock, &lock_stats);
 	now = coordinator_clock.time(NULL);
 	time_t analysis_age = analysis_state.analysis_last_completed &&
 		now >= analysis_state.analysis_last_completed ?
@@ -1378,10 +1360,6 @@ collect_ui_health(struct ui_health_view *result)
 	    .release_max_ns = release_max,
 	    .index_failures = index_failures,
 	    .release_failures = release_failures,
-	    .lock_acquisitions = lock_stats.acquisitions,
-	    .lock_contended = lock_stats.contended,
-	    .lock_wait_max_ns = lock_stats.wait_max_ns,
-	    .lock_hold_max_ns = lock_stats.hold_max_ns,
 	    .dispatches = capture_state.dispatches,
 	    .full_batches = capture_state.full_batches,
 	    .gap_max_ns = capture_state.max_gap_ns,

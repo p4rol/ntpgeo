@@ -828,19 +828,6 @@ health_section_capture(struct ui_render_context *ctx,
 	    UI_TIME_NS, 1);
 	health_value_row(cells[n++], "Dispatch gap peak", value,
 	    "longest pause");
-	ui_format_count(value, sizeof(value), view->lock_acquisitions);
-	ui_format_count(other, sizeof(other), view->lock_contended);
-	strlcat(value, " / ", sizeof(value));
-	strlcat(value, other, sizeof(value));
-	health_value_row(cells[n++], "State lock", value, "taken / contended");
-	ui_format_duration(value, sizeof(value), (double)view->lock_wait_max_ns,
-	    UI_TIME_NS, 1);
-	ui_format_duration(other, sizeof(other), (double)view->lock_hold_max_ns,
-	    UI_TIME_NS, 1);
-	strlcat(value, " / ", sizeof(value));
-	strlcat(value, other, sizeof(value));
-	health_value_row(cells[n++], "Lock wait / hold peak", value,
-	    "longest wait / hold");
 	health_table(ctx, value_headers, cells, n, 3);
 }
 
