@@ -30,7 +30,10 @@ enum peeringdb_type {
 	PEERINGDB_TYPE_COLLECTOR,
 	PEERINGDB_TYPE_GOVERNMENT,
 	PEERINGDB_TYPE_OTHER,
-	PEERINGDB_TYPES
+	PEERINGDB_TYPES,
+	/* For network-type totals: a network PeeringDB does not list. */
+	PEERINGDB_TYPE_UNLISTED = PEERINGDB_TYPES,
+	PEERINGDB_TYPE_ROWS
 };
 
 enum peeringdb_scope {
@@ -85,6 +88,13 @@ const char *peeringdb_aka(const struct peeringdb_table *,
 const char *peeringdb_org_name(const struct peeringdb_table *,
     const struct peeringdb_entry *);
 const char *peeringdb_type_name(int type);
+/*
+ * Network types (3.60.0): a network's declared type, PEERINGDB_TYPE_UNLISTED
+ * when the table does not list it; and each type's label for the totals
+ * ("not given", "not in PeeringDB").
+ */
+int peeringdb_type_of(const struct peeringdb_table *, uint32_t asn);
+const char *peeringdb_type_label(int type);
 const char *peeringdb_scope_name(int scope);
 
 #endif

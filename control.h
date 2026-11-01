@@ -68,6 +68,13 @@ struct control_status {
 	int registry;
 	uint64_t registry_known, registry_elsewhere;
 	uint64_t registry_checked, registry_unallocated;
+	/*
+	 * Packets per PeeringDB network type (peeringdb.h's index, the last
+	 * PeeringDB does not list) from the latest analysis, of type_total;
+	 * network_types: PeeringDB names loaded and an analysis to read.
+	 */
+	int network_types;
+	uint64_t type_packets[16], type_total;
 };
 
 struct control_memory {

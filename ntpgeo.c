@@ -10,7 +10,7 @@
 #include "coordinator.h"
 #include "log.h"
 
-#define VERSION "3.59.0"
+#define VERSION "3.60.0"
 
 struct coordinator_clock coordinator_clock = {clock_gettime, time};
 const char coordinator_version[] = VERSION;
@@ -1528,7 +1528,7 @@ main(int argc, char **argv)
 		return vacuum_run(options.db_path);
 	case COMMAND_CLOUDS:
 		return report_clouds(&reports, options.hours, options.limit,
-		    options.cloud_path);
+		    options.cloud_path, options.peeringdb_path);
 	}
 	return 1;
 }

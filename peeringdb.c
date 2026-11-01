@@ -27,6 +27,24 @@ peeringdb_type_name(int type)
 	return type >= 0 && type < PEERINGDB_TYPES ? type_names[type] : "";
 }
 
+int
+peeringdb_type_of(const struct peeringdb_table *t, uint32_t asn)
+{
+	const struct peeringdb_entry *e = peeringdb_find(t, asn);
+
+	return e != NULL ? e->type : PEERINGDB_TYPE_UNLISTED;
+}
+
+const char *
+peeringdb_type_label(int type)
+{
+	if (type == PEERINGDB_TYPE_NONE)
+		return "not given";
+	if (type == PEERINGDB_TYPE_UNLISTED)
+		return "not in PeeringDB";
+	return peeringdb_type_name(type);
+}
+
 const char *
 peeringdb_scope_name(int scope)
 {

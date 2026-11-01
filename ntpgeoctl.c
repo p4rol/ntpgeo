@@ -19,6 +19,7 @@
 #include "cloud_table.h"
 #include "control.h"
 #include "options.h"
+#include "peeringdb.h"
 #include "ui_format.h"
 
 __dead static void
@@ -86,12 +87,53 @@ ctl_registry(const struct control_status *s)
 				  0.0);
 }
 
-/* The address kinds and the registration, when loaded. */
+/* The busiest three PeeringDB network types, as declared, and the rest. */
+static void
+ctl_types(const struct control_status *s)
+{
+	char line[256], part[64];
+	uint64_t shown = 0;
+	int order[PEERINGDB_TYPE_ROWS], i, j, n = 0;
+
+	if (s->type_total == 0) {
+		printf("network types: none counted yet\n");
+		return;
+	}
+	for (i = 0; i < PEERINGDB_TYPE_ROWS; i++) {
+		if (s->type_packets[i] == 0)
+			continue;
+		for (j = n; j > 0 && s->type_packets[order[j - 1]] <
+		    s->type_packets[i]; j--)
+			order[j] = order[j - 1];
+		order[j] = i;
+		n++;
+	}
+	strlcpy(line, "network types:", sizeof(line));
+	for (i = 0; i < n && i < 3; i++) {
+		snprintf(part, sizeof(part), "%s %s %.1f%%", i ? "," : "",
+		    peeringdb_type_label(order[i]),
+		    100.0 * (double)s->type_packets[order[i]] /
+			(double)s->type_total);
+		strlcat(line, part, sizeof(line));
+		shown += s->type_packets[order[i]];
+	}
+	if (shown < s->type_total) {
+		snprintf(part, sizeof(part), "%s other %.1f%%", n ? "," : "",
+		    100.0 * (double)(s->type_total - shown) /
+			(double)s->type_total);
+		strlcat(line, part, sizeof(line));
+	}
+	printf("%s (as declared in PeeringDB)\n", line);
+}
+
+/* The address kinds, network types and registration, when loaded. */
 static void
 ctl_reference(const struct control_status *s)
 {
 	if (s->clouds)
 		ctl_clouds(s);
+	if (s->network_types)
+		ctl_types(s);
 	if (s->registry)
 		ctl_registry(s);
 }

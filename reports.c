@@ -17,6 +17,7 @@
 #include "geoip.h"
 #include "history_query.h"
 #include "observability_stats.h"
+#include "peeringdb.h"
 #include "polling_stats.h"
 #include "registry_table.h"
 #include "reports.h"
@@ -1223,10 +1224,103 @@ cloud_report_print(const struct cloud_report *r, int hours, int limit,
 	       "ranges change.\n");
 }
 
+/*
+ * Network types: each PeeringDB type's networks, packets and requests;
+ * the last row is traffic outside every network (AS 0).
+ */
+struct type_report {
+	const struct peeringdb_table *table;
+	uint64_t networks[PEERINGDB_TYPE_ROWS + 1];
+	uint64_t packets[PEERINGDB_TYPE_ROWS + 1];
+	uint64_t requests[PEERINGDB_TYPE_ROWS + 1];
+	uint64_t total;
+};
+
+static int
+type_report_each(void *context, uint32_t asn, uint64_t packets,
+    uint64_t requests)
+{
+	struct type_report *r = context;
+	int type = asn == 0 ? PEERINGDB_TYPE_ROWS :
+			      peeringdb_type_of(r->table, asn);
+
+	r->networks[type] += asn != 0;
+	r->packets[type] += packets;
+	r->requests[type] += requests;
+	r->total += packets;
+	return 0;
+}
+
+static void
+type_report_print(const struct type_report *r, int hours, const char *fetched)
+{
+	char networks[32], packets[32], requests[32];
+	int type;
+
+	printf("\nNETWORK TYPES - LAST %dh (PeeringDB fetched %s; each "
+	       "network declares its own type)\n",
+	    hours, fetched[0] ? fetched : "date unknown");
+	printf("%-22s %10s %14s %14s %8s\n", "Type", "Networks", "Packets",
+	    "Requests", "Share");
+	for (type = 0; type <= PEERINGDB_TYPE_ROWS; type++) {
+		if (r->packets[type] == 0)
+			continue;
+		ui_format_count(networks, sizeof(networks), r->networks[type]);
+		ui_format_count(packets, sizeof(packets), r->packets[type]);
+		ui_format_count(requests, sizeof(requests), r->requests[type]);
+		printf("%-22s %10s %14s %14s %7.3f%%\n",
+		    type == PEERINGDB_TYPE_ROWS ? "no network" :
+						  peeringdb_type_label(type),
+		    type == PEERINGDB_TYPE_ROWS ? "-" : networks, packets,
+		    requests,
+		    r->total ? 100.0 * (double)r->packets[type] /
+			    (double)r->total : 0.0);
+	}
+}
+
+/* The network types section of the window, after the kinds. 0 or -1. */
+static int
+type_report_run(struct history_query *history, uint64_t start, uint64_t end,
+    int hours, const struct peeringdb_table *peeringdb)
+{
+	struct type_report types;
+
+	memset(&types, 0, sizeof(types));
+	types.table = peeringdb;
+	if (history_query_asn_totals(history, start, end, type_report_each,
+		&types) == -1) {
+		log_warnx("network types: %s", history_query_error(history));
+		return -1;
+	}
+	type_report_print(&types, hours, peeringdb->fetched);
+	return 0;
+}
+
+/*
+ * The PeeringDB names, before the sandbox; as for capture, a missing
+ * default file is no error. 1 loaded, 0 none, -1 a failure to report.
+ */
+static int
+type_report_load(struct peeringdb_table *table, const char *path)
+{
+	char error[256];
+
+	if (path == NULL || strcmp(path, "off") == 0 ||
+	    access(path, F_OK) == -1)
+		return 0;
+	if (peeringdb_load(table, path, error, sizeof(error)) == -1) {
+		log_warnx("PeeringDB names %s: %s", path, error);
+		return -1;
+	}
+	return 1;
+}
+
 int
 report_clouds(const struct report_context *ctx, int hours, int limit,
-    const char *cloud_path)
+    const char *cloud_path, const char *peeringdb_path)
 {
+	struct peeringdb_table peeringdb;
+	int have_types;
 	struct cloud_table table;
 	struct cloud_report report;
 	struct database database;
@@ -1244,6 +1338,11 @@ report_clouds(const struct report_context *ctx, int hours, int limit,
 	/* Before the sandbox: the ranges file is outside its view. */
 	if (cloud_table_load(&table, cloud_path, error, sizeof(error)) == -1) {
 		log_warnx("address kinds %s", error);
+		return 1;
+	}
+	memset(&peeringdb, 0, sizeof(peeringdb));
+	if ((have_types = type_report_load(&peeringdb, peeringdb_path)) == -1) {
+		cloud_table_clear(&table);
 		return 1;
 	}
 	memset(&report, 0, sizeof(report));
@@ -1278,6 +1377,9 @@ report_clouds(const struct report_context *ctx, int hours, int limit,
 	qsort(report.rows, report.count, sizeof(*report.rows),
 	    cloud_report_order);
 	cloud_report_print(&report, hours, limit, table.fetched);
+	if (have_types &&
+	    type_report_run(&history, start, end, hours, &peeringdb) == -1)
+		goto close;
 	status = 0;
 close:
 	history_query_close(&history);
@@ -1287,5 +1389,6 @@ out:
 	free(report.seen);
 	free(report.row_of);
 	cloud_table_clear(&table);
+	peeringdb_clear(&peeringdb);
 	return status;
 }

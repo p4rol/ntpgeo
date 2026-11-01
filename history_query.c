@@ -1383,6 +1383,52 @@ history_query_source_rows(struct history_query *query, uint64_t start,
 	return 0;
 }
 
+int
+history_query_asn_totals(struct history_query *query, uint64_t start,
+    uint64_t end, history_asn_total_fn each, void *context)
+{
+	sqlite3_stmt *statement = NULL;
+	sqlite3_int64 asn;
+	char sql[512];
+	int rc;
+
+	if (query == NULL || query->database == NULL || each == NULL ||
+	    end <= start || history_query_views(query) == -1)
+		return -1;
+	(void)snprintf(sql, sizeof(sql),
+	    "SELECT d.asn,SUM(d.data+d.control+d.private+d.invalid+"
+	    "d.truncated),SUM(d.requests) FROM dimension_rows d JOIN "
+	    "minute_rows m USING(run,minute) WHERE d.minute>=?1 AND "
+	    "d.minute<?2 AND (m.errors&%d)=0 GROUP BY d.asn",
+	    (int)HISTORY_ERROR_INCOMPATIBLE);
+	if (sqlite3_prepare_v2(query->database, sql, -1, &statement, NULL) !=
+	    SQLITE_OK) {
+		history_query_set_error(query, sqlite3_errmsg(query->database));
+		return -1;
+	}
+	sqlite3_bind_int64(statement, 1, (sqlite3_int64)start);
+	sqlite3_bind_int64(statement, 2, (sqlite3_int64)end);
+	while ((rc = sqlite3_step(statement)) == SQLITE_ROW) {
+		asn = sqlite3_column_int64(statement, 0);
+		/* A crafted file's values: skipped when out of range. */
+		if (asn < 0 || asn > UINT32_MAX ||
+		    sqlite3_column_int64(statement, 1) < 0 ||
+		    sqlite3_column_int64(statement, 2) < 0)
+			continue;
+		if (each(context, (uint32_t)asn,
+			(uint64_t)sqlite3_column_int64(statement, 1),
+			(uint64_t)sqlite3_column_int64(statement, 2)) != 0)
+			break;
+	}
+	if (rc != SQLITE_ROW && rc != SQLITE_DONE) {
+		history_query_set_error(query, sqlite3_errmsg(query->database));
+		sqlite3_finalize(statement);
+		return -1;
+	}
+	sqlite3_finalize(statement);
+	return 0;
+}
+
 static void
 population_where(char *where, size_t size, const char *country, int asn,
     int family, const char *session)

@@ -124,6 +124,24 @@ live_requests(void)
 	ui_context.budget_max = memory_budget_max;
 }
 
+/* Each PeeringDB network type's packets, from the latest analysis. */
+static void
+control_status_types(struct control_status *s)
+{
+	const struct analysis_result *snapshot;
+	size_t i;
+
+	if (peeringdb_table.count == 0 ||
+	    (snapshot = analysis_bridge_acquire(&analysis_state)) == NULL)
+		return;
+	s->network_types = 1;
+	s->type_total = snapshot->requests;
+	for (i = 0; i < snapshot->asn_count; i++)
+		s->type_packets[peeringdb_type_of(&peeringdb_table,
+		    snapshot->asns[i].asn)] += snapshot->asns[i].packets;
+	analysis_bridge_release((struct analysis_result *)snapshot);
+}
+
 /* ntpgeoctl -s status: from the same figures as Health. */
 static void
 control_status(void *context, struct control_status *s)
@@ -174,6 +192,7 @@ control_status(void *context, struct control_status *s)
 	s->tracking_off = accounting.tracking_disabled;
 	for (p = 0; p < CLOUD_PROVIDERS; p++)
 		s->cloud_packets[p] = accounting.live_clouds[p].packets;
+	control_status_types(s);
 	s->registry = accounting.registry_count != 0;
 	s->registry_checked = accounting.registry_checked;
 	s->registry_unallocated = accounting.registry_unallocated;
@@ -209,6 +228,7 @@ control_memory(void *context, struct control_memory *m)
 }
 
 _Static_assert(CLOUD_PROVIDERS <= 16, "struct control_status cloud_packets");
+_Static_assert(PEERINGDB_TYPE_ROWS <= 16, "struct control_status type_packets");
 _Static_assert(LIVE_SOURCE_CACHE_MAX <= CONTROL_VIEW_SOURCES_MAX,
     "every top source fits a view");
 

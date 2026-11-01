@@ -19,6 +19,9 @@
 /* One address row: the address's bytes (4 or 16), packets, requests. */
 typedef int (*history_source_row_fn)(void *, const unsigned char *address,
     size_t length, uint64_t packets, uint64_t requests);
+/* One network's totals: its AS number (0: none), packets, requests. */
+typedef int (*history_asn_total_fn)(void *, uint32_t asn, uint64_t packets,
+    uint64_t requests);
 
 struct history_query {
 	sqlite3 *database;
@@ -89,5 +92,13 @@ int history_query_has_source_history(struct history_query *, int *);
  */
 int history_query_source_rows(struct history_query *, uint64_t start,
     uint64_t end, history_source_row_fn each, void *context);
+/*
+ * Each network's packets (every outcome) and requests in [start, end)
+ * minutes, from the per-minute network breakdown, which counts traffic
+ * also while address tracking is off; minutes from an incompatible
+ * version are left out. A non-zero return from each stops. 0 or -1.
+ */
+int history_query_asn_totals(struct history_query *, uint64_t start,
+    uint64_t end, history_asn_total_fn each, void *context);
 
 #endif

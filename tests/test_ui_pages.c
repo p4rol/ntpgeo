@@ -1,5 +1,6 @@
 #include <assert.h>
 
+#include "../peeringdb.h"
 #include "../ui_render.h"
 
 static void
@@ -568,6 +569,32 @@ test_estimated_addresses(void)
 	ui_context_destroy(&ui);
 }
 
+/* Network types: ISP 60%, Content 25%, a network not listed 10%. */
+static void
+kinds_networks(struct analysis_result *snapshot,
+    struct peeringdb_table *peeringdb)
+{
+	static const char networks[] = PEERINGDB_HEADER "\n"
+	    "100\tHome ISP\t\tCable/DSL/ISP\tEurope\t1\n"
+	    "200\tHoster\t\tContent\tGlobal\t2\n";
+	static struct live_asn asns[3];
+	char error[128];
+	FILE *f;
+
+	assert((f = fmemopen((void *)(uintptr_t)networks, strlen(networks),
+		    "r")) != NULL);
+	assert(peeringdb_parse(peeringdb, f, error, sizeof(error)) == 0);
+	fclose(f);
+	asns[0].asn = 100;
+	asns[0].packets = 6000;
+	asns[1].asn = 200;
+	asns[1].packets = 2500;
+	asns[2].asn = 300;
+	asns[2].packets = 1000;
+	snapshot->asns = asns;
+	snapshot->asn_count = 3;
+}
+
 /* Page 7: the providers ranked, one in detail, and no ranges loaded. */
 static void
 test_kinds_page(void)
@@ -575,6 +602,7 @@ test_kinds_page(void)
 	static struct analysis_result snapshot;
 	static const char ranges[] = CLOUD_HEADER
 	    "\n3.0.0.0/8\taws\teu-west-1\n34.0.0.0/8\tgoogle\teurope-west1\n";
+	struct peeringdb_table peeringdb;
 	struct ui_context ui;
 	struct ui_view_input view = {0};
 	struct live_frame frame = {0};
@@ -588,6 +616,7 @@ test_kinds_page(void)
 	fclose(f);
 	memset(&snapshot, 0, sizeof(snapshot));
 	snapshot.requests = 10000;
+	kinds_networks(&snapshot, &peeringdb);
 	snapshot.clouds[CLOUD_AWS] = (struct cloud_stats){300, 200, 12};
 	snapshot.clouds[CLOUD_GOOGLE] = (struct cloud_stats){100, 50, 4};
 	snapshot.cloud_region_rows = 2;
@@ -605,6 +634,7 @@ test_kinds_page(void)
 	ui_context_init(&ui);
 	ui.page = UI_PAGE_KINDS;
 	ui.clouds = &clouds;
+	ui.peeringdb = &peeringdb;
 	view.environment = (struct ui_environment){.width = 100,
 	    .height = 40,
 	    .version = "test",
@@ -618,6 +648,8 @@ test_kinds_page(void)
 	assert(strstr(frame.data, "Page 7/7 | Address kinds") != NULL &&
 	    strstr(frame.data, "Google Cloud") != NULL);
 	assert(strstr(frame.data, "Unallocated: 40 packets (0.50%)") != NULL);
+	assert(strstr(frame.data, "Network types (PeeringDB): Cable/DSL/ISP "
+				  "60.0%, Content 25.0%, other 15.0%") != NULL);
 	/* Busiest first: AWS's row comes before Google's. */
 	assert(strstr(frame.data, "AWS") < strstr(frame.data, "Google Cloud"));
 	assert(ui.kinds_row_count == 2);
@@ -641,6 +673,7 @@ test_kinds_page(void)
 	free(frame.data);
 	ui_context_destroy(&ui);
 	cloud_table_clear(&clouds);
+	peeringdb_clear(&peeringdb);
 }
 
 /*

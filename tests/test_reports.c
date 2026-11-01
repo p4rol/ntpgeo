@@ -13,13 +13,17 @@
 #include <time.h>
 #include <unistd.h>
 
+#include "../cloud_table.h"
 #include "../database.h"
+#include "../peeringdb.h"
 #include "../reports.h"
 
 static char directory[] = "/tmp/ntpgeo-reports.XXXXXXXX";
 static char path[PATH_MAX];
 /* The countries report's registration section reads these two. */
 static const char *run_geoip = "/nonexistent", *run_registry;
+/* The kinds report's ranges and PeeringDB names. */
+static char run_kinds[PATH_MAX], run_peeringdb[PATH_MAX];
 
 static void
 fixture(void)
@@ -103,6 +107,12 @@ static int
 stats(const struct report_context *c, const char *a)
 {
 	return report_stats(c, a);
+}
+static int
+kinds(const struct report_context *c, const char *a)
+{
+	(void)a;
+	return report_clouds(c, 1, 10, run_kinds, run_peeringdb);
 }
 static int
 population(const struct report_context *c, const char *a)
@@ -220,6 +230,67 @@ crafted_view(void)
 	sqlite3_close(db);
 }
 
+/*
+ * ntpgeo kinds: after the kinds, each network type's share of the packets
+ * from the per-minute network breakdown, as the networks declare it in
+ * PeeringDB; none with PeeringDB off.
+ */
+static void
+kinds_types(void)
+{
+	struct database database;
+	char sql[2048], text[8192];
+	uint64_t minute = (uint64_t)time(NULL) / 60;
+	unsigned long long m = (unsigned long long)minute;
+	FILE *f;
+
+	database_init(&database, path);
+	assert(database_open(&database) == 0);
+	assert(snprintf(sql, sizeof(sql),
+		   "INSERT OR IGNORE INTO capture_session(run,session_id,"
+		   "start_us) VALUES(1,'types',0);"
+		   "INSERT OR IGNORE INTO capture_minute VALUES(%llu,1,0,0,0,1,"
+		   "1,0,100,0,0,0,100,30,100,0,0,0,0,0,0,0,0);"
+		   "INSERT INTO capture_dimension VALUES"
+		   "(%llu,1,'US',100,2,30,60,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0),"
+		   "(%llu,1,'US',200,2,0,25,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0),"
+		   "(%llu,1,'DE',300,2,0,10,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0),"
+		   "(%llu,1,char(63,63),0,2,0,5,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0);"
+		   "INSERT OR IGNORE INTO source_history VALUES(1,%llu,2,"
+		   "X'08080808','US',0,50,50,%llu.0,NULL,NULL,NULL,0,0,0,'',0,"
+		   "0,0,NULL);",
+		   m, m, m, m, m, m, m * 60) > 0);
+	assert(database_exec(&database, sql) == 0);
+	assert(database_close(&database) == 0);
+	assert(snprintf(run_kinds, sizeof(run_kinds), "%s/kinds.tsv",
+		   directory) > 0);
+	assert((f = fopen(run_kinds, "w")) != NULL);
+	fputs(CLOUD_HEADER "\n8.8.8.0/24\tgoogle\t-\n", f);
+	fclose(f);
+	assert(snprintf(run_peeringdb, sizeof(run_peeringdb),
+		   "%s/networks.tsv", directory) > 0);
+	assert((f = fopen(run_peeringdb, "w")) != NULL);
+	fputs(PEERINGDB_HEADER "\n100\tHome ISP\t\tCable/DSL/ISP\tEurope\t1\n"
+			       "200\tHoster\t\tContent\tGlobal\t2\n",
+	    f);
+	fclose(f);
+	assert(run(kinds, NULL, path, text, sizeof(text)) == 0);
+	assert(strstr(text, "ADDRESS KINDS - LAST 1h") != NULL &&
+	    strstr(text, "NETWORK TYPES - LAST 1h") != NULL);
+	assert(strstr(text, "Cable/DSL/ISP") != NULL &&
+	    strstr(text, "60.000%") != NULL &&
+	    strstr(text, "25.000%") != NULL &&
+	    strstr(text, "not in PeeringDB") != NULL &&
+	    strstr(text, "no network") != NULL &&
+	    strstr(text, "5.000%") != NULL);
+	strlcpy(run_peeringdb, "off", sizeof(run_peeringdb));
+	assert(run(kinds, NULL, path, text, sizeof(text)) == 0);
+	assert(strstr(text, "NETWORK TYPES") == NULL);
+	unlink(run_kinds);
+	assert(snprintf(sql, sizeof(sql), "%s/networks.tsv", directory) > 0);
+	unlink(sql);
+}
+
 /* A report's connection takes the file as untrusted. */
 static void
 defensive(void)
@@ -297,10 +368,12 @@ main(void)
 	assert(access(missing, F_OK) == -1);
 
 	registration();
+	kinds_types();
 	defensive();
 	assert(unlink(path) == 0);
 	(void)rmdir(directory);
 	puts("report module tests passed: top, country, countries, status, "
-	     "rate, stats, population, missing database");
+	     "rate, stats, population, kinds and network types, missing "
+	     "database");
 	return 0;
 }

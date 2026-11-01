@@ -3,6 +3,21 @@
 What changed for people who run ntpgeo. Each release adds an entry here;
 `make test` checks that the current version has one.
 
+## 3.60.0
+
+- **Network types.** What kind of network the traffic comes from, as each
+  network declares its type in PeeringDB (Cable/DSL/ISP, NSP, Content,
+  Enterprise, Educational/Research, and so on; "not given", "not in
+  PeeringDB", "no network"), from the PeeringDB file ntpgeo already reads:
+  - the Kinds page: the two busiest types and the rest, in place of the
+    "Hosting networks" line;
+  - `ntpgeo kinds`: a table of every type's networks, packets, requests
+    and share over the window, from the per-minute network breakdown, so
+    it counts traffic also while address tracking is off;
+  - `ntpgeoctl status`: the three busiest types.
+  Nobody checks the types; they are an approximate picture of who the
+  clients are.
+
 ## 3.59.0
 
 - Internal: **no threads or locks anywhere.** Every process was already

@@ -251,32 +251,45 @@ kinds_unallocated(struct ui_render_context *ctx,
 }
 
 /*
- * Networks that call themselves Content in PeeringDB (hosting, CDNs,
- * clouds): their share of the packets, from the snapshot's networks.
- * Approximate: nobody checks the type.
+ * Network types: the packets of each type PeeringDB's networks declare
+ * for themselves (nobody checks it), the busiest two and the rest; the
+ * report and ntpgeoctl status give more.
  */
 static void
-kinds_hosting(struct ui_render_context *ctx,
+kinds_network_types(struct ui_render_context *ctx,
     const struct analysis_result *snapshot, uint64_t total)
 {
-	const struct peeringdb_entry *e;
-	char share[32], line[160];
-	uint64_t packets = 0;
-	size_t i;
+	uint64_t by[PEERINGDB_TYPE_ROWS] = {0}, shown = 0;
+	char line[192], part[64];
+	int order[PEERINGDB_TYPE_ROWS], i, j, n = 0;
+	size_t a;
 
 	if (ctx->ui->peeringdb == NULL || total == 0)
 		return;
-	for (i = 0; i < snapshot->asn_count; i++)
-		if ((e = peeringdb_find(ctx->ui->peeringdb,
-			 snapshot->asns[i].asn)) != NULL &&
-		    e->type == PEERINGDB_TYPE_CONTENT)
-			packets += snapshot->asns[i].packets;
-	ui_format_percent(share, sizeof(share),
-	    100.0 * (double)packets / (double)total, 1);
-	snprintf(line, sizeof(line),
-	    "Hosting networks: %s of packets from networks PeeringDB lists as "
-	    "Content (their own word; approximate).",
-	    share);
+	for (a = 0; a < snapshot->asn_count; a++)
+		by[peeringdb_type_of(ctx->ui->peeringdb,
+		    snapshot->asns[a].asn)] += snapshot->asns[a].packets;
+	for (i = 0; i < PEERINGDB_TYPE_ROWS; i++) {
+		if (by[i] == 0)
+			continue;
+		for (j = n; j > 0 && by[order[j - 1]] < by[i]; j--)
+			order[j] = order[j - 1];
+		order[j] = i;
+		n++;
+	}
+	strlcpy(line, "Network types (PeeringDB):", sizeof(line));
+	for (i = 0; i < n && i < 2; i++) {
+		snprintf(part, sizeof(part), "%s %s %.1f%%", i ? "," : "",
+		    peeringdb_type_label(order[i]),
+		    100.0 * (double)by[order[i]] / (double)total);
+		strlcat(line, part, sizeof(line));
+		shown += by[order[i]];
+	}
+	if (shown < total) {
+		snprintf(part, sizeof(part), "%s other %.1f%%", n ? "," : "",
+		    100.0 * (double)(total - shown) / (double)total);
+		strlcat(line, part, sizeof(line));
+	}
 	live_text(ctx, line);
 }
 
@@ -320,7 +333,7 @@ ui_page_kinds_render(struct ui_render_context *ctx)
 	    t.total != 0);
 	ui_pair(ctx, "From address kinds", packets, "Share", share);
 	kinds_unallocated(ctx, snapshot);
-	kinds_hosting(ctx, snapshot, t.total);
+	kinds_network_types(ctx, snapshot, t.total);
 	live_text(ctx,
 	    "cloud, cdn: published ranges; relay: iCloud Private Relay; tor: "
 	    "Tor exits; satellite: Starlink; crawler: search and AI bots. d: "

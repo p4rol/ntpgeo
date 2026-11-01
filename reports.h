@@ -37,9 +37,13 @@ int report_rate(const struct report_context *, int hours);
 int report_status(const struct report_context *);
 int report_population(const struct report_context *, int hours);
 int report_stats(const struct report_context *, const char *window);
-/* Packets, requests and addresses per cloud provider and region. */
+/*
+ * Packets, requests and addresses per address kind and region; then each
+ * PeeringDB network type's packets, when peeringdb_path loads ("off" or a
+ * missing default file: none).
+ */
 int report_clouds(const struct report_context *, int hours, int limit,
-    const char *cloud_path);
+    const char *cloud_path, const char *peeringdb_path);
 
 /* Building blocks for callers that already hold an open database. */
 int report_source_population(const struct report_context *, sqlite3 *,

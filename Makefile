@@ -782,8 +782,8 @@ test-sandbox: tests/test_sandbox
 	@./tests/test_sandbox
 
 # The report commands without the coordinator.
-tests/test_reports: tests/test_reports.c reports.o sandbox.o history_query.o database.o db_sql_context.o cloud_table.o registry_table.o geoip.o reports.h log.o
-	${CC} ${CFLAGS} ${CPPFLAGS} -o ${.TARGET} tests/test_reports.c reports.o sandbox.o history_query.o database.o db_sql_context.o cloud_table.o registry_table.o geoip.o filecheck.o log.o -L/usr/local/lib -lsqlite3 -lmaxminddb
+tests/test_reports: tests/test_reports.c reports.o sandbox.o history_query.o database.o db_sql_context.o cloud_table.o registry_table.o geoip.o peeringdb.o reports.h log.o
+	${CC} ${CFLAGS} ${CPPFLAGS} -o ${.TARGET} tests/test_reports.c reports.o sandbox.o history_query.o database.o db_sql_context.o cloud_table.o registry_table.o geoip.o peeringdb.o filecheck.o log.o -L/usr/local/lib -lsqlite3 -lmaxminddb
 
 test-reports: tests/test_reports
 	@./tests/test_reports

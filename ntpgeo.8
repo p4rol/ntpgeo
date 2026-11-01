@@ -373,6 +373,18 @@ the busiest first
 .Pq Fl l .
 The stored address rows of the window are looked up in the ranges as they
 are now; a provider's ranges change over time, Tor's within hours.
+With the PeeringDB names
+.Pq Fl p ,
+it then shows each network type's networks, packets, requests and share:
+the type each network declares for itself in PeeringDB
+.Pq Cable/DSL/ISP, NSP, Content, Enterprise and others ,
+.Dq not given ,
+.Dq not in PeeringDB ,
+and
+.Dq no network
+for packets outside every network range.
+Nobody checks the types; they are an approximate picture of who the clients
+are, not a measurement.
 .It Cm clouds
 The name of
 .Cm kinds
@@ -467,8 +479,10 @@ iCloud Private Relay, whose region is roughly where the user is.
 Tor exits; the list changes hourly, so these figures are approximate.
 Two lines above the table: packets from unallocated addresses, which no
 regional registry has delegated and are almost certainly spoofed (with the
-registration ranges loaded), and the share from networks PeeringDB lists as
-Content, an approximate measure of hosting.
+registration ranges loaded), and each network type's share of the packets,
+the two busiest and the rest, as the networks declare their types in
+PeeringDB
+.Pq see Cm kinds .
 .Ic d
 shows a provider's busiest regions, in the provider's own names, and the
 countries its addresses are located in.
