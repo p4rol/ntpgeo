@@ -57,6 +57,25 @@ printf '{"creationTime":"x","prefixes":[{"ipv6Prefix":"2001:4860:4801:10::/64"},
 printf '{"prefixes":[{"ipv4Prefix":"157.55.39.0/24"}]}\n' >"$in/bingbot.json"
 # The same prefix as Bingbot's: the earlier provider keeps it.
 printf '{"prefixes":[{"ipv4Prefix":"132.196.86.0/24"},{"ipv4Prefix":"157.55.39.0/24"}]}\n' >"$in/gptbot.json"
+# Applebot, PerplexityBot and DuckDuckBot share the crawlers' format.
+printf '{"creationTime":"x","prefixes":[{"ipv4Prefix":"17.241.208.160/27"}]}\n' >"$in/applebot.json"
+printf '{"creationTime":"x","prefixes":[{"ipv4Prefix":"107.20.236.150/32"}]}\n' >"$in/perplexitybot.json"
+printf '{"creationTime":"x","prefixes":[{"ipv4Prefix":"20.191.45.212/32"}]}\n' >"$in/duckduckbot.json"
+# Onionoo: 3,000 relays, the fewest accepted; one IPv6, one an exit (also
+# in the exit list, which keeps it as "tor").
+onionoo() # relays
+{
+	"$python" - "$1" <<'PY'
+import json, sys
+n = int(sys.argv[1])
+relays = [{"or_addresses": ["45.%d.%d.1:9001" % (i // 256, i % 256)]}
+          for i in range(n)]
+relays[0] = {"or_addresses": ["204.8.96.141:444", "[2620:7:6003::141]:81"],
+             "exit_addresses": ["185.220.101.1"]}
+print(json.dumps({"version": "8.0", "relays": relays, "bridges": []}))
+PY
+}
+onionoo 3000 >"$in/onionoo.json"
 # DROP: one object per line, then the metadata; 10.0.0.0/8 is private and
 # left out; a DROP netblock inside AWS's ranges is reported as DROP.
 # The network file: IPtoASN lines; each AS kind's ranges become CIDRs
@@ -78,6 +97,11 @@ cat >"$nets" <<'EOF'
 43.128.0.0	43.128.255.255	132203	CN	TENCENT-NET-AP-CN
 119.28.0.0	119.28.255.255	45090	CN	TENCENT-NET-AP
 1.178.32.0	1.178.63.255	136907	HK	HWCLOUDS-AS-AP
+5.79.64.0	5.79.127.255	60781	NL	LEASEWEB-NL-AMS-01
+5.199.160.0	5.199.191.255	28753	DE	LEASEWEB-DE-FRA-10
+51.15.0.0	51.15.255.255	12876	FR	Online SAS
+2.57.62.0	2.57.63.255	47583	CY	AS-HOSTINGER
+89.187.160.0	89.187.191.255	60068	GB	CDN77
 EOF
 chmod 644 "$nets"
 now=$(date +%s)
@@ -99,13 +123,13 @@ drop_meta() # records timestamp
 "$python" "$helper" --networks "$nets" -o "$out" --input "$in" >"$work/log" 2>&1 ||
     problem "good lists refused: $(cat "$work/log")"
 head -1 "$out" | grep -qx '# ntpgeo-kinds 2' || problem "no header"
-sed -n 2p "$out" | grep -q '^# fetched 20[0-9-]*T[0-9:]*Z providers 23$' || problem "no fetched line"
+sed -n 2p "$out" | grep -q '^# fetched 20[0-9-]*T[0-9:]*Z providers 31$' || problem "no fetched line"
 # Every kind declared, in display order, DROP's with the credit from its
 # metadata (the year kept); 23 declarations.
 sed -n 3p "$out" | grep -qx '# kind aws	AWS	cloud' || problem "first declaration: $(sed -n 3p "$out")"
 grep -qxF '# kind drop	Spamhaus DROP	abuse	DROP list (c) 2026 The Spamhaus Project SLU, https://www.spamhaus.org/drop/terms/' "$out" ||
     problem "no DROP declaration with its credit: $(grep '^# kind drop' "$out")"
-[ "$(grep -c '^# kind ' "$out")" = 23 ] || problem "declarations: $(grep -c '^# kind ' "$out")"
+[ "$(grep -c '^# kind ' "$out")" = 31 ] || problem "declarations: $(grep -c '^# kind ' "$out")"
 for line in "3.5.140.0/22	aws	ap-northeast-2" "2600:1f00::/24	aws	us-east-1" \
     "34.1.208.0/20	google	africa-south1" "13.69.0.0/17	azure	westeurope" \
     "130.61.0.0/16	oracle	eu-frankfurt-1" "173.245.48.0/20	cloudflare	-" \
@@ -125,7 +149,13 @@ for line in "3.5.140.0/22	aws	ap-northeast-2" "2600:1f00::/24	aws	us-east-1" \
     "5.189.128.0/18	contabo	DE" "144.126.128.0/19	contabo	US" \
     "47.74.0.0/16	alibaba	CN" "115.28.0.0/15	alibaba	CN" \
     "43.128.0.0/16	tencent	CN" "119.28.0.0/16	tencent	CN" \
-    "1.178.32.0/19	huawei-cloud	HK"; do
+    "1.178.32.0/19	huawei-cloud	HK" \
+    "17.241.208.160/27	applebot	-" "107.20.236.150/32	perplexitybot	-" \
+    "20.191.45.212/32	duckduckbot	-" "204.8.96.141/32	tor-relay	-" \
+    "2620:7:6003::141/128	tor-relay	-" "45.11.183.1/32	tor-relay	-" \
+    "5.79.64.0/18	leaseweb	NL" "5.199.160.0/19	leaseweb	DE" \
+    "51.15.0.0/16	scaleway	FR" "2.57.62.0/23	hostinger	CY" \
+    "89.187.160.0/19	datacamp	GB"; do
 	grep -qxF "$line" "$out" || problem "missing: $line"
 done
 [ "$(grep -c '^3.5.140.0/22	' "$out")" = 1 ] || problem "a duplicate prefix was kept"
@@ -133,6 +163,9 @@ done
 grep -q '^20.0.0.0/8' "$out" && problem "a non-regional Azure tag was kept"
 grep -q '^10.0.0.0/8' "$out" && problem "a private network was kept"
 grep -q '^1.0.0.0/24' "$out" && problem "an AS not in the table was kept"
+# A Tor exit is also a relay: the exit list keeps it.
+grep -qxF "185.220.101.1/32	tor	-" "$out" || problem "an exit was not kept as tor"
+grep -q '^185.220.101.1/32	tor-relay' "$out" && problem "an exit was counted as a relay"
 [ "$(stat -f %Lp "$out")" = 644 ] || problem "the file is not 0644"
 if [ -n "$prog" ]; then
 	printf 'kind database "%s"\n' "$out" >"$work/ntpgeo.conf"
@@ -195,6 +228,20 @@ for bad in count missing stale; do
 	grep -qxF "1.10.16.0/20	drop	SBL256894" "$work/checked.tsv" || problem "DROP's earlier ranges were lost ($bad)"
 done
 cp "$work/drop.saved" "$in/drop_v4.json"
+# Onionoo: too few relays, or an address without a port, keeps the
+# earlier relays.
+cp "$in/onionoo.json" "$work/onionoo.saved"
+for bad in few port; do
+	case $bad in
+	few) onionoo 2999 >"$in/onionoo.json"; want='2999 relays, not 3000 to 30000' ;;
+	port) sed 's/"45.0.1.1:9001"/"45.0.1.1"/' "$work/onionoo.saved" >"$in/onionoo.json"; want='not an address and port' ;;
+	esac
+	"$python" "$helper" --networks "$nets" -o "$work/checked.tsv" --input "$in" >"$work/log" 2>&1 &&
+	    problem "an Onionoo list with $bad was accepted"
+	grep -q "$want" "$work/log" || problem "Onionoo $bad: $(cat "$work/log")"
+	grep -qxF "204.8.96.141/32	tor-relay	-" "$work/checked.tsv" || problem "the earlier relays were lost ($bad)"
+done
+cp "$work/onionoo.saved" "$in/onionoo.json"
 # The network file as ntpgeo reads reference files: a stale, a
 # group-writable or a linked file, or one without an AS's ranges, keeps
 # the kinds by AS number from the earlier file.
@@ -236,4 +283,4 @@ fi
 [ -z "$(find "$work" -name '.kinds.*')" ] || problem "a temporary file was left"
 
 [ "$fail" = 0 ] || exit 1
-echo "kinds helper tests passed: every provider's format, duplicates, a failed provider kept, broad prefixes and private networks, DROP's checks and copyright, kinds by AS number and the network file's checks, an optional provider, no partial file"
+echo "kinds helper tests passed: every provider's format, duplicates, a failed provider kept, broad prefixes and private networks, DROP's checks and copyright, kinds by AS number and the network file's checks, Tor relays and their checks, an optional provider, no partial file"

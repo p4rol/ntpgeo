@@ -479,7 +479,9 @@ Googlebot, Bingbot and GPTBot.
 .Sy relay :
 iCloud Private Relay, whose region is roughly where the user is.
 .Sy tor :
-Tor exits; the list changes hourly, so these figures are approximate.
+Tor exits, and the other running Tor relays (servers in the Tor network,
+syncing their own clocks); the lists change hourly, so these figures are
+approximate.
 .Sy abuse :
 Spamhaus DROP, netblocks hijacked or leased by spam and crime operations;
 traffic from them is abuse or spoofed.
@@ -489,7 +491,8 @@ the credit shows wherever DROP figures do.
 .Sy scanner :
 Censys's internet-wide scanners, by their own AS numbers (398705, 398324).
 .Sy hosting :
-Hetzner, OVHcloud, Contabo, Alibaba Cloud, Tencent Cloud and Huawei Cloud,
+Hetzner, OVHcloud, Contabo, Alibaba Cloud, Tencent Cloud, Huawei Cloud,
+Leaseweb, Scaleway, Hostinger and Datacamp (CDN77),
 which publish no address list, by their AS numbers' ranges in the network
 file; each of those networks calls itself Content (hosting) in PeeringDB,
 so no ISP's home customers are counted.
@@ -965,8 +968,10 @@ characters and lengths).
 Then one line per prefix with its kind and region, from
 the lists AWS, Google Cloud, Azure, Oracle Cloud, Cloudflare, DigitalOcean,
 Linode, Vultr and Fastly publish, iCloud Private Relay's egress ranges, the
-Tor exit list, Starlink's geofeed, the crawlers' lists and the Spamhaus
-DROP list; and, for Censys and the hosting companies, their AS numbers'
+Tor exit list and every running Tor relay (from the Tor Project's
+Onionoo), Starlink's geofeed, the crawlers' lists (Googlebot, Bingbot,
+GPTBot, Applebot, PerplexityBot, DuckDuckBot) and the Spamhaus DROP list;
+and, for Censys and the hosting companies, their AS numbers'
 ranges from the network file below, read with the same checks as
 .Nm
 applies (regular file, not linked, owned by root or

@@ -56,12 +56,23 @@ KINDS = (("aws", "AWS", "cloud"), ("google", "Google Cloud", "cloud"),
          ("contabo", "Contabo", "hosting"),
          ("alibaba", "Alibaba Cloud", "hosting"),
          ("tencent", "Tencent Cloud", "hosting"),
-         ("huawei-cloud", "Huawei Cloud", "hosting"))
-PROVIDERS = ("drop", "tor", "relay", "starlink", "googlebot", "bingbot",
-             "gptbot", "aws", "google", "azure", "oracle", "cloudflare",
+         ("huawei-cloud", "Huawei Cloud", "hosting"),
+         # 3.64.0: kinds the helper alone adds.
+         ("tor-relay", "Tor relays", "tor"),
+         ("applebot", "Applebot", "crawler"),
+         ("perplexitybot", "PerplexityBot", "crawler"),
+         ("duckduckbot", "DuckDuckBot", "crawler"),
+         ("leaseweb", "Leaseweb", "hosting"),
+         ("scaleway", "Scaleway", "hosting"),
+         ("hostinger", "Hostinger", "hosting"),
+         ("datacamp", "Datacamp (CDN77)", "hosting"))
+PROVIDERS = ("drop", "tor", "tor-relay", "relay", "starlink", "googlebot",
+             "bingbot", "gptbot", "applebot", "perplexitybot",
+             "duckduckbot", "aws", "google", "azure", "oracle", "cloudflare",
              "digitalocean", "linode", "vultr", "fastly", "censys",
              "hetzner", "ovh", "contabo", "alibaba", "tencent",
-             "huawei-cloud")
+             "huawei-cloud", "leaseweb", "scaleway", "hostinger",
+             "datacamp")
 # Kinds by AS number (3.62.0), for networks that publish no list: their
 # ranges from the IPtoASN network file ntpgeo-networks keeps. Each AS was
 # checked against that file and PeeringDB (2026-11-01): held by the
@@ -73,12 +84,20 @@ ASN_KINDS = {"censys": (398705, 398324),
              "contabo": (51167, 40021),
              "alibaba": (45102, 37963),
              "tencent": (132203, 45090),
-             "huawei-cloud": (136907,)}
+             "huawei-cloud": (136907,),
+             # 3.64.0, checked the same way (2026-11-02). Left out: IONOS
+             # (AS8560 announces nothing), Kamatera (not in PeeringDB),
+             # M247 (declares itself NSP: transit, so customers' ranges).
+             "leaseweb": (60781, 28753),
+             "scaleway": (12876,),
+             "hostinger": (47583,),
+             "datacamp": (60068,)}
 NETWORKS = "/var/db/ntpgeo-networks/ip2asn-combined.tsv"
 NETWORKS_MAX_AGE = 3 * 24 * 3600
 # Added after 3.59.0: missing from an earlier file, a failed fetch skips
 # them (with a warning) instead of stopping the whole update.
-OPTIONAL = frozenset(("drop",) + tuple(ASN_KINDS))
+OPTIONAL = frozenset(("drop", "tor-relay", "applebot", "perplexitybot",
+                      "duckduckbot") + tuple(ASN_KINDS))
 # The broadest prefix any list may hold, the most prefixes per list (iCloud
 # Private Relay's is the largest: 285,129 on 2026-11-01), and in all: the
 # most ntpgeo's parser takes (cloud_table.c's ENTRIES_MAX).
@@ -102,6 +121,15 @@ GOOGLEBOT_URL = ("https://developers.google.com/static/search/apis/"
                  "ipranges/googlebot.json")
 BINGBOT_URL = "https://www.bing.com/toolbox/bingbot.json"
 GPTBOT_URL = "https://openai.com/gptbot.json"
+APPLEBOT_URL = "https://search.developer.apple.com/applebot.json"
+PERPLEXITYBOT_URL = "https://www.perplexity.ai/perplexitybot.json"
+DUCKDUCKBOT_URL = "https://duckduckgo.com/duckduckbot.json"
+# Every running Tor relay (CC0); exits are also in the exit list.
+ONIONOO_URL = ("https://onionoo.torproject.org/details?type=relay&"
+               "running=true&fields=or_addresses,exit_addresses")
+# A relay list outside this many relays is refused (about 9,450 on
+# 2026-11-01).
+TOR_RELAYS_MIN, TOR_RELAYS_MAX = 3000, 30000
 MAX_BYTES = 64 * 1024 * 1024
 AZURE_PAGE = ("https://www.microsoft.com/en-us/download/details.aspx"
               "?id=56519")
@@ -129,6 +157,10 @@ SAVED = {
     GOOGLEBOT_URL: "googlebot.json",
     BINGBOT_URL: "bingbot.json",
     GPTBOT_URL: "gptbot.json",
+    APPLEBOT_URL: "applebot.json",
+    PERPLEXITYBOT_URL: "perplexitybot.json",
+    DUCKDUCKBOT_URL: "duckduckbot.json",
+    ONIONOO_URL: "onionoo.json",
     DROP_URLS[0]: "drop_v4.json",
     DROP_URLS[1]: "drop_v6.json",
 }
@@ -326,6 +358,30 @@ def drop(timeout):
                            "terms/" % copyright)
 
 
+def tor_relays(timeout):
+    """Every running relay's addresses ("IPv4:port", "[IPv6]:port") and
+    exit addresses, from Onionoo's details; no region."""
+    data = json.loads(fetch(ONIONOO_URL, timeout))
+    relays = data.get("relays") if isinstance(data, dict) else None
+    if not isinstance(relays, list) or \
+            not TOR_RELAYS_MIN <= len(relays) <= TOR_RELAYS_MAX:
+        raise Failure("%s relays, not %d to %d" %
+                      (len(relays) if isinstance(relays, list) else "no",
+                       TOR_RELAYS_MIN, TOR_RELAYS_MAX))
+    for relay in relays:
+        if not isinstance(relay, dict):
+            raise Failure("a relay is not an object")
+        for text in relay.get("or_addresses", []):
+            match = re.fullmatch(r"\[([0-9a-fA-F:.]+)\]:\d{1,5}|"
+                                 r"([0-9.]+):\d{1,5}", str(text))
+            if match is None:
+                raise Failure("not an address and port: %r" % (text,))
+            address = match.group(1) or match.group(2)
+            yield address + ("/128" if ":" in address else "/32"), None
+        for text in relay.get("exit_addresses", []):
+            yield str(text), None
+
+
 ASN_RANGES = None
 
 
@@ -403,6 +459,10 @@ FETCHERS = {"aws": aws, "google": google, "azure": azure, "oracle": oracle,
             "googlebot": lambda t: crawler(GOOGLEBOT_URL, t),
             "bingbot": lambda t: crawler(BINGBOT_URL, t),
             "gptbot": lambda t: crawler(GPTBOT_URL, t),
+            "applebot": lambda t: crawler(APPLEBOT_URL, t),
+            "perplexitybot": lambda t: crawler(PERPLEXITYBOT_URL, t),
+            "duckduckbot": lambda t: crawler(DUCKDUCKBOT_URL, t),
+            "tor-relay": tor_relays,
             "drop": drop}
 # Every kind fetched is declared, and every declared kind fetched.
 assert sorted(k for k, _, _ in KINDS) == sorted(PROVIDERS)

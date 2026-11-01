@@ -1193,26 +1193,26 @@ cloud_report_print(const struct cloud_report *r, int hours, int limit,
 		totals[r->rows[i].provider].requests += r->rows[i].requests;
 		totals[r->rows[i].provider].addresses += r->rows[i].addresses;
 	}
-	printf("%-7s %-14s %12s %12s %12s %8s\n", "Kind", "Provider",
+	printf("%-7s %-20s %12s %12s %12s %8s\n", "Kind", "Provider",
 	    "Addresses", "Packets", "Requests", "Share");
 	for (p = CLOUD_NONE + 1; (size_t)p < cloud_kind_slots(t); p++) {
 		ui_format_count(addresses, sizeof(addresses),
 		    totals[p].addresses);
 		ui_format_count(packets, sizeof(packets), totals[p].packets);
 		ui_format_count(requests, sizeof(requests), totals[p].requests);
-		printf("%-7s %-14s %12s %12s %12s %7.3f%%\n",
+		printf("%-7s %-20s %12s %12s %12s %7.3f%%\n",
 		    cloud_kind_category(t, p), cloud_kind_name(t, p),
 		    addresses, packets, requests,
 		    r->packets ? 100.0 * (double)totals[p].packets /
 			    (double)r->packets : 0.0);
 	}
-	printf("\n%-14s %-24s %10s %12s %8s\n", "Provider", "Region",
+	printf("\n%-20s %-24s %10s %12s %8s\n", "Provider", "Region",
 	    "Addresses", "Packets", "Share");
 	for (i = 0; i < r->count && (int)i < limit; i++) {
 		ui_format_count(addresses, sizeof(addresses),
 		    r->rows[i].addresses);
 		ui_format_count(packets, sizeof(packets), r->rows[i].packets);
-		printf("%-14s %-24.24s %10s %12s %7.3f%%\n",
+		printf("%-20s %-24.24s %10s %12s %7.3f%%\n",
 		    cloud_kind_name(t, r->rows[i].provider),
 		    r->rows[i].region[0] ? r->rows[i].region : "-", addresses,
 		    packets, r->packets ? 100.0 * (double)r->rows[i].packets /

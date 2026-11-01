@@ -76,8 +76,8 @@ def text_field():
 failures = []
 
 
-def compare(fmt, produced, sources):
-    verdicts = judge(fmt, produced)
+def compare(fmt, produced, sources, preamble=()):
+    verdicts = judge(fmt, list(preamble) + produced)
     bad = [(src, line) for src, line, ok in zip(sources, produced, verdicts)
            if not ok]
     for src, line in bad[:5]:
@@ -103,7 +103,10 @@ for _ in range(COUNT):
     produced.append("%s\t%s\t%s" % (network, provider,
                                     kinds.region_text(region)))
     sources.append(prefix)
-results = {"kinds": compare("kinds", produced, sources)}
+# The helper's own declarations first: the parser takes them too.
+declared = list(kinds.declarations())
+assert judge("kinds", declared) == []
+results = {"kinds": compare("kinds", produced, sources, declared)}
 
 # Registration: delegation lines through blocks() and the writer's text.
 registry = load("registry")

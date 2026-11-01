@@ -3,6 +3,26 @@
 What changed for people who run ntpgeo. Each release adds an entry here;
 `make test` checks that the current version has one.
 
+## 3.64.0
+
+- New address kinds, added by the helper alone (3.63.0 made that
+  possible):
+  - **Tor relays:** every running relay, from the Tor Project's Onionoo
+    (public domain). Exits stay "Tor exits". The list must hold 3,000 to
+    30,000 relays and every address be an address and port; otherwise the
+    earlier list is kept. 8,850 relays besides the exits on 2026-11-01.
+  - **Crawlers:** Applebot, PerplexityBot and DuckDuckBot, from their
+    official lists.
+  - **Hosting by AS number:** Leaseweb (AS60781, AS28753), Scaleway
+    (AS12876), Hostinger (AS47583) and Datacamp/CDN77 (AS60068), each
+    checked first: held by the company named and declared Content in
+    PeeringDB. Left out: IONOS (AS8560 announces nothing), Kamatera (not
+    in PeeringDB), M247 (declares itself NSP, so its ranges include
+    customers').
+- 31 kinds and about 352,000 prefixes on the build host's files.
+- RIPE Atlas probes are not added yet: their terms ask permission for
+  commercial use.
+
 ## 3.63.0
 
 - **The kinds file declares its kinds** (version 2): a `# kind` line for

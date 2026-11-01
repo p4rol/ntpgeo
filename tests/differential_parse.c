@@ -1,8 +1,10 @@
 /*
  * One line in, accepted (1) or not (0) out, by ntpgeo's own parser for the
  * format named: kinds, registry, networks or peeringdb. Each line is parsed
- * as a file holding just its header and that line. The helpers' outputs
- * go through it in tests/test_differential.sh.
+ * as a file holding just its header and that line. For kinds, "# kind"
+ * lines before the others are declarations: no answer, and written into
+ * every file after the version 2 header. The helpers' outputs go through
+ * it in tests/test_differential.sh.
  */
 #include <sys/types.h>
 #include <sys/socket.h>
@@ -16,6 +18,9 @@
 #include "../peeringdb.h"
 #include "../registry_table.h"
 
+/* The kinds declared so far, written before each kinds line. */
+static char declarations[65536];
+
 static int
 accepted(const char *format, const char *line)
 {
@@ -27,7 +32,9 @@ accepted(const char *format, const char *line)
 		exit(2);
 	if (strcmp(format, "kinds") == 0) {
 		struct cloud_table t;
-		fprintf(f, "%s\n%s\n", CLOUD_HEADER, line);
+		fprintf(f, "%s\n%s%s\n",
+		    declarations[0] ? CLOUD_HEADER_V2 : CLOUD_HEADER,
+		    declarations, line);
 		rewind(f);
 		if ((ok = cloud_table_parse(&t, f, error, sizeof(error)) == 0))
 			cloud_table_clear(&t);
@@ -88,6 +95,14 @@ main(int argc, char *argv[])
 		n = strlen(line);
 		if (n > 0 && line[n - 1] == '\n')
 			line[--n] = '\0';
+		if (strcmp(argv[1], "kinds") == 0 &&
+		    strncmp(line, "# kind ", 7) == 0) {
+			if (strlen(declarations) + n + 2 > sizeof(declarations))
+				return 2;
+			strlcat(declarations, line, sizeof(declarations));
+			strlcat(declarations, "\n", sizeof(declarations));
+			continue;
+		}
 		printf("%d\n", accepted(argv[1], line));
 	}
 	return 0;
