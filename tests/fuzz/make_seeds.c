@@ -150,6 +150,43 @@ control_seeds(const char *dir)
 	}
 }
 
+/* A view with two declared kinds and the snapshot's arrays for them. */
+static void
+view_kinds_seed(const char *dir, const struct live_view_sample *sample,
+    const struct ui_health_view *health,
+    const struct control_view_settings *settings)
+{
+	static struct analysis_result snapshot;
+	static struct cloud_stats clouds[3];
+	static uint64_t nondata[3];
+	static struct cloud_country_stats countries[3][NCOUNTRY];
+	static struct cloud_region_row regions[1];
+	struct cloud_table kinds;
+	void *buffer;
+	size_t length;
+
+	memset(&kinds, 0, sizeof(kinds));
+	if (cloud_table_declare(&kinds, "aws", "AWS", "cloud", "", 1) == -1 ||
+	    cloud_table_declare(&kinds, "drop", "Spamhaus DROP", "abuse",
+		"DROP list (c) Spamhaus", 1) == -1)
+		return;
+	clouds[1].packets = 3;
+	regions[0].provider = 1;
+	strlcpy(regions[0].name, "eu-west-1", sizeof(regions[0].name));
+	snapshot.cloud_kinds = 3;
+	snapshot.clouds = clouds;
+	snapshot.cloud_nondata = nondata;
+	snapshot.cloud_countries = countries;
+	snapshot.cloud_regions = regions;
+	snapshot.cloud_region_rows = 1;
+	if (control_view_encode(NTPGEO_FUZZ_VERSION, sample, health, &snapshot,
+	    settings, &kinds, &buffer, &length) == 0) {
+		write_file(dir, "view", "kinds", buffer, length);
+		free(buffer);
+	}
+	cloud_table_clear(&kinds);
+}
+
 /* An encoded view, and a writer job framed as the DBPROC target reads it. */
 static void
 binary_seeds(const char *dir)
@@ -177,10 +214,11 @@ binary_seeds(const char *dir)
 	snapshot.sources = sources;
 	snapshot.source_count = 2;
 	if (control_view_encode(NTPGEO_FUZZ_VERSION, &sample, &health,
-	    &snapshot, &settings, &buffer, &length) == 0) {
+	    &snapshot, &settings, NULL, &buffer, &length) == 0) {
 		write_file(dir, "view", "view", buffer, length);
 		free(buffer);
 	}
+	view_kinds_seed(dir, &sample, &health, &settings);
 	job.job.minute = 1800000000 / 60;
 	strlcpy(job.job.countries[0].code, "US", sizeof(job.job.countries[0].code));
 	stream[0] = 0; /* DB_PROC_JOB, no rows */

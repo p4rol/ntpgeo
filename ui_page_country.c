@@ -155,11 +155,12 @@ static void
 country_kinds(struct ui_render_context *ctx, const char *code)
 {
 	const struct analysis_result *snapshot = ctx->view->analysis;
-	char line[512], part[64], share[32];
+	char line[512], part[64], share[32], name[CLOUD_NAME_MAX + 1];
 	uint64_t all = 0, total;
 	int slot, p;
 
-	if (snapshot == NULL || ctx->ui->clouds == NULL)
+	if (snapshot == NULL || ctx->ui->clouds == NULL ||
+	    snapshot->cloud_countries == NULL)
 		return;
 	for (slot = 0; slot < NCOUNTRY; slot++)
 		if (snapshot->countries[slot].total != 0 &&
@@ -168,21 +169,23 @@ country_kinds(struct ui_render_context *ctx, const char *code)
 	if (slot == NCOUNTRY)
 		return;
 	total = snapshot->countries[slot].total;
-	for (p = CLOUD_NONE + 1; p < CLOUD_PROVIDERS; p++)
+	for (p = CLOUD_NONE + 1; (size_t)p < snapshot->cloud_kinds; p++)
 		all += snapshot->cloud_countries[p][slot].packets;
 	ui_format_percent(share, sizeof(share),
 	    total ? 100.0 * (double)all / (double)total : 0.0, total != 0);
 	snprintf(line, sizeof(line), "From address kinds: %s", share);
-	for (p = CLOUD_NONE + 1; p < CLOUD_PROVIDERS && all != 0; p++) {
+	for (p = CLOUD_NONE + 1; (size_t)p < snapshot->cloud_kinds && all != 0;
+	    p++) {
 		uint64_t packets = snapshot->cloud_countries[p][slot].packets;
 
 		if (packets == 0)
 			continue;
 		ui_format_percent(share, sizeof(share),
 		    100.0 * (double)packets / (double)total, 1);
+		ui_format_sanitize(name, sizeof(name),
+		    cloud_kind_name(ctx->ui->clouds, p));
 		snprintf(part, sizeof(part), "%s%s %s",
-		    strchr(line, '(') == NULL ? " (" : ", ",
-		    cloud_provider_name(p), share);
+		    strchr(line, '(') == NULL ? " (" : ", ", name, share);
 		strlcat(line, part, sizeof(line));
 	}
 	if (strchr(line, '(') != NULL)

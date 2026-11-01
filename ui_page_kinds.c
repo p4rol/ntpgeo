@@ -18,15 +18,27 @@ struct kinds_row {
 };
 
 struct kinds_table {
-	struct kinds_row rows[CLOUD_PROVIDERS];
+	struct kinds_row rows[CLOUD_KINDS_MAX];
 	size_t count;
 	uint64_t total; /* every counted packet, for the shares */
 };
 
 static const char *
-kinds_kind(int provider)
+kinds_kind(const struct ui_context *ui, int provider)
 {
-	return cloud_provider_kind(provider);
+	return cloud_kind_category(ui->clouds, provider);
+}
+
+/* A kind's counts in the snapshot; zero when it has none for it. */
+static const struct cloud_stats *
+kinds_stats(const struct analysis_result *snapshot, int provider)
+{
+	static const struct cloud_stats none;
+
+	return snapshot->clouds != NULL &&
+		(size_t)provider < snapshot->cloud_kinds ?
+	    &snapshot->clouds[provider] :
+	    &none;
 }
 
 /*
@@ -49,8 +61,9 @@ kinds_key(const struct ui_context *ui, const struct kinds_row *row,
 		e->kind = UI_SORT_RANKING;
 	else if (column == 1 || column == 2) {
 		e->kind = UI_SORT_TEXT;
-		e->text = column == 1 ? kinds_kind(row->provider) :
-					cloud_provider_name(row->provider);
+		e->text = column == 1 ? kinds_kind(ui, row->provider) :
+					cloud_kind_name(ui->clouds,
+					    row->provider);
 	} else if (column == 4)
 		e->count = row->stats->requests;
 	else if (column == 5)
@@ -66,16 +79,17 @@ static void
 kinds_rows(struct ui_render_context *ctx,
     const struct analysis_result *snapshot, struct kinds_table *t)
 {
-	struct ui_sort_entry entries[CLOUD_PROVIDERS];
-	struct kinds_row rows[CLOUD_PROVIDERS];
+	struct ui_sort_entry entries[CLOUD_KINDS_MAX];
+	struct kinds_row rows[CLOUD_KINDS_MAX];
 	size_t i, n = 0;
 	int p;
 
-	for (p = CLOUD_NONE + 1; p < CLOUD_PROVIDERS; p++) {
+	for (p = CLOUD_NONE + 1; (size_t)p < cloud_kind_slots(ctx->ui->clouds);
+	    p++) {
 		if (ctx->ui->clouds->providers[p] == 0)
 			continue;
 		rows[n].provider = p;
-		rows[n].stats = &snapshot->clouds[p];
+		rows[n].stats = kinds_stats(snapshot, p);
 		kinds_key(ctx->ui, &rows[n], n, &entries[n]);
 		n++;
 	}
@@ -87,13 +101,15 @@ kinds_rows(struct ui_render_context *ctx,
 }
 
 static void
-kinds_cells(const struct kinds_row *row, uint64_t total,
-    char cells[UI_RANKED_MAX][128])
+kinds_cells(const struct ui_context *ui, const struct kinds_row *row,
+    uint64_t total, char cells[UI_RANKED_MAX][128])
 {
-	const struct cloud_stats *s = row->stats;
+	static const struct cloud_stats none;
+	const struct cloud_stats *s = row->stats != NULL ? row->stats : &none;
 
-	ui_format_copy(cells[1], 128, kinds_kind(row->provider));
-	ui_format_copy(cells[2], 128, cloud_provider_name(row->provider));
+	ui_format_sanitize(cells[1], 128, kinds_kind(ui, row->provider));
+	ui_format_sanitize(cells[2], 128,
+	    cloud_kind_name(ui->clouds, row->provider));
 	ui_format_count(cells[3], 128, s->packets);
 	ui_format_count(cells[4], 128, s->requests);
 	ui_format_count(cells[5], 128, s->sources);
@@ -111,9 +127,8 @@ kinds_row_cells(struct ui_render_context *ctx, const void *data, size_t index,
 {
 	const struct kinds_table *t = data;
 
-	(void)ctx;
 	ui_format_count(cells[0], 128, (uint64_t)index + 1);
-	kinds_cells(&t->rows[index], t->total, cells);
+	kinds_cells(ctx->ui, &t->rows[index], t->total, cells);
 }
 
 /* A provider's busiest regions, as the snapshot keeps them. */
@@ -158,11 +173,17 @@ kinds_countries(struct ui_render_context *ctx,
 {
 	static const char *const headers[] = {"Country", "CC", "Packets",
 	    "Addresses"};
-	const struct cloud_country_stats *by =
-	    snapshot->cloud_countries[provider];
+	const struct cloud_country_stats *by;
 	char cells[KINDS_DETAIL_ROWS][8][64];
 	int order[KINDS_DETAIL_ROWS], n = 0, i, j;
 
+	if (snapshot->cloud_countries == NULL ||
+	    (size_t)provider >= snapshot->cloud_kinds) {
+		live_text(ctx, "Countries the addresses are located in:");
+		live_text(ctx, "  none with packets yet");
+		return;
+	}
+	by = snapshot->cloud_countries[provider];
 	for (i = 0; i < NCOUNTRY; i++) {
 		if (by[i].packets == 0 || (n == KINDS_DETAIL_ROWS &&
 		    by[i].packets <= by[order[n - 1]].packets))
@@ -212,7 +233,7 @@ kinds_detail(struct ui_render_context *ctx,
 	live_frame_printf(ctx,
 	    "Kind %s of %s; [/] previous/next; d back to the table\n", index,
 	    count);
-	kinds_cells(row, t->total, cells);
+	kinds_cells(ctx->ui, row, t->total, cells);
 	ui_pair(ctx, "Provider", cells[2], "Kind", cells[1]);
 	ui_pair(ctx, "Packets", cells[3], "Share", cells[7]);
 	ui_pair(ctx, "Requests", cells[4], "Addresses", cells[5]);
@@ -221,6 +242,59 @@ kinds_detail(struct ui_render_context *ctx,
 done:
 	ui_window_at(ctx, parent, &body, &ctx->ui->kinds_detail_scroll,
 	    "; arrows scroll");
+}
+
+/*
+ * The legend: the categories the kinds file declares, each with how many
+ * of its kinds are loaded; the table names each kind.
+ */
+static void
+kinds_legend(struct ui_render_context *ctx)
+{
+	const struct cloud_table *t = ctx->ui->clouds;
+	char line[512], part[48], category[CLOUD_CATEGORY_MAX + 1];
+	size_t p, q, slots = cloud_kind_slots(t), n;
+
+	strlcpy(line, "Categories:", sizeof(line));
+	for (p = CLOUD_NONE + 1; p < slots; p++) {
+		/* Each category once, at its first loaded kind. */
+		if (t->providers[p] == 0)
+			continue;
+		for (q = CLOUD_NONE + 1; q < p; q++)
+			if (t->providers[q] != 0 &&
+			    strcmp(cloud_kind_category(t, (int)q),
+				cloud_kind_category(t, (int)p)) == 0)
+				break;
+		if (q < p)
+			continue;
+		for (n = 0, q = p; q < slots; q++)
+			n += t->providers[q] != 0 &&
+			    strcmp(cloud_kind_category(t, (int)q),
+				cloud_kind_category(t, (int)p)) == 0;
+		ui_format_sanitize(category, sizeof(category),
+		    cloud_kind_category(t, (int)p));
+		snprintf(part, sizeof(part), "%s %s %zu",
+		    strcmp(line, "Categories:") == 0 ? "" : ",", category, n);
+		strlcat(line, part, sizeof(line));
+	}
+	strlcat(line, ". d: detail.", sizeof(line));
+	live_text(ctx, line);
+}
+
+/* Each loaded kind's credit, where its list's terms ask for one. */
+static void
+kinds_credits(struct ui_render_context *ctx)
+{
+	const struct cloud_table *t = ctx->ui->clouds;
+	char credit[CLOUD_CREDIT_MAX + 1];
+	size_t p;
+
+	for (p = CLOUD_NONE + 1; p < cloud_kind_slots(t); p++)
+		if (t->providers[p] != 0 && cloud_kind_credit(t, (int)p)[0]) {
+			ui_format_sanitize(credit, sizeof(credit),
+			    cloud_kind_credit(t, (int)p));
+			live_text(ctx, credit);
+		}
 }
 
 /*
@@ -334,15 +408,8 @@ ui_page_kinds_render(struct ui_render_context *ctx)
 	ui_pair(ctx, "From address kinds", packets, "Share", share);
 	kinds_unallocated(ctx, snapshot);
 	kinds_network_types(ctx, snapshot, t.total);
-	live_text(ctx,
-	    "cloud, cdn: published ranges; relay: iCloud Private Relay; tor: "
-	    "Tor exits; satellite: Starlink;");
-	live_text(ctx,
-	    "crawler: search and AI bots; abuse: Spamhaus DROP; scanner, "
-	    "hosting: by AS number. d: detail.");
-	/* The DROP terms ask for this credit where its data shows. */
-	if (ctx->ui->clouds->providers[CLOUD_DROP] != 0)
-		live_text(ctx, "DROP list (c) The Spamhaus Project SLU.");
+	kinds_legend(ctx);
+	kinds_credits(ctx);
 	ui_sort_status(ctx, UI_TABLE_KINDS, headers);
 	const struct ui_ranked_layout layout = {.table = UI_TABLE_KINDS,
 	    .headers = headers,

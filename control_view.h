@@ -5,14 +5,18 @@
 #include <stdint.h>
 
 #include "analysis_snapshot.h"
+#include "cloud_table.h"
 #include "live_view.h"
 #include "ui_view_input.h"
 
 /*
  * The live display's input as one byte string, for ntpgeoctl live: a
  * fixed head (version, live sample, Health view with its strings, the
- * settings, the analysis snapshot's fixed part, two counts), then the
- * snapshot's sources, then its networks. Both ends are the same program,
+ * settings, the analysis snapshot's fixed part, the counts), then the
+ * capture's kind declarations, then the snapshot's sources, networks, and
+ * per-kind counts, control and private packets, countries and regions.
+ * The kinds travel by name, so ntpgeoctl numbers them as the capture does
+ * (3.63.0). Both ends are the same program,
  * so structures go as they are; the decoder checks the version and every
  * length and rewires every pointer instead of trusting one. No I/O.
  */
@@ -20,6 +24,13 @@
 #define CONTROL_VIEW_SOURCES_MAX 1024
 #define CONTROL_VIEW_ASNS_MAX (1U << 20)
 #define CONTROL_VIEW_BYTES_MAX (64U << 20)
+
+/* A kind as the capture declared it (cloud_table.h's limits). */
+struct control_view_kind {
+	char key[CLOUD_KEY_MAX + 1], name[CLOUD_NAME_MAX + 1],
+	    category[CLOUD_CATEGORY_MAX + 1], credit[CLOUD_CREDIT_MAX + 1];
+	uint64_t prefixes;
+};
 
 /* The daemon's settings the live keys i and M act on. */
 struct control_view_settings {
@@ -39,6 +50,7 @@ struct control_view_head {
 	int has_snapshot;
 	struct analysis_result snapshot;
 	uint64_t source_count, asn_count;
+	uint64_t kind_count; /* declarations; the snapshot's arrays follow */
 };
 
 /* A decoded view: every pointer leads into buffer, which it owns. */
@@ -49,6 +61,9 @@ struct control_view {
 	const struct analysis_result *snapshot; /* NULL before the first */
 	struct control_view_settings settings;
 	struct live_asn **by_asn; /* the networks by number */
+	/* The capture's kinds, 1 to kind_count (kinds[0] unused). */
+	const struct control_view_kind *kinds;
+	size_t kind_count;
 };
 
 enum control_view_error {
@@ -61,7 +76,8 @@ enum control_view_error {
 /* A newly allocated byte string: 0, or -1 when out of memory. */
 int control_view_encode(const char *version, const struct live_view_sample *,
     const struct ui_health_view *, const struct analysis_result *,
-    const struct control_view_settings *, void **buffer, size_t *length);
+    const struct control_view_settings *, const struct cloud_table *kinds,
+    void **buffer, size_t *length);
 /*
  * 0 and the view, which then owns buffer; or a control_view_error and the
  * caller still owns it. On CONTROL_VIEW_VERSION, other gets the sender's.

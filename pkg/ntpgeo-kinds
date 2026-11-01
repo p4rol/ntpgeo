@@ -37,8 +37,26 @@ import sys
 import tempfile
 import urllib.request
 
-HEADER = "# ntpgeo-kinds 1"
-OLD_HEADER = "# ntpgeo-clouds 1"
+HEADER = "# ntpgeo-kinds 2"
+# Each kind as the file declares it ("# kind" lines, 3.63.0): key, name,
+# category, in the order ntpgeo shows them (the first 23 in the order
+# version 1 had built in). PROVIDERS below is the precedence on a tie.
+KINDS = (("aws", "AWS", "cloud"), ("google", "Google Cloud", "cloud"),
+         ("azure", "Azure", "cloud"), ("oracle", "Oracle Cloud", "cloud"),
+         ("cloudflare", "Cloudflare", "cdn"),
+         ("digitalocean", "DigitalOcean", "cloud"),
+         ("linode", "Linode", "cloud"),
+         ("relay", "iCloud Private Relay", "relay"),
+         ("tor", "Tor exits", "tor"), ("vultr", "Vultr", "cloud"),
+         ("fastly", "Fastly", "cdn"), ("starlink", "Starlink", "satellite"),
+         ("googlebot", "Googlebot", "crawler"),
+         ("bingbot", "Bingbot", "crawler"), ("gptbot", "GPTBot", "crawler"),
+         ("drop", "Spamhaus DROP", "abuse"), ("censys", "Censys", "scanner"),
+         ("hetzner", "Hetzner", "hosting"), ("ovh", "OVHcloud", "hosting"),
+         ("contabo", "Contabo", "hosting"),
+         ("alibaba", "Alibaba Cloud", "hosting"),
+         ("tencent", "Tencent Cloud", "hosting"),
+         ("huawei-cloud", "Huawei Cloud", "hosting"))
 PROVIDERS = ("drop", "tor", "relay", "starlink", "googlebot", "bingbot",
              "gptbot", "aws", "google", "azure", "oracle", "cloudflare",
              "digitalocean", "linode", "vultr", "fastly", "censys",
@@ -71,8 +89,10 @@ DROP_URLS = ("https://www.spamhaus.org/drop/drop_v4.json",
              "https://www.spamhaus.org/drop/drop_v6.json")
 # A DROP list older than this is refused: it is meant to be fresh daily.
 DROP_MAX_AGE = 14 * 24 * 3600
-# The DROP terms ask for the copyright to stay with the data.
-NOTES = []
+# The credit a list's terms ask to be shown with its figures, by kind;
+# DROP's, with the date, from its own metadata.
+CREDITS = {"drop": "DROP list (c) The Spamhaus Project SLU, "
+                   "https://www.spamhaus.org/drop/terms/"}
 RELAY_URL = "https://mask-api.icloud.com/egress-ip-ranges.csv"
 TOR_URL = "https://check.torproject.org/torbulkexitlist"
 VULTR_URL = "https://geofeed.constant.com/"
@@ -301,9 +321,9 @@ def drop(timeout):
             raise Failure("timestamp %r is not recent" % stamp)
         copyright = region_text(metadata.get("copyright"))
         yield from records
-    NOTES.append("Spamhaus DROP: %s, https://www.spamhaus.org/drop/terms/" %
-                 (copyright if copyright != "-" else
-                  "(c) The Spamhaus Project SLU"))
+    if copyright != "-":
+        CREDITS["drop"] = ("DROP list %s, https://www.spamhaus.org/drop/"
+                           "terms/" % copyright)
 
 
 ASN_RANGES = None
@@ -384,6 +404,8 @@ FETCHERS = {"aws": aws, "google": google, "azure": azure, "oracle": oracle,
             "bingbot": lambda t: crawler(BINGBOT_URL, t),
             "gptbot": lambda t: crawler(GPTBOT_URL, t),
             "drop": drop}
+# Every kind fetched is declared, and every declared kind fetched.
+assert sorted(k for k, _, _ in KINDS) == sorted(PROVIDERS)
 for _provider in ASN_KINDS:
     FETCHERS[_provider] = lambda t, p=_provider: by_asn(p)
 
@@ -462,12 +484,12 @@ def plausible(kept, rows, accept):
     return 100.0 * len(before ^ after) / max(len(before), 1)
 
 
-def notes(rows):
-    """The comment lines a list's terms ask to keep with its data."""
-    if any(provider == "drop" for _, provider, _ in rows):
-        return NOTES or ["Spamhaus DROP: (c) The Spamhaus Project SLU, "
-                         "https://www.spamhaus.org/drop/terms/"]
-    return []
+def declarations():
+    """The "# kind" lines: key, name, category and any credit."""
+    for key, name, category in KINDS:
+        credit = CREDITS.get(key, "")
+        yield "# kind %s\t%s\t%s%s" % (key, name, category,
+                                         "\t" + credit if credit else "")
 
 
 def write(path, rows, providers, now, changed=None):
@@ -479,8 +501,8 @@ def write(path, rows, providers, now, changed=None):
             f.write("# fetched %s providers %d%s\n" %
                     (now.strftime("%Y-%m-%dT%H:%M:%SZ"), providers,
                      "" if changed is None else " changed %.1f%%" % changed))
-            for note in notes(rows):
-                f.write("# %s\n" % note)
+            for line in declarations():
+                f.write(line + "\n")
             for network, provider, region in rows:
                 f.write("%s\t%s\t%s\n" % (network, provider, region))
         os.chmod(temp, 0o644)

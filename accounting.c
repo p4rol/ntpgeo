@@ -12,7 +12,7 @@
 struct accounting_estimate {
 	struct hll_day total;
 	struct hll_day country[NCOUNTRY];
-	struct hll_day cloud[CLOUD_PROVIDERS];
+	struct hll_day *cloud; /* a->cloud_kinds of them */
 };
 /* Countries refreshed per service call, and how often a round starts. */
 #define ESTIMATE_SLICE 16
@@ -330,22 +330,62 @@ accounting_evict_oldest(struct accounting *a)
 	return 0;
 }
 
-int
-accounting_set_cloud_regions(struct accounting *a, const uint8_t *providers,
-    size_t count)
+/* The per-kind arrays, for kinds slots (or none). 0, or -1. */
+static int
+accounting_cloud_kinds(struct accounting *a, size_t kinds)
 {
+	free(a->live_clouds);
+	free(a->live_cloud_nondata);
+	free(a->live_cloud_countries);
+	a->live_clouds = NULL;
+	a->live_cloud_nondata = NULL;
+	a->live_cloud_countries = NULL;
+	a->cloud_kinds = 0;
+	if (a->estimate != NULL) {
+		free(a->estimate->cloud);
+		a->estimate->cloud = NULL;
+	}
+	if (kinds == 0)
+		return 0;
+	if ((a->live_clouds = calloc(kinds, sizeof(*a->live_clouds))) ==
+		NULL ||
+	    (a->live_cloud_nondata = calloc(kinds,
+		 sizeof(*a->live_cloud_nondata))) == NULL ||
+	    (a->live_cloud_countries = calloc(kinds,
+		 sizeof(*a->live_cloud_countries))) == NULL ||
+	    (a->estimate != NULL &&
+		(a->estimate->cloud = calloc(kinds,
+		     sizeof(*a->estimate->cloud))) == NULL)) {
+		(void)accounting_cloud_kinds(a, 0);
+		return -1;
+	}
+	a->cloud_kinds = kinds;
+	return 0;
+}
+
+int
+accounting_set_cloud_regions(struct accounting *a, size_t kinds,
+    const uint8_t *providers, size_t count)
+{
+	size_t i;
+
 	free(a->cloud_region_provider);
 	free(a->live_cloud_regions);
 	a->cloud_region_provider = NULL;
 	a->live_cloud_regions = NULL;
 	a->cloud_region_count = 0;
 	if (count == 0)
-		return 0;
-	if ((a->cloud_region_provider = malloc(count)) == NULL ||
+		return accounting_cloud_kinds(a, 0);
+	for (i = 0; i < count; i++)
+		if (providers[i] == CLOUD_NONE || providers[i] >= kinds)
+			return -1;
+	if (accounting_cloud_kinds(a, kinds) == -1 ||
+	    (a->cloud_region_provider = malloc(count)) == NULL ||
 	    (a->live_cloud_regions = calloc(count,
 		 sizeof(*a->live_cloud_regions))) == NULL) {
 		free(a->cloud_region_provider);
 		a->cloud_region_provider = NULL;
+		(void)accounting_cloud_kinds(a, 0);
 		return -1;
 	}
 	memcpy(a->cloud_region_provider, providers, count);
@@ -456,7 +496,7 @@ accounting_cloud_packet(struct accounting *a, const struct sockaddr *sa,
 	if (region == 0 || region > a->cloud_region_count)
 		return;
 	p = a->cloud_region_provider[region - 1];
-	if (p <= CLOUD_NONE || p >= CLOUD_PROVIDERS)
+	if (p <= CLOUD_NONE || (size_t)p >= a->cloud_kinds)
 		return;
 	a->packet_cloud = p;
 	a->packet_cloud_region = region;
@@ -481,7 +521,7 @@ accounting_cloud_nondata(struct accounting *a, const struct sockaddr *sa)
 	if (region == 0 || region > a->cloud_region_count)
 		return;
 	p = a->cloud_region_provider[region - 1];
-	if (p > CLOUD_NONE && p < CLOUD_PROVIDERS)
+	if (p > CLOUD_NONE && (size_t)p < a->cloud_kinds)
 		a->live_cloud_nondata[p]++;
 }
 
@@ -492,7 +532,7 @@ accounting_cloud_sources_clear(struct accounting *a)
 	size_t i;
 	int p;
 
-	for (p = 0; p < CLOUD_PROVIDERS; p++) {
+	for (p = 0; (size_t)p < a->cloud_kinds; p++) {
 		a->live_clouds[p].sources = 0;
 		for (i = 0; i < NCOUNTRY; i++)
 			a->live_cloud_countries[p][i].sources = 0;
@@ -504,6 +544,8 @@ accounting_cloud_sources_clear(struct accounting *a)
 void
 accounting_estimate_free(struct accounting *a)
 {
+	if (a->estimate != NULL)
+		free(a->estimate->cloud);
 	free(a->estimate);
 	a->estimate = NULL;
 	a->estimate_total = 0;
@@ -535,7 +577,9 @@ accounting_estimate_add(struct accounting *a, const struct sockaddr *sa,
 	hour = (int64_t)a->hooks.wall(a->hooks.context) / 3600;
 	hll_add(hll_day_hour(&a->estimate->total, hour), hash);
 	hll_add(hll_day_hour(&a->estimate->country[live_slot], hour), hash);
-	if (a->packet_cloud > CLOUD_NONE && a->packet_cloud < CLOUD_PROVIDERS)
+	if (a->packet_cloud > CLOUD_NONE &&
+	    (size_t)a->packet_cloud < a->cloud_kinds &&
+	    a->estimate->cloud != NULL)
 		hll_add(hll_day_hour(&a->estimate->cloud[a->packet_cloud],
 			    hour),
 		    hash);
@@ -571,7 +615,8 @@ accounting_estimate_service(struct accounting *a)
 				&a->estimate->country[a->estimate_next], hour);
 	if (a->estimate_next == NCOUNTRY) {
 		a->estimate_total = hll_day_estimate(&a->estimate->total, hour);
-		for (p = CLOUD_NONE + 1; p < CLOUD_PROVIDERS; p++)
+		for (p = CLOUD_NONE + 1; (size_t)p < a->cloud_kinds &&
+		    a->estimate->cloud != NULL; p++)
 			a->live_clouds[p].sources =
 			    hll_day_estimate(&a->estimate->cloud[p], hour);
 		a->estimate_next = 0;
@@ -596,8 +641,13 @@ accounting_set_tracking(struct accounting *a, int on, time_t now)
 	}
 	a->tracking_disabled = 1;
 	if (a->estimate == NULL &&
-	    (a->estimate = calloc(1, sizeof(*a->estimate))) == NULL)
+	    ((a->estimate = calloc(1, sizeof(*a->estimate))) == NULL ||
+		(a->cloud_kinds != 0 &&
+		    (a->estimate->cloud = calloc(a->cloud_kinds,
+			 sizeof(*a->estimate->cloud))) == NULL))) {
+		accounting_estimate_free(a);
 		log_warnx("no memory for address estimates");
+	}
 	accounting_dispose_sources(a);
 	/* Everything counted per address goes with the addresses. */
 	for (i = 0; i < NCOUNTRY; i++) {
@@ -1504,9 +1554,14 @@ accounting_reset(struct accounting *a)
 	accounting_estimate_free(a);
 	memset(&a->live_observation, 0, sizeof(a->live_observation));
 	memset(a->live_country_stats, 0, sizeof(a->live_country_stats));
-	memset(a->live_clouds, 0, sizeof(a->live_clouds));
-	memset(a->live_cloud_nondata, 0, sizeof(a->live_cloud_nondata));
-	memset(a->live_cloud_countries, 0, sizeof(a->live_cloud_countries));
+	if (a->cloud_kinds != 0) {
+		memset(a->live_clouds, 0,
+		    a->cloud_kinds * sizeof(*a->live_clouds));
+		memset(a->live_cloud_nondata, 0,
+		    a->cloud_kinds * sizeof(*a->live_cloud_nondata));
+		memset(a->live_cloud_countries, 0,
+		    a->cloud_kinds * sizeof(*a->live_cloud_countries));
+	}
 	memset(a->live_registry, 0, sizeof(a->live_registry));
 	a->registry_checked = a->registry_unallocated = 0;
 	if (a->live_registry_pairs != NULL)

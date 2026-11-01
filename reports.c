@@ -1174,7 +1174,8 @@ static void
 cloud_report_print(const struct cloud_report *r, int hours, int limit,
     const char *fetched)
 {
-	struct cloud_report_row totals[CLOUD_PROVIDERS];
+	struct cloud_report_row totals[CLOUD_KINDS_MAX];
+	const struct cloud_table *t = r->table;
 	char packets[32], requests[32], addresses[32], all[32];
 	size_t i;
 	int p;
@@ -1194,13 +1195,13 @@ cloud_report_print(const struct cloud_report *r, int hours, int limit,
 	}
 	printf("%-7s %-14s %12s %12s %12s %8s\n", "Kind", "Provider",
 	    "Addresses", "Packets", "Requests", "Share");
-	for (p = CLOUD_NONE + 1; p < CLOUD_PROVIDERS; p++) {
+	for (p = CLOUD_NONE + 1; (size_t)p < cloud_kind_slots(t); p++) {
 		ui_format_count(addresses, sizeof(addresses),
 		    totals[p].addresses);
 		ui_format_count(packets, sizeof(packets), totals[p].packets);
 		ui_format_count(requests, sizeof(requests), totals[p].requests);
 		printf("%-7s %-14s %12s %12s %12s %7.3f%%\n",
-		    cloud_provider_kind(p), cloud_provider_name(p),
+		    cloud_kind_category(t, p), cloud_kind_name(t, p),
 		    addresses, packets, requests,
 		    r->packets ? 100.0 * (double)totals[p].packets /
 			    (double)r->packets : 0.0);
@@ -1212,7 +1213,7 @@ cloud_report_print(const struct cloud_report *r, int hours, int limit,
 		    r->rows[i].addresses);
 		ui_format_count(packets, sizeof(packets), r->rows[i].packets);
 		printf("%-14s %-24.24s %10s %12s %7.3f%%\n",
-		    cloud_provider_name(r->rows[i].provider),
+		    cloud_kind_name(t, r->rows[i].provider),
 		    r->rows[i].region[0] ? r->rows[i].region : "-", addresses,
 		    packets, r->packets ? 100.0 * (double)r->rows[i].packets /
 			    (double)r->packets : 0.0);
@@ -1222,9 +1223,10 @@ cloud_report_print(const struct cloud_report *r, int hours, int limit,
 		    r->count - (size_t)limit);
 	printf("Addresses are looked up in today's ranges; a provider's "
 	       "ranges change.\n");
-	if (r->table->providers[CLOUD_DROP] != 0)
-		printf("DROP list (c) The Spamhaus Project SLU, "
-		       "https://www.spamhaus.org/drop/terms/\n");
+	/* The credits the lists' terms ask for, where their figures show. */
+	for (p = CLOUD_NONE + 1; (size_t)p < cloud_kind_slots(t); p++)
+		if (t->providers[p] != 0 && cloud_kind_credit(t, p)[0] != '\0')
+			printf("%s\n", cloud_kind_credit(t, p));
 }
 
 /*

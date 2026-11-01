@@ -595,6 +595,31 @@ kinds_networks(struct analysis_result *snapshot,
 	snapshot->asn_count = 3;
 }
 
+/*
+ * A snapshot's per-kind arrays for a version 1 table's 23 kinds (shared
+ * by the fixtures, so zeroed each time).
+ */
+static void
+kinds_arrays(struct analysis_result *snapshot)
+{
+	static struct cloud_stats clouds[CLOUD_BUILTIN_KINDS];
+	static uint64_t nondata[CLOUD_BUILTIN_KINDS];
+	static struct cloud_country_stats
+	    countries[CLOUD_BUILTIN_KINDS][NCOUNTRY];
+	static struct cloud_region_row regions[8];
+
+	memset(clouds, 0, sizeof(clouds));
+	memset(nondata, 0, sizeof(nondata));
+	memset(countries, 0, sizeof(countries));
+	memset(regions, 0, sizeof(regions));
+	snapshot->cloud_kinds = CLOUD_BUILTIN_KINDS;
+	snapshot->clouds = clouds;
+	snapshot->cloud_nondata = nondata;
+	snapshot->cloud_countries = countries;
+	snapshot->cloud_regions = regions;
+	snapshot->cloud_region_rows = 0;
+}
+
 /* Protocol: control and private packets from DROP netblocks. */
 static void
 test_protocol_drop(struct ui_context *ui, struct ui_view_input *view,
@@ -645,6 +670,7 @@ test_kinds_page(void)
 
 	kinds_ranges(&clouds);
 	memset(&snapshot, 0, sizeof(snapshot));
+	kinds_arrays(&snapshot);
 	snapshot.requests = 10000;
 	kinds_networks(&snapshot, &peeringdb);
 	snapshot.clouds[CLOUD_AWS] = (struct cloud_stats){300, 200, 12};
@@ -873,6 +899,7 @@ hostile_view(struct ui_view_input *view)
 	s->requests = 100;
 	memcpy(s->countries[0].code, "\x1b[", 3);
 	s->countries[0].total = 100;
+	kinds_arrays(s);
 	s->clouds[CLOUD_AWS] = (struct cloud_stats){50, 40, 2};
 	s->cloud_region_rows = 1;
 	s->cloud_regions[0].provider = CLOUD_AWS;

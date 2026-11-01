@@ -13,19 +13,20 @@
 #include "cloud_table.h"
 #include "filecheck.h"
 
-static const char *const provider_keys[CLOUD_PROVIDERS] = {"", "aws",
+/* Version 1 files' kinds, in their numbering (enum cloud_provider). */
+static const char *const builtin_keys[CLOUD_BUILTIN_KINDS] = {"", "aws",
     "google", "azure", "oracle", "cloudflare", "digitalocean", "linode",
     "relay", "tor", "vultr", "fastly", "starlink", "googlebot", "bingbot",
     "gptbot", "drop", "censys", "hetzner", "ovh", "contabo", "alibaba",
     "tencent", "huawei-cloud"};
-static const char *const provider_names[CLOUD_PROVIDERS] = {"", "AWS",
+static const char *const builtin_names[CLOUD_BUILTIN_KINDS] = {"", "AWS",
     "Google Cloud", "Azure", "Oracle Cloud", "Cloudflare", "DigitalOcean",
     "Linode", "iCloud Private Relay", "Tor exits", "Vultr", "Fastly",
     "Starlink", "Googlebot", "Bingbot", "GPTBot", "Spamhaus DROP", "Censys",
     "Hetzner", "OVHcloud", "Contabo", "Alibaba Cloud", "Tencent Cloud",
     "Huawei Cloud"};
-/* What each provider's addresses are; "" for none. */
-static const char *const provider_kinds[CLOUD_PROVIDERS] = {"", "cloud",
+static const char *const builtin_categories[CLOUD_BUILTIN_KINDS] = {"",
+    "cloud",
     "cloud", "cloud", "cloud", "cdn", "cloud", "cloud", "relay", "tor",
     "cloud", "cdn", "satellite", "crawler", "crawler", "crawler", "abuse",
     "scanner", "hosting", "hosting", "hosting", "hosting", "hosting",
@@ -36,28 +37,45 @@ enum {
 	ENTRIES_MAX = 1000000
 };
 
-const char *
-cloud_provider_name(int provider)
+size_t
+cloud_kind_slots(const struct cloud_table *t)
 {
-	return provider > CLOUD_NONE && provider < CLOUD_PROVIDERS ?
-	    provider_names[provider] :
-	    "";
+	return t != NULL && t->kind_count != 0 ? t->kind_count + 1 : 0;
+}
+
+static const char *
+kind_text(const struct cloud_table *t, int kind, size_t field)
+{
+	const uint32_t *offsets;
+
+	if (t == NULL || kind <= CLOUD_NONE || (size_t)kind > t->kind_count)
+		return "";
+	offsets = &t->kinds[kind].key;
+	return t->pool + offsets[field];
 }
 
 const char *
-cloud_provider_kind(int provider)
+cloud_kind_key(const struct cloud_table *t, int kind)
 {
-	return provider > CLOUD_NONE && provider < CLOUD_PROVIDERS ?
-	    provider_kinds[provider] :
-	    "";
+	return kind_text(t, kind, 0);
 }
 
 const char *
-cloud_provider_key(int provider)
+cloud_kind_name(const struct cloud_table *t, int kind)
 {
-	return provider > CLOUD_NONE && provider < CLOUD_PROVIDERS ?
-	    provider_keys[provider] :
-	    "";
+	return kind_text(t, kind, 1);
+}
+
+const char *
+cloud_kind_category(const struct cloud_table *t, int kind)
+{
+	return kind_text(t, kind, 2);
+}
+
+const char *
+cloud_kind_credit(const struct cloud_table *t, int kind)
+{
+	return kind_text(t, kind, 3);
 }
 
 void
@@ -133,6 +151,157 @@ pool_add(struct cloud_table *t, const char *text, uint32_t *offset)
 	return 0;
 }
 
+/* Every character in the set, and 1 to max of them (0 to max if empty). */
+static int
+field_ok(const char *text, size_t max, int empty, const char *set)
+{
+	size_t i;
+
+	for (i = 0; text[i] != '\0'; i++)
+		if (set != NULL ? strchr(set, text[i]) == NULL :
+				  (unsigned char)text[i] < 0x20 ||
+				(unsigned char)text[i] > 0x7e)
+			return 0;
+	return (empty || i > 0) && i <= max;
+}
+
+static const struct cloud_table *key_sort_table;
+
+static int
+key_order(const void *a, const void *b)
+{
+	const struct cloud_table *t = key_sort_table;
+
+	return strcmp(t->pool + t->kinds[*(const uint8_t *)a].key,
+	    t->pool + t->kinds[*(const uint8_t *)b].key);
+}
+
+/* The kinds sorted by key, for find_kind; 0, or -1 on a duplicate key. */
+static int
+index_kinds(struct cloud_table *t)
+{
+	size_t i;
+
+	for (i = 0; i < t->kind_count; i++)
+		t->key_order[i] = (uint8_t)(i + 1);
+	key_sort_table = t;
+	qsort(t->key_order, t->kind_count, 1, key_order);
+	for (i = 1; i < t->kind_count; i++)
+		if (key_order(&t->key_order[i - 1], &t->key_order[i]) == 0)
+			return -1;
+	return 0;
+}
+
+int
+cloud_table_find_kind(const struct cloud_table *t, const char *key)
+{
+	size_t low = 0, high = t != NULL ? t->kind_count : 0, middle;
+	int c;
+
+	while (low < high) {
+		middle = low + (high - low) / 2;
+		c = strcmp(key, t->pool + t->kinds[t->key_order[middle]].key);
+		if (c == 0)
+			return t->key_order[middle];
+		if (c < 0)
+			high = middle;
+		else
+			low = middle + 1;
+	}
+	return CLOUD_NONE;
+}
+
+static int
+add_kind(struct cloud_table *t, const char *key, const char *name,
+    const char *category, const char *credit)
+{
+	struct cloud_kind *k;
+
+	if (t->kind_count == CLOUD_KINDS_MAX - 1)
+		return -1;
+	k = &t->kinds[t->kind_count + 1];
+	if (pool_add(t, key, &k->key) == -1 ||
+	    pool_add(t, name, &k->name) == -1 ||
+	    pool_add(t, category, &k->category) == -1 ||
+	    pool_add(t, credit, &k->credit) == -1)
+		return -1;
+	t->kind_count++;
+	return 0;
+}
+
+/*
+ * "# kind KEY<tab>NAME<tab>CATEGORY[<tab>CREDIT]": key [a-z0-9-], name and
+ * credit printable, category [a-z ]; each within its limit.
+ */
+static int
+declare_kind(struct cloud_table *t, char *line, char *error, size_t size,
+    size_t lineno)
+{
+	char *field[4] = {line + 7, NULL, NULL, ""};
+	int n = 1;
+	char *tab;
+
+	while (n < 4 && (tab = strchr(field[n - 1], '\t')) != NULL) {
+		*tab = '\0';
+		field[n++] = tab + 1;
+	}
+	if (n < 3 || strchr(field[n - 1], '\t') != NULL ||
+	    !field_ok(field[0], CLOUD_KEY_MAX, 0,
+		"abcdefghijklmnopqrstuvwxyz0123456789-") ||
+	    !field_ok(field[1], CLOUD_NAME_MAX, 0, NULL) ||
+	    !field_ok(field[2], CLOUD_CATEGORY_MAX, 0,
+		"abcdefghijklmnopqrstuvwxyz ") ||
+	    !field_ok(field[3], CLOUD_CREDIT_MAX, 1, NULL)) {
+		snprintf(error, size, "line %zu: invalid kind declaration",
+		    lineno);
+		return -1;
+	}
+	if (t->kind_count == CLOUD_KINDS_MAX - 1) {
+		snprintf(error, size, "line %zu: more than %d kinds", lineno,
+		    CLOUD_KINDS_MAX - 1);
+		return -1;
+	}
+	if (add_kind(t, field[0], field[1], field[2], field[3]) == -1) {
+		snprintf(error, size, "out of memory");
+		return -1;
+	}
+	return 0;
+}
+
+int
+cloud_table_declare(struct cloud_table *t, const char *key, const char *name,
+    const char *category, const char *credit, size_t prefixes)
+{
+	if (t->count != 0 ||
+	    !field_ok(key, CLOUD_KEY_MAX, 0,
+		"abcdefghijklmnopqrstuvwxyz0123456789-") ||
+	    !field_ok(name, CLOUD_NAME_MAX, 0, NULL) ||
+	    !field_ok(category, CLOUD_CATEGORY_MAX, 0,
+		"abcdefghijklmnopqrstuvwxyz ") ||
+	    !field_ok(credit, CLOUD_CREDIT_MAX, 1, NULL) ||
+	    add_kind(t, key, name, category, credit) == -1)
+		return -1;
+	t->providers[t->kind_count] = prefixes;
+	return index_kinds(t);
+}
+
+/* A version 1 file: the kinds built in; DROP with its credit. */
+static int
+builtin_kinds(struct cloud_table *t)
+{
+	int p;
+
+	for (p = CLOUD_NONE + 1; p < CLOUD_BUILTIN_KINDS; p++)
+		if (add_kind(t, builtin_keys[p], builtin_names[p],
+			builtin_categories[p],
+			p == CLOUD_DROP ? "DROP list (c) The Spamhaus Project "
+					  "SLU, https://www.spamhaus.org/drop/"
+					  "terms/" :
+					  "") == -1)
+			return -1;
+	return index_kinds(t);
+}
+
 static int
 add_entry(struct cloud_table *t, char *line, char *error, size_t size,
     size_t lineno)
@@ -156,11 +325,8 @@ add_entry(struct cloud_table *t, char *line, char *error, size_t size,
 		snprintf(error, size, "line %zu: invalid prefix", lineno);
 		return -1;
 	}
-	for (p = CLOUD_NONE + 1; p < CLOUD_PROVIDERS; p++)
-		if (strcmp(provider, provider_keys[p]) == 0)
-			break;
-	if (p == CLOUD_PROVIDERS) {
-		snprintf(error, size, "line %zu: unknown provider", lineno);
+	if ((p = cloud_table_find_kind(t, provider)) == CLOUD_NONE) {
+		snprintf(error, size, "line %zu: undeclared kind", lineno);
 		return -1;
 	}
 	for (i = 0; region[i] != '\0'; i++)
@@ -392,7 +558,7 @@ number_regions(struct cloud_table *t)
 	}
 	free(order);
 	t->region_count = n;
-	for (p = 0, i = 0; p <= CLOUD_PROVIDERS; p++) {
+	for (p = 0, i = 0; p <= (int)t->kind_count + 1; p++) {
 		while (i < n && t->regions[i].provider < p)
 			i++;
 		t->region_first[p] = i;
@@ -400,11 +566,71 @@ number_regions(struct cloud_table *t)
 	return 0;
 }
 
+/* The file's version (2: declared kinds), and whether prefixes began. */
+struct parse_state {
+	int version, indexed;
+};
+
+/* The header names the version; version 1 gets the kinds built in. */
+static int
+parse_header(struct cloud_table *t, const char *line, struct parse_state *s,
+    char *error, size_t size)
+{
+	s->version = strcmp(line, CLOUD_HEADER_V2) == 0 ? 2 :
+	    strcmp(line, CLOUD_HEADER) == 0 ||
+		strcmp(line, CLOUD_HEADER_OLD) == 0 ?
+							  1 :
+							  0;
+	if (s->version == 0) {
+		snprintf(error, size, "line 1: not an ntpgeo-kinds file");
+		return -1;
+	}
+	if (s->version == 1 && builtin_kinds(t) == -1) {
+		snprintf(error, size, "out of memory");
+		return -1;
+	}
+	s->indexed = s->version == 1;
+	return 0;
+}
+
+/* One line after the newline: header, declaration, comment or prefix. */
+static int
+parse_line(struct cloud_table *t, char *line, size_t lineno,
+    struct parse_state *s, char *error, size_t size)
+{
+	if (lineno == 1)
+		return parse_header(t, line, s, error, size);
+	if (s->version == 2 && strncmp(line, "# kind ", 7) == 0) {
+		/* Declarations come before the prefixes. */
+		if (s->indexed) {
+			snprintf(error, size,
+			    "line %zu: kind declared after prefixes", lineno);
+			return -1;
+		}
+		return declare_kind(t, line, error, size, lineno);
+	}
+	if (line[0] == '#') {
+		fetched_date(t, line);
+		return 0;
+	}
+	if (!s->indexed) {
+		if (t->kind_count == 0 || index_kinds(t) == -1) {
+			snprintf(error, size, "line %zu: %s", lineno,
+			    t->kind_count == 0 ? "no kinds declared" :
+						 "a kind declared twice");
+			return -1;
+		}
+		s->indexed = 1;
+	}
+	return add_entry(t, line, error, size, lineno);
+}
+
 int
 cloud_table_parse(struct cloud_table *t, FILE *f, char *error, size_t size)
 {
 	char line[LINE_MAX_BYTES + 2];
 	size_t lines = 0, i;
+	struct parse_state state = {0, 0};
 
 	memset(t, 0, sizeof(*t));
 	while (fgets(line, sizeof(line), f) != NULL) {
@@ -416,20 +642,7 @@ cloud_table_parse(struct cloud_table *t, FILE *f, char *error, size_t size)
 			goto fail;
 		}
 		line[--length] = '\0';
-		if (lines == 1) {
-			if (strcmp(line, CLOUD_HEADER) != 0 &&
-			    strcmp(line, CLOUD_HEADER_OLD) != 0) {
-				snprintf(error, size,
-				    "line 1: not an ntpgeo-kinds 1 file");
-				goto fail;
-			}
-			continue;
-		}
-		if (line[0] == '#') {
-			fetched_date(t, line);
-			continue;
-		}
-		if (add_entry(t, line, error, size, lines) == -1)
+		if (parse_line(t, line, lines, &state, error, size) == -1)
 			goto fail;
 	}
 	if (ferror(f)) {

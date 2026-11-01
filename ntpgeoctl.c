@@ -48,21 +48,24 @@ ctl_retention(char *text, size_t size, uint32_t minutes)
 static void
 ctl_clouds(const struct control_status *s)
 {
-	char line[512], part[64];
-	uint64_t all = 0;
-	int p;
+	char line[1536], part[80], raw[sizeof(s->kinds[0].name)], name[80];
+	int i;
 
-	for (p = CLOUD_NONE + 1; p < CLOUD_PROVIDERS; p++)
-		all += s->cloud_packets[p];
 	snprintf(line, sizeof(line), "kinds: %.2f%% of packets",
-	    s->packets ? 100.0 * (double)all / (double)s->packets : 0.0);
-	for (p = CLOUD_NONE + 1; p < CLOUD_PROVIDERS; p++) {
-		if (s->cloud_packets[p] == 0)
-			continue;
+	    s->packets ? 100.0 * (double)s->kinds_packets / (double)s->packets :
+			 0.0);
+	for (i = 0; i < s->kind_count && i < (int)(sizeof(s->kinds) /
+						sizeof(s->kinds[0]));
+	    i++) {
+		/* The name as the capture sent it: terminated, printable. */
+		memcpy(raw, s->kinds[i].name, sizeof(raw));
+		raw[sizeof(raw) - 1] = '\0';
+		ui_format_sanitize(name, sizeof(name), raw);
 		snprintf(part, sizeof(part), "%s%s %.2f%%",
-		    strchr(line, '(') == NULL ? " (" : ", ",
-		    cloud_provider_name(p),
-		    100.0 * (double)s->cloud_packets[p] / (double)s->packets);
+		    strchr(line, '(') == NULL ? " (" : ", ", name,
+		    s->packets ? 100.0 * (double)s->kinds[i].packets /
+			    (double)s->packets :
+				 0.0);
 		strlcat(line, part, sizeof(line));
 	}
 	if (strchr(line, '(') != NULL)

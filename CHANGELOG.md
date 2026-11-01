@@ -3,6 +3,30 @@
 What changed for people who run ntpgeo. Each release adds an entry here;
 `make test` checks that the current version has one.
 
+## 3.63.0
+
+- **The kinds file declares its kinds** (version 2): a `# kind` line for
+  each, with its key, name, category and any credit its list's terms ask
+  for. ntpgeo sizes everything to what the file holds, up to 255 kinds,
+  and adding a kind is now a change to the helper alone. Each declaration
+  is checked (key `[a-z0-9-]` up to 24, name printable up to 32, category
+  `[a-z ]` up to 12, credit up to 160); a file declaring a kind twice, too
+  many, none, or after its prefixes, or naming an undeclared kind, is
+  refused with the line. Version 1 files still load with the 23 kinds
+  built in.
+- `ntpgeoctl live` names kinds as the capture does: the view carries the
+  capture's kinds, and a local kinds file numbering them otherwise is no
+  longer used for names. `ntpgeoctl status` gets the busiest kinds by
+  name.
+- Nothing is reserved for kinds that are not loaded: the analysis
+  snapshot's fixed part shrinks from 279 KB to 62 KB, the per-kind parts
+  allocated for the kinds loaded.
+- The Kinds page's legend lists the categories loaded; every loaded
+  kind's credit shows there and in `ntpgeo kinds`.
+- On real data, `ntpgeo kinds` gives the same report, line for
+  line, with 3.62.0 and the version 1 file as with 3.63.0 and the version
+  2 file.
+
 ## 3.62.0
 
 - **Kinds by AS number**, for networks that publish no address list:

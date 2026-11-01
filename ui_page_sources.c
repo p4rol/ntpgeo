@@ -94,8 +94,8 @@ source_cloud(struct ui_render_context *ctx, const struct live_source *source)
 		((struct sockaddr_in6 *)&ss)->sin6_addr = source->addr6;
 	e = cloud_table_lookup(ctx->ui->clouds, (struct sockaddr *)&ss);
 	region = cloud_table_region(ctx->ui->clouds, e);
-	ui_pair(ctx, "Cloud", e != NULL ? cloud_provider_name(e->provider) :
-					  "none",
+	ui_pair(ctx, "Cloud",
+	    e != NULL ? cloud_kind_name(ctx->ui->clouds, e->provider) : "none",
 	    "Cloud region", e != NULL && region[0] != '\0' ? region : "-");
 }
 

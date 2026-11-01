@@ -58,9 +58,18 @@ struct control_status {
 	    analysis_peak_copy_ms;
 	/* The capture loop's longest gap. */
 	uint64_t gap_max_ns;
-	/* Packets per cloud provider (cloud_table.h); clouds: ranges loaded. */
-	int clouds;
-	uint64_t cloud_packets[32];
+	/*
+	 * Packets from address kinds: in all, and the CONTROL_KINDS busiest,
+	 * by name, in the kinds' order (3.63.0: ntpgeoctl has no kinds table);
+	 * clouds: ranges loaded.
+	 */
+	int clouds, kind_count;
+	uint64_t kinds_packets;
+	struct control_kind {
+		char name[33]; /* cloud_table.h's CLOUD_NAME_MAX + 1 */
+		uint32_t kind;
+		uint64_t packets;
+	} kinds[24];
 	/*
 	 * Located packets whose registration is known, and those registered
 	 * in another country; registry: ranges loaded.

@@ -774,6 +774,21 @@ reference files also from `_ntpgeo`, their writer. The country database is
 checked by path just before libmaxminddb opens it, the one remaining
 check-then-use; the directory check limits who could swap it.
 
+## Address kinds from data (3.63.0)
+
+The kinds file declares its kinds (`# kind key<TAB>name<TAB>category[<TAB>credit]`,
+in display order); `cloud_table` numbers them 1 to n (at most 255, an
+entry's kind is one byte) and keeps a sorted index of the keys. Every
+per-kind array, in accounting (counts, control and private packets,
+countries, the 24-hour estimators) and in the analysis snapshot (the same
+and the regions), is allocated for n + 1 slots when the kinds are set up;
+slot 0 is "none". The view to `ntpgeoctl live` carries the declarations
+and the arrays after the networks, each length checked, so the display
+names kinds by the capture's own table; `ntpgeoctl status` carries the 24
+busiest kinds by name. Version 1 files get the 23 kinds built in, in
+their old numbering (`enum cloud_provider`). The one kind code singles
+out, DROP on the Protocol page, is found by key.
+
 ## Processes (3.59.0)
 
 Every process is single-threaded; they share no memory and talk over

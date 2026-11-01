@@ -988,7 +988,8 @@ health_cloud_rows(struct ui_render_context *ctx,
 	if (ctx->ui->clouds != NULL) {
 		ui_format_count(other, sizeof(other), ctx->ui->clouds->count);
 		snprintf(value, sizeof(value), "%s ranges", other);
-		for (p = CLOUD_NONE + 1; p < CLOUD_PROVIDERS; p++)
+		for (p = CLOUD_NONE + 1;
+		    (size_t)p < cloud_kind_slots(ctx->ui->clouds); p++)
 			providers += ctx->ui->clouds->providers[p] != 0;
 		snprintf(other, sizeof(other), "%d providers, fetched %s%s%s",
 		    providers,

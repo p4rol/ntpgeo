@@ -324,22 +324,23 @@ protocol_drop(struct ui_render_context *ctx, const struct phase4_stats *stats)
 	const struct analysis_result *snapshot = ctx->view->analysis;
 	char value[48], second[32], share[32];
 	uint64_t nondata = stats->control + stats->private;
+	int drop = cloud_table_find_kind(ctx->ui->clouds, "drop");
 
-	if (ctx->ui->clouds == NULL || snapshot == NULL ||
-	    ctx->ui->clouds->providers[CLOUD_DROP] == 0)
+	if (drop == CLOUD_NONE || snapshot == NULL ||
+	    ctx->ui->clouds->providers[drop] == 0 ||
+	    snapshot->cloud_nondata == NULL ||
+	    (size_t)drop >= snapshot->cloud_kinds)
 		return;
-	ui_format_count(value, sizeof(value),
-	    snapshot->cloud_nondata[CLOUD_DROP]);
+	ui_format_count(value, sizeof(value), snapshot->cloud_nondata[drop]);
 	ui_format_percent(share, sizeof(share),
-	    nondata ? 100.0 * (double)snapshot->cloud_nondata[CLOUD_DROP] /
+	    nondata ? 100.0 * (double)snapshot->cloud_nondata[drop] /
 		    (double)nondata :
 		      0.0,
 	    nondata != 0);
 	strlcat(value, " (", sizeof(value));
 	strlcat(value, share, sizeof(value));
 	strlcat(value, ")", sizeof(value));
-	ui_format_count(second, sizeof(second),
-	    snapshot->clouds[CLOUD_DROP].packets);
+	ui_format_count(second, sizeof(second), snapshot->clouds[drop].packets);
 	ui_pair(ctx, "DROP control+private", value, "DROP data", second);
 }
 

@@ -98,10 +98,14 @@ drop_meta() # records timestamp
 
 "$python" "$helper" --networks "$nets" -o "$out" --input "$in" >"$work/log" 2>&1 ||
     problem "good lists refused: $(cat "$work/log")"
-head -1 "$out" | grep -qx '# ntpgeo-kinds 1' || problem "no header"
+head -1 "$out" | grep -qx '# ntpgeo-kinds 2' || problem "no header"
 sed -n 2p "$out" | grep -q '^# fetched 20[0-9-]*T[0-9:]*Z providers 23$' || problem "no fetched line"
-sed -n 3p "$out" | grep -qx '# Spamhaus DROP: (c) 2026 The Spamhaus Project SLU, https://www.spamhaus.org/drop/terms/' ||
-    problem "no DROP copyright line: $(sed -n 3p "$out")"
+# Every kind declared, in display order, DROP's with the credit from its
+# metadata (the year kept); 23 declarations.
+sed -n 3p "$out" | grep -qx '# kind aws	AWS	cloud' || problem "first declaration: $(sed -n 3p "$out")"
+grep -qxF '# kind drop	Spamhaus DROP	abuse	DROP list (c) 2026 The Spamhaus Project SLU, https://www.spamhaus.org/drop/terms/' "$out" ||
+    problem "no DROP declaration with its credit: $(grep '^# kind drop' "$out")"
+[ "$(grep -c '^# kind ' "$out")" = 23 ] || problem "declarations: $(grep -c '^# kind ' "$out")"
 for line in "3.5.140.0/22	aws	ap-northeast-2" "2600:1f00::/24	aws	us-east-1" \
     "34.1.208.0/20	google	africa-south1" "13.69.0.0/17	azure	westeurope" \
     "130.61.0.0/16	oracle	eu-frankfurt-1" "173.245.48.0/20	cloudflare	-" \
@@ -150,7 +154,7 @@ if "$python" "$helper" --networks "$nets" -o "$work/old.tsv" --input "$in" >"$wo
 	problem "a failed provider was not reported (old file)"
 fi
 grep -qxF "130.61.0.0/16	oracle	eu-frankfurt-1" "$work/old.tsv" || problem "the old file's oracle ranges were lost"
-head -1 "$work/old.tsv" | grep -qx '# ntpgeo-kinds 1' || problem "the old file kept its header"
+head -1 "$work/old.tsv" | grep -qx '# ntpgeo-kinds 2' || problem "the old file kept its header"
 
 # A provider losing most of its prefixes: refused, then --accept-change.
 cp "$out" "$work/before"

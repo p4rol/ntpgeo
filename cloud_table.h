@@ -9,17 +9,26 @@
 #include <stdio.h>
 
 /*
- * Address kinds: the ranges cloud providers publish, iCloud Private Relay's
- * egress ranges and Tor's exits, from the file the ntpgeo-kinds helper
- * writes: prefix, provider, region. ("cloud" in the names here covers every
- * kind; it was the first.) Loaded once at startup and never changed, so
- * readers need no lock. Parsing is strict: any bad line rejects the file.
- * Lookups take the longest matching prefix.
+ * Address kinds: the ranges clouds, CDNs, relays, crawlers and others
+ * publish, from the file the ntpgeo-kinds helper writes: prefix, kind,
+ * region. ("cloud" and "provider" in the names here mean a kind; clouds
+ * were the first.) Version 2 files (3.63.0) declare their kinds in "# kind"
+ * lines, key, name, category and an optional credit, so the helper can add
+ * kinds without a new ntpgeo; version 1 files use the 23 built in. Loaded
+ * once at startup and never changed. Parsing is strict: any bad line
+ * rejects the file. Lookups take the longest matching prefix.
  */
+#define CLOUD_HEADER_V2 "# ntpgeo-kinds 2"
 #define CLOUD_HEADER "# ntpgeo-kinds 1"
 /* The file 3.41.0 and 3.42.0 wrote, read the same way. */
 #define CLOUD_HEADER_OLD "# ntpgeo-clouds 1"
 #define CLOUD_REGION_MAX 48
+/* Kinds are numbered 1 to CLOUD_KINDS_MAX - 1; 0 is none. */
+#define CLOUD_KINDS_MAX 256
+#define CLOUD_KEY_MAX 24
+#define CLOUD_NAME_MAX 32
+#define CLOUD_CATEGORY_MAX 12
+#define CLOUD_CREDIT_MAX 160
 
 /* Counts for one provider or region: packets, mode-3 requests, addresses. */
 struct cloud_stats {
@@ -42,7 +51,7 @@ struct cloud_region_row {
 	struct cloud_stats stats;
 };
 
-/* A fixed list, so counts per provider are fixed arrays. */
+/* The kinds a version 1 file has, in its numbering. */
 enum cloud_provider {
 	CLOUD_NONE,
 	CLOUD_AWS,
@@ -69,15 +78,18 @@ enum cloud_provider {
 	CLOUD_ALIBABA,
 	CLOUD_TENCENT,
 	CLOUD_HUAWEI,
-	CLOUD_PROVIDERS
+	CLOUD_BUILTIN_KINDS
 };
-_Static_assert(CLOUD_PROVIDERS <= 32, "kinds: at most 32 slots");
-#define CLOUD_REGION_ROWS ((CLOUD_PROVIDERS - 1) * CLOUD_REGION_TOP)
+
+/* A declared kind: offsets into the table's pool. */
+struct cloud_kind {
+	uint32_t key, name, category, credit;
+};
 
 struct cloud_entry {
 	uint8_t family; /* AF_INET or AF_INET6 */
 	uint8_t length; /* prefix length */
-	uint8_t provider; /* enum cloud_provider */
+	uint8_t provider; /* the kind, 1 to kind_count */
 	uint8_t address[16]; /* the network, host bits zero */
 	uint32_t region; /* offset into the table's pool */
 	uint32_t region_id; /* index into the table's regions */
@@ -107,14 +119,19 @@ struct cloud_table {
 	/* The prefixes flattened, [0] IPv4 and [1] IPv6: one search each. */
 	struct cloud_bound *bounds[2];
 	size_t bound_count[2];
-	size_t providers[CLOUD_PROVIDERS]; /* prefixes of each */
+	/* The kinds, 1 to kind_count, and each one's prefixes. */
+	struct cloud_kind kinds[CLOUD_KINDS_MAX];
+	size_t kind_count;
+	size_t providers[CLOUD_KINDS_MAX];
+	/* The kinds' numbers by key, for the entry lines. */
+	uint8_t key_order[CLOUD_KINDS_MAX];
 	/*
 	 * Regions, ordered by provider then name, so a provider's regions are
 	 * region_first[p] up to region_first[p + 1].
 	 */
 	struct cloud_region *regions;
 	size_t region_count;
-	size_t region_first[CLOUD_PROVIDERS + 1];
+	size_t region_first[CLOUD_KINDS_MAX + 1];
 	char fetched[11]; /* YYYY-MM-DD from the file, or "" */
 	char changed[16]; /* "2.1%" since the helper's previous file, or "" */
 };
@@ -131,11 +148,25 @@ const char *cloud_table_region(const struct cloud_table *,
     const struct cloud_entry *);
 const char *cloud_table_region_name(const struct cloud_table *,
     size_t region_id);
-/* "AWS", "Google Cloud", ...; "" for none. */
-const char *cloud_provider_name(int);
-/* The file's key: "aws", "google", ... */
-const char *cloud_provider_key(int);
-/* What kind of address the provider's are: "cloud", "relay" or "tor". */
-const char *cloud_provider_kind(int);
+/*
+ * The number of kind slots, kind_count + 1 (0 is none): the length of
+ * every per-kind array; 0 without a table.
+ */
+size_t cloud_kind_slots(const struct cloud_table *);
+/* A kind's key ("aws"), name ("AWS"), category ("cloud") and credit. */
+const char *cloud_kind_key(const struct cloud_table *, int);
+const char *cloud_kind_name(const struct cloud_table *, int);
+const char *cloud_kind_category(const struct cloud_table *, int);
+const char *cloud_kind_credit(const struct cloud_table *, int);
+/* The kind with this key, or 0. */
+int cloud_table_find_kind(const struct cloud_table *, const char *key);
+/*
+ * Adds a kind, checked as a declaration line is, to a table without
+ * prefixes (ntpgeoctl live: the capture's kinds, from its view), counting
+ * prefixes for it. 0, or -1.
+ */
+int cloud_table_declare(struct cloud_table *, const char *key,
+    const char *name, const char *category, const char *credit,
+    size_t prefixes);
 
 #endif

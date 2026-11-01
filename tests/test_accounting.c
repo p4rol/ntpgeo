@@ -286,7 +286,8 @@ test_clouds(void)
 	rollover_result = 0;
 	accounting.hooks.cloud = cloud;
 	accounting.mem_minute = (uint64_t)now / 60;
-	assert(accounting_set_cloud_regions(&accounting, providers, 2) == 0);
+	assert(accounting_set_cloud_regions(&accounting, CLOUD_BUILTIN_KINDS,
+		   providers, 2) == 0);
 	assert(apply("203.0.113.5", PACKET_DATA, 3) == PACKET_DATA);
 	assert(apply("203.0.113.5", PACKET_DATA, 3) == PACKET_DATA);
 	assert(apply("203.0.113.6", PACKET_DATA, 3) == PACKET_DATA);
@@ -322,7 +323,8 @@ test_clouds(void)
 	accounting_reset(&accounting);
 	assert(accounting.live_clouds[CLOUD_AWS].packets == 0 &&
 	    accounting.live_cloud_regions[0].packets == 0);
-	assert(accounting_set_cloud_regions(&accounting, NULL, 0) == 0);
+	assert(accounting_set_cloud_regions(&accounting, 0, NULL, 0) == 0 &&
+	    accounting.cloud_kinds == 0 && accounting.live_clouds == NULL);
 	accounting.hooks.cloud = NULL;
 }
 

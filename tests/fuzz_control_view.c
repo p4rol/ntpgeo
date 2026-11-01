@@ -31,6 +31,12 @@ next(void)
 static struct analysis_result snapshot;
 static struct live_source sources[3];
 static struct live_asn asns[4];
+/* Two declared kinds and the snapshot's arrays for them. */
+static struct cloud_table kinds;
+static struct cloud_stats clouds[3];
+static uint64_t nondata[3];
+static struct cloud_country_stats countries[3][NCOUNTRY];
+static struct cloud_region_row regions[2];
 
 static int
 inside(const void *p, const void *buffer, size_t length)
@@ -77,6 +83,50 @@ check_view(const struct control_view *view, size_t length)
 	for (i = 0; i < r->asn_count; i++)
 		assert(view->by_asn[i] >= r->asns &&
 		    view->by_asn[i] < r->asns + r->asn_count);
+	/* The kinds: declared within the limit, every string terminated. */
+	assert(view->kind_count < CLOUD_KINDS_MAX &&
+	    (view->kind_count == 0) == (view->kinds == NULL));
+	for (i = 1; i <= view->kind_count; i++)
+		assert(inside(&view->kinds[i], view->buffer, length) &&
+		    strlen(view->kinds[i].key) < sizeof(view->kinds[i].key) &&
+		    strlen(view->kinds[i].credit) <
+			sizeof(view->kinds[i].credit));
+	/* The per-kind arrays: none, or one slot more, all in the buffer. */
+	assert(r->cloud_kinds == 0 || r->cloud_kinds == view->kind_count + 1);
+	assert((r->cloud_kinds == 0) == (r->clouds == NULL));
+	if (r->cloud_kinds != 0)
+		assert(inside(r->clouds + r->cloud_kinds - 1, view->buffer,
+			   length) &&
+		    inside(r->cloud_countries + r->cloud_kinds - 1,
+			view->buffer, length) &&
+		    r->cloud_region_rows <=
+			(r->cloud_kinds - 1) * CLOUD_REGION_TOP);
+	for (i = 0; i < r->cloud_region_rows; i++)
+		assert(inside(&r->cloud_regions[i], view->buffer, length) &&
+		    strlen(r->cloud_regions[i].name) <
+			sizeof(r->cloud_regions[i].name));
+}
+
+/* The two kinds, and the snapshot's arrays for them. */
+static void
+kinds_snapshot(void)
+{
+	assert(cloud_table_declare(&kinds, "aws", "AWS", "cloud", "", 4) == 0 &&
+	    cloud_table_declare(&kinds, "drop", "Spamhaus DROP", "abuse",
+		"DROP list (c) Spamhaus", 1) == 0);
+	clouds[1].packets = 9;
+	nondata[2] = 3;
+	countries[2][7].packets = 5;
+	regions[0].provider = 1;
+	strlcpy(regions[0].name, "eu-west-1", sizeof(regions[0].name));
+	regions[1].provider = 2;
+	strlcpy(regions[1].name, "SBL1", sizeof(regions[1].name));
+	snapshot.cloud_kinds = 3;
+	snapshot.clouds = clouds;
+	snapshot.cloud_nondata = nondata;
+	snapshot.cloud_countries = countries;
+	snapshot.cloud_regions = regions;
+	snapshot.cloud_region_rows = 2;
 }
 
 int
@@ -115,8 +165,9 @@ main(int argc, char **argv)
 	snapshot.source_count = 3;
 	snapshot.asns = asns;
 	snapshot.asn_count = 4;
+	kinds_snapshot();
 	assert(control_view_encode("9.9.9", &sample, &health, &snapshot,
-		   &settings, &buffer, &length) == 0);
+		   &settings, &kinds, &buffer, &length) == 0);
 	valid = buffer;
 	for (i = 0; i < iterations; i++) {
 		size = length;
@@ -151,6 +202,7 @@ main(int argc, char **argv)
 		}
 	}
 	free(valid);
+	cloud_table_clear(&kinds);
 	printf("view decoder fuzzing passed: %lu views (%lu decoded, %lu "
 	       "refused), seed %llu\n",
 	    iterations, decoded, refused, (unsigned long long)seed);

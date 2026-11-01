@@ -232,7 +232,17 @@ LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
 			if (!INSIDE(&view.snapshot->sources[i]) || view.snapshot->sources[i].seen != NULL) abort();
 		for (i = 0; i < view.snapshot->asn_count; i++)
 			if (!INSIDE(&view.snapshot->asns[i]) || view.snapshot->asns[i].activity != NULL) abort();
+		/* The per-kind arrays: none, or one slot more than the kinds. */
+		if (view.snapshot->cloud_kinds != 0 &&
+		    (view.snapshot->cloud_kinds != view.kind_count + 1 ||
+			!INSIDE(view.snapshot->clouds + view.snapshot->cloud_kinds - 1) ||
+			!INSIDE(view.snapshot->cloud_countries + view.snapshot->cloud_kinds - 1)))
+			abort();
+		for (i = 0; i < view.snapshot->cloud_region_rows; i++)
+			if (!INSIDE(&view.snapshot->cloud_regions[i])) abort();
 	}
+	for (i = 1; i <= view.kind_count; i++)
+		if (!INSIDE(&view.kinds[i]) || strlen(view.kinds[i].name) >= sizeof(view.kinds[i].name)) abort();
 #undef INSIDE
 	control_view_free(&view);
 	return 0;

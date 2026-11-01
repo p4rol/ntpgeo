@@ -9,6 +9,10 @@ snapshot_free(struct analysis_result *snapshot)
 		return;
 	free(snapshot->sources);
 	free(snapshot->asns);
+	free(snapshot->clouds);
+	free(snapshot->cloud_nondata);
+	free(snapshot->cloud_countries);
+	free(snapshot->cloud_regions);
 	free(snapshot);
 }
 

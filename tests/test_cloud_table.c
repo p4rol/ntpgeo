@@ -176,6 +176,140 @@ fails(const char *text, const char *message)
 	assert(t.count == 0 && t.entries == NULL);
 }
 
+/* A version 1 file: the 23 kinds built in, in their numbering. */
+static void
+builtin_names(const struct cloud_table *t)
+{
+	assert(t->kind_count == CLOUD_BUILTIN_KINDS - 1 &&
+	    cloud_kind_slots(t) == CLOUD_BUILTIN_KINDS);
+	assert(strcmp(cloud_kind_category(t, CLOUD_AWS), "cloud") == 0 &&
+	    strcmp(cloud_kind_category(t, CLOUD_CLOUDFLARE), "cdn") == 0 &&
+	    strcmp(cloud_kind_category(t, CLOUD_FASTLY), "cdn") == 0 &&
+	    strcmp(cloud_kind_category(t, CLOUD_STARLINK), "satellite") == 0 &&
+	    strcmp(cloud_kind_category(t, CLOUD_GPTBOT), "crawler") == 0 &&
+	    strcmp(cloud_kind_category(t, CLOUD_TOR), "tor") == 0 &&
+	    strcmp(cloud_kind_category(t, CLOUD_HUAWEI), "hosting") == 0 &&
+	    strcmp(cloud_kind_category(t, CLOUD_NONE), "") == 0);
+	assert(strcmp(cloud_kind_key(t, CLOUD_GOOGLEBOT), "googlebot") == 0 &&
+	    strcmp(cloud_kind_name(t, CLOUD_BINGBOT), "Bingbot") == 0 &&
+	    strcmp(cloud_kind_name(t, CLOUD_AZURE), "Azure") == 0 &&
+	    cloud_kind_name(t, CLOUD_NONE)[0] == '\0' &&
+	    cloud_kind_name(t, CLOUD_BUILTIN_KINDS)[0] == '\0');
+	assert(cloud_table_find_kind(t, "drop") == CLOUD_DROP &&
+	    cloud_table_find_kind(t, "ibm") == CLOUD_NONE &&
+	    strstr(cloud_kind_credit(t, CLOUD_DROP), "Spamhaus") != NULL &&
+	    cloud_kind_credit(t, CLOUD_AWS)[0] == '\0');
+}
+
+/* "# kind" lines: a file of n kinds k0 ... k(n-1), one prefix of the last. */
+static char *
+many_kinds(size_t n)
+{
+	size_t size = n * 40 + 64, used, i;
+	char *text = malloc(size);
+
+	assert(text != NULL);
+	used = (size_t)snprintf(text, size, "%s\n", CLOUD_HEADER_V2);
+	for (i = 0; i < n; i++)
+		used += (size_t)snprintf(text + used, size - used,
+		    "# kind k%zu\tKind %zu\thosting\n", i, i);
+	snprintf(text + used, size - used, "9.0.0.0/8\tk%zu\t-\n", n - 1);
+	return text;
+}
+
+/* Each declaration a version 2 file may not have. */
+static void
+declaration_errors(void)
+{
+	fails(CLOUD_HEADER_V2 "\n9.0.0.0/8\taws\t-\n", "no kinds declared");
+	fails(CLOUD_HEADER_V2 "\n# kind aws\tAWS\tcloud\n9.0.0.0/8\taws\t-\n"
+			      "# kind ovh\tOVH\thosting\n",
+	    "kind declared after prefixes");
+	fails(CLOUD_HEADER_V2 "\n# kind aws\tAWS\tcloud\n# kind aws\tB\tcloud\n"
+			      "9.0.0.0/8\taws\t-\n",
+	    "a kind declared twice");
+	fails(CLOUD_HEADER_V2 "\n# kind AWS\tAWS\tcloud\n9.0.0.0/8\tAWS\t-\n",
+	    "invalid kind declaration");
+	fails(CLOUD_HEADER_V2 "\n# kind aws\tAWS\tCloud\n9.0.0.0/8\taws\t-\n",
+	    "invalid kind declaration");
+	fails(CLOUD_HEADER_V2 "\n# kind aws\tAWS\n9.0.0.0/8\taws\t-\n",
+	    "invalid kind declaration");
+	fails(CLOUD_HEADER_V2 "\n# kind aws\t\tcloud\n9.0.0.0/8\taws\t-\n",
+	    "invalid kind declaration");
+	fails(CLOUD_HEADER_V2 "\n# kind aws\tAWS\tcloud\tc\textra\n"
+			      "9.0.0.0/8\taws\t-\n",
+	    "invalid kind declaration");
+	/* 33 characters of name, 13 of category: one over each. */
+	fails(CLOUD_HEADER_V2 "\n# kind aws\t012345678901234567890123456789012"
+			      "\tcloud\n9.0.0.0/8\taws\t-\n",
+	    "invalid kind declaration");
+	fails(CLOUD_HEADER_V2 "\n# kind aws\tAWS\tabcdefghijklm\n"
+			      "9.0.0.0/8\taws\t-\n",
+	    "invalid kind declaration");
+	fails(CLOUD_HEADER_V2 "\n# kind aws\tAWS\tcloud\n9.0.0.0/8\tovh\t-\n",
+	    "line 3: undeclared kind");
+}
+
+/* Version 2: kinds declared by the file, checked line by line. */
+static void
+declared_kinds(void)
+{
+	struct cloud_table t;
+	const struct cloud_entry *e;
+	char error[256], *text;
+
+	static const char declared[] = CLOUD_HEADER_V2 "\n"
+	    "# fetched 2026-11-02T05:41:00Z providers 3\n"
+	    "# kind ripe-atlas\tRIPE Atlas\tmeasurement\n"
+	    "# kind drop\tSpamhaus DROP\tabuse\tDROP (c) Spamhaus\n"
+	    "# kind tor-relay\tTor relays\ttor\n"
+	    "1.10.16.0/20\tdrop\tSBL1\n"
+	    "193.0.0.0/24\tripe-atlas\tNL\n";
+
+	assert(parse(declared, &t, error, sizeof(error)) == 0);
+	assert(t.kind_count == 3 && cloud_kind_slots(&t) == 4);
+	assert(cloud_table_find_kind(&t, "ripe-atlas") == 1 &&
+	    cloud_table_find_kind(&t, "drop") == 2 &&
+	    cloud_table_find_kind(&t, "tor-relay") == 3 &&
+	    cloud_table_find_kind(&t, "aws") == CLOUD_NONE);
+	assert(strcmp(cloud_kind_name(&t, 1), "RIPE Atlas") == 0 &&
+	    strcmp(cloud_kind_category(&t, 1), "measurement") == 0 &&
+	    strcmp(cloud_kind_credit(&t, 2), "DROP (c) Spamhaus") == 0 &&
+	    cloud_kind_credit(&t, 3)[0] == '\0');
+	assert(t.providers[1] == 1 && t.providers[2] == 1 &&
+	    t.providers[3] == 0);
+	e = find(&t, "1.10.20.1");
+	assert(e != NULL && e->provider == 2);
+	cloud_table_clear(&t);
+	/* A names-only table, as ntpgeoctl live builds from a view. */
+	memset(&t, 0, sizeof(t));
+	assert(cloud_table_declare(&t, "aws", "AWS", "cloud", "", 12) == 0 &&
+	    cloud_table_declare(&t, "drop", "Spamhaus DROP", "abuse", "c", 3) ==
+		0 &&
+	    cloud_table_declare(&t, "aws", "Again", "cloud", "", 1) == -1);
+	cloud_table_clear(&t);
+	memset(&t, 0, sizeof(t));
+	assert(cloud_table_declare(&t, "AWS", "AWS", "cloud", "", 1) == -1 &&
+	    t.kind_count == 0);
+	/* The most kinds there may be, and one more. */
+	text = many_kinds(CLOUD_KINDS_MAX - 1);
+	assert(parse(text, &t, error, sizeof(error)) == 0 &&
+	    t.kind_count == CLOUD_KINDS_MAX - 1 &&
+	    t.providers[CLOUD_KINDS_MAX - 1] == 1);
+	cloud_table_clear(&t);
+	free(text);
+	text = many_kinds(CLOUD_KINDS_MAX);
+	fails(text, "more than 255 kinds");
+	free(text);
+
+	declaration_errors();
+	/* In a version 1 file a "# kind" line is only a comment. */
+	assert(parse(CLOUD_HEADER "\n# kind x\tX\tcloud\n9.0.0.0/8\taws\t-\n",
+		   &t, error, sizeof(error)) == 0 &&
+	    t.kind_count == CLOUD_BUILTIN_KINDS - 1);
+	cloud_table_clear(&t);
+}
+
 int
 main(void)
 {
@@ -216,33 +350,21 @@ main(void)
 	e = find(&t, "198.51.100.1");
 	assert(e != NULL && e->provider == CLOUD_LINODE &&
 	    strcmp(cloud_table_region(&t, e), "Amsterdam, NL") == 0);
-	/* Each provider's kind. */
-	assert(strcmp(cloud_provider_kind(CLOUD_AWS), "cloud") == 0 &&
-	    strcmp(cloud_provider_kind(CLOUD_CLOUDFLARE), "cdn") == 0 &&
-	    strcmp(cloud_provider_kind(CLOUD_FASTLY), "cdn") == 0 &&
-	    strcmp(cloud_provider_kind(CLOUD_VULTR), "cloud") == 0 &&
-	    strcmp(cloud_provider_kind(CLOUD_STARLINK), "satellite") == 0 &&
-	    strcmp(cloud_provider_kind(CLOUD_GPTBOT), "crawler") == 0 &&
-	    strcmp(cloud_provider_kind(CLOUD_TOR), "tor") == 0 &&
-	    strcmp(cloud_provider_kind(CLOUD_NONE), "") == 0);
-	assert(strcmp(cloud_provider_key(CLOUD_GOOGLEBOT), "googlebot") == 0 &&
-	    strcmp(cloud_provider_name(CLOUD_BINGBOT), "Bingbot") == 0);
-	assert(strcmp(cloud_provider_name(CLOUD_AZURE), "Azure") == 0 &&
-	    strcmp(cloud_provider_key(CLOUD_DIGITALOCEAN), "digitalocean") ==
-		0 &&
-	    cloud_provider_name(CLOUD_NONE)[0] == '\0');
+	builtin_names(&t);
 	cloud_table_clear(&t);
+	assert(cloud_kind_slots(&t) == 0 && cloud_kind_slots(NULL) == 0);
 	assert(cloud_table_lookup(&t, NULL) == NULL);
 	random_prefixes();
+	declared_kinds();
 
 	fails("", "empty file");
-	fails("# something else\n", "line 1: not an ntpgeo-kinds 1 file");
+	fails("# something else\n", "line 1: not an ntpgeo-kinds file");
 	fails(CLOUD_HEADER "\n", "no prefixes");
 	fails(CLOUD_HEADER "\n3.0.0.0/8\taws\n", "line 2: expected 3");
 	fails(CLOUD_HEADER "\n3.0.0.1/8\taws\tx\n", "line 2: invalid prefix");
 	fails(CLOUD_HEADER "\n3.0.0.0/33\taws\tx\n", "invalid prefix");
 	fails(CLOUD_HEADER "\nnot/8\taws\tx\n", "invalid prefix");
-	fails(CLOUD_HEADER "\n3.0.0.0/8\tibm\tx\n", "unknown provider");
+	fails(CLOUD_HEADER "\n3.0.0.0/8\tibm\tx\n", "undeclared kind");
 	fails(CLOUD_HEADER "\n3.0.0.0/8\taws\t\n", "invalid region");
 	/* 49 characters: one over. */
 	fails(CLOUD_HEADER "\n3.0.0.0/8\taws\t"
@@ -253,6 +375,7 @@ main(void)
 	    "listed twice");
 	fails(CLOUD_HEADER "\n3.0.0.0/8\taws\tx", "no final newline");
 	printf("cloud table tests passed: longest match in both families, "
-	       "random nested prefixes, regions, counts, errors\n");
+	       "random nested prefixes, regions, counts, errors, declared "
+	       "kinds\n");
 	return 0;
 }

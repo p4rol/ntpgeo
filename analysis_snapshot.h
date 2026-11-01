@@ -20,17 +20,25 @@ struct analysis_result {
 	    bucket_packets[OBS_REQUEST_BUCKETS];
 	uint64_t lifetime[OBS_LIFETIME_BUCKETS], hist[HIST_BINS];
 	struct obs_country country_stats[NCOUNTRY];
-	struct cloud_stats clouds[CLOUD_PROVIDERS];
-	uint64_t cloud_nondata[CLOUD_PROVIDERS]; /* control and private */
-	/* By provider and country slot (as countries[]). */
-	struct cloud_country_stats cloud_countries[CLOUD_PROVIDERS][NCOUNTRY];
+	/*
+	 * Per kind, cloud_kinds slots each (0 is none; 0 slots without kinds,
+	 * the arrays NULL): counts, control and private packets, and by
+	 * country slot (as countries[]). Heap-owned with the snapshot.
+	 */
+	size_t cloud_kinds;
+	struct cloud_stats *clouds;
+	uint64_t *cloud_nondata;
+	struct cloud_country_stats (*cloud_countries)[NCOUNTRY];
 	/* Registration beside location, by located country slot. */
 	int registry_loaded;
 	struct registry_located registry[NCOUNTRY];
 	/* Packets from global addresses looked up; those unallocated. */
 	uint64_t registry_checked, registry_unallocated;
-	/* Each provider's busiest regions, provider by provider. */
-	struct cloud_region_row cloud_regions[CLOUD_REGION_ROWS];
+	/*
+	 * Each kind's busiest regions, CLOUD_REGION_TOP at most, kind by kind:
+	 * cloud_region_rows of them.
+	 */
+	struct cloud_region_row *cloud_regions;
 	size_t cloud_region_rows;
 	struct phase4_stats phase4;
 	struct obs_rate_view rates[2];

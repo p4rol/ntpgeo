@@ -509,8 +509,8 @@ tests/fuzz_registry_table: tests/fuzz_registry_table.c registry_table.c registry
 tests/fuzz_conf: tests/fuzz_conf.c parse.c options.c options.h filecheck.c log.c
 	${CC} ${CFLAGS} ${CPPFLAGS} ${FUZZ_CFLAGS} -Wno-implicit-int-conversion -o ${.TARGET} tests/fuzz_conf.c parse.c options.c filecheck.c log.c
 
-tests/fuzz_control_view: tests/fuzz_control_view.c control_view.c control_view.h
-	${CC} ${CFLAGS} ${CPPFLAGS} ${FUZZ_CFLAGS} -o ${.TARGET} tests/fuzz_control_view.c control_view.c
+tests/fuzz_control_view: tests/fuzz_control_view.c control_view.c control_view.h cloud_table.c cloud_table.h
+	${CC} ${CFLAGS} ${CPPFLAGS} ${FUZZ_CFLAGS} -o ${.TARGET} tests/fuzz_control_view.c control_view.c cloud_table.c filecheck.c
 
 # The two parsers of input from outside a process: the control socket's
 # requests (from wheel) and the database writer's jobs (from main).
@@ -580,13 +580,13 @@ FUZZ_EXTRA_channel=
 FUZZ_EXTRA_kinds= cloud_table.c filecheck.c
 FUZZ_EXTRA_registry= registry_table.c filecheck.c
 FUZZ_EXTRA_peeringdb= peeringdb.c filecheck.c
-FUZZ_EXTRA_view= control_view.c
+FUZZ_EXTRA_view= control_view.c cloud_table.c filecheck.c
 FUZZ_EXTRA_conf= parse.c options.c filecheck.c log.c
 FUZZ_EXTRA_dbproc= db_job.c
 FUZZ_EXTRA_control= control.c log.c
 FUZZ_TARGETS= packet asn channel kinds registry peeringdb view conf dbproc control
-tests/fuzz_seeds: tests/fuzz/make_seeds.c tests/fuzz/compat.c packet_parse.c capture_record.c control_view.c packet_parse.h capture_record.h control_view.h
-	${CC} ${CFLAGS} ${CPPFLAGS} -o ${.TARGET} tests/fuzz/make_seeds.c tests/fuzz/compat.c packet_parse.c capture_record.c control_view.c -lutil
+tests/fuzz_seeds: tests/fuzz/make_seeds.c tests/fuzz/compat.c packet_parse.c capture_record.c control_view.c cloud_table.c packet_parse.h capture_record.h control_view.h
+	${CC} ${CFLAGS} ${CPPFLAGS} -o ${.TARGET} tests/fuzz/make_seeds.c tests/fuzz/compat.c packet_parse.c capture_record.c control_view.c cloud_table.c filecheck.c -lutil
 .for target in ${FUZZ_TARGETS}
 tests/fuzz_driver_${target}: ${FUZZ_TARGET_SOURCES} ${FUZZ_EXTRA_${target}} packet_parse.h capture_record.h asn_table.h
 	${CC} ${CFLAGS} ${CPPFLAGS} ${FUZZ_CFLAGS} -Wno-implicit-int-conversion -DFUZZ_TARGET_${target:U} -o ${.TARGET} ${FUZZ_TARGET_SOURCES} ${FUZZ_EXTRA_${target}} -lutil
@@ -870,8 +870,8 @@ test: test-control test-control-e2e
 .PHONY: test-control test-control-e2e
 
 # The live display's view as sent to ntpgeoctl live.
-tests/test_control_view: tests/test_control_view.c control_view.o control_view.h
-	${CC} ${CFLAGS} ${CPPFLAGS} -o ${.TARGET} tests/test_control_view.c control_view.o
+tests/test_control_view: tests/test_control_view.c control_view.o control_view.h cloud_table.o filecheck.o
+	${CC} ${CFLAGS} ${CPPFLAGS} -o ${.TARGET} tests/test_control_view.c control_view.o cloud_table.o filecheck.o
 
 test-control-view: tests/test_control_view
 	@./tests/test_control_view

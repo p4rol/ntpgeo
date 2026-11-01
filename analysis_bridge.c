@@ -67,9 +67,10 @@ copy_cloud_regions(struct analysis_bridge *b, struct analysis_result *r)
 
 	r->cloud_region_rows = 0;
 	if (t == NULL || t->region_count == 0 ||
-	    t->region_count != a->cloud_region_count)
+	    t->region_count != a->cloud_region_count ||
+	    r->cloud_regions == NULL)
 		return;
-	for (p = CLOUD_NONE + 1; p < CLOUD_PROVIDERS; p++) {
+	for (p = CLOUD_NONE + 1; (size_t)p < r->cloud_kinds; p++) {
 		top = &r->cloud_regions[r->cloud_region_rows];
 		n = 0;
 		for (region = t->region_first[p];
@@ -93,6 +94,45 @@ copy_cloud_regions(struct analysis_bridge *b, struct analysis_result *r)
 		}
 		r->cloud_region_rows += n;
 	}
+}
+
+/*
+ * The per-kind counts, into arrays the snapshot owns. Short of memory the
+ * snapshot has no kinds figures (cloud_kinds 0); the rest stands.
+ */
+static void
+copy_clouds(struct analysis_bridge *b, struct analysis_result *r)
+{
+	const struct accounting *a = b->accounting;
+	size_t kinds = a->cloud_kinds;
+
+	r->cloud_kinds = 0;
+	if (kinds == 0)
+		return;
+	if ((r->clouds = calloc(kinds, sizeof(*r->clouds))) == NULL ||
+	    (r->cloud_nondata = calloc(kinds, sizeof(*r->cloud_nondata))) ==
+		NULL ||
+	    (r->cloud_countries = calloc(kinds,
+		 sizeof(*r->cloud_countries))) == NULL ||
+	    (r->cloud_regions = calloc((kinds - 1) * CLOUD_REGION_TOP,
+		 sizeof(*r->cloud_regions))) == NULL) {
+		free(r->clouds);
+		free(r->cloud_nondata);
+		free(r->cloud_countries);
+		free(r->cloud_regions);
+		r->clouds = NULL;
+		r->cloud_nondata = NULL;
+		r->cloud_countries = NULL;
+		r->cloud_regions = NULL;
+		return;
+	}
+	memcpy(r->clouds, a->live_clouds, kinds * sizeof(*r->clouds));
+	memcpy(r->cloud_nondata, a->live_cloud_nondata,
+	    kinds * sizeof(*r->cloud_nondata));
+	memcpy(r->cloud_countries, a->live_cloud_countries,
+	    kinds * sizeof(*r->cloud_countries));
+	r->cloud_kinds = kinds;
+	copy_cloud_regions(b, r);
 }
 
 /*
@@ -159,12 +199,7 @@ copy_adapter(void *context, struct analysis_result *r,
 	memcpy(r->countries, b->accounting->live_mem, sizeof(r->countries));
 	memcpy(r->country_stats, b->accounting->live_country_stats,
 	    sizeof(r->country_stats));
-	memcpy(r->clouds, b->accounting->live_clouds, sizeof(r->clouds));
-	memcpy(r->cloud_nondata, b->accounting->live_cloud_nondata,
-	    sizeof(r->cloud_nondata));
-	memcpy(r->cloud_countries, b->accounting->live_cloud_countries,
-	    sizeof(r->cloud_countries));
-	copy_cloud_regions(b, r);
+	copy_clouds(b, r);
 	copy_registry(b->accounting, r);
 	accounting_phase4_copy(b->accounting, &r->phase4);
 	r->requests = b->accounting->packets_accounted;

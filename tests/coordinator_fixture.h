@@ -61,6 +61,10 @@ analysis_result_free(struct analysis_result *result)
 		return;
 	free(result->sources);
 	free(result->asns);
+	free(result->clouds);
+	free(result->cloud_nondata);
+	free(result->cloud_countries);
+	free(result->cloud_regions);
 	free(result);
 }
 

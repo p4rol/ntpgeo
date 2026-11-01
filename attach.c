@@ -47,6 +47,12 @@ struct attach {
 	struct control_view view;
 	int have_view;
 	char error[160];
+	/*
+	 * The kinds file this machine has, and the capture's kinds by name
+	 * when that file numbers them otherwise.
+	 */
+	struct cloud_table *local;
+	struct cloud_table named;
 };
 
 static volatile sig_atomic_t attach_signalled, attach_resized;
@@ -101,6 +107,38 @@ attach_send(struct attach *a, uint32_t type, const void *data, size_t length)
 		a->view_pending = 1;
 }
 
+/*
+ * The kinds to show: the local file's when it declares the capture's kinds
+ * in the capture's order (lookups then work too), else the capture's
+ * names alone; none when the capture has none.
+ */
+static const struct cloud_table *
+attach_kinds(struct attach *a, const struct control_view *view)
+{
+	size_t k;
+
+	if (view->kind_count == 0)
+		return NULL;
+	if (a->local != NULL && a->local->kind_count == view->kind_count) {
+		for (k = 1; k <= view->kind_count; k++)
+			if (strcmp(cloud_kind_key(a->local, (int)k),
+				view->kinds[k].key) != 0)
+				break;
+		if (k > view->kind_count)
+			return a->local;
+	}
+	cloud_table_clear(&a->named);
+	for (k = 1; k <= view->kind_count; k++)
+		if (cloud_table_declare(&a->named, view->kinds[k].key,
+			view->kinds[k].name, view->kinds[k].category,
+			view->kinds[k].credit,
+			(size_t)view->kinds[k].prefixes) == -1) {
+			cloud_table_clear(&a->named);
+			return NULL;
+		}
+	return &a->named;
+}
+
 /* A complete view replaces the one shown; another version stops. */
 static void
 attach_view_done(struct attach *a, struct ui_context *ui)
@@ -127,6 +165,7 @@ attach_view_done(struct attach *a, struct ui_context *ui)
 		control_view_free(&a->view);
 	a->view = view;
 	a->have_view = 1;
+	ui->clouds = attach_kinds(a, &a->view);
 	ui->tracking_off = view.settings.tracking_off;
 	ui->budget_now = view.settings.budget_now;
 	ui->budget_max = view.settings.budget_max;
@@ -458,7 +497,9 @@ ctl_live(const char *path, const char *conf_path, int explicit_conf,
 	ui_context_init(&ui);
 	ui.attached = 1;
 	ui.peeringdb = names.count != 0 ? &names : NULL;
-	ui.clouds = kinds.count != 0 ? &kinds : NULL;
+	a.local = kinds.count != 0 ? &kinds : NULL;
+	/* Until the first view says which kinds the capture has. */
+	ui.clouds = NULL;
 	diagnostic_init(&diagnostics);
 	live_terminal_attach(&t, &ui, &diagnostics, attach_stop_key,
 	    mode == OUTPUT_PLAIN);
@@ -486,6 +527,7 @@ ctl_live(const char *path, const char *conf_path, int explicit_conf,
 	ui_output_destroy(&t.output);
 	if (a.have_view)
 		control_view_free(&a.view);
+	cloud_table_clear(&a.named);
 	free(a.incoming);
 	imsgbuf_clear(&a.ibuf);
 	close(fd);

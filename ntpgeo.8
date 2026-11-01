@@ -954,7 +954,15 @@ IP geolocation by DB-IP, licensed CC BY 4.0.
 .It Pa /var/db/GeoIP/GeoLite2-Country.mmdb
 The country database used when the DB-IP file is missing.
 .It Pa /var/db/ntpgeo-kinds/kinds.tsv
-The address kinds: one line per prefix with its provider and region, from
+The address kinds.
+The file declares its kinds first, one
+.Ql # kind
+line each with a key, a name, a category and any credit the list's terms
+ask for, so the helper can add kinds without a new
+.Nm ;
+up to 255 kinds, each checked (key, name and category from limited
+characters and lengths).
+Then one line per prefix with its kind and region, from
 the lists AWS, Google Cloud, Azure, Oracle Cloud, Cloudflare, DigitalOcean,
 Linode, Vultr and Fastly publish, iCloud Private Relay's egress ranges, the
 Tor exit list, Starlink's geofeed, the crawlers' lists and the Spamhaus

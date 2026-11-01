@@ -133,12 +133,19 @@ check_table(const struct cloud_table *t)
 	for (i = 0; i < t->count; i++) {
 		assert(t->entries[i].region_id < t->region_count);
 		assert(t->entries[i].provider > CLOUD_NONE &&
-		    t->entries[i].provider < CLOUD_PROVIDERS);
+		    t->entries[i].provider <= t->kind_count);
 		assert(strlen(cloud_table_region(t, &t->entries[i])) <=
 		    CLOUD_REGION_MAX);
 	}
-	for (k = 0; k < CLOUD_PROVIDERS; k++)
+	assert(t->kind_count > 0 && t->kind_count < CLOUD_KINDS_MAX);
+	for (k = 0; k <= t->kind_count; k++)
 		assert(t->region_first[k] <= t->region_first[k + 1]);
+	/* Every declared kind is findable by its key, and named. */
+	for (k = 1; k <= t->kind_count; k++)
+		assert(cloud_table_find_kind(t, cloud_kind_key(t, (int)k)) ==
+			(int)k &&
+		    cloud_kind_name(t, (int)k)[0] != '\0' &&
+		    strlen(cloud_kind_credit(t, (int)k)) <= CLOUD_CREDIT_MAX);
 	memset(&in4, 0, sizeof(in4));
 	memset(&in6, 0, sizeof(in6));
 	in4.sin_family = AF_INET;
@@ -183,11 +190,26 @@ write_file(FILE *f)
 	unsigned int lines = (unsigned int)(next() % 40), l, n, k;
 	int broken = next() % 3 == 0;
 
-	if (next() % 10)
+	int version = next() % 3 ? 1 : 2;
+
+	if (next() % 10 == 0)
+		fputs("# ntpgeo-kinds 3\n", f);
+	else if (version == 2)
+		fputs(CLOUD_HEADER_V2 "\n", f);
+	else
 		fputs(next() % 4 ? CLOUD_HEADER "\n" : CLOUD_HEADER_OLD "\n",
 		    f);
-	else
-		fputs("# ntpgeo-kinds 2\n", f);
+	/* Version 2: the kinds declared, now and then a bad declaration. */
+	for (k = 0; version == 2 && k < 23; k++)
+		fprintf(f, "# kind %s\tKind %u\t%s%s\n", providers[k], k,
+		    k % 2 ? "cloud" : "hosting",
+		    k == 15 ? "\tDROP list (c) Spamhaus" : "");
+	if (version == 2 && broken && next() % 4 == 0)
+		fputs(next() % 2 ?
+			"# kind BAD\tBad\tcloud\n" :
+			"# kind long\t0123456789012345678901234567890123456789"
+			"\tcloud\n",
+		    f);
 	if (next() % 2)
 		fputs("# fetched 2026-10-31T05:41:00Z providers 15\n", f);
 	for (l = 0; l < lines; l++) {
@@ -214,6 +236,9 @@ write_file(FILE *f)
 		if (!broken || next() % 16)
 			fputc('\n', f);
 	}
+	/* A declaration after the prefixes is refused. */
+	if (version == 2 && broken && lines != 0 && next() % 8 == 0)
+		fputs("# kind late\tLate\tcloud\n", f);
 }
 
 int

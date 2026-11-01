@@ -124,6 +124,46 @@ live_requests(void)
 	ui_context.budget_max = memory_budget_max;
 }
 
+/*
+ * The kinds' packets in all, and the busiest that fit, by name and in the
+ * kinds' order.
+ */
+static void
+control_status_kinds(struct control_status *s)
+{
+	const size_t room = sizeof(s->kinds) / sizeof(s->kinds[0]);
+	size_t p, i, j, n = 0;
+
+	for (p = CLOUD_NONE + 1; p < accounting.cloud_kinds; p++) {
+		uint64_t packets = accounting.live_clouds[p].packets;
+
+		s->kinds_packets += packets;
+		if (packets == 0 ||
+		    (n == room && packets <= s->kinds[n - 1].packets))
+			continue;
+		if (n < room)
+			n++;
+		for (i = n - 1; i > 0 && s->kinds[i - 1].packets < packets; i--)
+			s->kinds[i] = s->kinds[i - 1];
+		s->kinds[i].kind = (uint32_t)p;
+		s->kinds[i].packets = packets;
+	}
+	/* Back into the kinds' order, then named. */
+	for (i = 1; i < n; i++)
+		for (j = i; j > 0 && s->kinds[j - 1].kind > s->kinds[j].kind;
+		    j--) {
+			struct control_kind swap = s->kinds[j];
+
+			s->kinds[j] = s->kinds[j - 1];
+			s->kinds[j - 1] = swap;
+		}
+	for (i = 0; i < n; i++)
+		strlcpy(s->kinds[i].name,
+		    cloud_kind_name(&cloud_table, (int)s->kinds[i].kind),
+		    sizeof(s->kinds[i].name));
+	s->kind_count = (int)n;
+}
+
 /* Each PeeringDB network type's packets, from the latest analysis. */
 static void
 control_status_types(struct control_status *s)
@@ -190,8 +230,7 @@ control_status(void *context, struct control_status *s)
 	s->gap_max_ns = health.gap_max_ns;
 	s->clouds = cloud_table.count != 0;
 	s->tracking_off = accounting.tracking_disabled;
-	for (p = 0; p < CLOUD_PROVIDERS; p++)
-		s->cloud_packets[p] = accounting.live_clouds[p].packets;
+	control_status_kinds(s);
 	control_status_types(s);
 	s->registry = accounting.registry_count != 0;
 	s->registry_checked = accounting.registry_checked;
@@ -227,7 +266,8 @@ control_memory(void *context, struct control_memory *m)
 	    accounting.seen != NULL ? seen_store_bytes(accounting.seen) : 0;
 }
 
-_Static_assert(CLOUD_PROVIDERS <= 32, "struct control_status cloud_packets");
+_Static_assert(sizeof(((struct control_kind *)0)->name) == CLOUD_NAME_MAX + 1,
+    "struct control_kind name");
 _Static_assert(PEERINGDB_TYPE_ROWS <= 16, "struct control_status type_packets");
 _Static_assert(LIVE_SOURCE_CACHE_MAX <= CONTROL_VIEW_SOURCES_MAX,
     "every top source fits a view");
@@ -250,7 +290,8 @@ control_view_handler(void *context, void **buffer, size_t *length)
 	settings.budget_max = memory_budget_max;
 	snapshot = analysis_bridge_acquire(&analysis_state);
 	rc = control_view_encode(coordinator_version, &sample, &health,
-	    snapshot, &settings, buffer, length);
+	    snapshot, &settings, cloud_table.count != 0 ? &cloud_table : NULL,
+	    buffer, length);
 	analysis_bridge_release((struct analysis_result *)snapshot);
 	return rc;
 }

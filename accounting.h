@@ -93,11 +93,15 @@ struct accounting {
 	 * Per cloud provider; sources as the 24-hour record counts them.
 	 * packet_cloud is the packet being accounted's provider.
 	 */
-	struct cloud_stats live_clouds[CLOUD_PROVIDERS];
+	struct cloud_stats *live_clouds;
 	/* Control and private packets from each kind's addresses. */
-	uint64_t live_cloud_nondata[CLOUD_PROVIDERS];
-	struct cloud_country_stats
-	    live_cloud_countries[CLOUD_PROVIDERS][NCOUNTRY];
+	uint64_t *live_cloud_nondata;
+	struct cloud_country_stats (*live_cloud_countries)[NCOUNTRY];
+	/*
+	 * The length of each per-kind array: the kinds loaded plus one (0
+	 * none); 0 without kinds, the arrays NULL.
+	 */
+	size_t cloud_kinds;
 	/* Per cloud region: its provider and counts; set up at startup. */
 	uint8_t *cloud_region_provider;
 	struct cloud_stats *live_cloud_regions;
@@ -254,7 +258,8 @@ void accounting_dispose_sources(struct accounting *);
  * The cloud regions' providers, regions[i] for region i: counts per region
  * start from zero. 0, or -1 out of memory (no region counts then).
  */
-int accounting_set_cloud_regions(struct accounting *, const uint8_t *providers,
+int accounting_set_cloud_regions(struct accounting *, size_t kinds,
+    const uint8_t *providers,
     size_t count);
 /*
  * The registered countries' codes, codes[i] for country i + 1: counts per

@@ -184,7 +184,8 @@ clouds_setup(struct accounting *a, const struct cloud_table *t)
 	}
 	for (i = 0; i < t->region_count; i++)
 		providers[i] = t->regions[i].provider;
-	if (accounting_set_cloud_regions(a, providers, t->region_count) == -1)
+	if (accounting_set_cloud_regions(a, cloud_kind_slots(t), providers,
+		t->region_count) == -1)
 		log_warnx("no memory for cloud region counts");
 	free(providers);
 }
