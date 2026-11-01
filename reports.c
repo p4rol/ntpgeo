@@ -1222,6 +1222,9 @@ cloud_report_print(const struct cloud_report *r, int hours, int limit,
 		    r->count - (size_t)limit);
 	printf("Addresses are looked up in today's ranges; a provider's "
 	       "ranges change.\n");
+	if (r->table->providers[CLOUD_DROP] != 0)
+		printf("DROP list (c) The Spamhaus Project SLU, "
+		       "https://www.spamhaus.org/drop/terms/\n");
 }
 
 /*

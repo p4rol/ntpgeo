@@ -21,6 +21,7 @@ struct analysis_result {
 	uint64_t lifetime[OBS_LIFETIME_BUCKETS], hist[HIST_BINS];
 	struct obs_country country_stats[NCOUNTRY];
 	struct cloud_stats clouds[CLOUD_PROVIDERS];
+	uint64_t cloud_nondata[CLOUD_PROVIDERS]; /* control and private */
 	/* By provider and country slot (as countries[]). */
 	struct cloud_country_stats cloud_countries[CLOUD_PROVIDERS][NCOUNTRY];
 	/* Registration beside location, by located country slot. */

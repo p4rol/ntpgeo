@@ -2,7 +2,10 @@
 # The ntpgeo-kinds helper on saved lists, one per provider in each
 # provider's own format: the merged file, duplicates dropped (the first
 # kind in the helper's order keeping a prefix), a failed provider keeping
-# its earlier ranges, and no file without every provider.
+# its earlier ranges, and no file without every provider. Every list is
+# checked: a prefix broader than /8 or /16 fails its provider, addresses
+# not globally routed are left out, and Spamhaus DROP's record count,
+# timestamp and copyright line are checked.
 # Needs python3; skips without it.
 set -eu
 helper=${1:?usage: test_kinds_helper.sh HELPER [PROGRAM]}
@@ -53,11 +56,30 @@ printf '{"creationTime":"x","prefixes":[{"ipv6Prefix":"2001:4860:4801:10::/64"},
 printf '{"prefixes":[{"ipv4Prefix":"157.55.39.0/24"}]}\n' >"$in/bingbot.json"
 # The same prefix as Bingbot's: the earlier provider keeps it.
 printf '{"prefixes":[{"ipv4Prefix":"132.196.86.0/24"},{"ipv4Prefix":"157.55.39.0/24"}]}\n' >"$in/gptbot.json"
+# DROP: one object per line, then the metadata; 10.0.0.0/8 is private and
+# left out; a DROP netblock inside AWS's ranges is reported as DROP.
+now=$(date +%s)
+drop_meta() # records timestamp
+{
+	printf '{"type":"metadata","timestamp":%s,"size":1,"records":%s,"copyright":"(c) 2026 The Spamhaus Project SLU","terms":"https://www.spamhaus.org/drop/terms/"}\n' "$2" "$1"
+}
+{
+	printf '{"cidr":"1.10.16.0/20","sblid":"SBL256894","rir":"apnic"}\n'
+	printf '{"cidr":"10.0.0.0/8","sblid":"SBL1","rir":"x"}\n'
+	printf '{"cidr":"3.5.140.0/24","sblid":"SBL2","rir":"arin"}\n'
+	drop_meta 3 "$now"
+} >"$in/drop_v4.json"
+{
+	printf '{"cidr":"2a06:e480::/29","sblid":"SBL510000","rir":"ripencc"}\n'
+	drop_meta 1 "$now"
+} >"$in/drop_v6.json"
 
 "$python" "$helper" -o "$out" --input "$in" >"$work/log" 2>&1 ||
     problem "good lists refused: $(cat "$work/log")"
 head -1 "$out" | grep -qx '# ntpgeo-kinds 1' || problem "no header"
-sed -n 2p "$out" | grep -q '^# fetched 20[0-9-]*T[0-9:]*Z providers 15$' || problem "no fetched line"
+sed -n 2p "$out" | grep -q '^# fetched 20[0-9-]*T[0-9:]*Z providers 16$' || problem "no fetched line"
+sed -n 3p "$out" | grep -qx '# Spamhaus DROP: (c) 2026 The Spamhaus Project SLU, https://www.spamhaus.org/drop/terms/' ||
+    problem "no DROP copyright line: $(sed -n 3p "$out")"
 for line in "3.5.140.0/22	aws	ap-northeast-2" "2600:1f00::/24	aws	us-east-1" \
     "34.1.208.0/20	google	africa-south1" "13.69.0.0/17	azure	westeurope" \
     "130.61.0.0/16	oracle	eu-frankfurt-1" "173.245.48.0/20	cloudflare	-" \
@@ -67,12 +89,15 @@ for line in "3.5.140.0/22	aws	ap-northeast-2" "2600:1f00::/24	aws	us-east-1" \
     "45.32.0.0/21	vultr	Piscataway, US" "23.235.32.0/20	fastly	-" \
     "2a04:4e40::/32	fastly	-" "9.161.65.0/24	starlink	Hope Bay, CA" \
     "2001:4860:4801:10::/64	googlebot	-" "66.249.64.0/27	googlebot	-" \
-    "157.55.39.0/24	bingbot	-" "132.196.86.0/24	gptbot	-"; do
+    "157.55.39.0/24	bingbot	-" "132.196.86.0/24	gptbot	-" \
+    "1.10.16.0/20	drop	SBL256894" "2a06:e480::/29	drop	SBL510000" \
+    "3.5.140.0/24	drop	SBL2"; do
 	grep -qxF "$line" "$out" || problem "missing: $line"
 done
 [ "$(grep -c '^3.5.140.0/22	' "$out")" = 1 ] || problem "a duplicate prefix was kept"
 [ "$(grep -c '^157.55.39.0/24	' "$out")" = 1 ] || problem "a prefix two crawlers list was kept twice"
 grep -q '^20.0.0.0/8' "$out" && problem "a non-regional Azure tag was kept"
+grep -q '^10.0.0.0/8' "$out" && problem "a private network was kept"
 [ "$(stat -f %Lp "$out")" = 644 ] || problem "the file is not 0644"
 if [ -n "$prog" ]; then
 	printf 'kind database "%s"\n' "$out" >"$work/ntpgeo.conf"
@@ -111,6 +136,41 @@ cmp -s "$work/big.tsv" "$work/plaus.tsv" || problem "a refused run changed the f
 sed -n 2p "$work/plaus.tsv" | grep -q ' changed [0-9.]*%$' || problem "no changed figure"
 rm "$in/oracle.json"
 
+# A prefix broader than /8 fails its provider, which keeps its earlier
+# ranges; so do a DROP list whose count disagrees with its metadata, one
+# without metadata, and a stale one.
+cp "$out" "$work/checked.tsv"
+cp "$in/bingbot.json" "$work/bingbot.saved"
+printf '{"prefixes":[{"ipv4Prefix":"0.0.0.0/4"}]}\n' >"$in/bingbot.json"
+"$python" "$helper" -o "$work/checked.tsv" --input "$in" >"$work/log" 2>&1 &&
+    problem "a prefix broader than /8 was accepted"
+grep -q 'bingbot (0.0.0.0/4 is broader than /8)' "$work/log" || problem "broad: $(cat "$work/log")"
+grep -qxF "157.55.39.0/24	bingbot	-" "$work/checked.tsv" || problem "bingbot's earlier ranges were lost"
+cp "$work/bingbot.saved" "$in/bingbot.json"
+cp "$in/drop_v4.json" "$work/drop.saved"
+for bad in count missing stale; do
+	case $bad in
+	count) sed 's/"records":3/"records":4/' "$work/drop.saved" >"$in/drop_v4.json"; want='3 records, the metadata says 4' ;;
+	missing) grep -v metadata "$work/drop.saved" >"$in/drop_v4.json"; want='no metadata line' ;;
+	stale) sed "s/\"timestamp\":$now/\"timestamp\":$((now - 30 * 86400))/" "$work/drop.saved" >"$in/drop_v4.json"; want='is not recent' ;;
+	esac
+	"$python" "$helper" -o "$work/checked.tsv" --input "$in" >"$work/log" 2>&1 &&
+	    problem "a DROP list with a $bad problem was accepted"
+	grep -q "$want" "$work/log" || problem "DROP $bad: $(cat "$work/log")"
+	grep -qxF "1.10.16.0/20	drop	SBL256894" "$work/checked.tsv" || problem "DROP's earlier ranges were lost ($bad)"
+done
+cp "$work/drop.saved" "$in/drop_v4.json"
+# DROP came later: without it in the earlier file, it is left out and the
+# rest is written.
+grep -v '	drop	' "$out" >"$work/nodrop.tsv"
+rm "$in/drop_v4.json"
+"$python" "$helper" -o "$work/nodrop.tsv" --input "$in" >"$work/log" 2>&1 &&
+    problem "a missing DROP list was not reported"
+grep -q 'drop: .*left out until it can be fetched' "$work/log" || problem "optional: $(cat "$work/log")"
+grep -qxF "130.61.0.0/16	oracle	eu-frankfurt-1" "$work/nodrop.tsv" || problem "the rest was not written without DROP"
+grep -q '	drop	' "$work/nodrop.tsv" && problem "DROP ranges appeared from nowhere"
+cp "$work/drop.saved" "$in/drop_v4.json"
+
 # Without an earlier list, nothing is written.
 cp "$out" "$work/before"
 if "$python" "$helper" -o "$work/fresh.tsv" --input "$in" >"$work/log" 2>&1; then
@@ -120,4 +180,4 @@ fi
 [ -z "$(find "$work" -name '.kinds.*')" ] || problem "a temporary file was left"
 
 [ "$fail" = 0 ] || exit 1
-echo "kinds helper tests passed: every provider's format, duplicates, a failed provider kept, no partial file"
+echo "kinds helper tests passed: every provider's format, duplicates, a failed provider kept, broad prefixes and private networks, DROP's checks and copyright, an optional provider, no partial file"

@@ -437,6 +437,9 @@ Source detail names the cloud provider and region holding the address,
 when one does.
 .It Sy 4 Protocol
 NTP versions, modes and stratum: what kind of packets are arriving.
+With the address kinds loaded, the control and private packets from
+Spamhaus DROP netblocks, and their share, beside the data packets from
+them.
 .It Sy 5 Population
 How many addresses are active, new and returning, how evenly the traffic
 is spread, and how often clients poll.
@@ -477,6 +480,12 @@ Googlebot, Bingbot and GPTBot.
 iCloud Private Relay, whose region is roughly where the user is.
 .Sy tor :
 Tor exits; the list changes hourly, so these figures are approximate.
+.Sy abuse :
+Spamhaus DROP, netblocks hijacked or leased by spam and crime operations;
+traffic from them is abuse or spoofed.
+DROP list \(co The Spamhaus Project SLU, used under its terms
+.Pq Lk https://www.spamhaus.org/drop/terms/ ;
+the credit shows wherever DROP figures do.
 Two lines above the table: packets from unallocated addresses, which no
 regional registry has delegated and are almost certainly spoofed (with the
 registration ranges loaded), and each network type's share of the packets,
@@ -939,9 +948,14 @@ IP geolocation by DB-IP, licensed CC BY 4.0.
 The country database used when the DB-IP file is missing.
 .It Pa /var/db/ntpgeo-kinds/kinds.tsv
 The address kinds: one line per prefix with its provider and region, from
-the lists AWS, Google Cloud, Azure, Oracle Cloud, Cloudflare, DigitalOcean
-and Linode publish, iCloud Private Relay's egress ranges and the Tor exit
-list.
+the lists AWS, Google Cloud, Azure, Oracle Cloud, Cloudflare, DigitalOcean,
+Linode, Vultr and Fastly publish, iCloud Private Relay's egress ranges, the
+Tor exit list, Starlink's geofeed, the crawlers' lists and the Spamhaus
+DROP list.
+Every list is checked before it is used: no prefix broader than /8 (IPv4)
+or /16 (IPv6), at most 600,000 prefixes a list and 1,000,000 in all, only
+globally routed addresses, and DROP's record count and date against its
+own metadata.
 Written daily at 05:41 by
 .Pa /usr/local/libexec/ntpgeo/ntpgeo-kinds
 running as

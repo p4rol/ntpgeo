@@ -469,6 +469,22 @@ accounting_cloud_packet(struct accounting *a, const struct sockaddr *sa,
 	}
 }
 
+/* A control or private packet: its kind, if any (abuse shows here). */
+static void
+accounting_cloud_nondata(struct accounting *a, const struct sockaddr *sa)
+{
+	size_t region = a->hooks.cloud != NULL ?
+	    a->hooks.cloud(a->hooks.context, sa) :
+	    0;
+	int p;
+
+	if (region == 0 || region > a->cloud_region_count)
+		return;
+	p = a->cloud_region_provider[region - 1];
+	if (p > CLOUD_NONE && p < CLOUD_PROVIDERS)
+		a->live_cloud_nondata[p]++;
+}
+
 /* Address counts by cloud provider, region and country, all to zero. */
 static void
 accounting_cloud_sources_clear(struct accounting *a)
@@ -897,6 +913,8 @@ attribute_nondata(struct accounting *a, const struct sockaddr *sa,
 		known = 1;
 	} else
 		known = a->hooks.country(a->hooks.context, sa, country);
+	if (outcome == PACKET_CONTROL || outcome == PACKET_PRIVATE)
+		accounting_cloud_nondata(a, sa);
 	attribute_udp123(a, sa, outcome, known, country, version, mode);
 }
 
@@ -1487,6 +1505,7 @@ accounting_reset(struct accounting *a)
 	memset(&a->live_observation, 0, sizeof(a->live_observation));
 	memset(a->live_country_stats, 0, sizeof(a->live_country_stats));
 	memset(a->live_clouds, 0, sizeof(a->live_clouds));
+	memset(a->live_cloud_nondata, 0, sizeof(a->live_cloud_nondata));
 	memset(a->live_cloud_countries, 0, sizeof(a->live_cloud_countries));
 	memset(a->live_registry, 0, sizeof(a->live_registry));
 	a->registry_checked = a->registry_unallocated = 0;

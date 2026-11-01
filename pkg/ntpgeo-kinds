@@ -4,15 +4,22 @@
 Fetches, over HTTPS, the address lists their owners publish: the clouds
 (AWS, Google Cloud, Azure, Oracle Cloud, DigitalOcean, Linode, Vultr), the
 CDNs (Cloudflare, Fastly), iCloud Private Relay's egress ranges, the Tor
-exits, Starlink's and the crawlers' (Googlebot, Bingbot, GPTBot), and
-writes one tab-separated file: prefix, provider, region. A provider whose
-list cannot be fetched or read keeps its ranges from the previous file.
-Nothing is replaced unless the result has every provider; the file is
-replaced atomically. Where two lists hold the same prefix, the first in
-PROVIDERS keeps it (the more specific kind: tor, relay, starlink, the
-crawlers, then the clouds and CDNs). Standard library only.
-Run daily as _ntpgeo (cron). Nothing about the traffic is sent: each list
-is one plain download.
+exits, Starlink's, the crawlers' (Googlebot, Bingbot, GPTBot) and the
+Spamhaus DROP list, and writes one tab-separated file: prefix, provider,
+region. A provider whose list cannot be fetched or read keeps its ranges
+from the previous file. Nothing is replaced unless the result has every
+provider (the OPTIONAL ones, added later, may be missing until their
+first good fetch); the file is replaced atomically. Where two lists hold
+the same prefix, the first in PROVIDERS keeps it (the more specific kind:
+DROP, tor, relay, starlink, the crawlers, then the clouds and CDNs).
+
+Every list is checked before it is used: each entry must be a network
+address, no prefix may be broader than /8 (IPv4) or /16 (IPv6), and a
+list larger than MAX_PREFIXES (or a file over MAX_TOTAL) is refused, so a
+broken or tampered source cannot label the whole Internet; addresses that
+are not globally routed (private, loopback, documentation, multicast) are
+left out. Standard library only. Run daily as _ntpgeo (cron). Nothing
+about the traffic is sent: each list is one plain download.
 """
 
 import argparse
@@ -28,9 +35,24 @@ import urllib.request
 
 HEADER = "# ntpgeo-kinds 1"
 OLD_HEADER = "# ntpgeo-clouds 1"
-PROVIDERS = ("tor", "relay", "starlink", "googlebot", "bingbot", "gptbot",
-             "aws", "google", "azure", "oracle", "cloudflare",
+PROVIDERS = ("drop", "tor", "relay", "starlink", "googlebot", "bingbot",
+             "gptbot", "aws", "google", "azure", "oracle", "cloudflare",
              "digitalocean", "linode", "vultr", "fastly")
+# Added after 3.59.0: missing from an earlier file, a failed fetch skips
+# them (with a warning) instead of stopping the whole update.
+OPTIONAL = frozenset(("drop",))
+# The broadest prefix any list may hold, the most prefixes per list (iCloud
+# Private Relay's is the largest: 285,129 on 2026-11-01), and in all: the
+# most ntpgeo's parser takes (cloud_table.c's ENTRIES_MAX).
+MIN_PREFIXLEN = {4: 8, 6: 16}
+MAX_PREFIXES = 600000
+MAX_TOTAL = 1000000
+DROP_URLS = ("https://www.spamhaus.org/drop/drop_v4.json",
+             "https://www.spamhaus.org/drop/drop_v6.json")
+# A DROP list older than this is refused: it is meant to be fresh daily.
+DROP_MAX_AGE = 14 * 24 * 3600
+# The DROP terms ask for the copyright to stay with the data.
+NOTES = []
 RELAY_URL = "https://mask-api.icloud.com/egress-ip-ranges.csv"
 TOR_URL = "https://check.torproject.org/torbulkexitlist"
 VULTR_URL = "https://geofeed.constant.com/"
@@ -67,6 +89,8 @@ SAVED = {
     GOOGLEBOT_URL: "googlebot.json",
     BINGBOT_URL: "bingbot.json",
     GPTBOT_URL: "gptbot.json",
+    DROP_URLS[0]: "drop_v4.json",
+    DROP_URLS[1]: "drop_v6.json",
 }
 
 
@@ -220,13 +244,71 @@ def crawler(url, timeout):
             yield prefix, None
 
 
+def drop(timeout):
+    """Spamhaus DROP: one JSON object per line ({"cidr", "sblid", "rir"}),
+    then a metadata line whose record count must match and whose
+    timestamp must be recent; the region is the SBL id."""
+    copyright = None
+    for url in DROP_URLS:
+        records, metadata = [], None
+        for line in fetch(url, timeout).decode("ascii").splitlines():
+            if not line.strip():
+                continue
+            entry = json.loads(line)
+            if not isinstance(entry, dict):
+                raise Failure("not a JSON object per line")
+            if entry.get("type") == "metadata":
+                if metadata is not None:
+                    raise Failure("two metadata lines")
+                metadata = entry
+            elif metadata is not None:
+                raise Failure("records after the metadata line")
+            else:
+                sblid = entry.get("sblid")
+                if not isinstance(sblid, str) or \
+                        not re.fullmatch(r"SBL[0-9]{1,10}", sblid):
+                    raise Failure("record without an SBL id")
+                records.append((entry["cidr"], sblid))
+        if metadata is None:
+            raise Failure("no metadata line: truncated?")
+        if metadata.get("records") != len(records):
+            raise Failure("%d records, the metadata says %r" %
+                          (len(records), metadata.get("records")))
+        stamp = metadata.get("timestamp")
+        now = datetime.datetime.now(datetime.timezone.utc).timestamp()
+        if not isinstance(stamp, int) or now - stamp > DROP_MAX_AGE or \
+                stamp - now > 3600:
+            raise Failure("timestamp %r is not recent" % stamp)
+        copyright = region_text(metadata.get("copyright"))
+        yield from records
+    NOTES.append("Spamhaus DROP: %s, https://www.spamhaus.org/drop/terms/" %
+                 (copyright if copyright != "-" else
+                  "(c) The Spamhaus Project SLU"))
+
+
 FETCHERS = {"aws": aws, "google": google, "azure": azure, "oracle": oracle,
             "cloudflare": cloudflare, "digitalocean": digitalocean,
             "linode": linode, "relay": relay, "tor": tor, "vultr": vultr,
             "fastly": fastly, "starlink": starlink,
             "googlebot": lambda t: crawler(GOOGLEBOT_URL, t),
             "bingbot": lambda t: crawler(BINGBOT_URL, t),
-            "gptbot": lambda t: crawler(GPTBOT_URL, t)}
+            "gptbot": lambda t: crawler(GPTBOT_URL, t),
+            "drop": drop}
+
+
+def checked(prefix):
+    """A list entry as a network, or None when not globally routed;
+    Failure when it is not a network or broader than MIN_PREFIXLEN."""
+    if not isinstance(prefix, str) or len(prefix) > 64 or "%" in prefix:
+        # Python accepts an IPv6 zone ("%eth0"); ntpgeo, rightly, does not.
+        raise Failure("not a prefix: %r" % (prefix,))
+    network = ipaddress.ip_network(prefix.strip(), strict=False)
+    if network.prefixlen < MIN_PREFIXLEN[network.version]:
+        raise Failure("%s is broader than /%d" %
+                      (network, MIN_PREFIXLEN[network.version]))
+    if not network.is_global or network.is_multicast:
+        return None
+    return network
 
 
 def ranges(provider, timeout):
@@ -234,8 +316,11 @@ def ranges(provider, timeout):
     found = {}
     try:
         for prefix, region in FETCHERS[provider](timeout):
-            network = ipaddress.ip_network(prefix.strip(), strict=False)
-            found.setdefault(network, region_text(region))
+            network = checked(prefix)
+            if network is not None:
+                found.setdefault(network, region_text(region))
+            if len(found) > MAX_PREFIXES:
+                raise Failure("more than %d prefixes" % MAX_PREFIXES)
     except Failure:
         raise
     except Exception as error:
@@ -285,6 +370,14 @@ def plausible(kept, rows, accept):
     return 100.0 * len(before ^ after) / max(len(before), 1)
 
 
+def notes(rows):
+    """The comment lines a list's terms ask to keep with its data."""
+    if any(provider == "drop" for _, provider, _ in rows):
+        return NOTES or ["Spamhaus DROP: (c) The Spamhaus Project SLU, "
+                         "https://www.spamhaus.org/drop/terms/"]
+    return []
+
+
 def write(path, rows, providers, now, changed=None):
     directory = os.path.dirname(os.path.abspath(path))
     fd, temp = tempfile.mkstemp(prefix=".kinds.", dir=directory)
@@ -294,6 +387,8 @@ def write(path, rows, providers, now, changed=None):
             f.write("# fetched %s providers %d%s\n" %
                     (now.strftime("%Y-%m-%dT%H:%M:%SZ"), providers,
                      "" if changed is None else " changed %.1f%%" % changed))
+            for note in notes(rows):
+                f.write("# %s\n" % note)
             for network, provider, region in rows:
                 f.write("%s\t%s\t%s\n" % (network, provider, region))
         os.chmod(temp, 0o644)
@@ -320,6 +415,11 @@ def main():
         try:
             found = ranges(provider, args.timeout)
         except Failure as error:
+            if provider not in kept and provider in OPTIONAL:
+                print("ntpgeo-kinds: %s: %s; left out until it can be "
+                      "fetched" % (provider, error), file=sys.stderr)
+                failed.append("%s (%s)" % (provider, error))
+                continue
             if provider not in kept:
                 print("ntpgeo-kinds: %s: %s; no earlier list to keep" %
                       (provider, error), file=sys.stderr)
@@ -335,6 +435,11 @@ def main():
         if row[0] not in seen:
             seen.add(row[0])
             unique.append(row)
+    if len(unique) > MAX_TOTAL:
+        print("ntpgeo-kinds: %d prefixes in all, more than ntpgeo reads "
+              "(%d); the earlier file is kept" % (len(unique), MAX_TOTAL),
+              file=sys.stderr)
+        return 1
     try:
         changed = plausible(kept, unique, args.accept_change)
     except Failure as error:

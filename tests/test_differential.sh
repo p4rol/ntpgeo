@@ -86,7 +86,7 @@ def compare(fmt, produced, sources):
     return len(produced), len(bad)
 
 
-# Kinds: the helper's prefix normalisation and region cleaning.
+# Kinds: the helper's own prefix check (checked()) and region cleaning.
 kinds = load("kinds")
 produced, sources = [], []
 for _ in range(COUNT):
@@ -94,8 +94,10 @@ for _ in range(COUNT):
                         else (v6(), rng.randrange(0, 130)))
     region = text_field()
     try:
-        network = ipaddress.ip_network(prefix.strip(), strict=False)
-    except ValueError:
+        network = kinds.checked(prefix)
+    except (ValueError, kinds.Failure):
+        continue
+    if network is None:
         continue
     provider = rng.choice(kinds.PROVIDERS)
     produced.append("%s\t%s\t%s" % (network, provider,

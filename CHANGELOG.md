@@ -3,6 +3,33 @@
 What changed for people who run ntpgeo. Each release adds an entry here;
 `make test` checks that the current version has one.
 
+## 3.61.0
+
+- **Spamhaus DROP** as an address kind ("abuse"): netblocks hijacked or
+  leased by spam and crime operations, from Spamhaus's free JSON lists.
+  - The Kinds page and `ntpgeo kinds` show it like any kind, with its
+    credit, "DROP list (c) The Spamhaus Project SLU", wherever DROP
+    figures appear.
+  - The Protocol page shows the control and private packets from DROP
+    netblocks and their share; that is where abuse shows.
+  - The helper checks each list against its own metadata line (the
+    record count must match, the date must be within 14 days) and keeps
+    Spamhaus's copyright line in the kinds file. A DROP prefix is
+    reported as DROP whatever else covers it.
+- **Every kinds list is checked before it is used.** A prefix broader than
+  /8 (IPv4) or /16 (IPv6), or more than 600,000 prefixes (iCloud Private
+  Relay's is the largest, about 285,000), fails that provider, which keeps
+  its earlier ranges; a file over the 1,000,000 ntpgeo reads is not
+  written. An IPv6 zone ("%eth0") is not a prefix. Addresses that are not
+  globally routed are left out. A broken or tampered source cannot label
+  the whole Internet.
+- A kind added later (DROP now) that cannot be fetched on its first run
+  is left out, with a warning, instead of stopping the whole update.
+- Room for 32 kinds (was 16), for the kinds by AS number next.
+- GitHub Actions runners are not added: GitHub's `actions` ranges also
+  cover Azure's and other clouds' shared pools, and GitHub advises
+  against relying on them, so they would mislabel ordinary cloud traffic.
+
 ## 3.60.0
 
 - **Network types.** What kind of network the traffic comes from, as each

@@ -595,25 +595,55 @@ kinds_networks(struct analysis_result *snapshot,
 	snapshot->asn_count = 3;
 }
 
-/* Page 7: the providers ranked, one in detail, and no ranges loaded. */
+/* Protocol: control and private packets from DROP netblocks. */
 static void
-test_kinds_page(void)
+test_protocol_drop(struct ui_context *ui, struct ui_view_input *view,
+    struct analysis_result *snapshot)
 {
-	static struct analysis_result snapshot;
-	static const char ranges[] = CLOUD_HEADER
-	    "\n3.0.0.0/8\taws\teu-west-1\n34.0.0.0/8\tgoogle\teurope-west1\n";
-	struct peeringdb_table peeringdb;
-	struct ui_context ui;
-	struct ui_view_input view = {0};
 	struct live_frame frame = {0};
-	struct cloud_table clouds;
+
+	ui->page = UI_PAGE_PROTOCOL;
+	snapshot->phase4.control = 6;
+	snapshot->phase4.private = 4;
+	snapshot->cloud_nondata[CLOUD_DROP] = 5;
+	snapshot->clouds[CLOUD_DROP].packets = 7;
+	view->phase4 = &snapshot->phase4;
+	render(ui, view, &frame);
+	assert(strstr(frame.data, "DROP control+private") != NULL &&
+	    strstr(frame.data, "5 (50") != NULL &&
+	    strstr(frame.data, "DROP data") != NULL);
+	free(frame.data);
+	ui->page = UI_PAGE_KINDS;
+}
+
+/* AWS, Google Cloud and one Spamhaus DROP netblock. */
+static void
+kinds_ranges(struct cloud_table *clouds)
+{
+	static const char ranges[] = CLOUD_HEADER
+	    "\n3.0.0.0/8\taws\teu-west-1\n34.0.0.0/8\tgoogle\teurope-west1\n"
+	    "1.10.16.0/20\tdrop\tSBL256894\n";
 	char error[128];
 	FILE *f;
 
 	assert((f = fmemopen((void *)(uintptr_t)ranges, strlen(ranges),
 		    "r")) != NULL);
-	assert(cloud_table_parse(&clouds, f, error, sizeof(error)) == 0);
+	assert(cloud_table_parse(clouds, f, error, sizeof(error)) == 0);
 	fclose(f);
+}
+
+/* Page 7: the providers ranked, one in detail, and no ranges loaded. */
+static void
+test_kinds_page(void)
+{
+	static struct analysis_result snapshot;
+	struct peeringdb_table peeringdb;
+	struct ui_context ui;
+	struct ui_view_input view = {0};
+	struct live_frame frame = {0};
+	struct cloud_table clouds;
+
+	kinds_ranges(&clouds);
 	memset(&snapshot, 0, sizeof(snapshot));
 	snapshot.requests = 10000;
 	kinds_networks(&snapshot, &peeringdb);
@@ -650,9 +680,11 @@ test_kinds_page(void)
 	assert(strstr(frame.data, "Unallocated: 40 packets (0.50%)") != NULL);
 	assert(strstr(frame.data, "Network types (PeeringDB): Cable/DSL/ISP "
 				  "60.0%, Content 25.0%, other 15.0%") != NULL);
+	/* DROP is loaded: its credit shows. */
+	assert(strstr(frame.data, "(c) The Spamhaus Project SLU") != NULL);
 	/* Busiest first: AWS's row comes before Google's. */
 	assert(strstr(frame.data, "AWS") < strstr(frame.data, "Google Cloud"));
-	assert(ui.kinds_row_count == 2);
+	assert(ui.kinds_row_count == 3);
 	free(frame.data);
 	/* d: the first provider's regions and countries. */
 	memset(&frame, 0, sizeof(frame));
@@ -664,6 +696,8 @@ test_kinds_page(void)
 	    strstr(frame.data, "europe-west1") == NULL &&
 	    strstr(frame.data, "Germany") != NULL);
 	free(frame.data);
+	ui.kinds_detail_visible = 0;
+	test_protocol_drop(&ui, &view, &snapshot);
 	/* Without ranges the page says how to get them. */
 	memset(&frame, 0, sizeof(frame));
 	ui.kinds_detail_visible = 0;

@@ -160,6 +160,8 @@ copy_adapter(void *context, struct analysis_result *r,
 	memcpy(r->country_stats, b->accounting->live_country_stats,
 	    sizeof(r->country_stats));
 	memcpy(r->clouds, b->accounting->live_clouds, sizeof(r->clouds));
+	memcpy(r->cloud_nondata, b->accounting->live_cloud_nondata,
+	    sizeof(r->cloud_nondata));
 	memcpy(r->cloud_countries, b->accounting->live_cloud_countries,
 	    sizeof(r->cloud_countries));
 	copy_cloud_regions(b, r);

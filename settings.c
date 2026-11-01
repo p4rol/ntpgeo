@@ -227,7 +227,7 @@ control_memory(void *context, struct control_memory *m)
 	    accounting.seen != NULL ? seen_store_bytes(accounting.seen) : 0;
 }
 
-_Static_assert(CLOUD_PROVIDERS <= 16, "struct control_status cloud_packets");
+_Static_assert(CLOUD_PROVIDERS <= 32, "struct control_status cloud_packets");
 _Static_assert(PEERINGDB_TYPE_ROWS <= 16, "struct control_status type_packets");
 _Static_assert(LIVE_SOURCE_CACHE_MAX <= CONTROL_VIEW_SOURCES_MAX,
     "every top source fits a view");

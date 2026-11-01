@@ -103,7 +103,8 @@ def organization_of(org_id, orgs):
         return (str(org_id), "")
     if org_id not in orgs:
         return ("", "")
-    return (str(org_id), orgs[org_id])
+    # Cleaned again wherever the names came from (the list, or the file).
+    return (str(org_id), ascii_text(orgs[org_id], TEXT_MAX) or "")
 
 
 def convert(body, minimum, orgs):

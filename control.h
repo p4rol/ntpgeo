@@ -60,7 +60,7 @@ struct control_status {
 	uint64_t gap_max_ns;
 	/* Packets per cloud provider (cloud_table.h); clouds: ranges loaded. */
 	int clouds;
-	uint64_t cloud_packets[16];
+	uint64_t cloud_packets[32];
 	/*
 	 * Located packets whose registration is known, and those registered
 	 * in another country; registry: ranges loaded.

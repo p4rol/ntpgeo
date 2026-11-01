@@ -94,6 +94,8 @@ struct accounting {
 	 * packet_cloud is the packet being accounted's provider.
 	 */
 	struct cloud_stats live_clouds[CLOUD_PROVIDERS];
+	/* Control and private packets from each kind's addresses. */
+	uint64_t live_cloud_nondata[CLOUD_PROVIDERS];
 	struct cloud_country_stats
 	    live_cloud_countries[CLOUD_PROVIDERS][NCOUNTRY];
 	/* Per cloud region: its provider and counts; set up at startup. */

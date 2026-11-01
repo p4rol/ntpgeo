@@ -314,6 +314,35 @@ protocol_matrix(struct ui_render_context *ctx, const struct phase4_stats *stats)
 		    row_end > row_first ? row_end - 1 : row_first, rows);
 }
 
+/*
+ * Control and private packets from Spamhaus DROP netblocks (hijacked and
+ * criminal networks), where abuse shows; with the address kinds loaded.
+ */
+static void
+protocol_drop(struct ui_render_context *ctx, const struct phase4_stats *stats)
+{
+	const struct analysis_result *snapshot = ctx->view->analysis;
+	char value[48], second[32], share[32];
+	uint64_t nondata = stats->control + stats->private;
+
+	if (ctx->ui->clouds == NULL || snapshot == NULL ||
+	    ctx->ui->clouds->providers[CLOUD_DROP] == 0)
+		return;
+	ui_format_count(value, sizeof(value),
+	    snapshot->cloud_nondata[CLOUD_DROP]);
+	ui_format_percent(share, sizeof(share),
+	    nondata ? 100.0 * (double)snapshot->cloud_nondata[CLOUD_DROP] /
+		    (double)nondata :
+		      0.0,
+	    nondata != 0);
+	strlcat(value, " (", sizeof(value));
+	strlcat(value, share, sizeof(value));
+	strlcat(value, ")", sizeof(value));
+	ui_format_count(second, sizeof(second),
+	    snapshot->clouds[CLOUD_DROP].packets);
+	ui_pair(ctx, "DROP control+private", value, "DROP data", second);
+}
+
 static void
 render_page3(struct ui_render_context *ctx, const struct phase4_stats *stats,
     uint64_t asof_ns, uint64_t start_ns, const uint64_t data[NTP_VERSION_MAX],
@@ -358,6 +387,7 @@ render_page3(struct ui_render_context *ctx, const struct phase4_stats *stats,
 	ui_format_count(value, sizeof(value), stats->invalid);
 	ui_format_count(second, sizeof(second), stats->truncated);
 	ui_pair(ctx, "INVALID", value, "TRUNCATED", second);
+	protocol_drop(ctx, stats);
 	ui_format_count(value, sizeof(value), stats->accounted);
 	ui_format_count(second, sizeof(second), stats->data);
 	ui_pair(ctx, "PACKETS counted", value, "PACKETS admitted", second);

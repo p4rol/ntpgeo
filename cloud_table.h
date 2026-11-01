@@ -60,8 +60,10 @@ enum cloud_provider {
 	CLOUD_GOOGLEBOT,
 	CLOUD_BINGBOT,
 	CLOUD_GPTBOT,
+	CLOUD_DROP, /* Spamhaus DROP: hijacked and criminal netblocks */
 	CLOUD_PROVIDERS
 };
+_Static_assert(CLOUD_PROVIDERS <= 32, "kinds: at most 32 slots");
 #define CLOUD_REGION_ROWS ((CLOUD_PROVIDERS - 1) * CLOUD_REGION_TOP)
 
 struct cloud_entry {
