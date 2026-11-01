@@ -16,14 +16,11 @@ struct analysis_result *
 analysis_snapshot_acquire(struct analysis_publication *publication)
 {
 	struct analysis_result *snapshot;
-	if (publication == NULL || publication->lock == NULL ||
-	    publication->published == NULL)
+	if (publication == NULL || publication->published == NULL)
 		return NULL;
-	ts_mutex_lock(publication->lock);
 	snapshot = *publication->published;
 	if (snapshot != NULL && snapshot->heap_owned)
-		(void)atomic_fetch_add(&snapshot->references, 1);
-	ts_mutex_unlock(publication->lock);
+		snapshot->references++;
 	return snapshot;
 }
 
@@ -32,8 +29,7 @@ analysis_snapshot_release(struct analysis_result *snapshot)
 {
 	if (snapshot == NULL || !snapshot->heap_owned)
 		return;
-	if (atomic_load(&snapshot->references) == 0 ||
-	    atomic_fetch_sub(&snapshot->references, 1) != 1)
+	if (snapshot->references == 0 || --snapshot->references != 0)
 		return;
 	snapshot_free(snapshot);
 }
@@ -43,18 +39,14 @@ analysis_snapshot_publish(struct analysis_publication *publication,
     struct analysis_result *snapshot)
 {
 	struct analysis_result *old;
-	if (publication == NULL || publication->lock == NULL ||
-	    publication->published == NULL)
+	if (publication == NULL || publication->published == NULL)
 		return -1;
-	ts_mutex_lock(publication->lock);
 	old = *publication->published;
 	if (old == snapshot) {
-		ts_mutex_unlock(publication->lock);
 		return 0;
 	}
 	*publication->published = snapshot;
 	publication->generation++;
-	ts_mutex_unlock(publication->lock);
 	analysis_snapshot_release(old);
 	return 0;
 }
@@ -62,11 +54,5 @@ analysis_snapshot_publish(struct analysis_publication *publication,
 uint64_t
 analysis_snapshot_generation(const struct analysis_publication *publication)
 {
-	uint64_t generation;
-	if (publication == NULL || publication->lock == NULL)
-		return 0;
-	ts_mutex_lock(publication->lock);
-	generation = publication->generation;
-	ts_mutex_unlock(publication->lock);
-	return generation;
+	return publication == NULL ? 0 : publication->generation;
 }

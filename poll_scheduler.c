@@ -2,12 +2,10 @@
 
 #include "poll_scheduler.h"
 
-static void poll_enqueue_source(struct poll_scheduler *, struct live_source *)
-    REQUIRES(state_lock);
+static void poll_enqueue_source(struct poll_scheduler *, struct live_source *);
 static struct live_source *poll_find(struct accounting *,
-    const struct poll_key *) REQUIRES(state_lock);
-static void poll_copy_work(struct poll_work *, struct live_source *, uint64_t)
-    REQUIRES(state_lock);
+    const struct poll_key *);
+static void poll_copy_work(struct poll_work *, struct live_source *, uint64_t);
 
 static void
 poll_enqueue_source(struct poll_scheduler *p, struct live_source *src)
@@ -133,7 +131,7 @@ poll_copy_work(struct poll_work *work, struct live_source *src,
 }
 
 /*
- * Short, bounded copies under state_lock. Stable address keys survive source
+ * Short, bounded copies. Stable address keys survive source
  * rehashing. Overflow recovery scans bounded chunks; it never drops votes.
  */
 size_t
@@ -143,7 +141,6 @@ poll_scheduler_take(struct poll_scheduler *p, struct accounting *a,
 	uint64_t asof_ns;
 	size_t count = 0;
 	accounting_service_sources(a);
-	owned_lock_acquire(&state_lock);
 	asof_ns = p->monotonic_ns();
 	while (p->poll_queue_count != 0 && count < POLL_WORK_BATCH) {
 		struct live_source *src;
@@ -182,7 +179,6 @@ poll_scheduler_take(struct poll_scheduler *p, struct accounting *a,
 		}
 	}
 	p->live_polling.scan_cursor = p->poll_scan_cursor;
-	owned_lock_release(&state_lock);
 	return count;
 }
 
@@ -191,7 +187,6 @@ poll_scheduler_apply(struct poll_scheduler *p, struct accounting *a,
     struct poll_work *work, size_t count)
 {
 	size_t i;
-	owned_lock_acquire(&state_lock);
 	for (i = 0; i < count; i++) {
 		struct poll_source *profile;
 		int c;
@@ -253,7 +248,6 @@ poll_scheduler_apply(struct poll_scheduler *p, struct accounting *a,
 		memset(&p->poll_source_cursor, 0,
 		    sizeof(p->poll_source_cursor));
 	}
-	owned_lock_release(&state_lock);
 }
 
 void

@@ -16,10 +16,9 @@
 
 /*
  * Session history and persistence: the open minute's per-group deltas and
- * totals, queueing each finished minute for the database writer process
- * (or, in tests, the writer thread), and the writer's lifecycle. Session
- * state is guarded by state_lock; the writer statistics by the writer
- * queue's own lock.
+ * totals, queueing each finished minute, and sending the queue to the
+ * database writer process from the poll loop. All of it runs in the main
+ * process's one thread.
  */
 
 /* The writer queue holds at most this many payload bytes. */
@@ -52,10 +51,10 @@ struct session_flush {
 	 */
 	unsigned int drain_busy_ms;
 	/* The open minute */
-	struct history_state session_history GUARDED_BY(state_lock);
-	uint64_t flush_attempts GUARDED_BY(state_lock);
-	uint64_t last_flush; /* capture thread only */
-	/* Database and writer thread */
+	struct history_state session_history;
+	uint64_t flush_attempts;
+	uint64_t last_flush;
+	/* Database and writer */
 	/*
 	 * The database writer process in capture: jobs go there and this
 	 * process has no database handle. NULL (tests): written here.
@@ -68,7 +67,7 @@ struct session_flush {
 	int inflight_set;
 	struct timespec inflight_start;
 	struct db_writer_sql db_writer_sql_state;
-	/* Writer statistics, under db_writer_context.queue.lock */
+	/* Writer statistics */
 	uint64_t db_backlog_highwater, db_jobs_dropped, db_last_flush_ms;
 	uint64_t db_flush_highwater_ms, db_queue_rejections, db_packets_lost;
 	size_t db_payload_highwater;
@@ -84,35 +83,35 @@ struct session_flush {
 int session_flush_open(struct session_flush *);
 void session_flush_close(struct session_flush *);
 int session_flush_prepare(struct session_flush *);
-/* The writer thread's job processor; context is the session. */
-int session_flush_process(void *context, struct flush_job *);
 void session_flush_request_stop(struct session_flush *);
 /*
- * Capture's writer process, from the poll loop: pump sends the next queued
- * minute when none is in flight; pollfd gives what to poll for (0: no
- * writer to poll); events handles poll(2)'s answer. wait_room returns when
- * the queue has room for a minute, or at the deadline (monotonic ns).
+ * From the poll loop. pump sends the next queued minute to the writer
+ * process when none is in flight; without one (tests) it writes every
+ * queued minute here. pollfd gives what to poll for (0: no writer process
+ * to poll); events handles poll(2)'s answer. wait_room returns when the
+ * queue has room for a minute, or at the deadline (monotonic ns).
  */
 void session_flush_pump(struct session_flush *);
 int session_flush_pollfd(const struct session_flush *, struct pollfd *);
 void session_flush_events(struct session_flush *, short revents);
 void session_flush_wait_room(struct session_flush *, uint64_t deadline);
-/* Drains the writer within timeout_ms, cancelling SQLite after that. */
+/*
+ * Drains the queue: the writer process within timeout_ms, cancelling it
+ * after that; without one, written here.
+ */
 int session_flush_shutdown(struct session_flush *, unsigned int timeout_ms,
     struct db_writer_result *);
 
-/* Session history (capture thread, state_lock held) */
+/* Session history */
 void session_flush_begin(struct session_flush *, uint64_t real_us,
-    uint64_t mono_ns) REQUIRES(state_lock);
+    uint64_t mono_ns);
 int session_flush_record(struct session_flush *, const char *country,
     uint32_t asn, int family, enum packet_outcome, unsigned int version,
-    unsigned int mode) REQUIRES(state_lock);
+    unsigned int mode);
 void session_flush_advance(struct session_flush *, uint64_t real_us,
-    uint64_t mono_ns) REQUIRES(state_lock);
-int session_flush_enqueue(struct session_flush *, int persist_sources)
-    REQUIRES(state_lock);
-int session_flush_counters(struct session_flush *, int persist_sources)
-    REQUIRES(state_lock);
-void session_flush_discard(struct session_flush *) REQUIRES(state_lock);
+    uint64_t mono_ns);
+int session_flush_enqueue(struct session_flush *, int persist_sources);
+int session_flush_counters(struct session_flush *, int persist_sources);
+void session_flush_discard(struct session_flush *);
 
 #endif

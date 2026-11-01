@@ -128,16 +128,12 @@ packet_cb(u_char *user, const struct pcap_pkthdr *h, const u_char *p)
 		    (double)delivered.tv_sec +
 			(double)delivered.tv_nsec / 1000000000.0,
 		    (double)h->ts.tv_sec + (double)h->ts.tv_usec / 1000000.0);
-	owned_lock_acquire(&state_lock);
 	polls.packet_poll_late = late;
 	packet_begin(h != NULL && h->caplen < h->len);
 	accounting_finish_packet(&accounting, packet_apply(h, p));
-	owned_lock_release(&state_lock);
 }
 
-/* One production analysis iteration on a fixture-owned thread. */
-static pthread_t analysis_thread __attribute__((unused));
-
+/* One production analysis pass; NULL when it published. */
 static void *__attribute__((unused))
 analysis_once(void *arg)
 {
@@ -149,64 +145,5 @@ analysis_once(void *arg)
 	    &analysis_state.analysis_runtime_state :
 	    NULL;
 }
-
-/*
- * White-box tests call lock-requiring coordinator functions directly. These
- * wrappers take state_lock around each call, so the assertions inside the
- * functions hold in tests exactly as in production. The macros apply only to
- * the test code after this header; ntpgeo.c is already compiled above.
- */
-static int __attribute__((unused))
-locked_enqueue_flush(struct session_flush *s, int persist)
-{
-	owned_lock_acquire(&state_lock);
-	int rc = (session_flush_enqueue)(s, persist);
-	owned_lock_release(&state_lock);
-	return rc;
-}
-
-static int __attribute__((unused))
-locked_flush_counters(struct session_flush *s, int persist)
-{
-	owned_lock_acquire(&state_lock);
-	int rc = (session_flush_counters)(s, persist);
-	owned_lock_release(&state_lock);
-	return rc;
-}
-
-static int __attribute__((unused))
-locked_history_record(struct session_flush *s, const char *country,
-    uint32_t asn, int family, enum packet_outcome outcome, unsigned int version,
-    unsigned int mode)
-{
-	owned_lock_acquire(&state_lock);
-	int rc = (session_flush_record)(s, country, asn, family, outcome,
-	    version, mode);
-	owned_lock_release(&state_lock);
-	return rc;
-}
-
-static void __attribute__((unused))
-locked_phase4_copy(struct accounting *a, struct phase4_stats *copy)
-{
-	owned_lock_acquire(&state_lock);
-	(accounting_phase4_copy)(a, copy);
-	owned_lock_release(&state_lock);
-}
-
-static void __attribute__((unused))
-locked_track_source(struct accounting *a, const struct sockaddr *sa,
-    const char *country, time_t seen, int request, unsigned int version)
-{
-	owned_lock_acquire(&state_lock);
-	(accounting_track_source)(a, sa, country, seen, request, version);
-	owned_lock_release(&state_lock);
-}
-
-#define session_flush_enqueue(...) locked_enqueue_flush(__VA_ARGS__)
-#define session_flush_counters(...) locked_flush_counters(__VA_ARGS__)
-#define session_flush_record(...) locked_history_record(__VA_ARGS__)
-#define accounting_phase4_copy(...) locked_phase4_copy(__VA_ARGS__)
-#define accounting_track_source(...) locked_track_source(__VA_ARGS__)
 
 #endif

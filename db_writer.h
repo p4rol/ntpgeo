@@ -1,14 +1,12 @@
 #ifndef NTPGEO_DB_WRITER_H
 #define NTPGEO_DB_WRITER_H
 
-#include <pthread.h>
 #include <stdatomic.h>
 #include <stddef.h>
 #include <stdint.h>
 
 #include "db_value_types.h"
 #include "historical_stats.h"
-#include "thread_safety.h"
 
 #define DB_QUEUE_CAPACITY 32
 #define DB_WRITER_PAYLOAD_LIMIT (256U * 1024U * 1024U)
@@ -52,51 +50,32 @@ enum db_submit_result {
 	DB_SUBMIT_INVALID = -5
 };
 
-enum db_writer_lifecycle {
-	DB_WRITER_NEW,
-	DB_WRITER_RUNNING,
-	DB_WRITER_STOP_REQUESTED,
-	DB_WRITER_CANCEL_REQUESTED,
-	DB_WRITER_EXITED,
-	DB_WRITER_JOINED,
-	DB_WRITER_RESET
-};
-
-typedef int (*db_writer_process_fn)(void *, struct flush_job *);
-
+/*
+ * The minutes waiting for the database writer, in order. session_flush.c
+ * takes them one at a time from the poll loop (3.58.0); there is no thread.
+ * The two flags stay atomic for db_writer_sql's progress handler, which
+ * reads cancel_requested through a pointer.
+ */
 struct db_writer_queue {
-	struct ts_mutex lock;
-	pthread_cond_t condition;
 	struct flush_job jobs[DB_QUEUE_CAPACITY];
 	size_t head, tail, count;
-	pthread_t worker;
-	int worker_started, worker_exited, worker_busy;
+	int busy; /* a job taken and not yet answered */
 	atomic_int stop_requested, cancel_requested;
 	size_t queued_bytes, active_bytes, payload_highwater;
 	struct db_writer_result result;
-	enum db_writer_lifecycle lifecycle;
 };
 
 struct db_writer_context {
 	struct db_writer_queue queue;
-	struct db_writer_result result;
-	db_writer_process_fn process;
-	void *process_context;
 	int initialized;
-	enum db_writer_lifecycle lifecycle;
-	int last_error;
 };
 
 void db_writer_context_init(struct db_writer_context *);
-void db_writer_context_set_processor(struct db_writer_context *,
-    db_writer_process_fn, void *);
+/* Frees the jobs still queued. */
 void db_writer_context_destroy(struct db_writer_context *);
 struct db_writer_result db_writer_context_result(
     const struct db_writer_context *);
-int db_writer_start(struct db_writer_queue *, void *(*)(void *), void *);
-int db_writer_join(struct db_writer_queue *);
-void *db_writer_worker(void *);
-int db_writer_reset(struct db_writer_queue *);
-int db_writer_stop_and_reset(struct db_writer_queue *, unsigned int timeout_ms);
+/* Frees the queued jobs and empties the queue, keeping its counts. */
+void db_writer_queue_discard(struct db_writer_queue *);
 
 #endif

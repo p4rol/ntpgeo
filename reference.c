@@ -11,7 +11,7 @@
 #include "log.h"
 #include "reference.h"
 
-/* The tables the hooks read; set once, before any thread starts. */
+/* The tables the hooks read; set once, before capture starts. */
 static const struct cloud_table *hook_clouds;
 static const struct registry_table *hook_registry;
 
@@ -172,7 +172,6 @@ registry_hook(void *context, const struct sockaddr *sa)
 /* Accounting counts per kinds region: it learns which provider each is. */
 static void
 clouds_setup(struct accounting *a, const struct cloud_table *t)
-    REQUIRES(state_lock)
 {
 	uint8_t *providers;
 	size_t i;

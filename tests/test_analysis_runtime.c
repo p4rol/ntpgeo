@@ -58,7 +58,6 @@ __wrap_free(void *pointer)
 #endif
 
 struct fixture {
-	struct ts_mutex lock;
 	struct analysis_result *published;
 	struct analysis_publication publication;
 	struct analysis_runtime runtime;
@@ -148,7 +147,7 @@ copy_input(void *context, struct analysis_result *r,
 		f->inside_copy = 0;
 		return ANALYSIS_COPY_RETRY;
 	}
-	assert(atomic_load(&r->references) == 1 && r->heap_owned);
+	assert(r->references == 1 && r->heap_owned);
 	r->asof_ns = f->input.asof_ns;
 	r->start_ns = f->input.start_ns;
 	r->requests = f->input.requests;
@@ -247,8 +246,6 @@ fixture_create(void)
 	size_t i;
 	struct fixture *f = calloc(1, sizeof(*f));
 	assert(f != NULL);
-	assert(ts_mutex_init(&f->lock) == 0);
-	f->publication.lock = &f->lock;
 	f->publication.published = &f->published;
 	struct analysis_runtime_config config = {TEST_SCRATCH,
 	    ANALYSIS_SOURCE_PREFIX_CAPACITY};
@@ -324,7 +321,6 @@ fixture_destroy(struct fixture *f)
 	    f->runtime.polling_scratch == NULL);
 	analysis_runtime_destroy(&f->runtime);
 	assert(analysis_snapshot_publish(&f->publication, NULL) == 0);
-	assert(ts_mutex_destroy(&f->lock) == 0);
 	free(f);
 #ifdef ANALYSIS_TEST_WRAP_ALLOCATIONS
 	assert(outstanding_allocations == 0);
@@ -356,7 +352,7 @@ test_golden_and_lifetime(void)
 	assert(status.completed_at == 1700000000 && status.duration_ms == 7.5);
 	struct analysis_result *held =
 	    analysis_snapshot_acquire(&f->publication);
-	assert(held != NULL && atomic_load(&held->references) == 2);
+	assert(held != NULL && held->references == 2);
 	assert(held->requests == 100 && held->mode3_requests == 125);
 	assert(held->asof_ns == 10000ULL * 1000000000ULL &&
 	    held->start_ns == f->input.start_ns);
@@ -402,7 +398,7 @@ test_golden_and_lifetime(void)
 	assert(f->published != held && f->published->requests == 9999);
 	assert(analysis_snapshot_generation(&f->publication) == 2);
 	assert(held->requests == 100 && held->sources[0].packets == 40);
-	assert(atomic_load(&held->references) == 1);
+	assert(held->references == 1);
 	assert(f->allocations[ANALYSIS_ALLOC_OBSERVATION] == 1);
 	assert(f->allocations[ANALYSIS_ALLOC_POLLING] == 1);
 	analysis_runtime_destroy(&f->runtime);
@@ -523,7 +519,7 @@ test_stop_boundaries(void)
 		assert(analysis_runtime_iteration(&f->runtime) == 1);
 		assert(last_status(f, ANALYSIS_STOPPED).errors == 0);
 		assert(
-		    f->published == old && atomic_load(&old->references) == 1);
+		    f->published == old && old->references == 1);
 		assert(analysis_snapshot_generation(&f->publication) == 1);
 		fixture_destroy(f);
 	}
@@ -545,9 +541,6 @@ test_error_cleanup(void)
 			error = ANALYSIS_ERROR_PUBLICATION;
 			break;
 		case 1:
-			f->publication.lock = NULL;
-			error = ANALYSIS_ERROR_PUBLICATION;
-			break;
 		case 2:
 			f->publication.published = NULL;
 			error = ANALYSIS_ERROR_PUBLICATION;
@@ -592,8 +585,7 @@ test_error_cleanup(void)
 		assert(analysis_runtime_iteration(&f->runtime) == -1);
 		assert(last_status(f, ANALYSIS_FAILED).errors == error);
 		assert(
-		    f->published == old && atomic_load(&old->references) == 1);
-		f->publication.lock = &f->lock;
+		    f->published == old && old->references == 1);
 		f->publication.published = &f->published;
 		assert(analysis_snapshot_generation(&f->publication) == 1);
 		fixture_destroy(f);

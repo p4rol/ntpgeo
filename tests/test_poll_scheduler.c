@@ -80,7 +80,7 @@ rollover(void *c)
 	(void)c;
 	return 1;
 }
-static void poll_client(void *c, struct live_source *src) REQUIRES(state_lock);
+static void poll_client(void *c, struct live_source *src);
 
 static struct accounting accounting = {.hooks = {.country = country,
 					   .asn_enabled = asn_off,
@@ -113,22 +113,18 @@ request(uint32_t client, double t)
 	r.version = 4;
 	r.mode = 3;
 	r.stratum = 0;
-	owned_lock_acquire(&state_lock);
 	polls.packet_poll_late = 0;
 	accounting_begin_packet(&accounting, 0, (uint64_t)t, t);
 	accounting_finish_packet(&accounting,
 	    accounting_apply(&accounting, &r));
-	owned_lock_release(&state_lock);
 }
 
 static struct poll_summary
 summary(size_t *queued)
 {
-	owned_lock_acquire(&state_lock);
 	struct poll_summary s = polls.live_polling;
 	if (queued != NULL)
 		*queued = polls.poll_queue_count;
-	owned_lock_release(&state_lock);
 	return s;
 }
 
@@ -142,9 +138,7 @@ main(void)
 	size_t queued;
 	assert(work != NULL);
 	polls.monotonic_ns = scheduler_clock;
-	owned_lock_acquire(&state_lock);
 	accounting.mem_minute = (uint64_t)now / 60;
-	owned_lock_release(&state_lock);
 
 	/*
 	 * Two requests 64 s apart give each client one interval and queue it
@@ -157,9 +151,7 @@ main(void)
 	s = summary(&queued);
 	assert(queued == 100 && s.pending == 100 && s.client_sources == 100 &&
 	    !s.rescan);
-	owned_lock_acquire(&state_lock);
 	assert(polls.live_interval_count == 100);
-	owned_lock_release(&state_lock);
 
 	/*
 	 * The worker drains every pending source and records one analysis each.
@@ -201,13 +193,11 @@ main(void)
 	assert(s.pending == 0 && !s.rescan &&
 	    s.analyzed_sources == 101 + clients - 1);
 
-	owned_lock_acquire(&state_lock);
 	poll_scheduler_reset(&polls);
 	assert(polls.live_polling.pending == 0 && polls.poll_queue_count == 0 &&
 	    polls.live_interval_count == 0);
 	accounting_dispose_sources(&accounting);
 	poll_scheduler_forget_sources(&polls);
-	owned_lock_release(&state_lock);
 	free(work);
 	puts("poll scheduler tests passed: queue, drain, re-queue on new "
 	     "evidence, overflow rescan");

@@ -35,7 +35,6 @@
 #include <limits.h>
 #include <pcap.h>
 #include <poll.h>
-#include <pthread.h>
 #include <pwd.h>
 #include <signal.h>
 #include <sqlite3.h>
@@ -117,9 +116,7 @@
 #include "source_store.h"
 #undef SOURCE_STORE_VALUE
 #include "analysis.h"
-#include "analysis_service.h"
 #include "analysis_snapshot.h"
-#include "analysis_worker.h"
 #include "asn_table.h"
 #include "capture_channel.h"
 #include "capture_child.h"
@@ -132,7 +129,6 @@
 #include "db_writer_sql.h"
 #include "diagnostics.h"
 #include "history_query.h"
-#include "owned_lock.h"
 #include "packet_counters.h"
 #include "shutdown_report.h"
 #include "snapshot_store.h"
@@ -169,7 +165,7 @@ extern struct cloud_table cloud_table;
 extern struct capture_schedule capture_schedule;
 extern struct diagnostic_sink diagnostic_events;
 extern volatile sig_atomic_t stop_requested;
-extern atomic_int workers_stop;
+extern int workers_stop;
 extern uint64_t capture_start_ns;
 extern double analysis_age_highwater;
 
@@ -191,7 +187,7 @@ void on_signal(int);
 int run_capture(int live);
 int capture_poll_ready(int live);
 void poll_capture_check(uint64_t now_ns);
-void packet_begin(int short_capture) REQUIRES(state_lock);
+void packet_begin(int short_capture);
 struct shutdown_result finish_capture_state(int capture_failed,
     unsigned int timeout_ms);
 void capture_close(void);

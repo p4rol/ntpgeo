@@ -1,5 +1,5 @@
 /*
- * Standalone: database.c db_writer_sql.c db_sql_context.c, -lsqlite3 -pthread.
+ * Standalone: database.c db_writer_sql.c db_sql_context.c, -lsqlite3.
  * Link with --wrap for prepare_v2, bind_{int,int64,double,text,blob}, step,
  * and exec (all names prefixed sqlite3_). No reset/finalize fault hooks.
  */

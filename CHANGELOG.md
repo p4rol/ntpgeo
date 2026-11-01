@@ -3,6 +3,24 @@
 What changed for people who run ntpgeo. Each release adds an entry here;
 `make test` checks that the current version has one.
 
+## 3.59.0
+
+- Internal: **no threads or locks anywhere.** Every process was already
+  single-threaded in capture; now the code that remained for threads is
+  gone: the writer thread (kept for tests in 3.58.0), the unused analysis
+  worker, the state lock and its run-time ownership checks, the other
+  mutexes, clang's compile-time lock analysis, and `-pthread`. Tests write
+  through the same queue and drain as capture. `docs/design.md` has a
+  process map (who runs as whom, holds what, promises what, talks to
+  whom) instead of the lock map, and the ownership test fails if threads
+  return.
+- The diagnostic messages "analysis worker stopped" read "analysis
+  stopped".
+- Testing: the slow-writer test's readers are processes, as reports are;
+  `test_session_pump` also covers the extra wait for a minute still being
+  written at shutdown. The soak's threaded backend benchmark is gone; its
+  rounds are the replay alone.
+
 ## 3.58.0
 
 - **No writer thread.** The capture's poll loop now sends each finished

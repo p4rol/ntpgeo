@@ -25,7 +25,6 @@ trap 'exit 143' TERM
 : >"$tmpdir/lifecycle.log"
 i=0
 while [ "$i" -lt "$rounds" ]; do
-	./tests/test_analysis_service >>"$tmpdir/lifecycle.log" 2>&1
 	./tests/test_snapshot_store >>"$tmpdir/lifecycle.log" 2>&1
 	./tests/test_ui_pages >>"$tmpdir/lifecycle.log" 2>&1
 	./tests/test_ui_output >>"$tmpdir/lifecycle.log" 2>&1

@@ -9,16 +9,12 @@
 #include "log.h"
 
 static void session_status_sync(struct session_flush *);
-static void session_totals(struct session_flush *, struct history_totals *)
-    REQUIRES(state_lock);
+static void session_totals(struct session_flush *, struct history_totals *);
 
 void
 session_flush_request_stop(struct session_flush *s)
 {
-	ts_mutex_lock(&s->db_writer_context.queue.lock);
 	s->db_writer_context.queue.stop_requested = 1;
-	pthread_cond_broadcast(&s->db_writer_context.queue.condition);
-	ts_mutex_unlock(&s->db_writer_context.queue.lock);
 }
 
 static void
@@ -35,11 +31,9 @@ static void
 session_loss_snapshot(void *context, struct db_writer_sql_losses *losses)
 {
 	struct session_flush *s = context;
-	ts_mutex_lock(&s->db_writer_context.queue.lock);
 	losses->dropped = s->db_jobs_dropped;
 	losses->lost_packets = s->db_packets_lost;
 	losses->write_failures = s->db_write_failures;
-	ts_mutex_unlock(&s->db_writer_context.queue.lock);
 }
 
 static int
@@ -83,7 +77,6 @@ session_flush_account(struct session_flush *s, const struct flush_job *job,
 	struct timespec end;
 
 	clock_gettime(CLOCK_MONOTONIC, &end);
-	ts_mutex_lock(&s->db_writer_context.queue.lock);
 	s->db_last_flush_ms = (uint64_t)((end.tv_sec - start->tv_sec) * 1000 +
 	    (end.tv_nsec - start->tv_nsec) / 1000000);
 	if (s->db_last_flush_ms > s->db_flush_highwater_ms)
@@ -97,64 +90,41 @@ session_flush_account(struct session_flush *s, const struct flush_job *job,
 	} else {
 		s->flush_successes++;
 	}
-	ts_mutex_unlock(&s->db_writer_context.queue.lock);
 	if (result == -1)
 		diagnostic_emit(s->diagnostics,
 		    "asynchronous flush failed minute=%llu",
 		    (unsigned long long)job->minute);
 }
 
-int
-session_flush_process(void *context, struct flush_job *job)
+/* Without a writer process (tests): writes the job on this connection. */
+static int
+session_flush_write_here(struct session_flush *s, struct flush_job *job)
 {
-	struct timespec start;
-	struct session_flush *s = context;
-	struct db_writer_sql_losses losses;
 	int result;
-	clock_gettime(CLOCK_MONOTONIC, &start);
-	if (s->proc != NULL) {
-		session_loss_snapshot(s, &losses);
-		result = db_proc_process(s->proc, job, &losses,
-		    atomic_load(&s->db_history_tainted));
-		atomic_store(&s->db_oldest_minute, s->proc->oldest_minute);
-		atomic_store(&s->db_purge_behind, s->proc->purge_behind);
-	} else {
-		result = session_flush_prepare(s) == -1 ?
-		    -1 :
-		    db_writer_sql_process(&s->db_writer_sql_state, job);
-		if (s->db_writer_sql_state.database != NULL)
-			db_writer_sql_oldest(&s->db_writer_sql_state);
-		atomic_store(&s->db_oldest_minute,
-		    s->db_writer_sql_state.oldest_minute);
-		atomic_store(&s->db_purge_behind,
-		    s->db_writer_sql_state.purge_behind);
-	}
-	session_flush_account(s, job, &start, result);
+
+	result = session_flush_prepare(s) == -1 ?
+	    -1 :
+	    db_writer_sql_process(&s->db_writer_sql_state, job);
+	if (s->db_writer_sql_state.database != NULL)
+		db_writer_sql_oldest(&s->db_writer_sql_state);
+	atomic_store(&s->db_oldest_minute,
+	    s->db_writer_sql_state.oldest_minute);
+	atomic_store(&s->db_purge_behind, s->db_writer_sql_state.purge_behind);
 	return result;
 }
 
-/*
- * Capture: the poll loop sends minutes to the writer process, one at a
- * time, as the writer thread did before 3.58.0. Tests that start the
- * thread (db_writer_start) keep it; then nothing here runs.
- */
-static int
-session_flush_pumped(const struct session_flush *s)
-{
-	return s->proc != NULL && !s->db_writer_context.queue.worker_started;
-}
-
-/* The minute in flight has its answer: as the thread counted it. */
+/* The minute in flight has its answer: counted. */
 static void
 session_flush_complete(struct session_flush *s, int result)
 {
 	struct db_writer_queue *q = &s->db_writer_context.queue;
 	struct flush_job *job = &s->inflight;
 
-	atomic_store(&s->db_oldest_minute, s->proc->oldest_minute);
-	atomic_store(&s->db_purge_behind, s->proc->purge_behind);
+	if (s->proc != NULL) {
+		atomic_store(&s->db_oldest_minute, s->proc->oldest_minute);
+		atomic_store(&s->db_purge_behind, s->proc->purge_behind);
+	}
 	session_flush_account(s, job, &s->inflight_start, result);
-	ts_mutex_lock(&q->lock);
 	if (result == 0)
 		q->result.committed++;
 	else {
@@ -164,10 +134,26 @@ session_flush_complete(struct session_flush *s, int result)
 	}
 	if (q->active_bytes >= job->payload_bytes)
 		q->active_bytes -= job->payload_bytes;
-	q->worker_busy = 0;
-	ts_mutex_unlock(&q->lock);
+	q->busy = 0;
 	db_writer_job_destroy(job);
 	s->inflight_set = 0;
+}
+
+/* The queued minutes go unwritten: counted lost. */
+static void
+session_flush_discard_queued(struct session_flush *s)
+{
+	struct db_writer_queue *q = &s->db_writer_context.queue;
+	struct flush_job lost;
+
+	while (db_writer_queue_take(q, &lost) == 0) {
+		q->result.discarded++;
+		q->result.lost_packets += lost.packets;
+		if (q->active_bytes >= lost.payload_bytes)
+			q->active_bytes -= lost.payload_bytes;
+		db_writer_job_destroy(&lost);
+	}
+	q->busy = s->inflight_set;
 }
 
 void
@@ -175,19 +161,18 @@ session_flush_pump(struct session_flush *s)
 {
 	struct db_writer_queue *q = &s->db_writer_context.queue;
 	struct db_writer_sql_losses losses;
-	int taken;
 
-	if (!session_flush_pumped(s))
-		return;
 	while (!s->inflight_set) {
-		ts_mutex_lock(&q->lock);
-		taken = !atomic_load(&q->cancel_requested) &&
-		    db_writer_queue_take(q, &s->inflight) == 0;
-		ts_mutex_unlock(&q->lock);
-		if (!taken)
+		if (atomic_load(&q->cancel_requested) ||
+		    db_writer_queue_take(q, &s->inflight) == -1)
 			return;
 		s->inflight_set = 1;
 		clock_gettime(CLOCK_MONOTONIC, &s->inflight_start);
+		if (s->proc == NULL) {
+			session_flush_complete(s,
+			    session_flush_write_here(s, &s->inflight));
+			continue;
+		}
 		session_loss_snapshot(s, &losses);
 		if (db_proc_submit(s->proc, &s->inflight, &losses,
 			atomic_load(&s->db_history_tainted)) == -1) {
@@ -200,7 +185,7 @@ session_flush_pump(struct session_flush *s)
 int
 session_flush_pollfd(const struct session_flush *s, struct pollfd *pfd)
 {
-	if (!session_flush_pumped(s) || !db_proc_usable(s->proc))
+	if (!db_proc_usable(s->proc))
 		return 0;
 	*pfd = (struct pollfd){s->proc->fd, db_proc_events_wanted(s->proc), 0};
 	return 1;
@@ -211,7 +196,7 @@ session_flush_events(struct session_flush *s, short revents)
 {
 	int n, result = -1;
 
-	if (!session_flush_pumped(s) || !db_proc_usable(s->proc))
+	if (!db_proc_usable(s->proc))
 		return;
 	if ((n = db_proc_events(s->proc, revents, &result)) == -1) {
 		/* Gone: the minute in flight and every later one fail. */
@@ -263,21 +248,8 @@ session_flush_wait(struct session_flush *s, uint64_t deadline, short mask,
 void
 session_flush_wait_room(struct session_flush *s, uint64_t deadline)
 {
-	struct db_writer_queue *q = &s->db_writer_context.queue;
-
-	if (session_flush_pumped(s)) {
-		session_flush_wait(s, deadline, POLLIN | POLLOUT,
-		    session_flush_has_room);
-		return;
-	}
-	ts_mutex_lock(&q->lock);
-	while (q->count == DB_QUEUE_CAPACITY && !q->worker_exited &&
-	    s->monotonic_ns() < deadline) {
-		ts_mutex_unlock(&q->lock);
-		sqlite3_sleep(5);
-		ts_mutex_lock(&q->lock);
-	}
-	ts_mutex_unlock(&q->lock);
+	session_flush_wait(s, deadline, POLLIN | POLLOUT,
+	    session_flush_has_room);
 }
 
 int
@@ -306,7 +278,6 @@ session_flush_record(struct session_flush *s, const char *country, uint32_t asn,
     unsigned int mode)
 {
 	int index;
-	assert_state_locked();
 	if (!s->session_history.active)
 		return 0;
 	index = (int)outcome - (int)PACKET_DATA;
@@ -399,60 +370,18 @@ session_flush_begin(struct session_flush *s, uint64_t real_us, uint64_t mono_ns)
 	s->accounting->mem_minute = s->session_history.current.minute;
 }
 
-/* Waits, holding lock (the queue's), until the writer exits or deadline. */
-static void
-session_flush_wait_worker(struct session_flush *s, struct ts_mutex *lock,
-    uint64_t deadline) REQUIRES(lock)
-{
-	while (!s->db_writer_context.queue.worker_exited &&
-	    s->monotonic_ns() < deadline) {
-		ts_mutex_unlock(lock);
-		sqlite3_sleep(5);
-		ts_mutex_lock(lock);
-	}
-}
-
-/*
- * After the drain timeout: more time, drain_busy_ms, while the writer is
- * still writing a job, such as a large final minute.
- */
-static void
-session_flush_wait_busy(struct session_flush *s, struct ts_mutex *lock)
-    REQUIRES(lock)
-{
-	if (s->db_writer_context.queue.worker_exited ||
-	    !s->db_writer_context.queue.worker_busy || s->drain_busy_ms == 0)
-		return;
-	log_info("database shutdown: still writing; waiting up to %u s more",
-	    s->drain_busy_ms / 1000);
-	session_flush_wait_worker(s, lock,
-	    s->monotonic_ns() + (uint64_t)s->drain_busy_ms * 1000000ULL);
-}
-
 /* Ends the drain started by session_flush_shutdown: the minutes left. */
 static int
 session_flush_cancel_pumped(struct session_flush *s)
 {
 	struct db_writer_queue *q = &s->db_writer_context.queue;
-	struct flush_job lost;
 
-	ts_mutex_lock(&q->lock);
 	q->cancel_requested = 1;
 	s->db_history_tainted = 1;
-	ts_mutex_unlock(&q->lock);
 	log_warnx("database shutdown timed out; interrupting SQLite");
 	fprintf(stderr, "  Database drain | queued jobs=%zu | active job=%s\n",
 	    q->count, s->inflight_set ? "yes" : "no");
-	ts_mutex_lock(&q->lock);
-	while (db_writer_queue_take(q, &lost) == 0) {
-		q->result.discarded++;
-		q->result.lost_packets += lost.packets;
-		if (q->active_bytes >= lost.payload_bytes)
-			q->active_bytes -= lost.payload_bytes;
-		db_writer_job_destroy(&lost);
-	}
-	q->worker_busy = s->inflight_set;
-	ts_mutex_unlock(&q->lock);
+	session_flush_discard_queued(s);
 	/* The writer interrupts SQLite and answers, or is left to finish. */
 	db_proc_cancel(s->proc);
 	session_flush_wait(s,
@@ -489,9 +418,6 @@ session_flush_drain_pumped(struct session_flush *s, unsigned int timeout_ms)
 	return session_flush_drained(s) ? 0 : session_flush_cancel_pumped(s);
 }
 
-static int session_flush_drain_thread(struct session_flush *,
-    unsigned int timeout_ms);
-
 int
 session_flush_shutdown(struct session_flush *s, unsigned int timeout_ms,
     struct db_writer_result *result)
@@ -499,15 +425,16 @@ session_flush_shutdown(struct session_flush *s, unsigned int timeout_ms,
 	int cancelled;
 
 	session_flush_request_stop(s);
-	if (session_flush_pumped(s))
+	if (s->proc != NULL)
 		cancelled = session_flush_drain_pumped(s, timeout_ms);
-	else if (!s->db_writer_context.queue.worker_started) {
-		if (result != NULL)
-			*result = s->db_writer_context.queue.result;
-		return 0;
-	} else
-		cancelled = session_flush_drain_thread(s, timeout_ms);
-	s->db_writer_context.queue.worker_started = 0;
+	else {
+		/* Written here, each in turn; nothing to time out. */
+		cancelled = 0;
+		if (atomic_load(&s->db_writer_context.queue.cancel_requested))
+			session_flush_discard_queued(s);
+		else
+			session_flush_pump(s);
+	}
 	s->db_jobs_dropped = s->db_writer_context.queue.result.discarded;
 	s->db_packets_lost = s->db_writer_context.queue.result.lost_packets;
 	s->db_writer_context.queue.result.worker_stopped = 1;
@@ -531,65 +458,10 @@ session_flush_shutdown(struct session_flush *s, unsigned int timeout_ms,
 	return cancelled ? -1 : 0;
 }
 
-/* The writer thread (tests): waits for it, cancelling SQLite at timeout. */
-static int
-session_flush_drain_thread(struct session_flush *s, unsigned int timeout_ms)
-{
-	uint64_t deadline;
-
-	deadline = s->monotonic_ns() + (uint64_t)timeout_ms * 1000000ULL;
-	ts_mutex_lock(&s->db_writer_context.queue.lock);
-	session_flush_wait_worker(s, &s->db_writer_context.queue.lock,
-	    deadline);
-	session_flush_wait_busy(s, &s->db_writer_context.queue.lock);
-	int cancelled = !s->db_writer_context.queue.worker_exited;
-	if (cancelled) {
-		s->db_writer_context.queue.cancel_requested = 1;
-		s->db_history_tainted = 1;
-		log_warnx("database shutdown timed out; interrupting "
-			  "SQLite");
-		fprintf(stderr,
-		    "  Database drain | queued jobs=%zu | active job=%s\n",
-		    s->db_writer_context.queue.count,
-		    s->db_writer_context.queue.worker_busy ? "yes" : "no");
-		if (s->proc != NULL)
-			db_proc_cancel(s->proc);
-		else
-			(void)db_writer_sql_interrupt(&s->db_writer_sql_state);
-		pthread_cond_broadcast(&s->db_writer_context.queue.condition);
-		session_flush_wait_worker(s, &s->db_writer_context.queue.lock,
-		    s->monotonic_ns() +
-			(uint64_t)DB_CANCEL_TIMEOUT_MS * 1000000ULL);
-		if (!s->db_writer_context.queue.worker_exited &&
-		    s->proc != NULL) {
-			/*
-			 * The writer process is stuck in I/O: stop waiting for
-			 * it; it exits by itself when the I/O returns.
-			 */
-			db_proc_abandon(s->proc);
-			session_flush_wait_worker(s,
-			    &s->db_writer_context.queue.lock,
-			    s->monotonic_ns() +
-				(uint64_t)DB_CANCEL_TIMEOUT_MS * 1000000ULL);
-		}
-		if (!s->db_writer_context.queue.worker_exited) {
-			log_warnx(
-			    "SQLite did not exit after cancellation "
-			    "(possible kernel I/O stall); terminating without "
-			    "unsafe cleanup");
-			_exit(1);
-		}
-	}
-	ts_mutex_unlock(&s->db_writer_context.queue.lock);
-	db_writer_join(&s->db_writer_context.queue);
-	return cancelled;
-}
-
 int
 session_flush_enqueue(struct session_flush *s, int persist_sources)
 {
 	struct flush_job job;
-	assert_state_locked();
 	uint64_t packets = 0;
 	size_t i;
 	memset(&job, 0, sizeof(job));
@@ -724,7 +596,6 @@ session_flush_enqueue(struct session_flush *s, int persist_sources)
 	job.payload_bytes = sizeof(job) +
 	    job.source_count * sizeof(*job.persist_rows) +
 	    job.group_count * sizeof(*job.groups);
-	ts_mutex_lock(&s->db_writer_context.queue.lock);
 	if (s->db_writer_context.queue.count == DB_QUEUE_CAPACITY ||
 	    s->db_writer_context.queue.stop_requested ||
 	    s->db_writer_context.queue.cancel_requested ||
@@ -746,7 +617,6 @@ session_flush_enqueue(struct session_flush *s, int persist_sources)
 				    s->db_writer_context.queue.active_bytes))
 			s->db_payload_rejections++;
 		s->session_history.errors |= 16;
-		ts_mutex_unlock(&s->db_writer_context.queue.lock);
 		db_writer_job_destroy(&job);
 		log_warnx("enqueue rejected minute=%llu packets=%llu; "
 			  "counters retained",
@@ -762,7 +632,6 @@ session_flush_enqueue(struct session_flush *s, int persist_sources)
 			s->db_payload_rejections++;
 		else
 			s->db_queue_rejections++;
-		ts_mutex_unlock(&s->db_writer_context.queue.lock);
 		db_writer_job_destroy(&job);
 		return -1;
 	}
@@ -772,9 +641,8 @@ session_flush_enqueue(struct session_flush *s, int persist_sources)
 		    s->db_writer_context.queue.payload_highwater;
 	if (s->db_writer_context.queue.count > s->db_backlog_highwater)
 		s->db_backlog_highwater = s->db_writer_context.queue.count;
-	pthread_cond_signal(&s->db_writer_context.queue.condition);
-	ts_mutex_unlock(&s->db_writer_context.queue.lock);
-	session_flush_pump(s);
+	if (s->proc != NULL)
+		session_flush_pump(s);
 	memset(s->accounting->mem, 0, sizeof(s->accounting->mem));
 	memset(s->accounting->mem_country_index, 0,
 	    sizeof(s->accounting->mem_country_index));
@@ -794,14 +662,11 @@ session_flush_discard(struct session_flush *s)
 {
 	uint64_t packets;
 	int i;
-	assert_state_locked();
 	packets = 0;
 	for (i = 0; i < NCOUNTRY; i++)
 		packets += s->accounting->mem[i].total;
-	ts_mutex_lock(&s->db_writer_context.queue.lock);
 	s->db_jobs_dropped++;
 	s->db_packets_lost += packets;
-	ts_mutex_unlock(&s->db_writer_context.queue.lock);
 	s->session_history.errors |= 16;
 	log_warnx("LOST minute=%llu unsaved accounted packets=%llu; no "
 		  "complete marker",
@@ -820,7 +685,6 @@ void
 session_flush_advance(struct session_flush *s, uint64_t real, uint64_t mono)
 {
 	uint64_t next;
-	assert_state_locked();
 	if (!s->session_history.active ||
 	    real / 60000000ULL == s->session_history.current.minute)
 		return;
@@ -845,7 +709,6 @@ session_flush_advance(struct session_flush *s, uint64_t real, uint64_t mono)
 int
 session_flush_counters(struct session_flush *s, int persist_sources)
 {
-	assert_state_locked();
 	if (s->accounting->mem_minute == 0)
 		return 0;
 	s->flush_attempts++;

@@ -98,7 +98,7 @@ acct_mono(void *c)
 	return clock_mono_ns;
 }
 static int history(void *c, const char *cc, uint32_t asn, int f,
-    enum packet_outcome o, unsigned int v, unsigned int m) REQUIRES(state_lock);
+    enum packet_outcome o, unsigned int v, unsigned int m);
 static int
 rollover(void *c)
 {
@@ -142,13 +142,11 @@ request(void)
 	r.version = 4;
 	r.mode = 3;
 	r.stratum = 0;
-	owned_lock_acquire(&state_lock);
 	session_flush_advance(&session, clock_real_us, clock_mono_ns);
 	accounting_begin_packet(&accounting, 0, clock_mono_ns / 1000000000ULL,
 	    (double)clock_real_us / 1e6);
 	accounting_finish_packet(&accounting,
 	    accounting_apply(&accounting, &r));
-	owned_lock_release(&state_lock);
 }
 
 int
@@ -175,16 +173,10 @@ main(void)
 	db_writer_context_init(&session.db_writer_context);
 
 	assert(session_flush_open(&session) == 0);
-	db_writer_context_set_processor(&session.db_writer_context,
-	    session_flush_process, &session);
-	assert(db_writer_start(&session.db_writer_context.queue,
-		   db_writer_worker, &session.db_writer_context) == 0);
 
-	owned_lock_acquire(&state_lock);
 	session_flush_begin(&session, clock_real_us, clock_mono_ns);
 	assert(session.session_history.active &&
 	    accounting.mem_minute == clock_real_us / 60000000ULL);
-	owned_lock_release(&state_lock);
 
 	/*
 	 * Ten requests in the first minute, then one in the next: the boundary
@@ -199,10 +191,8 @@ main(void)
 	    (clock_real_us / 60000000ULL + 1) * 60000000ULL + 1000ULL;
 	clock_mono_ns += 60000000000ULL;
 	request();
-	owned_lock_acquire(&state_lock);
 	assert(session.session_history.delta.requests == 1 &&
 	    accounting.mem_minute == clock_real_us / 60000000ULL);
-	owned_lock_release(&state_lock);
 
 	/*
 	 * Short of memory at the next boundary: the second minute is saved
@@ -249,19 +239,15 @@ main(void)
 	 * A stopped writer rejects the next minute; the retained minute is lost
 	 * explicitly when discarded, never silently.
 	 */
-	owned_lock_acquire(&state_lock);
 	assert(session_flush_enqueue(&session, 1) == -1);
 	assert(session.session_history.errors & 16);
 	session_flush_discard(&session);
-	owned_lock_release(&state_lock);
 	assert(session.db_jobs_dropped >= 1 && session.db_packets_lost >= 1);
 
 	session_flush_close(&session);
 	db_writer_context_destroy(&session.db_writer_context);
 	diagnostic_destroy(&diagnostics);
-	owned_lock_acquire(&state_lock);
 	accounting_dispose_sources(&accounting);
-	owned_lock_release(&state_lock);
 	assert(unlink(path) == 0);
 	(void)snprintf(sidecar, sizeof(sidecar), "%s-wal", path);
 	(void)unlink(sidecar);

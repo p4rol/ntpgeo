@@ -5,8 +5,9 @@
  * each job with db_job.o and answers by a script. Checked: only one job
  * is in flight; a large job crosses in pieces; each job carries the losses
  * known when it is sent, after the previous answer; shutdown drains; a
- * silent writer is cancelled and its jobs counted lost; a writer that
- * exits fails the rest.
+ * silent writer is cancelled and its jobs counted lost; a writer still
+ * writing at the timeout gets drain_busy_ms more; a writer that exits
+ * fails the rest.
  */
 #include <sys/types.h>
 #include <sys/queue.h>
@@ -30,7 +31,7 @@
 
 #define ROWS 2000 /* many imsg pieces */
 
-enum fake { ANSWER, SILENT, ONE_THEN_EXIT };
+enum fake { ANSWER, SILENT, ONE_THEN_EXIT, SLOW };
 
 static struct diagnostic_sink diagnostics;
 static struct session_flush session;
@@ -94,6 +95,8 @@ fake_writer(int fd, enum fake how)
 		fflush(out);
 		if (how == SILENT)
 			continue;
+		if (how == SLOW)
+			usleep(600000); /* still writing at the drain timeout */
 		answer(&ibuf, w.header.job.minute == 2 ? -1 : 0);
 		if (how == ONE_THEN_EXIT && ++answered == 1)
 			break;
@@ -160,10 +163,8 @@ queue(uint64_t m, size_t rows)
 		job.source_count = rows;
 	}
 	job.payload_bytes = sizeof(job) + rows * sizeof(*job.persist_rows);
-	ts_mutex_lock(&session.db_writer_context.queue.lock);
 	assert(db_writer_queue_enqueue(&session.db_writer_context.queue,
 		   &job) == 0);
-	ts_mutex_unlock(&session.db_writer_context.queue.lock);
 }
 
 /* The fake writer's record, one line per job; how many lines. */
@@ -181,23 +182,16 @@ recorded(unsigned long long got[][4], int room)
 	return n;
 }
 
-int
-main(void)
+/*
+ * Three minutes; the second fails, the third is large. One at a time, and
+ * the third carries the second's failure in its losses.
+ */
+static void
+check_answered(void)
 {
 	struct db_writer_result result;
 	unsigned long long got[8][4];
-	uint64_t started;
-	int fd, n;
 
-	signal(SIGPIPE, SIG_IGN);
-	assert((fd = mkstemp(record)) != -1);
-	close(fd);
-	diagnostic_init(&diagnostics);
-
-	/*
-	 * Three minutes; the second fails, the third is large. One at a time,
-	 * and the third carries the second's failure in its losses.
-	 */
 	start(ANSWER);
 	queue(1, 0);
 	queue(2, 0);
@@ -211,19 +205,26 @@ main(void)
 	    result.drain_complete && !result.cancelled &&
 	    result.worker_stopped);
 	assert(!session.inflight_set &&
-	    !session.db_writer_context.queue.worker_busy);
+	    !session.db_writer_context.queue.busy);
 	stop();
-	n = recorded(got, 8);
-	assert(n == 3);
+	assert(recorded(got, 8) == 3);
 	assert(got[0][0] == 1 && got[0][1] == 0 && got[0][3] == 0);
 	assert(got[1][0] == 2 && got[1][1] == 0 && got[1][3] == 0);
 	assert(got[2][0] == 3 && got[2][1] == 1 && got[2][2] == ROWS &&
 	    got[2][3] == 0);
+}
 
-	/*
-	 * A writer that never answers: cancelled at the timeout, and after
-	 * the cancel timeout left to finish; both minutes lost.
-	 */
+/*
+ * A writer that never answers: cancelled at the timeout, and after the
+ * cancel timeout left to finish; both minutes lost.
+ */
+static void
+check_silent(void)
+{
+	struct db_writer_result result;
+	unsigned long long got[8][4];
+	uint64_t started;
+
 	start(SILENT);
 	queue(1, 0);
 	queue(2, 0);
@@ -237,8 +238,26 @@ main(void)
 	assert(!proc.in_flight && proc.broken);
 	stop();
 	assert(recorded(got, 8) == 1);
+}
 
-	/* A writer that exits after one answer: the rest fail at once. */
+/*
+ * Still writing when the drain timeout runs out: drain_busy_ms more, and
+ * the minute is saved. Then a writer that exits after one answer: the
+ * rest fail at once.
+ */
+static void
+check_slow_and_gone(void)
+{
+	struct db_writer_result result;
+
+	start(SLOW);
+	session.drain_busy_ms = 3000;
+	queue(1, 0);
+	assert(session_flush_shutdown(&session, 100, &result) == 0);
+	assert(result.committed == 1 && !result.cancelled &&
+	    result.drain_complete);
+	stop();
+
 	start(ONE_THEN_EXIT);
 	queue(1, 0);
 	queue(3, 0);
@@ -249,10 +268,23 @@ main(void)
 	    !result.cancelled);
 	assert(proc.broken);
 	stop();
+}
 
+int
+main(void)
+{
+	int fd;
+
+	signal(SIGPIPE, SIG_IGN);
+	assert((fd = mkstemp(record)) != -1);
+	close(fd);
+	diagnostic_init(&diagnostics);
+	check_answered();
+	check_silent();
+	check_slow_and_gone();
 	unlink(record);
 	diagnostic_destroy(&diagnostics);
 	puts("session pump tests passed: one in flight, pieces, losses, "
-	     "drain, cancel, writer gone");
+	     "drain, cancel, more time while writing, writer gone");
 	return 0;
 }

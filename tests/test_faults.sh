@@ -27,7 +27,6 @@ ui-allocation|./tests/test_ui_alloc
 analysis-runtime|./tests/test_analysis_runtime
 analysis-allocation|env MALLOC_OPTIONS=CFGJS ./tests/test_analysis_runtime_alloc
 snapshot-store|./tests/test_snapshot_store
-analysis-service|./tests/test_analysis_service
 shutdown-signals|./tests/test_shutdown
 shutdown-report|./tests/test_shutdown_report
 lifecycle-restarts|sh tests/test_lifecycle.sh

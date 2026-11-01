@@ -212,12 +212,10 @@ snapshot(void)
 	size_t i;
 	struct analysis_result *r = calloc(1, sizeof(*r));
 	assert(r != NULL);
-	owned_lock_acquire(&state_lock);
 	r->asof_ns = mono_ns;
 	r->start_ns = capture_start_ns;
 	r->requests = accounting.packets_accounted;
 	r->source_total = accounting.live_source_store.count;
-	/* caller already holds state_lock */
 	(accounting_phase4_copy)(&accounting, &r->phase4);
 	memcpy(r->countries, accounting.live_mem, sizeof(r->countries));
 	memcpy(r->country_stats, accounting.live_country_stats,
@@ -232,7 +230,6 @@ snapshot(void)
 		    obs_bin_sum(accounting.live_asns[i].activity, OBS_ASN_SLOTS,
 			mono_ns / 1000000000ULL, 300);
 	}
-	owned_lock_release(&state_lock);
 	return r;
 }
 

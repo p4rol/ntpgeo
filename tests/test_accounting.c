@@ -123,11 +123,9 @@ static enum packet_outcome
 apply(const char *address, enum packet_outcome outcome, unsigned int mode)
 {
 	struct packet_parse r = packet(address, outcome, mode);
-	owned_lock_acquire(&state_lock);
 	accounting_begin_packet(&accounting, 0, (uint64_t)now, (double)now);
 	enum packet_outcome result = accounting_apply(&accounting, &r);
 	accounting_finish_packet(&accounting, result);
-	owned_lock_release(&state_lock);
 	return result;
 }
 
@@ -146,7 +144,7 @@ assert_reconciled(uint64_t untracked)
 }
 
 /* Distinct addresses over every country: the 24-hour count. */
-static uint64_t distinct_sources(void) REQUIRES(state_lock);
+static uint64_t distinct_sources(void);
 
 static uint64_t
 distinct_sources(void)
@@ -166,10 +164,8 @@ kept(const char *address)
 	int found;
 
 	assert(inet_pton(AF_INET, address, &in) == 1);
-	owned_lock_acquire(&state_lock);
 	found = accounting_find_source(&accounting, AF_INET, &in, sizeof(in)) !=
 	    NULL;
-	owned_lock_release(&state_lock);
 	return found;
 }
 
@@ -184,12 +180,10 @@ test_budget(void)
 	size_t i;
 
 	rollover_result = 0;
-	owned_lock_acquire(&state_lock);
 	accounting.mem_minute = (uint64_t)now / 60;
 	accounting_set_source_budget(&accounting,
 	    3 * accounting_source_record_bytes());
 	assert(accounting.source_budget_count == 3);
-	owned_lock_release(&state_lock);
 	assert(apply("198.51.100.1", PACKET_DATA, 3) == PACKET_DATA);
 	assert(apply("198.51.100.2", PACKET_DATA, 3) == PACKET_DATA);
 	assert(apply("198.51.100.3", PACKET_DATA, 3) == PACKET_DATA);
@@ -198,13 +192,11 @@ test_budget(void)
 	 * kept, and its packet is counted as untracked.
 	 */
 	assert(apply("198.51.100.4", PACKET_DATA, 3) == PACKET_DATA);
-	owned_lock_acquire(&state_lock);
 	assert(accounting.live_source_store.count == 3 &&
 	    accounting.source_evictions == 0 &&
 	    accounting.source_budget_short &&
 	    accounting.source_budget_refused == 1 &&
 	    accounting.packets_untracked == 1);
-	owned_lock_release(&state_lock);
 	assert(!kept("198.51.100.4"));
 	/* The next minute: .2 is seen again, so .1 is the oldest. */
 	now += 60;
@@ -213,7 +205,6 @@ test_budget(void)
 	accounting_service_sources(&accounting);
 	assert(!kept("198.51.100.1") && kept("198.51.100.3") &&
 	    kept("198.51.100.2") && kept("198.51.100.5"));
-	owned_lock_acquire(&state_lock);
 	assert(accounting.live_source_store.count == 3 &&
 	    accounting.source_evictions == 1 &&
 	    accounting.live_top_heap_count == 3);
@@ -225,13 +216,10 @@ test_budget(void)
 	 * record, in the same block.
 	 */
 	assert(accounting.live_source_store.vacant_count == 0);
-	owned_lock_release(&state_lock);
 	assert(apply("198.51.100.1", PACKET_DATA, 3) == PACKET_DATA &&
 	    kept("198.51.100.1"));
-	owned_lock_acquire(&state_lock);
 	assert(accounting.live_source_store.count == 4 &&
 	    accounting.live_source_store.blocks == 1);
-	owned_lock_release(&state_lock);
 }
 
 /*
@@ -244,10 +232,8 @@ test_seen_window(void)
 {
 	uint64_t extra[5];
 
-	owned_lock_acquire(&state_lock);
 	assert(
 	    distinct_sources() == 4 && seen_store_count(accounting.seen) == 4);
-	owned_lock_release(&state_lock);
 	accounting_phase4_discrepancies(&accounting, extra);
 	assert(extra[1] == 0);
 	/*
@@ -257,23 +243,17 @@ test_seen_window(void)
 	now += SEEN_WINDOW;
 	assert(apply("198.51.100.9", PACKET_DATA, 3) == PACKET_DATA);
 	accounting_service_sources(&accounting);
-	owned_lock_acquire(&state_lock);
 	assert(distinct_sources() == 1 &&
 	    seen_store_count(accounting.seen) == 1 &&
 	    accounting.seen_expired == 4 &&
 	    accounting.live_phase4.population.only[4] == 1);
-	owned_lock_release(&state_lock);
 	/* An address still in memory that returns is counted afresh. */
 	assert(apply("198.51.100.2", PACKET_DATA, 3) == PACKET_DATA);
-	owned_lock_acquire(&state_lock);
 	assert(distinct_sources() == 2 &&
 	    seen_store_count(accounting.seen) == 2 &&
 	    accounting.live_phase4.population.only[4] == 2);
-	owned_lock_release(&state_lock);
-	owned_lock_acquire(&state_lock);
 	accounting_dispose_sources(&accounting);
 	accounting_reset(&accounting);
-	owned_lock_release(&state_lock);
 }
 
 /*
@@ -305,15 +285,12 @@ test_clouds(void)
 
 	rollover_result = 0;
 	accounting.hooks.cloud = cloud;
-	owned_lock_acquire(&state_lock);
 	accounting.mem_minute = (uint64_t)now / 60;
 	assert(accounting_set_cloud_regions(&accounting, providers, 2) == 0);
-	owned_lock_release(&state_lock);
 	assert(apply("203.0.113.5", PACKET_DATA, 3) == PACKET_DATA);
 	assert(apply("203.0.113.5", PACKET_DATA, 3) == PACKET_DATA);
 	assert(apply("203.0.113.6", PACKET_DATA, 3) == PACKET_DATA);
 	assert(apply("198.51.100.1", PACKET_DATA, 3) == PACKET_DATA);
-	owned_lock_acquire(&state_lock);
 	assert(accounting.live_clouds[CLOUD_AWS].packets == 3 &&
 	    accounting.live_clouds[CLOUD_AWS].requests == 3 &&
 	    accounting.live_clouds[CLOUD_AWS].sources == 2 &&
@@ -328,18 +305,14 @@ test_clouds(void)
 	assert(slot >= 0 &&
 	    accounting.live_cloud_countries[CLOUD_AWS][slot].packets == 3 &&
 	    accounting.live_cloud_countries[CLOUD_AWS][slot].sources == 2);
-	owned_lock_release(&state_lock);
 	assert(apply("203.0.113.200", PACKET_DATA, 4) == PACKET_DATA);
-	owned_lock_acquire(&state_lock);
 	assert(accounting.live_clouds[CLOUD_GOOGLE].packets == 1 &&
 	    accounting.live_clouds[CLOUD_GOOGLE].requests == 0 &&
 	    accounting.live_cloud_regions[1].sources == 1);
-	owned_lock_release(&state_lock);
 	/* A day later the records expire; the packets stay counted. */
 	now += SEEN_WINDOW;
 	assert(apply("198.51.100.2", PACKET_DATA, 3) == PACKET_DATA);
 	accounting_service_sources(&accounting);
-	owned_lock_acquire(&state_lock);
 	assert(accounting.live_clouds[CLOUD_AWS].sources == 0 &&
 	    accounting.live_clouds[CLOUD_AWS].packets == 3 &&
 	    accounting.live_cloud_regions[0].sources == 0 &&
@@ -350,7 +323,6 @@ test_clouds(void)
 	assert(accounting.live_clouds[CLOUD_AWS].packets == 0 &&
 	    accounting.live_cloud_regions[0].packets == 0);
 	assert(accounting_set_cloud_regions(&accounting, NULL, 0) == 0);
-	owned_lock_release(&state_lock);
 	accounting.hooks.cloud = NULL;
 }
 
@@ -387,10 +359,8 @@ test_registry(void)
 
 	rollover_result = 0;
 	accounting.hooks.registry = registry;
-	owned_lock_acquire(&state_lock);
 	accounting.mem_minute = (uint64_t)now / 60;
 	assert(accounting_set_registry_countries(&accounting, codes, 2) == 0);
-	owned_lock_release(&state_lock);
 	assert(apply("192.0.2.10", PACKET_DATA, 3) == PACKET_DATA);
 	assert(apply("192.0.2.11", PACKET_DATA, 3) == PACKET_DATA);
 	assert(apply("192.0.2.200", PACKET_DATA, 3) == PACKET_DATA);
@@ -398,7 +368,6 @@ test_registry(void)
 	assert(apply("203.0.113.1", PACKET_DATA, 3) == PACKET_DATA);
 	/* Private: not looked up at all. */
 	assert(apply("10.0.0.1", PACKET_DATA, 3) == PACKET_DATA);
-	owned_lock_acquire(&state_lock);
 	/* 203.0.113.1 is global and in no delegation here: unallocated. */
 	assert(accounting.registry_checked == 5 &&
 	    accounting.registry_unallocated == 1);
@@ -425,7 +394,6 @@ test_registry(void)
 	assert(accounting.registry_checked == 0 &&
 	    accounting.registry_unallocated == 0);
 	assert(accounting_set_registry_countries(&accounting, NULL, 0) == 0);
-	owned_lock_release(&state_lock);
 	accounting.hooks.registry = NULL;
 }
 
@@ -441,12 +409,9 @@ test_tracking_switch(void)
 	int rounds;
 
 	rollover_result = 0;
-	owned_lock_acquire(&state_lock);
 	accounting.mem_minute = (uint64_t)now / 60;
-	owned_lock_release(&state_lock);
 	assert(apply("203.0.113.1", PACKET_DATA, 3) == PACKET_DATA);
 	assert(apply("203.0.113.2", PACKET_DATA, 3) == PACKET_DATA);
-	owned_lock_acquire(&state_lock);
 	assert(
 	    accounting.live_source_store.count == 2 && distinct_sources() == 2);
 	accounting_set_tracking(&accounting, 0, now);
@@ -456,15 +421,12 @@ test_tracking_switch(void)
 	    accounting.source_capacity.tracking_incomplete);
 	accounted = accounting.packets_accounted;
 	untracked = accounting.packets_untracked;
-	owned_lock_release(&state_lock);
 	/* An untracked packet leaves the kept-address check unchanged. */
 	accounting_discrepancies(&accounting, before);
 	assert(apply("203.0.113.3", PACKET_DATA, 3) == PACKET_DATA);
-	owned_lock_acquire(&state_lock);
 	assert(accounting.packets_accounted == accounted + 1 &&
 	    accounting.packets_untracked == untracked + 1 &&
 	    accounting.live_source_store.count == 0);
-	owned_lock_release(&state_lock);
 	accounting_discrepancies(&accounting, gaps);
 	assert(gaps[5] == before[5]);
 	/*
@@ -475,36 +437,29 @@ test_tracking_switch(void)
 	assert(apply("203.0.113.4", PACKET_DATA, 3) == PACKET_DATA);
 	for (rounds = 0; rounds < NCOUNTRY / 16 + 1; rounds++)
 		accounting_service_sources(&accounting);
-	owned_lock_acquire(&state_lock);
 	assert(accounting.estimate != NULL && accounting.estimate_total == 2 &&
 	    distinct_sources() == 2);
 	/* On again: exact counts from nothing, the estimates gone. */
 	accounting_set_tracking(&accounting, 1, now);
 	assert(accounting.estimate == NULL && distinct_sources() == 0);
-	owned_lock_release(&state_lock);
 	assert(apply("203.0.113.3", PACKET_DATA, 3) == PACKET_DATA);
-	owned_lock_acquire(&state_lock);
 	assert(
 	    accounting.live_source_store.count == 1 && distinct_sources() == 1);
 	accounting_dispose_sources(&accounting);
 	accounting_reset(&accounting);
-	owned_lock_release(&state_lock);
 }
 
 int
 main(void)
 {
 	int us;
-	owned_lock_acquire(&state_lock);
 	accounting.mem_minute = (uint64_t)now / 60;
-	owned_lock_release(&state_lock);
 
 	/*
 	 * A known client request: country, network, source, poll evidence,
 	 * history.
 	 */
 	assert(apply("192.0.2.10", PACKET_DATA, 3) == PACKET_DATA);
-	owned_lock_acquire(&state_lock);
 	assert(
 	    accounting.packets_accounted == 1 && accounting.packets_ipv4 == 1);
 	us = accounting.live_country_index[accounting_country_key("US")];
@@ -516,7 +471,6 @@ main(void)
 	assert(src != NULL && src->asn == 64500 && src->requests_mode3 == 1);
 	assert(accounting_asn(&accounting, 64500) != NULL &&
 	    accounting_asn(&accounting, 64500)->sources == 1);
-	owned_lock_release(&state_lock);
 	assert(poll_calls == 1 && history_calls == 1);
 	assert(last_history_outcome == PACKET_DATA &&
 	    last_history_asn == 64500 &&
@@ -527,9 +481,7 @@ main(void)
 	    poll_calls == 1);
 	/* Unknown country and network: counted as unknown, no ASN entry. */
 	assert(apply("198.51.100.7", PACKET_DATA, 3) == PACKET_DATA);
-	owned_lock_acquire(&state_lock);
 	assert(accounting.packets_unknown == 1 && accounting.asn_unknown == 1);
-	owned_lock_release(&state_lock);
 	/* Non-data outcomes are attributed, never accounted as traffic. */
 	assert(apply("192.0.2.11", PACKET_CONTROL, 6) == PACKET_CONTROL);
 	assert(last_history_outcome == PACKET_CONTROL && history_calls == 4);
@@ -541,19 +493,15 @@ main(void)
 	 */
 	asn_enabled = 0;
 	assert(apply("192.0.2.12", PACKET_DATA, 3) == PACKET_DATA);
-	owned_lock_acquire(&state_lock);
 	assert(accounting.asn_unknown == 1);
-	owned_lock_release(&state_lock);
 	asn_enabled = 1;
 
 	/* Without capture open, packets count but sources are not tracked. */
 	tracking = 0;
 	assert(apply("192.0.2.13", PACKET_DATA, 3) == PACKET_DATA);
-	owned_lock_acquire(&state_lock);
 	sin.sin_addr.s_addr = htonl(0xc000020d);
 	assert(accounting_source_for(&accounting, (struct sockaddr *)&sin) ==
 	    NULL);
-	owned_lock_release(&state_lock);
 	tracking = 1;
 
 	/*
@@ -565,27 +513,21 @@ main(void)
 	rollover_result = 1;
 	assert(apply("192.0.2.10", PACKET_DATA, 3) == PACKET_DATA &&
 	    rollover_calls == 1);
-	owned_lock_acquire(&state_lock);
 	minute = accounting.mem_minute;
 	assert(minute == (uint64_t)(now - 60) / 60 &&
 	    accounting.rollover_count == 0);
-	owned_lock_release(&state_lock);
 	rollover_result = 0;
 	assert(apply("192.0.2.10", PACKET_DATA, 3) == PACKET_DATA &&
 	    rollover_calls == 2);
-	owned_lock_acquire(&state_lock);
 	assert(accounting.mem_minute == (uint64_t)now / 60 &&
 	    accounting.rollover_count == 1);
 	uint64_t failed = accounting.packets_accounting_failed;
-	owned_lock_release(&state_lock);
 	now += 60;
 	rollover_result = -1;
 	assert(apply("192.0.2.10", PACKET_DATA, 3) == PACKET_DATA &&
 	    rollover_calls == 3);
-	owned_lock_acquire(&state_lock);
 	assert(accounting.packets_accounting_failed == failed + 1 &&
 	    accounting.rollover_events == 2);
-	owned_lock_release(&state_lock);
 	assert_reconciled(1);
 
 	/*
@@ -593,7 +535,6 @@ main(void)
 	 * empty.
 	 */
 	struct phase4_stats copy;
-	owned_lock_acquire(&state_lock);
 	accounting_phase4_copy(&accounting, &copy);
 	assert(copy.data == accounting.packet_counts.data &&
 	    copy.accounted == accounting.packets_accounted);
@@ -601,7 +542,6 @@ main(void)
 	accounting_reset(&accounting);
 	assert(accounting.live_source_store.count == 0 &&
 	    accounting.live_asn_count == 0);
-	owned_lock_release(&state_lock);
 	test_budget();
 	test_seen_window();
 	test_tracking_switch();

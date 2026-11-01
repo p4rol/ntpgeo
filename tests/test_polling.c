@@ -361,8 +361,6 @@ test_weights_and_stale_copy(void)
 	struct poll_work work[POLL_WORK_BATCH];
 	size_t count = poll_scheduler_take(&polls, &accounting, work);
 	assert(count == 1);
-	assert(pthread_mutex_trylock(&state_lock.mutex) == 0);
-	pthread_mutex_unlock(&state_lock.mutex);
 	work[0].vote = poll_infer(&work[0].input);
 	size_t old_capacity = accounting.live_source_store.capacity;
 	for (id = 2; id <= 1025; id++)
@@ -518,7 +516,6 @@ static void
 model_snapshot(struct analysis_result *r)
 {
 	memset(r, 0, sizeof(*r));
-	owned_lock_acquire(&state_lock);
 	r->asof_ns = monotonic_ns();
 	r->start_ns = capture_start_ns;
 	r->polling = polls.live_polling;
@@ -529,7 +526,6 @@ model_snapshot(struct analysis_result *r)
 	    accounting.source_tracking_alloc_failures;
 	r->source_limit_rejections =
 	    accounting.source_capacity.limit_rejections;
-	owned_lock_release(&state_lock);
 }
 
 static struct association_result

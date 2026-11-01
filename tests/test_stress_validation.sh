@@ -12,7 +12,6 @@ unset NTPGEO_STRESS_MIN_CALLBACKS_S NTPGEO_STRESS_MAX_RSS_KIB
 printf '%s\n' \
     'replay=unpaced packets=250000 throughput_callbacks_s=200000.5' \
     'source_store_final growth_backlog=0 index_bytes=2097152 retired_bytes=0 migration_incomplete=0' \
-    'state_lock acquisitions=250000 contended=12 wait_max_ms=0.250 hold_max_ms=0.010' \
     'db_loss jobs=0 packets=0 queue_rejections=0 write_failures=0' \
     'complete peak_rss_kib=168040 measured_bpf_receive=unavailable' >"$tmpdir/valid.log"
 
@@ -41,7 +40,7 @@ check_bad()
 }
 
 check_good "$tmpdir/valid.log"
-for row in replay source_store_final state_lock db_loss complete; do
+for row in replay source_store_final db_loss complete; do
 	awk -v row="$row" '$1 !~ ("^" row "(=|$)")' "$tmpdir/valid.log" >"$tmpdir/missing.log"
 	check_bad "$tmpdir/missing.log"
 	awk -v row="$row" '{ print; if ($1 ~ ("^" row "(=|$)")) print }' "$tmpdir/valid.log" >"$tmpdir/duplicate.log"
@@ -49,7 +48,7 @@ for row in replay source_store_final state_lock db_loss complete; do
 done
 
 for field in throughput_callbacks_s peak_rss_kib jobs packets queue_rejections \
-    write_failures growth_backlog retired_bytes migration_incomplete index_bytes acquisitions wait_max_ms hold_max_ms; do
+    write_failures growth_backlog retired_bytes migration_incomplete index_bytes; do
 	# The replay packet count is incidental; the database packet loss is required.
 	awk -v field="$field" '{
 		for (i = 1; i <= NF; i++)

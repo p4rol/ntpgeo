@@ -52,7 +52,6 @@ int reference_registry_load(struct registry_table *, const char *path,
  * the regions' providers and the countries' codes, and gets the hooks.
  */
 void reference_accounting_setup(struct accounting *,
-    const struct cloud_table *, const struct registry_table *)
-    REQUIRES(state_lock);
+    const struct cloud_table *, const struct registry_table *);
 
 #endif

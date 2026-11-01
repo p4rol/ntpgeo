@@ -10,7 +10,7 @@
 #include "coordinator.h"
 #include "log.h"
 
-#define VERSION "3.58.0"
+#define VERSION "3.59.0"
 
 struct coordinator_clock coordinator_clock = {clock_gettime, time};
 const char coordinator_version[] = VERSION;
@@ -32,10 +32,9 @@ static int accounting_tracking_hook(void *);
 static time_t accounting_wall_hook(void *);
 static uint64_t accounting_monotonic_hook(void *);
 static int accounting_history_hook(void *, const char *, uint32_t, int,
-    enum packet_outcome, unsigned int, unsigned int) REQUIRES(state_lock);
-static int accounting_rollover_hook(void *) REQUIRES(state_lock);
-static void accounting_poll_hook(void *, struct live_source *)
-    REQUIRES(state_lock);
+    enum packet_outcome, unsigned int, unsigned int);
+static int accounting_rollover_hook(void *);
+static void accounting_poll_hook(void *, struct live_source *);
 /*
  * accounting, history_session and polls are large (about 1.6 MB together)
  * and mostly zero: they get their few set fields in coordinator_globals(), so
@@ -83,12 +82,8 @@ struct session_flush history_session;
 
 /*
  * Before main, and before the tests that link this file: the fields the two
- * large globals start with. The writer queue's mutex and condition start
- * zeroed, which is what their static initializers are on OpenBSD.
+ * large globals start with.
  */
-_Static_assert(sizeof(pthread_mutex_t) == sizeof(void *) &&
-	sizeof(pthread_cond_t) == sizeof(void *),
-    "pthread objects are pointers");
 __attribute__((constructor)) static void
 coordinator_globals(void)
 {
@@ -134,11 +129,10 @@ struct live_terminal terminal = {.ui = &ui_context,
     .width = 80,
     .height = 24};
 
-/* Functions that run with state_lock held. */
+/* Set at shutdown: analysis stops. */
+int workers_stop;
 
-atomic_int workers_stop;
-
-/* The analysis worker and the snapshot it publishes for the live view. */
+/* Analysis and the snapshot it publishes for the live view. */
 static int analysis_monotonic(struct timespec *);
 static time_t wall_clock(void);
 extern struct cloud_table cloud_table;
@@ -151,7 +145,6 @@ struct analysis_bridge analysis_state = {.accounting = &accounting,
     .diagnostics = &diagnostic_events,
     .monotonic = analysis_monotonic,
     .wall = wall_clock,
-    .analysis_lock = TS_MUTEX_INITIALIZER,
     .analysis_publication = ANALYSIS_BRIDGE_PUBLICATION(analysis_state)};
 
 double analysis_age_highwater;
@@ -464,12 +457,8 @@ accounting_poll_hook(void *context, struct live_source *src)
 void
 live_source_dispose(void)
 {
-	owned_lock_acquire(&state_lock);
 	accounting_dispose_sources(&accounting);
-	owned_lock_release(&state_lock);
-	owned_lock_acquire(&state_lock);
 	poll_scheduler_forget_sources(&polls);
-	owned_lock_release(&state_lock);
 }
 
 void
@@ -498,14 +487,12 @@ packet_record(void *context, const struct capture_record *record)
 		(double)record->delivered_usec / 1000000.0 :
 		0.0,
 	    (double)record->ts_sec + (double)record->ts_usec / 1000000.0);
-	owned_lock_acquire(&state_lock);
 	polls.packet_poll_late = late;
 	packet_begin(record->caplen < record->wirelen);
 	accounting.packet_timestamp =
 	    (double)record->ts_sec + (double)record->ts_usec / 1000000.0;
 	accounting_finish_packet(&accounting,
 	    accounting_apply(&accounting, &r));
-	owned_lock_release(&state_lock);
 }
 
 static int
@@ -523,12 +510,10 @@ capture_stats(const char *reason)
 {
 	struct capture_report_counts report = {
 	    .requested_buffer = options.bpf_buffer_size};
-	owned_lock_acquire(&state_lock);
 	report.counts = accounting.packet_counts;
 	report.accounted = accounting.packets_accounted;
 	report.failed = accounting.packets_accounting_failed;
 	report.minute = accounting.mem_minute;
-	owned_lock_release(&state_lock);
 	capture_session_report(&capture_state, reason, &report,
 	    options.output_mode == OUTPUT_PLAIN || ui_context.monochrome ?
 		SHUTDOWN_STYLE_PLAIN :
@@ -540,9 +525,7 @@ void
 poll_capture_check(uint64_t now)
 {
 	if (capture_session_drops_changed(&capture_state, now)) {
-		owned_lock_acquire(&state_lock);
 		polls.live_polling.gap_epoch++;
-		owned_lock_release(&state_lock);
 	}
 }
 
@@ -561,21 +544,15 @@ capture_close(void)
 	}
 	capture_session_end_child(&capture_state);
 	live_source_dispose();
-	owned_lock_acquire(&state_lock);
 	accounting_reset(&accounting);
-	owned_lock_release(&state_lock);
-	owned_lock_acquire(&state_lock);
 	poll_scheduler_reset(&polls);
-	owned_lock_release(&state_lock);
 	capture_state.poll_last_drop = capture_state.poll_last_ifdrop = 0;
 	capture_state.poll_last_capture_check = 0;
 	free(ui_context.sort_cache);
 	ui_context.sort_cache = NULL;
 	ui_context.sort_cache_capacity = 0;
 	ui_context.sort_cache_count = 0;
-	ts_mutex_lock(&analysis_state.analysis_lock);
 	analysis_state.analysis_updating = 0;
-	ts_mutex_unlock(&analysis_state.analysis_lock);
 	(void)analysis_snapshot_publish(&analysis_state.analysis_publication,
 	    NULL);
 	asn_table_clear(&asn_table);
@@ -650,6 +627,8 @@ capture_poll_ready(int live)
 	if (writer_index != -1 && pollfds[writer_index].revents != 0)
 		session_flush_events(&history_session,
 		    pollfds[writer_index].revents);
+	/* Without a writer process (tests), queued minutes are written here. */
+	session_flush_pump(&history_session);
 	if (stop_requested)
 		return 0;
 	if (stdout_index != -1)
@@ -675,49 +654,33 @@ finish_capture_state(int capture_failed, unsigned int timeout_ms)
 {
 	int final_flush;
 	struct shutdown_result result = {.capture_failed = capture_failed};
-	owned_lock_acquire(&state_lock);
 	history_session.session_history.shutdown = 1;
 	if (capture_failed)
 		history_session.session_history.errors |= 64;
 	final_flush = session_flush_counters(&history_session, 1);
-	owned_lock_release(&state_lock);
 	if (final_flush == -1) {
 		session_flush_wait_room(&history_session,
 		    monotonic_ns() + (uint64_t)timeout_ms * 1000000ULL);
-		owned_lock_acquire(&state_lock);
 		final_flush = session_flush_counters(&history_session, 1);
 		if (final_flush == -1) {
 			session_flush_discard(&history_session);
 			log_warnx("unsaved final minute");
 		}
-		owned_lock_release(&state_lock);
 	}
 	int drain_result = db_shutdown(timeout_ms);
-	if (analysis_state.analysis_worker_state.service.initialized) {
-		(void)analysis_worker_stop(
-		    &analysis_state.analysis_worker_state);
-		analysis_worker_destroy(&analysis_state.analysis_worker_state);
-	}
 	analysis_runtime_destroy(&analysis_state.analysis_runtime_state);
-	/*
-	 * The writer has joined; no worker can change this result after
-	 * collection.
-	 */
 	result.final_flush_submitted = final_flush == 0;
 	struct db_writer_result writer_result =
 	    history_session.db_writer_context.queue.result;
-	result.database_worker_stopped = writer_result.worker_stopped &&
-	    !history_session.db_writer_context.queue.worker_started;
+	result.database_worker_stopped = writer_result.worker_stopped;
 	result.database_drain_complete = drain_result == 0 &&
 	    writer_result.drain_complete &&
 	    history_session.db_writer_context.queue.count == 0 &&
-	    !history_session.db_writer_context.queue.worker_busy;
+	    !history_session.db_writer_context.queue.busy;
 	result.database_cancelled = writer_result.cancelled ||
 	    history_session.db_writer_context.queue.cancel_requested;
 	result.flush_successes = writer_result.committed;
-	owned_lock_acquire(&state_lock);
 	result.flush_attempts = history_session.flush_attempts;
-	owned_lock_release(&state_lock);
 	result.flush_failures = history_session.flush_failures;
 	result.write_failures = writer_result.failed;
 	result.lost_jobs = writer_result.discarded;
@@ -728,7 +691,6 @@ finish_capture_state(int capture_failed, unsigned int timeout_ms)
 	result.payload_highwater = writer_result.payload_highwater;
 	result.flush_highwater_ms = history_session.db_flush_highwater_ms;
 	result.output_drops = terminal.output_drops;
-	owned_lock_acquire(&state_lock);
 	result.source_record_limit = accounting.source_capacity.record_limit;
 	result.source_limit_rejections =
 	    accounting.source_capacity.limit_rejections;
@@ -738,7 +700,6 @@ finish_capture_state(int capture_failed, unsigned int timeout_ms)
 	result.rollover_events = accounting.rollover_events;
 	result.accounting_rejection_events =
 	    accounting.accounting_rejection_events;
-	owned_lock_release(&state_lock);
 	return result;
 }
 
@@ -809,10 +770,8 @@ run_capture(int live)
 	terminal.plain = options.output_mode == OUTPUT_PLAIN;
 	memory_budget_setup();
 	if (options.no_tracking) {
-		owned_lock_acquire(&state_lock);
 		accounting_set_tracking(&accounting, 0,
 		    coordinator_clock.time(NULL));
-		owned_lock_release(&state_lock);
 		log_info("address tracking off");
 	}
 	log_info("opening packet capture");
@@ -867,13 +826,9 @@ run_capture(int live)
 		db_close();
 		return 1;
 	}
-	owned_lock_acquire(&state_lock);
 	reference_accounting_setup(&accounting, &cloud_table, &registry_table);
-	owned_lock_release(&state_lock);
 	history_session.last_flush = (uint64_t)coordinator_clock.time(NULL);
-	owned_lock_acquire(&state_lock);
 	accounting.mem_minute = now_minute();
-	owned_lock_release(&state_lock);
 	log_info("applying sandbox");
 	if (apply_sandbox(SANDBOX_CAPTURE,
 		live && (terminal.stdin_tty || terminal.stdout_tty)) == -1) {
@@ -898,8 +853,6 @@ run_capture(int live)
 		db_close();
 		return 1;
 	}
-	db_writer_context_set_processor(&history_session.db_writer_context,
-	    session_flush_process, &history_session);
 	if (live && live_terminal_setup(&terminal) == -1) {
 		ui_output_destroy(&terminal.output);
 		diagnostic_destroy(&diagnostic_events);
@@ -911,7 +864,6 @@ run_capture(int live)
 		db_close();
 		return 1;
 	}
-	/* Minutes go to the writer process from the poll loop: no thread. */
 	if (analysis_bridge_prepare(&analysis_state) != 0) {
 		log_warnx("unable to prepare analysis");
 		analysis_runtime_destroy(
@@ -925,12 +877,10 @@ run_capture(int live)
 	}
 	log_info("startup complete; starting capture in 1 second");
 	sleep(1);
-	owned_lock_acquire(&state_lock);
 	capture_schedule_init(&capture_schedule, monotonic_ns(),
 	    accounting.packets_accounted);
 	capture_start_ns = monotonic_ns();
 	session_flush_begin(&history_session, realtime_us(), capture_start_ns);
-	owned_lock_release(&state_lock);
 	if (capture_channel_start(&capture_state.channel) == -1) {
 		log_warnx("cannot start capture process");
 		fatal = 1;
@@ -965,10 +915,8 @@ run_capture(int live)
 					    capture_state.last_dispatch_ns;
 				capture_state.last_dispatch_ns = batch_start;
 				if (capture_state.max_gap_ns > 1000000000ULL) {
-					owned_lock_acquire(&state_lock);
 					history_session.session_history
 					    .errors |= 64;
-					owned_lock_release(&state_lock);
 				}
 				rc = capture_channel_dispatch(&capture_state
 								  .channel,
@@ -998,9 +946,7 @@ run_capture(int live)
 				if (rc < 0) {
 					log_warnx("%s",
 					    capture_state.channel.error);
-					owned_lock_acquire(&state_lock);
 					polls.live_polling.gap_epoch++;
-					owned_lock_release(&state_lock);
 					fatal = 1;
 					break;
 				}
@@ -1017,9 +963,7 @@ run_capture(int live)
 			break;
 
 		mono_now = monotonic_ns();
-		owned_lock_acquire(&state_lock);
 		accounted = accounting.packets_accounted;
-		owned_lock_release(&state_lock);
 		(void)capture_schedule_sample(&capture_schedule, mono_now,
 		    accounted);
 		step = monotonic_ns();
@@ -1029,10 +973,8 @@ run_capture(int live)
 		accounting_service_sources(&accounting);
 		loop_slow("address service", step);
 		step = monotonic_ns();
-		owned_lock_acquire(&state_lock);
 		session_flush_advance(&history_session, realtime_us(),
 		    mono_now);
-		owned_lock_release(&state_lock);
 		loop_slow("minute close", step);
 		step = monotonic_ns();
 		analysis_step(step);
@@ -1050,13 +992,10 @@ run_capture(int live)
 		if (live)
 			live_requests();
 
-		owned_lock_acquire(&state_lock);
 		old_minute = accounting.mem_minute;
 		int rolled = old_minute != 0 && old_minute != now_minute();
-		owned_lock_release(&state_lock);
 		if (rolled) {
 			int flushed = 1;
-			owned_lock_acquire(&state_lock);
 			old_minute = accounting.mem_minute;
 			if (!history_session.session_history.active) {
 				flushed =
@@ -1064,7 +1003,6 @@ run_capture(int live)
 				if (flushed == 0)
 					accounting.mem_minute = now_minute();
 			}
-			owned_lock_release(&state_lock);
 			if (flushed == 1) {
 				/* history owns the rollover */
 			} else if (flushed == -1) {
@@ -1079,11 +1017,9 @@ run_capture(int live)
 
 		if ((uint64_t)now - history_session.last_flush >=
 		    FLUSH_INTERVAL) {
-			owned_lock_acquire(&state_lock);
 			if (session_flush_counters(&history_session, 0) == -1)
 				log_info("periodic counters retained for "
 					 "retry");
-			owned_lock_release(&state_lock);
 			history_session.last_flush = (uint64_t)now;
 		}
 
@@ -1164,7 +1100,6 @@ collect_ui_health(struct ui_health_view *result)
 		now >= analysis_state.analysis_last_completed ?
 	    now - analysis_state.analysis_last_completed :
 	    0;
-	ts_mutex_lock(&history_session.db_writer_context.queue.lock);
 	backlog = history_session.db_writer_context.queue.count;
 	flush_ms = history_session.db_last_flush_ms;
 	dropped = history_session.db_jobs_dropped;
@@ -1174,8 +1109,6 @@ collect_ui_health(struct ui_health_view *result)
 	rejected = history_session.db_queue_rejections;
 	commits_ok = history_session.flush_successes;
 	commits_failed = history_session.flush_failures;
-	ts_mutex_unlock(&history_session.db_writer_context.queue.lock);
-	owned_lock_acquire(&state_lock);
 	growth_backlog = source_store_backlog(&accounting.live_source_store);
 	growth_units = accounting.live_source_store.last_units;
 	callback_units = accounting.source_growth_callback_max_units;
@@ -1214,7 +1147,6 @@ collect_ui_health(struct ui_health_view *result)
 	ipv6_data = accounting.packets_ipv6;
 	asn_unknown = accounting.asn_unknown;
 	asn_failures = accounting.asn_tracking_alloc_failures;
-	owned_lock_release(&state_lock);
 	valid = counts.data + counts.control + counts.private_msgs;
 	accounting_discrepancies(&accounting, gaps);
 	int bpf_available = capture_io_is_open(&capture_state.io) &&
@@ -1407,10 +1339,7 @@ live_redraw(void)
 	collect_ui_health(&health);
 	sample->monotonic_now = monotonic_ns();
 
-	/*
-	 * Hold an immutable snapshot reference; rendering does not hold
-	 * analysis_state.analysis_lock.
-	 */
+	/* Hold a snapshot reference while rendering. */
 	snapshot = analysis_bridge_acquire(&analysis_state);
 	live_view_render(&terminal, sample, snapshot, &health);
 	analysis_bridge_release((struct analysis_result *)snapshot);
@@ -1422,11 +1351,7 @@ live_sample_collect(struct live_view_sample *sample)
 {
 	memset(sample, 0, sizeof(*sample));
 	sample->wall_now = coordinator_clock.time(NULL);
-	/*
-	 * Capture one short-lived live snapshot; never format while state_lock
-	 * is held.
-	 */
-	owned_lock_acquire(&state_lock);
+	/* Capture one short-lived live snapshot. */
 	sample->asof_ns = monotonic_ns();
 	accounting_phase4_copy(&accounting, &sample->phase4);
 	sample->total = accounting.packets_accounted;
@@ -1445,7 +1370,6 @@ live_sample_collect(struct live_view_sample *sample)
 	    sizeof(sample->countries));
 	memcpy(sample->country_stats, accounting.live_country_stats,
 	    sizeof(sample->country_stats));
-	owned_lock_release(&state_lock);
 	sample->capture_start_ns = capture_start_ns;
 	sample->uptime = capture_uptime();
 	sample->data_sample = capture_schedule.instant_qps;

@@ -258,7 +258,7 @@ analysis_runtime_iteration(void *argument)
 		status.errors = ANALYSIS_ERROR_RESULT;
 		goto out;
 	}
-	atomic_init(&r->references, 1);
+	r->references = 1;
 	r->heap_owned = 1;
 	(void)clock_gettime(CLOCK_MONOTONIC, &mark);
 	if (runtime->hooks.polling_service(runtime->hooks.context,

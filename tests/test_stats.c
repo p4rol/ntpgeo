@@ -97,7 +97,6 @@ snapshot(uint64_t tick)
 	/*
 	 * Same critical-section ownership and copies as the production worker.
 	 */
-	owned_lock_acquire(&state_lock);
 	r->asof_ns = monotonic_ns();
 	r->start_ns = capture_start_ns;
 	r->mode3_requests = accounting.packet_counts.requests;
@@ -109,7 +108,6 @@ snapshot(uint64_t tick)
 	    accounting.source_tracking_alloc_failures;
 	r->source_limit_rejections =
 	    accounting.source_capacity.limit_rejections;
-	/* caller already holds state_lock */
 	(accounting_phase4_copy)(&accounting, &r->phase4);
 	memcpy(copy, &accounting.live_observation, sizeof(*copy));
 	memcpy(r->countries, accounting.live_mem, sizeof(r->countries));
@@ -134,7 +132,6 @@ snapshot(uint64_t tick)
 			tick, 300);
 		r->asns[i].activity = NULL;
 	}
-	owned_lock_release(&state_lock);
 	analysis_observability_finish(r, copy, ANALYSIS_SOURCE_PREFIX_CAPACITY);
 	free(copy);
 	assert(r->rates[0].total == r->mode3_requests &&

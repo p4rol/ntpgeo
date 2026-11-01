@@ -11,8 +11,8 @@
 # The baseline holds the warnings read and found false (3.57.0):
 #   accounting.c  unix.cstring.NullArg: live_asns is NULL only while its
 #                 count and capacity are both 0, which grows it first.
-#   ntpgeo.c      unix.BlockInCriticalSection: the analyzer does not see
-#                 owned_lock_release() release the lock before sleep(1).
+# (3.59.0 removed the locks, and with them ntpgeo.c's false
+# unix.BlockInCriticalSection.)
 set -eu
 mode=${1:-check}
 baseline=tests/analyze-baseline

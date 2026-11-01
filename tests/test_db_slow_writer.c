@@ -1,9 +1,10 @@
+#include <sys/mman.h>
 #include <sys/socket.h>
+#include <sys/wait.h>
 
 #include <arpa/inet.h>
 
 #include <assert.h>
-#include <pthread.h>
 #include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -18,9 +19,10 @@
 #include "../source_persist_types.h"
 
 /*
- * Historical readers run while every writer commit is deliberately slowed in
- * SQLite's commit hook. Readers must neither block on the writer nor observe
- * any uncommitted row: each committed job adds exactly SOURCES requests.
+ * Historical readers, each its own process as reports and ntpgeoctl are,
+ * run while every writer commit is deliberately slowed in SQLite's commit
+ * hook. Readers must neither block on the writer nor observe any
+ * uncommitted row: each committed job adds exactly SOURCES requests.
  */
 #define JOBS 12U
 #define SOURCES 32U
@@ -32,8 +34,11 @@
 #error "test_db_slow_writer requires assertions"
 #endif
 
-static atomic_uint commit_generation, committed_jobs, sleeping, writer_done;
-static atomic_ulong reads_total, reads_during_commit;
+/* Shared with the reader processes (an anonymous shared mapping). */
+static struct shared {
+	atomic_uint commit_generation, committed_jobs, sleeping, writer_done;
+	atomic_ulong reads_total, reads_during_commit;
+} *sh;
 
 static int
 slow_commit(void *context)
@@ -42,9 +47,9 @@ slow_commit(void *context)
 	int i;
 	struct timespec delay = {0, COMMIT_DELAY_NS};
 	(void)context;
-	atomic_fetch_add(&commit_generation, 1);
-	target = atomic_load(&reads_during_commit) + 1;
-	atomic_store(&sleeping, 1);
+	atomic_fetch_add(&sh->commit_generation, 1);
+	target = atomic_load(&sh->reads_during_commit) + 1;
+	atomic_store(&sh->sleeping, 1);
 	while (nanosleep(&delay, &delay) == -1) {
 	}
 	/*
@@ -53,7 +58,7 @@ slow_commit(void *context)
 	 * window. Readers that block on the writer never get there and the test
 	 * fails.
 	 */
-	for (i = 0; i < 200 && atomic_load(&reads_during_commit) < target;
+	for (i = 0; i < 200 && atomic_load(&sh->reads_during_commit) < target;
 	    i++) {
 		struct timespec wait = {0, 10000000L};
 		while (nanosleep(&wait, &wait) == -1) {
@@ -63,7 +68,7 @@ slow_commit(void *context)
 	 * Cleared before returning: the commit is not visible while this is
 	 * set.
 	 */
-	atomic_store(&sleeping, 0);
+	atomic_store(&sh->sleeping, 0);
 	return 0;
 }
 
@@ -116,18 +121,17 @@ make_job(unsigned int index)
 	return job;
 }
 
-static void *
-reader(void *context)
+static void
+reader(const char *path)
 {
-	const char *path = context;
 	uint64_t previous = 0;
 	do {
 		int rc;
 		struct history_query query;
 		struct historical_result result;
-		unsigned int generation = atomic_load(&commit_generation);
-		unsigned int before = atomic_load(&committed_jobs);
-		unsigned int during = atomic_load(&sleeping);
+		unsigned int generation = atomic_load(&sh->commit_generation);
+		unsigned int before = atomic_load(&sh->committed_jobs);
+		unsigned int during = atomic_load(&sh->sleeping);
 		assert(history_query_open(&query, path) == 0);
 		rc = history_query_historical(&query, JOBS, "", -1, 0, &result);
 		history_query_close(&query);
@@ -141,18 +145,17 @@ reader(void *context)
 		assert(value >= previous);
 		assert(value >= (uint64_t)before * SOURCES);
 		previous = value;
-		if (during && atomic_load(&sleeping) &&
-		    atomic_load(&commit_generation) == generation) {
+		if (during && atomic_load(&sh->sleeping) &&
+		    atomic_load(&sh->commit_generation) == generation) {
 			/*
 			 * The whole read overlapped one stalled commit: only
 			 * prior jobs are visible.
 			 */
 			assert(value == (uint64_t)before * SOURCES);
-			atomic_fetch_add(&reads_during_commit, 1);
+			atomic_fetch_add(&sh->reads_during_commit, 1);
 		}
-		atomic_fetch_add(&reads_total, 1);
-	} while (!atomic_load(&writer_done));
-	return NULL;
+		atomic_fetch_add(&sh->reads_total, 1);
+	} while (!atomic_load(&sh->writer_done));
 }
 
 int
@@ -162,40 +165,50 @@ main(void)
 	     sidecar[272];
 	struct database database;
 	struct db_writer_sql sql;
-	pthread_t readers[READERS];
+	pid_t readers[READERS];
+	int status;
 	assert(mkdtemp(directory) != NULL);
 	assert(snprintf(path, sizeof(path), "%s/fixture.db", directory) > 0);
 	database_init(&database, path);
 	assert(database_open(&database) == 0);
 	db_writer_sql_attach(&sql, database.handle, &database.status);
 	assert(db_writer_sql_prepare(&sql) == 0);
+	sh = mmap(NULL, sizeof(*sh), PROT_READ | PROT_WRITE,
+	    MAP_SHARED | MAP_ANON, -1, 0);
+	assert(sh != MAP_FAILED);
 	alarm(60);
-	for (int i = 0; i < READERS; i++)
-		assert(pthread_create(&readers[i], NULL, reader, path) == 0);
+	for (int i = 0; i < READERS; i++) {
+		assert((readers[i] = fork()) != -1);
+		if (readers[i] == 0) {
+			reader(path);
+			_exit(0);
+		}
+	}
 	(void)sqlite3_commit_hook(database.handle, slow_commit, NULL);
 	struct timespec start, end;
 	assert(clock_gettime(CLOCK_MONOTONIC, &start) == 0);
 	for (unsigned int i = 0; i < JOBS; i++) {
 		struct flush_job job = make_job(i);
 		assert(db_writer_sql_write_job(&sql, &job) == 0);
-		atomic_fetch_add(&committed_jobs, 1);
+		atomic_fetch_add(&sh->committed_jobs, 1);
 		free(job.persist_rows);
 		free(job.groups);
 	}
 	assert(clock_gettime(CLOCK_MONOTONIC, &end) == 0);
-	atomic_store(&writer_done, 1);
+	atomic_store(&sh->writer_done, 1);
 	for (int i = 0; i < READERS; i++)
-		assert(pthread_join(readers[i], NULL) == 0);
+		assert(waitpid(readers[i], &status, 0) == readers[i] &&
+		    WIFEXITED(status) && WEXITSTATUS(status) == 0);
 	alarm(0);
 	(void)sqlite3_commit_hook(database.handle, NULL, NULL);
 	double elapsed = (double)(end.tv_sec - start.tv_sec) +
 	    (double)(end.tv_nsec - start.tv_nsec) / 1e9;
-	assert(atomic_load(&commit_generation) >= JOBS);
+	assert(atomic_load(&sh->commit_generation) >= JOBS);
 	assert(elapsed >= (double)JOBS * COMMIT_DELAY_NS / 1e9);
 	/*
 	 * Readers made progress inside slow commits instead of waiting on them.
 	 */
-	assert(atomic_load(&reads_during_commit) >= JOBS);
+	assert(atomic_load(&sh->reads_during_commit) >= JOBS);
 	struct history_query query;
 	struct historical_result result;
 	assert(history_query_open(&query, path) == 0);
@@ -212,7 +225,7 @@ main(void)
 	assert(rmdir(directory) == 0);
 	printf("slow-writer concurrency passed: commits=%u reads=%lu "
 	       "reads_inside_commit=%lu writer_s=%.3f\n",
-	    atomic_load(&commit_generation), atomic_load(&reads_total),
-	    atomic_load(&reads_during_commit), elapsed);
+	    atomic_load(&sh->commit_generation), atomic_load(&sh->reads_total),
+	    atomic_load(&sh->reads_during_commit), elapsed);
 	return 0;
 }

@@ -14,7 +14,7 @@ db=$(mktemp "${TMPDIR:-/tmp}/ntpgeo-test.XXXXXX")
 asn=$(mktemp "${TMPDIR:-/tmp}/ntpgeo-asn.XXXXXX")
 trap 'rm -f "$db" "$db-wal" "$db-shm" "$asn"' EXIT HUP INT TERM
 
-test "$("$prog" -V 2>/dev/null)" = "ntpgeo 3.58.0"
+test "$("$prog" -V 2>/dev/null)" = "ntpgeo 3.59.0"
 # Usage names every command once, in the man page's order, with no tabs, and
 # lists the capture-only options on the capture lines.
 usage=$("$prog" -h 2>&1 || true)
@@ -206,8 +206,6 @@ source_has ui_page_health.c "Version invalid"
 source_has ui_page_health.c "Mode invalid"
 source_has ui_page_health.c "Stratum invalid"
 source_has ui_page_health.c "\"Disk free\""
-grep -F "analysis worker" docs/design.md >/dev/null
-grep -F "pthread_cond" ntpgeo.c session_flush.c >/dev/null
 if grep -F "TOP_LIVE_ASNS" ntpgeo.c >/dev/null; then
 	echo "ASN display cache is still capped" >&2
 	exit 1

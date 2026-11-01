@@ -1,15 +1,11 @@
 #ifndef NTPGEO_ANALYSIS_SNAPSHOT_H
 #define NTPGEO_ANALYSIS_SNAPSHOT_H
 
-#include <pthread.h>
-#include <stdatomic.h>
-
 #include "analysis_types.h"
 #include "source_capacity.h"
-#include "thread_safety.h"
 
 struct analysis_result {
-	atomic_uint references;
+	unsigned int references; /* the publication and each holder */
 	unsigned char heap_owned;
 	struct live_source *sources;
 	size_t source_count;
@@ -64,7 +60,6 @@ analysis_sources_complete(const struct analysis_result *snapshot)
 }
 
 struct analysis_publication {
-	struct ts_mutex *lock;
 	struct analysis_result **published;
 	uint64_t generation;
 };

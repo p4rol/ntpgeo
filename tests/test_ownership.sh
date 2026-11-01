@@ -53,8 +53,8 @@ guard 'session_flush.c reaches live state only through its wiring' \
 guard 'the capture process, its channel and the privilege drop belong to capture_session.c' \
     '^(capture_separate|capture_sync_stats|capture_final_stats|capture_end_child|drop_main_privileges|packet_lag)\(|capture_child_spawn|setresuid|capture_channel_request_stats' ntpgeo.c
 guard 'capture_session.c works on the capture alone' \
-    'options\.|\baccounting\.|\bpolls\.|state_lock|history_session|ui_context' capture_session.c
-guard 'the analysis worker adapters belong to analysis_bridge.c' \
+    'options\.|\baccounting\.|\bpolls\.|history_session|ui_context' capture_session.c
+guard 'the analysis adapters belong to analysis_bridge.c' \
     '^analysis_[a-z_]+_adapter\(|analysis_runtime_init\(' ntpgeo.c
 guard 'analysis_bridge.c reaches live state only through its wiring' \
     'options\.|capture_state|terminal\.|history_session|analysis_state' analysis_bridge.c
@@ -67,9 +67,9 @@ guard 'terminal control belongs to live_terminal.c' \
 guard 'frames are composed in live_view.c' \
     '\b(ui_page_dispatch|live_frame_finish)\(' ntpgeo.c
 guard 'the live terminal and view never touch live state' \
-    'state_lock|packet_counts|session_history|live_mem\b|live_source_store' live_terminal.c live_view.c
+    'packet_counts|session_history|live_mem\b|live_source_store' live_terminal.c live_view.c
 guard 'reports read the database only, never live state' \
-    'state_lock|live_[a-z_]+|packet_counts|session_history' reports.c
+    'live_[a-z_]+|packet_counts|session_history' reports.c
 
 # The compiled coordinator must not run SQL itself, however it is spelled.
 if [ -f ntpgeo.o ]; then
@@ -100,17 +100,12 @@ if grep -nE '^[[:space:]]*#[[:space:]]*include[[:space:]]+"[^"]*\.c"' tests/*.c 
 	fail=1
 fi
 
-# Compile-time lock checking stays on, and opting out of it stays confined to
-# the lock primitives themselves.
-if ! grep -qE '^CFLAGS\+=[[:space:]]+-Wthread-safety -Werror=thread-safety' Makefile; then
-	printf 'ownership guard failed: Makefile no longer builds with -Werror=thread-safety\n' >&2
-	fail=1
-fi
-guard 'only lock primitives may opt out of thread-safety analysis' \
-    'NO_THREAD_SAFETY_ANALYSIS|no_thread_safety_analysis|-Wno-thread-safety' \
-    $(ls *.c *.h | grep -vxE 'thread_safety.h|owned_lock.h')
-if grep -nE 'COORDINATOR_TEST_CFLAGS\}' Makefile | grep -vE 'tests/(test_parser|test_stats|test_polling|test_versions|test_history|test_source_history|test_source_growth|bench_replay|test_ui_io|test_ui_acquisition|test_shutdown|test_characterization)\.c'; then
-	printf 'ownership guard failed: only the coordinator tests may skip the lock analysis\n' >&2
+# Every process is single-threaded (3.59.0): processes and imsg, no threads
+# or locks, in the program and its tests.
+guard 'no threads or mutexes: separate processes talk over imsg' \
+    '\bpthread_[a-z_]+\(|<pthread\.h>' *.c *.h tests/*.c tests/*.h
+if grep -nE '(^|[[:space:]])-pthread([[:space:]]|$)|thread-safety' Makefile; then
+	printf 'ownership guard failed: the Makefile builds with threads\n' >&2
 	fail=1
 fi
 # UI code names pages (enum ui_page) instead of numbering them, so reordering

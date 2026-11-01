@@ -30,70 +30,52 @@ accounting_minute(struct accounting *a)
 	return (uint64_t)(a->hooks.wall(a->hooks.context) / 60);
 }
 
-static int country_slot(struct accounting *a, const char *code)
-    REQUIRES(state_lock);
-static int country_slot_live(struct accounting *a, const char *code)
-    REQUIRES(state_lock);
+static int country_slot(struct accounting *a, const char *code);
+static int country_slot_live(struct accounting *a, const char *code);
 static uint64_t live_source_hash(int family, const void *address,
     size_t address_len);
 static int live_source_equal(const struct live_source *src,
     const void *argument);
 static struct live_source *live_source_lookup(struct accounting *a, int family,
-    const void *address, size_t address_len, uint64_t hash)
-    REQUIRES(state_lock);
-static size_t source_growth_migrate(struct accounting *a, size_t limit)
-    REQUIRES(state_lock);
-static int live_source_ensure_capacity(struct accounting *a)
-    REQUIRES(state_lock);
+    const void *address, size_t address_len, uint64_t hash);
+static size_t source_growth_migrate(struct accounting *a, size_t limit);
+static int live_source_ensure_capacity(struct accounting *a);
 static size_t asn_index_hash(uint32_t asn);
-static int asn_index_rehash(struct accounting *a, size_t new_capacity)
-    REQUIRES(state_lock);
-static int asn_index_ensure_capacity(struct accounting *a) REQUIRES(state_lock);
+static int asn_index_rehash(struct accounting *a, size_t new_capacity);
+static int asn_index_ensure_capacity(struct accounting *a);
 static struct live_asn *live_asn_get_or_add(struct accounting *a, uint32_t asn,
-    const char *country, const char *org) REQUIRES(state_lock);
+    const char *country, const char *org);
 static void attribute_udp123(struct accounting *a, const struct sockaddr *sa,
     enum packet_outcome outcome, int known_country, const char *country,
-    unsigned int version, unsigned int mode) REQUIRES(state_lock);
+    unsigned int version, unsigned int mode);
 static void attribute_nondata(struct accounting *a, const struct sockaddr *sa,
-    enum packet_outcome outcome, unsigned int version, unsigned int mode)
-    REQUIRES(state_lock);
+    enum packet_outcome outcome, unsigned int version, unsigned int mode);
 static void track_source_version(struct accounting *a, struct live_source *src,
-    unsigned int version) REQUIRES(state_lock);
+    unsigned int version);
 static int top_source_worse(const struct live_source *a,
     const struct live_source *b);
-static void live_top_swap(struct accounting *a, size_t i, size_t j)
-    REQUIRES(state_lock);
-static void live_top_sift_up(struct accounting *a, size_t index)
-    REQUIRES(state_lock);
-static void live_top_sift_down(struct accounting *a, size_t index)
-    REQUIRES(state_lock);
-static void live_top_update(struct accounting *a, struct live_source *src)
-    REQUIRES(state_lock);
-static int active_minute_touch(struct accounting *a, struct live_source *src)
-    REQUIRES(state_lock);
-static void live_top_remove(struct accounting *a, struct live_source *src)
-    REQUIRES(state_lock);
-static int accounting_evict_oldest(struct accounting *a) REQUIRES(state_lock);
+static void live_top_swap(struct accounting *a, size_t i, size_t j);
+static void live_top_sift_up(struct accounting *a, size_t index);
+static void live_top_sift_down(struct accounting *a, size_t index);
+static void live_top_update(struct accounting *a, struct live_source *src);
+static int active_minute_touch(struct accounting *a, struct live_source *src);
+static void live_top_remove(struct accounting *a, struct live_source *src);
+static int accounting_evict_oldest(struct accounting *a);
 static void seen_attach(struct accounting *a, struct live_source *src,
-    uint64_t hash, const void *address, time_t seen) REQUIRES(state_lock);
-static void seen_uncount(struct accounting *a, const struct seen_record *record)
-    REQUIRES(state_lock);
-static void seen_expire(struct accounting *a, time_t now, size_t limit)
-    REQUIRES(state_lock);
+    uint64_t hash, const void *address, time_t seen);
+static void seen_uncount(struct accounting *a,
+    const struct seen_record *record);
+static void seen_expire(struct accounting *a, time_t now, size_t limit);
 static void accounting_estimate_add(struct accounting *a,
-    const struct sockaddr *sa, int live_slot) REQUIRES(state_lock);
-static void accounting_estimate_service(struct accounting *a)
-    REQUIRES(state_lock);
+    const struct sockaddr *sa, int live_slot);
+static void accounting_estimate_service(struct accounting *a);
 static void accounting_cloud_packet(struct accounting *a,
-    const struct sockaddr *sa, int live_slot, int request)
-    REQUIRES(state_lock);
-static void accounting_cloud_sources_clear(struct accounting *a)
-    REQUIRES(state_lock);
+    const struct sockaddr *sa, int live_slot, int request);
+static void accounting_cloud_sources_clear(struct accounting *a);
 static void accounting_registry_packet(struct accounting *a,
-    const struct sockaddr *sa, const char *country, int live_slot)
-    REQUIRES(state_lock);
+    const struct sockaddr *sa, const char *country, int live_slot);
 static int account_packet(struct accounting *a, const struct sockaddr *sa,
-    int request, unsigned int version, unsigned int mode) REQUIRES(state_lock);
+    int request, unsigned int version, unsigned int mode);
 
 static int
 country_slot(struct accounting *a, const char *code)
@@ -172,14 +154,13 @@ live_source_lookup(struct accounting *a, int family, const void *address,
 }
 
 /*
- * Callers hold state_lock. Record addresses, heap handles and dirty keys do
+ * Record addresses, heap handles and dirty keys do
  * not change when the small pointer index migrates.
  */
 static size_t
 source_growth_migrate(struct accounting *a, size_t limit)
 {
 	uint64_t began;
-	assert_state_locked();
 	if (a->live_source_store.old == NULL)
 		return 0;
 	began = a->hooks.monotonic_ns(a->hooks.context);
@@ -648,7 +629,6 @@ accounting_service_sources(struct accounting *a)
 {
 	int dropped;
 
-	owned_lock_acquire(&state_lock);
 	(void)source_growth_migrate(a, SOURCE_STORE_MIGRATE);
 	/* Catch up when a drop had to wait, a slice at a time. */
 	for (dropped = 0; dropped < 256 && a->source_budget_count != 0 &&
@@ -660,8 +640,6 @@ accounting_service_sources(struct accounting *a)
 	if (a->seen != NULL)
 		seen_store_service(a->seen);
 	accounting_estimate_service(a);
-	owned_lock_release(&state_lock);
-	owned_lock_acquire(&state_lock);
 	if (a->live_source_store.retired != NULL) {
 		uint64_t began = a->hooks.monotonic_ns(a->hooks.context);
 		if (source_store_release(&a->live_source_store) == -1 &&
@@ -673,7 +651,6 @@ accounting_service_sources(struct accounting *a)
 		if (a->source_release_last_ns > a->source_release_max_ns)
 			a->source_release_max_ns = a->source_release_last_ns;
 	}
-	owned_lock_release(&state_lock);
 }
 
 void
@@ -874,7 +851,6 @@ attribute_udp123(struct accounting *a, const struct sockaddr *sa,
     unsigned int version, unsigned int mode)
 {
 	int index;
-	assert_state_locked();
 	index = (int)outcome - (int)PACKET_DATA;
 	if (index < 0 || index >= VALIDATION_OUTCOMES)
 		return;
@@ -913,7 +889,6 @@ static void
 attribute_nondata(struct accounting *a, const struct sockaddr *sa,
     enum packet_outcome outcome, unsigned int version, unsigned int mode)
 {
-	assert_state_locked();
 	char country[CODELEN];
 	struct live_source *src = accounting_source_for(a, sa);
 	int known;
@@ -955,11 +930,10 @@ track_source_version(struct accounting *a, struct live_source *src,
 		asn->versions.sources[version]++;
 }
 
-/* Caller holds state_lock: every Phase 4 view receives one immutable epoch. */
+/* Every Phase 4 view receives one immutable epoch. */
 void
 accounting_phase4_copy(struct accounting *a, struct phase4_stats *copy)
 {
-	assert_state_locked();
 	*copy = a->live_phase4;
 	memcpy(copy->header_versions, a->packet_counts.versions,
 	    sizeof(copy->header_versions));
@@ -1104,7 +1078,6 @@ accounting_track_source(struct accounting *a, const struct sockaddr *sa,
     const char *country, time_t seen, int request, unsigned int version)
 {
 	struct live_source *src;
-	assert_state_locked();
 	const void *address;
 	size_t address_len;
 	uint64_t hash;
@@ -1276,7 +1249,6 @@ static int
 account_packet(struct accounting *a, const struct sockaddr *sa, int request,
     unsigned int version, unsigned int mode)
 {
-	assert_state_locked();
 	char country[CODELEN] = "??";
 	int family = sa->sa_family;
 	struct sockaddr_storage ss;
@@ -1373,12 +1345,11 @@ account_packet(struct accounting *a, const struct sockaddr *sa, int request,
 /*
  * Counters and attribution for one decoded packet. Decoding happens in the
  * capture process (or packet_parse in-process for fixtures); this side only
- * applies a validated result. Caller holds state_lock.
+ * applies a validated result.
  */
 enum packet_outcome
 accounting_apply(struct accounting *a, const struct packet_parse *r)
 {
-	assert_state_locked();
 	enum packet_outcome outcome = r->outcome;
 	packet_counters_parse(&a->packet_counts, r);
 	if (!r->recognized)
@@ -1419,7 +1390,6 @@ accounting_discrepancies(struct accounting *a, uint64_t gaps[8])
 {
 	int i;
 	uint64_t countries = 0, modes = 0, strata = 0, versions = 0;
-	owned_lock_acquire(&state_lock);
 	for (i = 0; i < NCOUNTRY; i++)
 		countries += a->live_mem[i].total;
 	for (i = 1; i < NTP_MODE_MAX; i++)
@@ -1450,7 +1420,6 @@ accounting_discrepancies(struct accounting *a, uint64_t gaps[8])
 		    a->packet_counts.control + a->packet_counts.private_msgs,
 		versions);
 	gaps[7] = accounting_counter_gap(a->packet_counts.data, strata);
-	owned_lock_release(&state_lock);
 }
 
 void
@@ -1459,7 +1428,6 @@ accounting_phase4_discrepancies(struct accounting *a, uint64_t gaps[5])
 	int v;
 	int s;
 	int kind;
-	owned_lock_acquire(&state_lock);
 	uint64_t vm = 0, sm = 0, sv = 0,
 		 sources = a->live_phase4.population.mixed, tracked = 0;
 	for (v = 0; v < NTP_VERSION_MAX; v++) {
@@ -1495,7 +1463,6 @@ accounting_phase4_discrepancies(struct accounting *a, uint64_t gaps[5])
 				a->live_phase4.unattributable[kind]
 				    .outcomes[i]);
 	}
-	owned_lock_release(&state_lock);
 }
 
 void

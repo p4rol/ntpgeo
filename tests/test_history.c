@@ -24,9 +24,6 @@ scalar(const char *sql)
 static void
 reset_db(void)
 {
-	assert(
-	    db_writer_stop_and_reset(&history_session.db_writer_context.queue,
-		1000) == 0);
 	db_writer_context_destroy(&history_session.db_writer_context);
 	db_writer_context_init(&history_session.db_writer_context);
 	db_close();
@@ -36,11 +33,8 @@ reset_db(void)
 	    history_session.db_writer_context.queue.cancel_requested =
 		history_session.db_writer_context.queue.stop_requested =
 		    history_session.db_history_tainted = 0;
-	history_session.db_writer_context.queue.worker_exited =
-	    history_session.db_writer_context.queue.worker_busy =
-		history_session.db_writer_context.queue.worker_started = 0;
-	history_session.db_writer_context.queue.worker_started = 0;
-	history_session.db_writer_context.queue.worker_exited = 0;
+	history_session.db_writer_context.queue.busy =
+	    history_session.inflight_set = 0;
 	atomic_store(&history_session.db_writer_context.queue.stop_requested,
 	    0);
 	atomic_store(&history_session.db_writer_context.queue.cancel_requested,
@@ -490,43 +484,12 @@ test_population_filters(void)
 }
 
 static void
-start_worker(void)
-{
-	static unsigned int attempt;
-	db_writer_context_set_processor(&history_session.db_writer_context,
-	    session_flush_process, &history_session);
-	attempt++;
-	if (db_writer_start(&history_session.db_writer_context.queue,
-		db_writer_worker, &history_session.db_writer_context) != 0) {
-		fprintf(stderr,
-		    "writer start failed: attempt=%u errno=%d started=%d "
-		    "exited=%d count=%zu busy=%d stop=%d cancel=%d "
-		    "lifecycle=%d\n",
-		    attempt, errno,
-		    history_session.db_writer_context.queue.worker_started,
-		    history_session.db_writer_context.queue.worker_exited,
-		    history_session.db_writer_context.queue.count,
-		    history_session.db_writer_context.queue.worker_busy,
-		    atomic_load(&history_session.db_writer_context.queue
-			    .stop_requested),
-		    atomic_load(&history_session.db_writer_context.queue
-			    .cancel_requested),
-		    history_session.db_writer_context.queue.lifecycle);
-		assert(0);
-	}
-}
-
-static void
 push_job(struct flush_job job)
 {
 	if (job.payload_bytes == 0)
 		job.payload_bytes = sizeof(job);
-	ts_mutex_lock(&history_session.db_writer_context.queue.lock);
 	assert(db_writer_queue_enqueue(&history_session.db_writer_context.queue,
 		   &job) == 0);
-	pthread_cond_broadcast(
-	    &history_session.db_writer_context.queue.condition);
-	ts_mutex_unlock(&history_session.db_writer_context.queue.lock);
 }
 
 static void
@@ -587,7 +550,6 @@ test_source_tracking_taint(void)
 static void
 test_queue_and_shutdown(void)
 {
-	uint64_t started;
 	uint64_t i;
 	reset_db();
 	accounting.mem_minute = now_minute();
@@ -606,7 +568,6 @@ test_queue_and_shutdown(void)
 	history_session.db_writer_context.queue.queued_bytes = 0;
 	assert(session_flush_enqueue(&history_session, 0) == 0 &&
 	    accounting.mem[0].total == 0);
-	start_worker();
 	assert(db_shutdown(1000) == 0);
 	assert(history_session.flush_successes == 1 &&
 	    history_session.db_writer_context.queue.count == 0 &&
@@ -614,7 +575,6 @@ test_queue_and_shutdown(void)
 	reset_db();
 	for (i = 0; i < 3; i++)
 		push_job(job_at("normal-final", 900 + i, 1));
-	start_worker();
 	assert(db_shutdown(1000) == 0);
 	assert(history_session.flush_successes == 3 &&
 	    scalar("SELECT SUM(packets) FROM traffic") == 15 &&
@@ -624,44 +584,15 @@ test_queue_and_shutdown(void)
 	    db_exec("CREATE TRIGGER fail_job BEFORE INSERT ON capture_minute "
 		    "BEGIN SELECT RAISE(ABORT,'commit fixture'); END;") == 0);
 	push_job(job_at("failed", 1000, 1));
-	start_worker();
 	assert(db_shutdown(1000) == 0);
 	assert(history_session.db_write_failures == 1 &&
 	    history_session.db_jobs_dropped == 1 &&
 	    history_session.db_packets_lost == 5 &&
 	    scalar("SELECT COUNT(*) FROM capture_minute") == 0);
 	/*
-	 * A job still being written when the drain timeout runs out gets
-	 * drain_busy_ms more, and is saved.
+	 * Timeouts, the extra wait for a job still being written and the
+	 * cancel apply to the writer process: tests/test_session_pump.c.
 	 */
-	reset_db();
-	assert(db_exec("CREATE TRIGGER slow_sql BEFORE INSERT ON "
-		       "capture_session BEGIN SELECT sum(x) FROM (WITH "
-		       "RECURSIVE n(x) AS(VALUES(1) UNION ALL SELECT x+1 FROM "
-		       "n WHERE x<3000000) SELECT x FROM n); END;") == 0);
-	push_job(job_at("slow-final", 1050, 1));
-	history_session.drain_busy_ms = 20000;
-	start_worker();
-	assert(db_shutdown(20) == 0);
-	history_session.drain_busy_ms = 0;
-	assert(history_session.db_jobs_dropped == 0 &&
-	    scalar("SELECT COUNT(*) FROM capture_minute") == 1);
-	reset_db();
-	assert(db_exec("CREATE TRIGGER long_sql BEFORE INSERT ON "
-		       "capture_session BEGIN SELECT sum(x) FROM (WITH "
-		       "RECURSIVE n(x) AS(VALUES(1) UNION ALL SELECT x+1 FROM "
-		       "n WHERE x<1000000000) SELECT x FROM n); END;") == 0);
-	for (i = 0; i < 3; i++)
-		push_job(job_at("cancelled", 1100 + i, 1));
-	started = monotonic_ns();
-	start_worker();
-	assert(
-	    db_shutdown(20) == -1 && monotonic_ns() - started < 2000000000ULL);
-	assert(history_session.db_writer_context.queue.worker_exited &&
-	    history_session.db_writer_context.queue.count == 0 &&
-	    history_session.db_jobs_dropped == 3 &&
-	    history_session.db_packets_lost == 15);
-	assert(scalar("SELECT COUNT(*) FROM capture_minute") == 0);
 }
 
 int

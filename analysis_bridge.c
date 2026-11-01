@@ -18,9 +18,7 @@ static int
 stopped_adapter(void *context)
 {
 	struct analysis_bridge *b = context;
-	return atomic_load(b->workers_stop) ||
-	    (b->analysis_worker_state.service.initialized &&
-		atomic_load(&b->analysis_worker_state.service.stop_requested));
+	return *b->workers_stop;
 }
 
 static int
@@ -37,10 +35,8 @@ static int
 capacity_adapter(void *context, size_t *source_count, size_t *asn_count)
 {
 	struct analysis_bridge *b = context;
-	owned_lock_acquire(&state_lock);
 	*source_count = b->accounting->live_top_heap_count;
 	*asn_count = b->accounting->live_asn_count;
-	owned_lock_release(&state_lock);
 	return 0;
 }
 
@@ -62,7 +58,6 @@ clock_adapter(void *context, enum analysis_clock clock, struct timespec *value)
  */
 static void
 copy_cloud_regions(struct analysis_bridge *b, struct analysis_result *r)
-    REQUIRES(state_lock)
 {
 	const struct cloud_table *t = b->clouds;
 	const struct accounting *a = b->accounting;
@@ -102,11 +97,10 @@ copy_cloud_regions(struct analysis_bridge *b, struct analysis_result *r)
 
 /*
  * Registration beside location per located country, with its three
- * busiest other registered countries; under state_lock.
+ * busiest other registered countries.
  */
 static void
 copy_registry(const struct accounting *a, struct analysis_result *r)
-    REQUIRES(state_lock)
 {
 	const uint64_t *row;
 	size_t slot, c;
@@ -149,14 +143,11 @@ copy_adapter(void *context, struct analysis_result *r,
 	size_t i;
 	struct timespec asof;
 	struct analysis_bridge *b = context;
-	owned_lock_acquire(&state_lock);
 	if (b->accounting->live_top_heap_count > source_buffer_capacity ||
 	    b->accounting->live_asn_count > asn_capacity) {
-		owned_lock_release(&state_lock);
 		return ANALYSIS_COPY_RETRY;
 	}
 	if (clock_adapter(b, ANALYSIS_MONOTONIC, &asof) != 0) {
-		owned_lock_release(&state_lock);
 		return ANALYSIS_COPY_CLOCK_ERROR;
 	}
 	r->asof_ns =
@@ -213,7 +204,6 @@ copy_adapter(void *context, struct analysis_result *r,
 			OBS_ASN_SLOTS, r->asof_ns / 1000000000ULL, 300);
 		r->asns[i].activity = NULL;
 	}
-	owned_lock_release(&state_lock);
 	return ANALYSIS_COPY_OK;
 }
 
@@ -222,7 +212,6 @@ status_adapter(void *context, const struct analysis_status *status)
 {
 	unsigned int errors = 0;
 	struct analysis_bridge *b = context;
-	ts_mutex_lock(&b->analysis_lock);
 	b->analysis_updating = status->updating;
 	if (status->phase == ANALYSIS_PUBLISHED) {
 		b->analysis_last_completed = status->completed_at;
@@ -236,7 +225,6 @@ status_adapter(void *context, const struct analysis_status *status)
 		errors = status->errors & ~b->analysis_reported_errors;
 		b->analysis_reported_errors |= errors;
 	}
-	ts_mutex_unlock(&b->analysis_lock);
 	if (errors & ANALYSIS_ERROR_SCRATCH)
 		diagnostic_emit(b->diagnostics,
 		    "analysis scratch allocation failed; polling "
@@ -244,13 +232,13 @@ status_adapter(void *context, const struct analysis_status *status)
 	else if (errors & ANALYSIS_ERROR_RESULT)
 		diagnostic_emit(b->diagnostics,
 		    "analysis result allocation failed; analysis "
-		    "worker stopped");
+		    "stopped");
 	else if (errors & ANALYSIS_ERROR_CLOCK)
 		diagnostic_emit(b->diagnostics,
-		    "analysis clock failed; analysis worker stopped");
+		    "analysis clock failed; analysis stopped");
 	else if (errors != 0)
 		diagnostic_emit(b->diagnostics,
-		    "analysis runtime failed; analysis worker stopped "
+		    "analysis runtime failed; analysis stopped "
 		    "(errors=0x%x)",
 		    errors);
 }

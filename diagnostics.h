@@ -1,20 +1,16 @@
 #ifndef NTPGEO_DIAGNOSTICS_H
 #define NTPGEO_DIAGNOSTICS_H
 
-#include <stdatomic.h>
 #include <stdint.h>
 #include <stdio.h>
-
-#include "thread_safety.h"
 
 #define DIAGNOSTIC_QUEUE_CAPACITY 64
 #define DIAGNOSTIC_MESSAGE_SIZE 256
 
 struct diagnostic_sink {
-	struct ts_mutex lock;
 	char messages[DIAGNOSTIC_QUEUE_CAPACITY][DIAGNOSTIC_MESSAGE_SIZE];
 	size_t head, count;
-	_Atomic uint64_t dropped; /* also counted when the lock is busy */
+	uint64_t dropped; /* the ring was full */
 };
 
 void diagnostic_init(struct diagnostic_sink *);

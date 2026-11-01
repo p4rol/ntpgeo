@@ -1,4 +1,3 @@
-c99for	tests/bench_backend.c	3
 c99for	tests/bench_replay.c	14
 c99for	tests/bench_ui.c	14
 c99for	tests/test_db_slow_writer.c	3
@@ -23,7 +22,6 @@ longfunc	capture_child.c	1
 longfunc	capture_io.c	1
 longfunc	capture_session.c	1
 longfunc	database.c	3
-longfunc	db_writer.c	1
 longfunc	db_writer_sql.c	2
 longfunc	history_query.c	7
 longfunc	live_terminal.c	1
@@ -33,7 +31,6 @@ longfunc	options.c	2
 longfunc	packet_parse.c	2
 longfunc	reports.c	4
 longfunc	session_flush.c	1
-longfunc	tests/bench_backend.c	1
 longfunc	tests/bench_replay.c	5
 longfunc	tests/bench_ui.c	3
 longfunc	tests/fuzz_asn.c	1
@@ -70,18 +67,3 @@ longfunc	ui_page_population.c	2
 longfunc	ui_page_protocol.c	2
 longfunc	ui_page_sources.c	1
 longfunc	ui_render.c	2
-pthread	analysis_service.c	2
-pthread	analysis_worker.c	3
-pthread	db_writer.c	8
-pthread	owned_lock.h	4
-pthread	session_flush.c	3
-pthread	tests/bench_backend.c	20
-pthread	tests/bench_replay.c	2
-pthread	tests/test_analysis_service.c	8
-pthread	tests/test_characterization.c	12
-pthread	tests/test_db_slow_writer.c	2
-pthread	tests/test_db_writer_context.c	1
-pthread	tests/test_history.c	1
-pthread	tests/test_polling.c	2
-pthread	tests/test_source_growth.c	9
-pthread	thread_safety.h	7

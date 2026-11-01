@@ -2,41 +2,36 @@ PROG=		ntpgeo
 # make install matches ntpgeo.rc and the man page's GETTING STARTED.
 BINDIR?=	/usr/local/sbin
 MANDIR?=	/usr/local/man/man
-SRCS=		ntpgeo.c capture_io.c shutdown_report.c ui_output.c diagnostics.c db_writer.c db_sql_context.c db_writer_sql.c history_query.c snapshot_store.c analysis_service.c analysis_worker.c ui_page_dispatch.c ui_page_country.c ui_page_sources.c ui_page_networks.c ui_page_protocol.c ui_page_health.c ui_page_population.c ui_context.c ui_sort.c ui_frame.c ui_help.c ui_render.c peeringdb.c log.c
+SRCS=		ntpgeo.c capture_io.c shutdown_report.c ui_output.c diagnostics.c db_writer.c db_sql_context.c db_writer_sql.c history_query.c snapshot_store.c ui_page_dispatch.c ui_page_country.c ui_page_sources.c ui_page_networks.c ui_page_protocol.c ui_page_health.c ui_page_population.c ui_context.c ui_sort.c ui_frame.c ui_help.c ui_render.c peeringdb.c log.c
 
 CFLAGS+=	-Wall -Wextra -O2
 CFLAGS+=	-Wshadow -Wconversion -Wpointer-arith -Wstrict-prototypes
 CFLAGS+=	-I/usr/local/include
-CFLAGS+=	-pthread
 # Compile-time lock checking (clang): a missing lock is a build error.
-CFLAGS+=	-Wthread-safety -Werror=thread-safety
 # test-ubsan builds everything again with the undefined behaviour checks.
 .if defined(EXTRA_CFLAGS)
 CFLAGS+=	${EXTRA_CFLAGS}
 .endif
-# The coordinator's own tests drive its state single-threaded through
-# coordinator.h; ntpgeo.o and every module are checked.
-COORDINATOR_TEST_CFLAGS=	-Wno-thread-safety-analysis
 # Tests that fake MaxMind replace geoip.o's calls at link time.
 GEOIP_WRAPS= -Wl,--wrap=MMDB_lookup_sockaddr -Wl,--wrap=MMDB_get_value
 
-LDADD+=		-L/usr/local/lib -lpcap -lmaxminddb -lsqlite3 -lutil -pthread
+LDADD+=		-L/usr/local/lib -lpcap -lmaxminddb -lsqlite3 -lutil
 
 MAN=		ntpgeo.8 ntpgeo.conf.5 ntpgeoctl.8
 # ntpgeoctl is the same program, as ntpctl is ntpd.
 LINKS=		${BINDIR}/ntpgeo ${BINDIR}/ntpgeoctl
 
-APPLICATION_HEADERS= capture_schedule.h capture_io.h db_writer.h db_value_types.h db_sql_context.h db_writer_sql.h history_query.h observability_stats.h polling_stats.h association_model.h historical_stats.h source_store.h source_persist.h source_capacity.h analysis_types.h analysis_snapshot.h snapshot_store.h analysis_service.h analysis_worker.h ui_view_input.h shutdown_result.h shutdown_report.h ui_output.h diagnostics.h ui_context.h ui_sort.h ui_frame.h ui_help.h ui_format.h ui_presentation.h ui_catalog.h ui_render.h ui_row.h
-APPLICATION_OBJECTS= capture_io.o shutdown_report.o ui_output.o diagnostics.o db_writer.o db_sql_context.o db_writer_sql.o history_query.o snapshot_store.o analysis_service.o analysis_worker.o ui_page_dispatch.o ui_page_country.o ui_page_sources.o ui_page_networks.o ui_page_protocol.o ui_page_health.o ui_page_population.o ui_context.o ui_sort.o ui_frame.o ui_help.o ui_render.o peeringdb.o log.o
+APPLICATION_HEADERS= capture_schedule.h capture_io.h db_writer.h db_value_types.h db_sql_context.h db_writer_sql.h history_query.h observability_stats.h polling_stats.h association_model.h historical_stats.h source_store.h source_persist.h source_capacity.h analysis_types.h analysis_snapshot.h snapshot_store.h ui_view_input.h shutdown_result.h shutdown_report.h ui_output.h diagnostics.h ui_context.h ui_sort.h ui_frame.h ui_help.h ui_format.h ui_presentation.h ui_catalog.h ui_render.h ui_row.h
+APPLICATION_OBJECTS= capture_io.o shutdown_report.o ui_output.o diagnostics.o db_writer.o db_sql_context.o db_writer_sql.o history_query.o snapshot_store.o ui_page_dispatch.o ui_page_country.o ui_page_sources.o ui_page_networks.o ui_page_protocol.o ui_page_health.o ui_page_population.o ui_context.o ui_sort.o ui_frame.o ui_help.o ui_render.o peeringdb.o log.o
 APPLICATION_TESTS= tests/test_privileges tests/test_ui_io tests/test_ui_acquisition tests/test_parser tests/test_stats tests/test_polling tests/test_versions tests/test_history tests/test_source_history tests/test_source_growth tests/bench_replay tests/test_shutdown tests/test_characterization
 UI_OBJECTS= ui_page_dispatch.o ui_page_country.o ui_page_sources.o ui_page_networks.o ui_page_protocol.o ui_page_health.o ui_page_population.o ui_page_kinds.o ui_context.o ui_sort.o ui_frame.o ui_help.o ui_render.o peeringdb.o cloud_table.o filecheck.o
 UI_HEADERS= peeringdb.h cloud_table.h fetched.h ui_view_input.h ui_context.h ui_frame.h ui_help.h ui_render.h ui_row.h ui_format.h ui_presentation.h ui_catalog.h analysis_snapshot.h analysis_types.h db_value_types.h observability_stats.h polling_stats.h association_model.h
-STANDALONE_HEADERS= capture_schedule.h observability_stats.h polling_stats.h association_model.h historical_stats.h source_capacity.h analysis_types.h analysis_snapshot.h snapshot_store.h analysis_service.h analysis_worker.h db_writer_sql.h ui_view_input.h shutdown_result.h shutdown_report.h history_query.h ui_format.h ui_presentation.h ui_catalog.h
+STANDALONE_HEADERS= capture_schedule.h observability_stats.h polling_stats.h association_model.h historical_stats.h source_capacity.h analysis_types.h analysis_snapshot.h snapshot_store.h db_writer_sql.h ui_view_input.h shutdown_result.h shutdown_report.h history_query.h ui_format.h ui_presentation.h ui_catalog.h
 
-SRCS+= database.c analysis.c packet_parse.c capture_record.c capture_channel.c capture_child.c asn_table.c packet_counters.c owned_lock.c options.c sandbox.c reports.c live_terminal.c live_view.c accounting.c state_lock.c geoip.c poll_scheduler.c session_flush.c asn_source.c capture_session.c analysis_bridge.c db_proc.c db_job.c seen_store.c
-APPLICATION_HEADERS+= db_proc.h db_job.h disk_trend.h seen_store.h log.h peeringdb.h database.h source_persist_types.h analysis.h packet_parse.h capture_record.h capture_channel.h capture_child.h asn_table.h owned_lock.h thread_safety.h packet_counters.h options.h sandbox.h reports.h live_terminal.h live_view.h accounting.h state_lock.h geoip.h poll_scheduler.h session_flush.h asn_source.h capture_session.h analysis_bridge.h coordinator.h
+SRCS+= database.c analysis.c packet_parse.c capture_record.c capture_channel.c capture_child.c asn_table.c packet_counters.c options.c sandbox.c reports.c live_terminal.c live_view.c accounting.c geoip.c poll_scheduler.c session_flush.c asn_source.c capture_session.c analysis_bridge.c db_proc.c db_job.c seen_store.c
+APPLICATION_HEADERS+= db_proc.h db_job.h disk_trend.h seen_store.h log.h peeringdb.h database.h source_persist_types.h analysis.h packet_parse.h capture_record.h capture_channel.h capture_child.h asn_table.h packet_counters.h options.h sandbox.h reports.h live_terminal.h live_view.h accounting.h geoip.h poll_scheduler.h session_flush.h asn_source.h capture_session.h analysis_bridge.h coordinator.h
 APPLICATION_HEADERS+= tests/ui_application_fixture.h tests/source_store_faults.h
-APPLICATION_OBJECTS+= database.o analysis.o packet_parse.o capture_record.o capture_channel.o capture_child.o asn_table.o packet_counters.o owned_lock.o options.o sandbox.o reports.o live_terminal.o live_view.o accounting.o state_lock.o geoip.o poll_scheduler.o session_flush.o asn_source.o capture_session.o analysis_bridge.o db_proc.o db_job.o seen_store.o
+APPLICATION_OBJECTS+= database.o analysis.o packet_parse.o capture_record.o capture_channel.o capture_child.o asn_table.o packet_counters.o options.o sandbox.o reports.o live_terminal.o live_view.o accounting.o geoip.o poll_scheduler.o session_flush.o asn_source.o capture_session.o analysis_bridge.o db_proc.o db_job.o seen_store.o
 # The configuration file (yacc) and the control socket with ntpgeoctl.
 SRCS+= parse.y control.c ntpgeoctl.c settings.c vacuum.c control_view.c attach.c cloud_table.c ui_page_kinds.c registry_table.c reference.c filecheck.c
 APPLICATION_HEADERS+= control.h vacuum.h hll.h control_view.h cloud_table.h registry_table.h reference.h filecheck.h fetched.h
@@ -45,7 +40,7 @@ STANDALONE_HEADERS+= control.h vacuum.h hll.h control_view.h cloud_table.h regis
 # yacc's skeleton keeps parser states in shorts.
 parse.o: parse.c options.h log.h
 	${CC} ${CFLAGS} ${CPPFLAGS} -Wno-implicit-int-conversion -c -o ${.TARGET} parse.c
-STANDALONE_HEADERS+= db_proc.h db_job.h disk_trend.h seen_store.h log.h peeringdb.h database.h source_persist_types.h analysis.h packet_parse.h capture_record.h capture_channel.h capture_child.h asn_table.h owned_lock.h thread_safety.h packet_counters.h options.h sandbox.h reports.h live_terminal.h live_view.h accounting.h state_lock.h geoip.h poll_scheduler.h session_flush.h asn_source.h capture_session.h analysis_bridge.h
+STANDALONE_HEADERS+= db_proc.h db_job.h disk_trend.h seen_store.h log.h peeringdb.h database.h source_persist_types.h analysis.h packet_parse.h capture_record.h capture_channel.h capture_child.h asn_table.h packet_counters.h options.h sandbox.h reports.h live_terminal.h live_view.h accounting.h geoip.h poll_scheduler.h session_flush.h asn_source.h capture_session.h analysis_bridge.h
 
 ntpgeo.o ${APPLICATION_TESTS}: ${APPLICATION_HEADERS}
 # The coordinator's own tests link ntpgeo.c built with main renamed.
@@ -63,8 +58,6 @@ database.o: database.c database.h db_sql_context.h historical_stats.h polling_st
 db_writer_sql.o: db_writer_sql.c db_writer_sql.h db_sql_context.h db_writer.h db_value_types.h source_persist_types.h historical_stats.h polling_stats.h observability_stats.h
 history_query.o: history_query.h historical_stats.h polling_stats.h db_value_types.h
 snapshot_store.o: snapshot_store.c snapshot_store.h analysis_snapshot.h analysis_types.h db_value_types.h
-analysis_service.o: analysis_service.c analysis_service.h
-analysis_worker.o: analysis_worker.c analysis_worker.h analysis_service.h
 analysis.o tests/test_analysis_runtime tests/test_analysis_runtime_alloc: analysis.h analysis_snapshot.h analysis_types.h snapshot_store.h source_capacity.h db_value_types.h observability_stats.h polling_stats.h
 ui_page_dispatch.o: ui_page_dispatch.c ui_view_input.h
 ui_page_country.o ui_page_sources.o ui_page_networks.o ui_page_protocol.o ui_page_health.o ui_page_population.o ui_page_kinds.o: ui_view_input.h ui_context.h ui_frame.h analysis_snapshot.h
@@ -98,17 +91,16 @@ CLEANFILES+=	tests/test_ui_format
 CLEANFILES+=	tests/test_ui_layout
 CLEANFILES+=	tests/bench_ui
 CLEANFILES+=	tests/test_snapshot_store
-CLEANFILES+=	tests/test_analysis_service
 CLEANFILES+=	tests/test_ui_pages tests/test_ui_sort
 CLEANFILES+=	tests/test_characterization
 CLEANFILES+=	tests/test_db_writer_sql
 CLEANFILES+=	tests/test_analysis_runtime tests/test_analysis_runtime_alloc
 
 tests/test_analysis_runtime: tests/test_analysis_runtime.c analysis.o snapshot_store.o
-	${CC} ${CFLAGS} ${CPPFLAGS} -o ${.TARGET} tests/test_analysis_runtime.c analysis.o snapshot_store.o -pthread
+	${CC} ${CFLAGS} ${CPPFLAGS} -o ${.TARGET} tests/test_analysis_runtime.c analysis.o snapshot_store.o
 
 tests/test_analysis_runtime_alloc: tests/test_analysis_runtime.c analysis.c snapshot_store.c
-	${CC} ${CFLAGS} ${CPPFLAGS} -DANALYSIS_TEST_WRAP_ALLOCATIONS -o ${.TARGET} tests/test_analysis_runtime.c analysis.c snapshot_store.c -Wl,--wrap=calloc -Wl,--wrap=free -pthread
+	${CC} ${CFLAGS} ${CPPFLAGS} -DANALYSIS_TEST_WRAP_ALLOCATIONS -o ${.TARGET} tests/test_analysis_runtime.c analysis.c snapshot_store.c -Wl,--wrap=calloc -Wl,--wrap=free
 
 test-analysis-runtime: tests/test_analysis_runtime tests/test_analysis_runtime_alloc
 	@./tests/test_analysis_runtime
@@ -118,7 +110,7 @@ test: test-analysis-runtime
 .PHONY: test-analysis-runtime
 
 tests/test_db_writer_sql: tests/test_db_writer_sql.c database.o db_writer_sql.o db_sql_context.o source_persist_types.h source_persist.h analysis_types.h log.o
-	${CC} ${CFLAGS} ${CPPFLAGS} -o ${.TARGET} tests/test_db_writer_sql.c database.o db_writer_sql.o db_sql_context.o log.o -L/usr/local/lib -lsqlite3 -pthread
+	${CC} ${CFLAGS} ${CPPFLAGS} -o ${.TARGET} tests/test_db_writer_sql.c database.o db_writer_sql.o db_sql_context.o log.o -L/usr/local/lib -lsqlite3
 
 test-db-writer-sql: tests/test_db_writer_sql
 	@./tests/test_db_writer_sql
@@ -127,7 +119,7 @@ test: test-db-writer-sql
 .PHONY: test-db-writer-sql
 
 tests/test_characterization: tests/test_characterization.c
-	${CC} ${CFLAGS} ${COORDINATOR_TEST_CFLAGS} ${CPPFLAGS} -o ${.TARGET} tests/test_characterization.c tests/coordinator.o ${APPLICATION_OBJECTS} ${LDADD}
+	${CC} ${CFLAGS} ${CPPFLAGS} -o ${.TARGET} tests/test_characterization.c tests/coordinator.o ${APPLICATION_OBJECTS} ${LDADD}
 
 record-characterization: ${PROG} tests/test_characterization tests/test_characterization.sh
 	@CC="${CC}" CFLAGS="${CFLAGS}" CPPFLAGS="${CPPFLAGS}" LDADD="${LDADD}" sh tests/test_characterization.sh --record "${NTPGEO_CHARACTERIZATION_GOLDEN}" ./${PROG} ./tests/test_characterization
@@ -181,7 +173,7 @@ test-health: tests/test_health_layout
 	@./tests/test_health_layout
 
 tests/test_parser: tests/test_parser.c
-	${CC} ${CFLAGS} ${COORDINATOR_TEST_CFLAGS} ${CPPFLAGS} -o ${.TARGET} tests/test_parser.c tests/coordinator.o ${APPLICATION_OBJECTS} ${LDADD} ${GEOIP_WRAPS}
+	${CC} ${CFLAGS} ${CPPFLAGS} -o ${.TARGET} tests/test_parser.c tests/coordinator.o ${APPLICATION_OBJECTS} ${LDADD} ${GEOIP_WRAPS}
 
 test-parser: tests/test_parser
 	@./tests/test_parser
@@ -190,20 +182,20 @@ tests/test_observability: tests/test_observability.c observability_stats.h
 	${CC} ${CFLAGS} ${CPPFLAGS} -o ${.TARGET} tests/test_observability.c
 
 tests/test_stats: tests/test_stats.c
-	${CC} ${CFLAGS} ${COORDINATOR_TEST_CFLAGS} ${CPPFLAGS} -o ${.TARGET} tests/test_stats.c tests/coordinator.o ${APPLICATION_OBJECTS} ${LDADD} ${GEOIP_WRAPS}
+	${CC} ${CFLAGS} ${CPPFLAGS} -o ${.TARGET} tests/test_stats.c tests/coordinator.o ${APPLICATION_OBJECTS} ${LDADD} ${GEOIP_WRAPS}
 
 test-stats: tests/test_observability tests/test_stats
 	@./tests/test_observability
 	@./tests/test_stats
 
 tests/test_polling: tests/test_polling.c
-	${CC} ${CFLAGS} ${COORDINATOR_TEST_CFLAGS} ${CPPFLAGS} -o ${.TARGET} tests/test_polling.c tests/coordinator.o ${APPLICATION_OBJECTS} ${LDADD} ${GEOIP_WRAPS}
+	${CC} ${CFLAGS} ${CPPFLAGS} -o ${.TARGET} tests/test_polling.c tests/coordinator.o ${APPLICATION_OBJECTS} ${LDADD} ${GEOIP_WRAPS}
 
 test-polling: tests/test_polling
 	@./tests/test_polling
 
 tests/test_versions: tests/test_versions.c
-	${CC} ${CFLAGS} ${COORDINATOR_TEST_CFLAGS} ${CPPFLAGS} -o ${.TARGET} tests/test_versions.c tests/coordinator.o ${APPLICATION_OBJECTS} ${LDADD} ${GEOIP_WRAPS}
+	${CC} ${CFLAGS} ${CPPFLAGS} -o ${.TARGET} tests/test_versions.c tests/coordinator.o ${APPLICATION_OBJECTS} ${LDADD} ${GEOIP_WRAPS}
 
 test-versions: tests/test_versions
 	@./tests/test_versions
@@ -216,7 +208,7 @@ test-model: tests/test_model tests/test_polling
 	@./tests/test_polling --model
 
 tests/test_history: tests/test_history.c
-	${CC} ${CFLAGS} ${COORDINATOR_TEST_CFLAGS} ${CPPFLAGS} -o ${.TARGET} tests/test_history.c tests/coordinator.o ${APPLICATION_OBJECTS} ${LDADD}
+	${CC} ${CFLAGS} ${CPPFLAGS} -o ${.TARGET} tests/test_history.c tests/coordinator.o ${APPLICATION_OBJECTS} ${LDADD}
 
 test-history: tests/test_history
 	@./tests/test_history
@@ -273,7 +265,7 @@ test: test-style
 .PHONY: test-style style-baseline
 
 tests/test_shutdown: tests/test_shutdown.c
-	${CC} ${CFLAGS} ${COORDINATOR_TEST_CFLAGS} -o ${.TARGET} tests/test_shutdown.c tests/coordinator.o ${APPLICATION_OBJECTS} ${LDADD}
+	${CC} ${CFLAGS} -o ${.TARGET} tests/test_shutdown.c tests/coordinator.o ${APPLICATION_OBJECTS} ${LDADD}
 
 test-shutdown: tests/test_shutdown
 	@./tests/test_shutdown
@@ -297,7 +289,7 @@ test-ui-output-pty: tests/test_ui_output_pty
 	@./tests/test_ui_output_pty
 
 tests/test_diagnostics: tests/test_diagnostics.c diagnostics.o
-	${CC} ${CFLAGS} ${CPPFLAGS} -o ${.TARGET} tests/test_diagnostics.c diagnostics.o -pthread
+	${CC} ${CFLAGS} ${CPPFLAGS} -o ${.TARGET} tests/test_diagnostics.c diagnostics.o
 
 test-diagnostics: tests/test_diagnostics
 	@./tests/test_diagnostics
@@ -347,16 +339,13 @@ DB_STANDALONE_SOURCES= database.c db_writer_sql.c db_sql_context.c log.c
 DB_STANDALONE_HEADERS= database.h db_writer_sql.h db_writer.h db_sql_context.h source_persist_types.h historical_stats.h
 
 tests/test_db_faults: tests/test_db_faults.c ${DB_STANDALONE_SOURCES} ${DB_STANDALONE_HEADERS}
-	${CC} ${CFLAGS} ${CPPFLAGS} -o ${.TARGET} tests/test_db_faults.c ${DB_STANDALONE_SOURCES} ${DB_FAULT_WRAPS} -L/usr/local/lib -lsqlite3 -pthread
+	${CC} ${CFLAGS} ${CPPFLAGS} -o ${.TARGET} tests/test_db_faults.c ${DB_STANDALONE_SOURCES} ${DB_FAULT_WRAPS} -L/usr/local/lib -lsqlite3
 
 tests/test_db_slow_writer: tests/test_db_slow_writer.c database.o db_writer_sql.o db_sql_context.o history_query.o ${DB_STANDALONE_HEADERS} history_query.h log.o
-	${CC} ${CFLAGS} ${CPPFLAGS} -o ${.TARGET} tests/test_db_slow_writer.c database.o db_writer_sql.o db_sql_context.o history_query.o log.o -L/usr/local/lib -lsqlite3 -pthread
+	${CC} ${CFLAGS} ${CPPFLAGS} -o ${.TARGET} tests/test_db_slow_writer.c database.o db_writer_sql.o db_sql_context.o history_query.o log.o -L/usr/local/lib -lsqlite3
 
-BACKEND_OBJECTS= analysis.o database.o db_writer.o db_writer_sql.o db_sql_context.o history_query.o snapshot_store.o ui_output.o log.o
-tests/bench_backend: tests/bench_backend.c ${BACKEND_OBJECTS} ${DB_STANDALONE_HEADERS} analysis.h history_query.h ui_output.h
-	${CC} ${CFLAGS} ${CPPFLAGS} -o ${.TARGET} tests/bench_backend.c ${BACKEND_OBJECTS} -L/usr/local/lib -lsqlite3 -pthread
 
-FAULT_TESTS= tests/test_db_faults tests/test_db_slow_writer tests/test_db_writer_sql tests/test_db_writer_context tests/test_ui_output tests/test_ui_output_pty tests/test_ui_io tests/test_ui_alloc tests/test_analysis_runtime tests/test_analysis_runtime_alloc tests/test_snapshot_store tests/test_analysis_service tests/test_shutdown tests/test_shutdown_report tests/test_ui_pages tests/test_source_growth
+FAULT_TESTS= tests/test_db_faults tests/test_db_slow_writer tests/test_db_writer_sql tests/test_db_writer_context tests/test_ui_output tests/test_ui_output_pty tests/test_ui_io tests/test_ui_alloc tests/test_analysis_runtime tests/test_analysis_runtime_alloc tests/test_snapshot_store tests/test_shutdown tests/test_shutdown_report tests/test_ui_pages tests/test_source_growth
 
 test-faults: ${FAULT_TESTS} tests/test_faults.sh tests/test_lifecycle.sh
 	@sh tests/test_faults.sh
@@ -365,10 +354,10 @@ test-soak-validation: tests/test_soak.sh tests/test_soak_validation.sh tests/tes
 	@sh tests/test_soak_validation.sh
 	@sh tests/test_soak_runner.sh
 
-test-soak: ${PROG} tests/test_characterization tests/bench_replay tests/bench_backend test-soak-validation
+test-soak: ${PROG} tests/test_characterization tests/bench_replay test-soak-validation
 	@CC="${CC}" CFLAGS="${CFLAGS}" CPPFLAGS="${CPPFLAGS}" LDADD="${LDADD}" sh tests/test_soak.sh
 
-CLEANFILES+= tests/test_db_faults tests/test_db_slow_writer tests/bench_backend
+CLEANFILES+= tests/test_db_faults tests/test_db_slow_writer
 test: test-faults test-soak-validation
 .PHONY: test-faults test-soak test-soak-validation
 
@@ -384,9 +373,9 @@ tests/fuzz_packet: tests/fuzz_packet.c packet_parse.c packet_parse.h packet_coun
 	${CC} ${CFLAGS} ${CPPFLAGS} ${FUZZ_CFLAGS} -o ${.TARGET} tests/fuzz_packet.c packet_parse.c packet_counters.c
 
 # Decoder, GeoIP validation and accounting together, without the coordinator.
-FUZZ_ACCOUNTING_SOURCES= accounting.c seen_store.c geoip.c filecheck.c packet_parse.c packet_counters.c state_lock.c owned_lock.c log.c
+FUZZ_ACCOUNTING_SOURCES= accounting.c seen_store.c geoip.c filecheck.c packet_parse.c packet_counters.c log.c
 tests/fuzz_parsers: tests/fuzz_parsers.c ${FUZZ_ACCOUNTING_SOURCES} accounting.h geoip.h packet_parse.h packet_counters.h
-	${CC} ${CFLAGS} ${CPPFLAGS} ${FUZZ_CFLAGS} -o ${.TARGET} tests/fuzz_parsers.c ${FUZZ_ACCOUNTING_SOURCES} -L/usr/local/lib -lmaxminddb ${GEOIP_WRAPS} -pthread
+	${CC} ${CFLAGS} ${CPPFLAGS} ${FUZZ_CFLAGS} -o ${.TARGET} tests/fuzz_parsers.c ${FUZZ_ACCOUNTING_SOURCES} -L/usr/local/lib -lmaxminddb ${GEOIP_WRAPS}
 
 tests/fuzz_asn: tests/fuzz_asn.c asn_table.c asn_table.h
 	${CC} ${CFLAGS} ${CPPFLAGS} ${FUZZ_CFLAGS} -o ${.TARGET} tests/fuzz_asn.c asn_table.c
@@ -473,8 +462,8 @@ test: test-registry
 .PHONY: test-registry
 
 # The reference files' startup warnings.
-tests/test_reference: tests/test_reference.c reference.o cloud_table.o registry_table.o accounting.o seen_store.o packet_counters.o state_lock.o owned_lock.o log.o reference.h
-	${CC} ${CFLAGS} ${CPPFLAGS} -o ${.TARGET} tests/test_reference.c reference.o cloud_table.o registry_table.o filecheck.o accounting.o seen_store.o packet_counters.o state_lock.o owned_lock.o log.o -pthread
+tests/test_reference: tests/test_reference.c reference.o cloud_table.o registry_table.o accounting.o seen_store.o packet_counters.o log.o reference.h
+	${CC} ${CFLAGS} ${CPPFLAGS} -o ${.TARGET} tests/test_reference.c reference.o cloud_table.o registry_table.o filecheck.o accounting.o seen_store.o packet_counters.o log.o
 
 test-reference: tests/test_reference
 	@./tests/test_reference
@@ -503,7 +492,7 @@ test: test-setup-scripts
 .PHONY: test-peeringdb
 
 tests/fuzz_history_rows: tests/fuzz_history_rows.c history_query.c history_query.h historical_stats.h
-	${CC} ${CFLAGS} ${CPPFLAGS} ${FUZZ_CFLAGS} -o ${.TARGET} tests/fuzz_history_rows.c history_query.c -L/usr/local/lib -lsqlite3 -pthread
+	${CC} ${CFLAGS} ${CPPFLAGS} ${FUZZ_CFLAGS} -o ${.TARGET} tests/fuzz_history_rows.c history_query.c -L/usr/local/lib -lsqlite3
 
 test-packet-parse: packet_parse.o
 	@if nm -u packet_parse.o | awk '{print $$NF}' | grep -vxE 'memcpy|memset|__stack_smash_handler|__guard_local|__stack_chk_fail|__stack_chk_guard'; then \
@@ -625,7 +614,7 @@ test: test-fuzz-drivers
 # Fast feedback: build, guards and unit-level tests in well under a minute.
 # The full suite takes about a minute with `make -j4 test` (it is parallel
 # safe) and under three sequentially; validation adds golden replay and stress.
-QUICK_TESTS= test-conf test-control test-control-e2e test-man test-ownership test-thread-safety test-lock-map test-headers test-ui-contracts test-ui-pages test-ui-layout test-ui-page-link test-capture-channel test-asn-fetch test-packet-parse test-history-query test-history-status test-history-stats test-history-rank test-history-legacy test-db-sql-context test-db-writer-sql test-analysis-runtime test-snapshot-store test-parser test-cli test-reports test-accounting test-poll-scheduler test-session-flush test-session-pump test-db-proc test-disk-trend test-source-store test-live-terminal test-sandbox test-capture-e2e
+QUICK_TESTS= test-conf test-control test-control-e2e test-man test-ownership test-headers test-ui-contracts test-ui-pages test-ui-layout test-ui-page-link test-capture-channel test-asn-fetch test-packet-parse test-history-query test-history-status test-history-stats test-history-rank test-history-legacy test-db-sql-context test-db-writer-sql test-analysis-runtime test-snapshot-store test-parser test-cli test-reports test-accounting test-poll-scheduler test-session-flush test-session-pump test-db-proc test-disk-trend test-source-store test-live-terminal test-sandbox test-capture-e2e
 test-quick: ${PROG} ${QUICK_TESTS}
 	@echo "quick tests passed"
 
@@ -641,32 +630,6 @@ test-ownership: ${PROG} tests/test_ownership.sh
 test: test-ownership
 .PHONY: test-ownership
 
-# The lock check must be live: an unlocked write fails to compile, the locked
-# variant compiles, so the failure comes from the analysis alone.
-test-thread-safety: tests/thread_safety_negative.c owned_lock.h thread_safety.h owned_lock.o
-	@${CC} ${CFLAGS} ${CPPFLAGS} -DTS_NEGATIVE_LOCKED -o tests/thread_safety_positive tests/thread_safety_negative.c owned_lock.o -pthread
-	@if ${CC} ${CFLAGS} ${CPPFLAGS} -o tests/thread_safety_negative tests/thread_safety_negative.c owned_lock.o -pthread 2>tests/thread_safety_negative.log; then \
-		echo "thread-safety analysis is not active: unlocked write compiled" >&2; exit 1; fi
-	@grep -q "requires holding mutex .lock." tests/thread_safety_negative.log
-	@echo "thread-safety analysis active: unlocked write rejected, locked write accepted"
-
-CLEANFILES+= tests/thread_safety_positive tests/thread_safety_negative tests/thread_safety_negative.log
-test: test-thread-safety
-.PHONY: test-thread-safety
-
-# The documented lock map must match the annotations.
-test-lock-map: tests/lock_map.sh docs/design.md
-	@sh tests/lock_map.sh > tests/lock_map.generated
-	@sed -n '/<!-- lock-map:begin -->/,/<!-- lock-map:end -->/p' docs/design.md | sed '1d;$$d' > tests/lock_map.documented
-	@if ! cmp -s tests/lock_map.generated tests/lock_map.documented; then \
-		diff tests/lock_map.documented tests/lock_map.generated >&2; \
-		echo "docs/design.md lock map is stale: regenerate with sh tests/lock_map.sh" >&2; exit 1; fi
-	@rm -f tests/lock_map.generated tests/lock_map.documented
-	@echo "lock map in docs/design.md matches the annotations"
-
-test: test-lock-map
-.PHONY: test-lock-map
-
 tests/test_db_sql_context: tests/test_db_sql_context.c db_sql_context.o
 	${CC} ${CFLAGS} ${CPPFLAGS} -o ${.TARGET} tests/test_db_sql_context.c db_sql_context.o ${LDADD}
 
@@ -674,16 +637,10 @@ test-db-sql-context: tests/test_db_sql_context
 	@./tests/test_db_sql_context
 
 tests/test_snapshot_store: tests/test_snapshot_store.c snapshot_store.o analysis_snapshot.h analysis_types.h
-	${CC} ${CFLAGS} ${CPPFLAGS} -o ${.TARGET} tests/test_snapshot_store.c snapshot_store.o -pthread
+	${CC} ${CFLAGS} ${CPPFLAGS} -o ${.TARGET} tests/test_snapshot_store.c snapshot_store.o
 
 test-snapshot-store: tests/test_snapshot_store
 	@./tests/test_snapshot_store
-
-tests/test_analysis_service: tests/test_analysis_service.c analysis_service.o analysis_worker.o
-	${CC} ${CFLAGS} ${CPPFLAGS} -o ${.TARGET} tests/test_analysis_service.c analysis_service.o analysis_worker.o -pthread
-
-test-analysis-service: tests/test_analysis_service
-	@./tests/test_analysis_service
 
 ${UI_OBJECTS}: ${UI_HEADERS}
 tests/test_ui_layout tests/test_health_layout tests/bench_ui tests/test_ui_pages: ${UI_OBJECTS} ${UI_HEADERS} tests/ui_test_fixture.h
@@ -694,15 +651,15 @@ tests/test_ui_sort: tests/test_ui_sort.c ${UI_OBJECTS} ${UI_HEADERS}
 	${CC} ${CFLAGS} ${CPPFLAGS} -o ${.TARGET} tests/test_ui_sort.c ${UI_OBJECTS}
 
 tests/test_ui_io: tests/test_ui_io.c
-	${CC} ${CFLAGS} ${COORDINATOR_TEST_CFLAGS} ${CPPFLAGS} -o ${.TARGET} tests/test_ui_io.c tests/coordinator.o ${APPLICATION_OBJECTS} ${LDADD} -Wl,--wrap=write -Wl,--wrap=poll
+	${CC} ${CFLAGS} ${CPPFLAGS} -o ${.TARGET} tests/test_ui_io.c tests/coordinator.o ${APPLICATION_OBJECTS} ${LDADD} -Wl,--wrap=write -Wl,--wrap=poll
 
 tests/test_ui_acquisition: tests/test_ui_acquisition.c
-	${CC} ${CFLAGS} ${COORDINATOR_TEST_CFLAGS} ${CPPFLAGS} -o ${.TARGET} tests/test_ui_acquisition.c tests/coordinator.o ${APPLICATION_OBJECTS} ${LDADD} -Wl,--wrap=write -Wl,--wrap=ioctl -Wl,--wrap=isatty
+	${CC} ${CFLAGS} ${CPPFLAGS} -o ${.TARGET} tests/test_ui_acquisition.c tests/coordinator.o ${APPLICATION_OBJECTS} ${LDADD} -Wl,--wrap=write -Wl,--wrap=ioctl -Wl,--wrap=isatty
 
 # The live terminal on its own; terminal system calls are wrapped at link time.
 LIVE_TERMINAL_WRAPS= -Wl,--wrap=read -Wl,--wrap=write -Wl,--wrap=fcntl -Wl,--wrap=tcgetattr -Wl,--wrap=tcsetattr
 tests/test_live_terminal: tests/test_live_terminal.c live_terminal.o live_terminal.h ui_output.o diagnostics.o ${UI_OBJECTS}
-	${CC} ${CFLAGS} ${CPPFLAGS} -o ${.TARGET} tests/test_live_terminal.c live_terminal.o ui_output.o diagnostics.o ${UI_OBJECTS} ${LIVE_TERMINAL_WRAPS} -pthread
+	${CC} ${CFLAGS} ${CPPFLAGS} -o ${.TARGET} tests/test_live_terminal.c live_terminal.o ui_output.o diagnostics.o ${UI_OBJECTS} ${LIVE_TERMINAL_WRAPS}
 
 test-live-terminal: tests/test_live_terminal
 	@./tests/test_live_terminal
@@ -758,7 +715,7 @@ test: test-ui-sort
 .PHONY: test-ui-sort
 
 tests/test_db_writer_context: tests/test_db_writer_context.c db_writer.o db_writer.h
-	${CC} ${CFLAGS} ${CPPFLAGS} -o ${.TARGET} tests/test_db_writer_context.c db_writer.o -pthread
+	${CC} ${CFLAGS} ${CPPFLAGS} -o ${.TARGET} tests/test_db_writer_context.c db_writer.o
 
 test-db-writer-context: tests/test_db_writer_context
 	@./tests/test_db_writer_context
@@ -770,7 +727,7 @@ test-source-capacity: tests/test_source_capacity
 	@./tests/test_source_capacity
 
 tests/test_source_history: tests/test_source_history.c
-	${CC} ${CFLAGS} ${COORDINATOR_TEST_CFLAGS} ${CPPFLAGS} -o ${.TARGET} tests/test_source_history.c tests/coordinator.o ${APPLICATION_OBJECTS} ${LDADD}
+	${CC} ${CFLAGS} ${CPPFLAGS} -o ${.TARGET} tests/test_source_history.c tests/coordinator.o ${APPLICATION_OBJECTS} ${LDADD}
 
 test-source-history: tests/test_source_history
 	@./tests/test_source_history
@@ -787,13 +744,13 @@ APPLICATION_TEST_OBJECTS= tests/accounting_growth.o tests/accounting_replay.o te
 CLEANFILES+= tests/accounting_growth.o tests/accounting_replay.o
 
 tests/test_source_growth: tests/test_source_growth.c tests/accounting_growth.o
-	${CC} ${CFLAGS} ${COORDINATOR_TEST_CFLAGS} ${CPPFLAGS} -o ${.TARGET} tests/test_source_growth.c tests/coordinator.o tests/accounting_growth.o ${APPLICATION_OBJECTS:Naccounting.o} ${LDADD}
+	${CC} ${CFLAGS} ${CPPFLAGS} -o ${.TARGET} tests/test_source_growth.c tests/coordinator.o tests/accounting_growth.o ${APPLICATION_OBJECTS:Naccounting.o} ${LDADD}
 
 test-source-growth: tests/test_source_growth
 	@./tests/test_source_growth
 
 tests/bench_replay: tests/bench_replay.c tests/accounting_replay.o
-	${CC} ${CFLAGS} ${COORDINATOR_TEST_CFLAGS} ${CPPFLAGS} -o ${.TARGET} tests/bench_replay.c tests/coordinator.o tests/accounting_replay.o ${APPLICATION_OBJECTS:Naccounting.o} ${LDADD} ${GEOIP_WRAPS}
+	${CC} ${CFLAGS} ${CPPFLAGS} -o ${.TARGET} tests/bench_replay.c tests/coordinator.o tests/accounting_replay.o ${APPLICATION_OBJECTS:Naccounting.o} ${LDADD} ${GEOIP_WRAPS}
 
 test-replay: tests/bench_replay
 	@./tests/bench_replay --self-test
@@ -805,7 +762,7 @@ test-stress-validation:
 	@sh tests/test_stress_validation.sh
 	@sh tests/test_stress_runner.sh
 
-test-lifecycle: tests/test_analysis_service tests/test_snapshot_store tests/test_ui_pages tests/test_ui_output tests/test_db_writer_context
+test-lifecycle: tests/test_snapshot_store tests/test_ui_pages tests/test_ui_output tests/test_db_writer_context
 	@sh tests/test_lifecycle.sh
 
 test-headers:
@@ -819,42 +776,42 @@ test-stress: test-stress-validation test-lifecycle tests/bench_replay tests/test
 	@sh tests/test_flood.sh ./${PROG}
 
 tests/test_sandbox: tests/test_sandbox.c sandbox.o sandbox.h database.o db_sql_context.o database.h log.o
-	${CC} ${CFLAGS} ${CPPFLAGS} -o ${.TARGET} tests/test_sandbox.c sandbox.o database.o db_sql_context.o log.o -L/usr/local/lib -lsqlite3 -pthread
+	${CC} ${CFLAGS} ${CPPFLAGS} -o ${.TARGET} tests/test_sandbox.c sandbox.o database.o db_sql_context.o log.o -L/usr/local/lib -lsqlite3
 
 test-sandbox: tests/test_sandbox
 	@./tests/test_sandbox
 
 # The report commands without the coordinator.
 tests/test_reports: tests/test_reports.c reports.o sandbox.o history_query.o database.o db_sql_context.o cloud_table.o registry_table.o geoip.o reports.h log.o
-	${CC} ${CFLAGS} ${CPPFLAGS} -o ${.TARGET} tests/test_reports.c reports.o sandbox.o history_query.o database.o db_sql_context.o cloud_table.o registry_table.o geoip.o filecheck.o log.o -L/usr/local/lib -lsqlite3 -lmaxminddb -pthread
+	${CC} ${CFLAGS} ${CPPFLAGS} -o ${.TARGET} tests/test_reports.c reports.o sandbox.o history_query.o database.o db_sql_context.o cloud_table.o registry_table.o geoip.o filecheck.o log.o -L/usr/local/lib -lsqlite3 -lmaxminddb
 
 test-reports: tests/test_reports
 	@./tests/test_reports
 
 # Live accounting on its own, with fake hooks.
-tests/test_accounting: tests/test_accounting.c accounting.o seen_store.o packet_counters.o state_lock.o owned_lock.o accounting.h log.o
-	${CC} ${CFLAGS} ${CPPFLAGS} -o ${.TARGET} tests/test_accounting.c accounting.o seen_store.o packet_counters.o state_lock.o owned_lock.o log.o -pthread
+tests/test_accounting: tests/test_accounting.c accounting.o seen_store.o packet_counters.o accounting.h log.o
+	${CC} ${CFLAGS} ${CPPFLAGS} -o ${.TARGET} tests/test_accounting.c accounting.o seen_store.o packet_counters.o log.o
 
 test-accounting: tests/test_accounting
 	@./tests/test_accounting
 
 # The poll scheduler on its own, fed by accounting through the poll hook.
-tests/test_poll_scheduler: tests/test_poll_scheduler.c poll_scheduler.o accounting.o seen_store.o packet_counters.o state_lock.o owned_lock.o poll_scheduler.h accounting.h log.o
-	${CC} ${CFLAGS} ${CPPFLAGS} -o ${.TARGET} tests/test_poll_scheduler.c poll_scheduler.o accounting.o seen_store.o packet_counters.o state_lock.o owned_lock.o log.o -pthread
+tests/test_poll_scheduler: tests/test_poll_scheduler.c poll_scheduler.o accounting.o seen_store.o packet_counters.o poll_scheduler.h accounting.h log.o
+	${CC} ${CFLAGS} ${CPPFLAGS} -o ${.TARGET} tests/test_poll_scheduler.c poll_scheduler.o accounting.o seen_store.o packet_counters.o log.o
 
 test-poll-scheduler: tests/test_poll_scheduler
 	@./tests/test_poll_scheduler
 
 # Session history and persistence on their own, with a real database and writer.
-SESSION_FLUSH_OBJECTS= session_flush.o accounting.o seen_store.o poll_scheduler.o packet_counters.o state_lock.o owned_lock.o database.o db_writer.o db_writer_sql.o db_sql_context.o history_query.o diagnostics.o log.o db_proc.o db_job.o sandbox.o
+SESSION_FLUSH_OBJECTS= session_flush.o accounting.o seen_store.o poll_scheduler.o packet_counters.o database.o db_writer.o db_writer_sql.o db_sql_context.o history_query.o diagnostics.o log.o db_proc.o db_job.o sandbox.o
 tests/test_session_flush: tests/test_session_flush.c ${SESSION_FLUSH_OBJECTS} session_flush.h
-	${CC} ${CFLAGS} ${CPPFLAGS} -o ${.TARGET} tests/test_session_flush.c ${SESSION_FLUSH_OBJECTS} -L/usr/local/lib -lsqlite3 -lutil -pthread -Wl,--wrap=calloc
+	${CC} ${CFLAGS} ${CPPFLAGS} -o ${.TARGET} tests/test_session_flush.c ${SESSION_FLUSH_OBJECTS} -L/usr/local/lib -lsqlite3 -lutil -Wl,--wrap=calloc
 
 test-session-flush: tests/test_session_flush
 	@./tests/test_session_flush
 
 tests/test_session_pump: tests/test_session_pump.c ${SESSION_FLUSH_OBJECTS} session_flush.h db_proc.h
-	${CC} ${CFLAGS} ${CPPFLAGS} -o ${.TARGET} tests/test_session_pump.c ${SESSION_FLUSH_OBJECTS} -L/usr/local/lib -lsqlite3 -lutil -pthread
+	${CC} ${CFLAGS} ${CPPFLAGS} -o ${.TARGET} tests/test_session_pump.c ${SESSION_FLUSH_OBJECTS} -L/usr/local/lib -lsqlite3 -lutil
 
 test-session-pump: tests/test_session_pump
 	@./tests/test_session_pump
@@ -866,7 +823,7 @@ test: test-session-flush test-session-pump
 # The database writer process on its own, with a scratch database.
 DB_PROC_OBJECTS= db_proc.o db_job.o database.o db_writer_sql.o db_sql_context.o sandbox.o log.o
 tests/test_db_proc: tests/test_db_proc.c ${DB_PROC_OBJECTS} db_proc.h
-	${CC} ${CFLAGS} ${CPPFLAGS} -o ${.TARGET} tests/test_db_proc.c ${DB_PROC_OBJECTS} -L/usr/local/lib -lsqlite3 -lutil -pthread
+	${CC} ${CFLAGS} ${CPPFLAGS} -o ${.TARGET} tests/test_db_proc.c ${DB_PROC_OBJECTS} -L/usr/local/lib -lsqlite3 -lutil
 
 test-db-proc: tests/test_db_proc
 	@./tests/test_db_proc
@@ -977,9 +934,9 @@ test-ui-scroll: tests/bench_ui tests/test_ui_scroll.sh
 test: test-ui-scroll
 .PHONY: readme-screen test-readme test-ui-scroll
 
-test: ${PROG} test-cli test-headers test-dependencies test-stress-validation test-lifecycle test-source-capacity test-ui-output test-ui-output-pty test-diagnostics test-capture-io test-db-writer-context test-history-query test-history-status test-history-stats test-history-rank test-db-sql-context test-snapshot-store test-analysis-service test-ui-pages test-ui-format test-ui-layout test-ui-bench test-schedule test-health test-parser test-stats test-polling test-versions test-model test-history test-shutdown test-shutdown-report test-source-history test-source-growth test-replay test-sandbox
+test: ${PROG} test-cli test-headers test-dependencies test-stress-validation test-lifecycle test-source-capacity test-ui-output test-ui-output-pty test-diagnostics test-capture-io test-db-writer-context test-history-query test-history-status test-history-stats test-history-rank test-db-sql-context test-snapshot-store test-ui-pages test-ui-format test-ui-layout test-ui-bench test-schedule test-health test-parser test-stats test-polling test-versions test-model test-history test-shutdown test-shutdown-report test-source-history test-source-growth test-replay test-sandbox
 
-.PHONY: test-cli test-headers test-dependencies test-stress-validation test-lifecycle test-stress test-shutdown test-shutdown-report test-ui-output test-ui-output-pty test-diagnostics test-capture-io test-db-writer-context test-history-query test-history-status test-history-stats test-history-rank test-db-sql-context test-snapshot-store test-analysis-service test-ui-pages test-source-capacity
+.PHONY: test-cli test-headers test-dependencies test-stress-validation test-lifecycle test-stress test-shutdown test-shutdown-report test-ui-output test-ui-output-pty test-diagnostics test-capture-io test-db-writer-context test-history-query test-history-status test-history-stats test-history-rank test-db-sql-context test-snapshot-store test-ui-pages test-source-capacity
 
 .if defined(NTPGEO_CHARACTERIZATION_GOLDEN) && !empty(NTPGEO_CHARACTERIZATION_GOLDEN)
 test: test-characterization

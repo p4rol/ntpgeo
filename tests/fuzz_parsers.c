@@ -271,13 +271,11 @@ static struct packet_counters
 counters(uint64_t *accounted, uint64_t *failed)
 {
 	struct packet_counters c;
-	owned_lock_acquire(&state_lock);
 	c = accounting.packet_counts;
 	if (accounted != NULL)
 		*accounted = accounting.packets_accounted;
 	if (failed != NULL)
 		*failed = accounting.packets_accounting_failed;
-	owned_lock_release(&state_lock);
 	return c;
 }
 
@@ -339,13 +337,11 @@ fuzz_packets(unsigned long iterations)
 		before = counters(NULL, NULL);
 		struct packet_parse r;
 		(void)packet_parse(dlt, bytes, h.caplen, h.len, &r);
-		owned_lock_acquire(&state_lock);
 		accounting_begin_packet(&accounting, h.caplen < h.len,
 		    monotonic(NULL) / 1000000000ULL,
 		    (double)h.ts.tv_sec + (double)h.ts.tv_usec / 1000000.0);
 		accounting_finish_packet(&accounting,
 		    accounting_apply(&accounting, &r));
-		owned_lock_release(&state_lock);
 		/*
 		 * Every packet is counted once and receives exactly one
 		 * outcome.
@@ -391,9 +387,7 @@ main(int argc, char **argv)
 	seed = state;
 	if (iterations == 0 || iterations > 100000000)
 		return 2;
-	owned_lock_acquire(&state_lock);
 	accounting.mem_minute = (uint64_t)(time(NULL) / 60);
-	owned_lock_release(&state_lock);
 	fuzz_packets(iterations);
 	fuzz_source_limit(iterations / 10 + 1);
 	struct packet_counters c = counters(NULL, NULL);

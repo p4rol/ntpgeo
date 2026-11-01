@@ -187,17 +187,9 @@ failure_fixture(const char *scenario)
 		    reject_commit, &reject);
 	accounting.mem_minute = FIXTURE_MINUTE;
 	accounting.mem[0].total = accounting.mem[0].v4 = 7;
-	db_writer_context_set_processor(&history_session.db_writer_context,
-	    session_flush_process, &history_session);
-	/*
-	 * Lock before start: cancellation and job admission cannot race the
-	 * worker.
-	 */
-	ts_mutex_lock(&history_session.db_writer_context.queue.lock);
-	assert(db_writer_start(&history_session.db_writer_context.queue,
-		   db_writer_worker, &history_session.db_writer_context) == 0);
 	/*
 	 * A failed statement must not discard the following valid queued job.
+	 * The drain writes them in order; cancelled, it discards them all.
 	 */
 	for (i = 0; i < submitted; i++) {
 		struct flush_job job = fixture_job(FIXTURE_MINUTE + i);
@@ -207,7 +199,6 @@ failure_fixture(const char *scenario)
 	}
 	if (cancel)
 		history_session.db_writer_context.queue.cancel_requested = 1;
-	ts_mutex_unlock(&history_session.db_writer_context.queue.lock);
 	int drain_status = db_shutdown_with_result(5000, &drained);
 	assert(drain_status == 0 && drained.worker_stopped &&
 	    drained.drain_complete);
@@ -313,32 +304,27 @@ failure_fixture(const char *scenario)
 	diagnostic_flush(&diagnostic_events, stderr);
 }
 
+/*
+ * A second connection reads while the writer is inside its commit: it sees
+ * only the earlier minute, from its open snapshot.
+ */
 struct commit_gate {
-	pthread_mutex_t lock;
-	pthread_cond_t condition;
-	int ready, release, result;
-	struct flush_job job;
+	sqlite3 *reader;
+	int checked;
 };
 
 static int
-pause_commit(void *argument)
+check_during_commit(void *argument)
 {
 	struct commit_gate *gate = argument;
-	pthread_mutex_lock(&gate->lock);
-	gate->ready = 1;
-	pthread_cond_broadcast(&gate->condition);
-	while (!gate->release)
-		pthread_cond_wait(&gate->condition, &gate->lock);
-	pthread_mutex_unlock(&gate->lock);
+	assert(scalar_on(gate->reader, "SELECT SUM(packets) FROM traffic") ==
+	    5);
+	assert(scalar_on(gate->reader, "SELECT COUNT(*) FROM capture_minute") ==
+	    1);
+	assert(scalar_on(gate->reader, "SELECT COUNT(*) FROM source_rows") ==
+	    2);
+	gate->checked = 1;
 	return 0;
-}
-
-static void *
-concurrent_write(void *argument)
-{
-	struct commit_gate *gate = argument;
-	gate->result = db_write_job(&gate->job);
-	return NULL;
 }
 
 static void
@@ -353,23 +339,11 @@ concurrent_fixture(void)
 		   NULL) == SQLITE_OK);
 	assert(sqlite3_exec(reader, "BEGIN", NULL, NULL, NULL) == SQLITE_OK);
 	assert(scalar_on(reader, "SELECT SUM(packets) FROM traffic") == 5);
-	struct commit_gate gate = {.lock = PTHREAD_MUTEX_INITIALIZER,
-	    .condition = PTHREAD_COND_INITIALIZER};
-	gate.job = fixture_job(FIXTURE_MINUTE + 1);
-	sqlite3_commit_hook(history_session.database_state.handle, pause_commit,
-	    &gate);
-	pthread_t writer;
-	assert(pthread_create(&writer, NULL, concurrent_write, &gate) == 0);
-	pthread_mutex_lock(&gate.lock);
-	while (!gate.ready)
-		pthread_cond_wait(&gate.condition, &gate.lock);
-	assert(scalar_on(reader, "SELECT SUM(packets) FROM traffic") == 5);
-	assert(scalar_on(reader, "SELECT COUNT(*) FROM capture_minute") == 1);
-	assert(scalar_on(reader, "SELECT COUNT(*) FROM source_rows") == 2);
-	gate.release = 1;
-	pthread_cond_broadcast(&gate.condition);
-	pthread_mutex_unlock(&gate.lock);
-	assert(pthread_join(writer, NULL) == 0 && gate.result == 0);
+	struct commit_gate gate = {reader, 0};
+	struct flush_job second = fixture_job(FIXTURE_MINUTE + 1);
+	sqlite3_commit_hook(history_session.database_state.handle,
+	    check_during_commit, &gate);
+	assert(db_write_job(&second) == 0 && gate.checked);
 	assert(scalar_on(reader, "SELECT SUM(packets) FROM traffic") == 5);
 	assert(sqlite3_exec(reader, "COMMIT;BEGIN", NULL, NULL, NULL) ==
 	    SQLITE_OK);
@@ -384,9 +358,7 @@ concurrent_fixture(void)
 	    scalar_on(reader, "SELECT SUM(packets) FROM source_rows") == 10);
 	assert(sqlite3_close(reader) == SQLITE_OK);
 	sqlite3_commit_hook(history_session.database_state.handle, NULL, NULL);
-	db_writer_job_destroy(&gate.job);
-	pthread_cond_destroy(&gate.condition);
-	pthread_mutex_destroy(&gate.lock);
+	db_writer_job_destroy(&second);
 	puts("reader packets: before=5 during-commit=5 "
 	     "after-commit-same-snapshot=5 reopened=10; coverage atomic");
 }

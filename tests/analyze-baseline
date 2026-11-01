@@ -1,2 +1,1 @@
-unix.BlockInCriticalSection	ntpgeo.c	1
 unix.cstring.NullArg	accounting.c	1

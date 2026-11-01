@@ -77,11 +77,9 @@ memory_budget_setup(void)
 		memory_budget_max = budget * 2;
 	if (memory_budget_max < budget)
 		memory_budget_max = budget;
-	owned_lock_acquire(&state_lock);
 	accounting_set_source_budget(&accounting, budget);
 	log_info("address memory budget %llu MB, %zu addresses",
 	    (unsigned long long)(budget >> 20), accounting.source_budget_count);
-	owned_lock_release(&state_lock);
 }
 
 /*
@@ -97,7 +95,6 @@ settings_apply(int tracking, uint64_t budget)
 	time_t now = coordinator_clock.time(NULL);
 	uint64_t result;
 
-	owned_lock_acquire(&state_lock);
 	if (tracking != -1) {
 		accounting_set_tracking(&accounting, tracking, now);
 		if (!tracking)
@@ -107,7 +104,6 @@ settings_apply(int tracking, uint64_t budget)
 		accounting_set_source_budget(&accounting,
 		    budget < memory_budget_max ? budget : memory_budget_max);
 	result = accounting.source_budget_bytes;
-	owned_lock_release(&state_lock);
 	if (tracking != -1 || budget != 0)
 		terminal.redraw_requested = 1;
 	return result;
@@ -123,11 +119,9 @@ live_requests(void)
 		    ui_context.request_budget);
 	ui_context.request_tracking = 0;
 	ui_context.request_budget = 0;
-	owned_lock_acquire(&state_lock);
 	ui_context.tracking_off = accounting.tracking_disabled;
 	ui_context.budget_now = accounting.source_budget_bytes;
 	ui_context.budget_max = memory_budget_max;
-	owned_lock_release(&state_lock);
 }
 
 /* ntpgeoctl -s status: from the same figures as Health. */
@@ -177,7 +171,6 @@ control_status(void *context, struct control_status *s)
 	s->analysis_peak_copy_ms = health.analysis_peak_copy_ms;
 	s->gap_max_ns = health.gap_max_ns;
 	s->clouds = cloud_table.count != 0;
-	owned_lock_acquire(&state_lock);
 	s->tracking_off = accounting.tracking_disabled;
 	for (p = 0; p < CLOUD_PROVIDERS; p++)
 		s->cloud_packets[p] = accounting.live_clouds[p].packets;
@@ -188,7 +181,6 @@ control_status(void *context, struct control_status *s)
 		s->registry_known += accounting.live_registry[p].known;
 		s->registry_elsewhere += accounting.live_registry[p].elsewhere;
 	}
-	owned_lock_release(&state_lock);
 }
 
 static void
@@ -199,7 +191,6 @@ control_memory(void *context, struct control_memory *m)
 
 	(void)context;
 	m->budget_max = memory_budget_max;
-	owned_lock_acquire(&state_lock);
 	m->budget = accounting.source_budget_bytes;
 	m->budget_count = accounting.source_budget_count;
 	m->kept = accounting.live_source_store.count;
@@ -215,7 +206,6 @@ control_memory(void *context, struct control_memory *m)
 	    accounting.seen != NULL ? seen_store_count(accounting.seen) : 0;
 	m->seen_bytes =
 	    accounting.seen != NULL ? seen_store_bytes(accounting.seen) : 0;
-	owned_lock_release(&state_lock);
 }
 
 _Static_assert(CLOUD_PROVIDERS <= 16, "struct control_status cloud_packets");
@@ -235,10 +225,8 @@ control_view_handler(void *context, void **buffer, size_t *length)
 	(void)context;
 	live_sample_collect(&sample);
 	collect_ui_health(&health);
-	owned_lock_acquire(&state_lock);
 	settings.tracking_off = accounting.tracking_disabled;
 	settings.budget_now = accounting.source_budget_bytes;
-	owned_lock_release(&state_lock);
 	settings.budget_max = memory_budget_max;
 	snapshot = analysis_bridge_acquire(&analysis_state);
 	rc = control_view_encode(coordinator_version, &sample, &health,
@@ -272,10 +260,8 @@ control_budget(void *context, uint64_t bytes, struct control_end *end)
 		return;
 	}
 	applied = settings_apply(-1, bytes);
-	owned_lock_acquire(&state_lock);
 	limit = accounting.source_budget_count;
 	now_kept = accounting.live_source_store.count;
-	owned_lock_release(&state_lock);
 	ui_format_bytes(budget, sizeof(budget), applied);
 	ui_format_bytes(most, sizeof(most), memory_budget_max);
 	ui_format_count(count, sizeof(count), limit);

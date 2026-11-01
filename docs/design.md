@@ -189,8 +189,8 @@ their observed cadence rather than an arbitrary bin midpoint.
 
 No median, cohort vote, or nominal matching is computed in a packet callback.
 A fixed 4,096-key dirty queue feeds up to eight 256-source analysis batches per
-worker pass. Minimal inputs are copied under `state_lock`; inference happens
-outside it. Address keys survive source-table rehashing, and revisions requeue
+analysis pass. Minimal inputs are copied first; inference runs on the
+copies. Address keys survive source-table rehashing, and revisions requeue
 sources that change during computation. Queue overflow triggers bounded
 2,048-slot recovery scans, never a silent dropped vote or full-table copy per
 render. Backlog, overflow events, recovery scan state/passes, analyzed sources,
@@ -477,7 +477,7 @@ taints future completeness. Retention runs by worker monotonic deadline once per
 hour (including idle periods), deletes all new and legacy seven-day minute rows,
 and removes orphan session metadata. No fabricated hourly/daily unique rollups
 are created. DB duration/backlog and analysis duration/age highwater diagnostics
-use the queue/analysis mutexes.
+are kept in the main process's loop.
 
 `population` reconstructs the same half-open newest-summary window as `stats`.
 Country/ASN/family and optional population-only `-R SESSION_ID` filters apply to
@@ -555,10 +555,10 @@ than spinning. Poll waits for the earliest service, redraw, or rate deadline.
 These limits let keyboard, rendering, and accounting maintenance run between
 capture bursts; they are not hard real-time guarantees.
 
-An analysis worker copies live source state under a short mutex, computes
-top-source, top-ASN, and population summaries, and publishes immutable
-snapshots for rendering. The main thread remains the sole owner of keyboard
-input and terminal rendering. Capture health displays analysis age/duration,
+Analysis copies live source state, computes top-source, top-ASN, and
+population summaries, and publishes immutable snapshots for rendering. It
+runs in the capture loop, which also owns keyboard input and terminal
+rendering. Capture health displays analysis age/duration,
 database backlog/last flush duration, and packet-batch duration. It also reports
 nonblocking poll/timer mode, requested/effective buffer sizes, effective BPF wait
 timeout, dispatch/full-batch counts, maximum dispatch-start gap, last/maximum
@@ -652,9 +652,9 @@ module.
 | `geoip.c`, `asn_table.c`, `asn_source.c`, `asn_fetch.c` | Country lookup; the ASN table, its loading and daily refresh through the download child |
 | `poll_scheduler.c` | Client polling evidence: recording, the dirty queue, rescans, the worker's batches |
 | `session_flush.c` | Session history for the open minute, flushing minutes to the writer, the database and writer lifecycle |
-| `database.c`, `db_writer.c`, `db_writer_sql.c`, `history_query.c` | Schema, the writer queue (and, for tests, its thread), the SQL, historical queries |
+| `database.c`, `db_writer.c`, `db_writer_sql.c`, `history_query.c` | Schema, the writer queue, the SQL, historical queries |
 | `db_proc.c` | The database writer process and the main process's side of its imsg(3) channel |
-| `analysis.c`, `analysis_bridge.c`, `analysis_worker.c` | Analysis on a worker thread over copies of live state, and the published snapshot |
+| `analysis.c`, `analysis_bridge.c` | Analysis in the capture loop over copies of live state, and the published snapshot |
 | `live_terminal.c`, `live_view.c`, `ui_*.c` | The live display: terminal and keys, frame composition, pages |
 | `reports.c` | The report commands, read-only from the database |
 
@@ -774,51 +774,26 @@ reference files also from `_ntpgeo`, their writer. The country database is
 checked by path just before libmaxminddb opens it, the one remaining
 check-then-use; the directory check limits who could swap it.
 
-## Locking
+## Processes (3.59.0)
 
-Since 3.58.0 the capture runs no threads. The main process's poll loop
-sends each finished minute to the database writer process (`db_proc.c`)
-over imsg, one at a time, and handles its answer when the writer's socket
-is readable (`session_flush_pump`, `session_flush_events`); analysis has run
-in the same loop since 3.38.0. The locks below remain, uncontended, until
-3.59.0 removes them; tests still start the writer thread and the analysis
-worker to exercise them.
+Every process is single-threaded; they share no memory and talk over
+socket pairs, with imsg(3) where messages carry structure. There are no
+locks: the main process's poll loop owns the live state, and analysis
+(3.38.0) and the database writer's queue (3.58.0) run in that loop.
+`tests/test_ownership.sh` fails if `pthread_` calls or `-pthread` return.
 
-| Lock | Type | Guards |
-|---|---|---|
-| `state_lock` | `owned_lock` | Live accounting, sources, polling queue, session history. The capture thread writes; the analysis worker and UI take short copies. |
-| `analysis_lock` | `ts_mutex` | The published analysis snapshot pointer and generation. |
-| writer `queue.lock` | `ts_mutex` | The flush job queue, worker flags and the coordinator's loss counters. |
-| diagnostic `lock` | `ts_mutex` | The diagnostic message ring; `dropped` is atomic so a busy lock never blocks a thread. |
+| Process | Runs as | Holds | Promises, unveil | Talks to |
+|---|---|---|---|---|
+| main (`ntpgeo capture`, `live`) | `_ntpgeodb` | live accounting, sources, polling, session history, analysis snapshots, the writer queue, the control socket | `stdio rpath` (+ `unix` with the control socket, + `tty` for `live`); the country and network databases and the database directory read-only | the capture process (records), the writer (minutes and answers), `ntpgeoctl` clients (control socket) |
+| capture (`capture_child.c`) | `_ntpgeo`, chrooted | the BPF descriptor and libpcap | `stdio bpf` (`stdio` reading a file) | the main process: validated capture records over its socket pair |
+| database writer (`db_proc.c`) | `_ntpgeodb` | the only database connection that writes, and its lock | `stdio rpath wpath cpath fattr flock`; the database directory only | the main process: one job in, one answer out, one at a time |
+| `ntpgeoctl` and `ntpgeoctl live` | root or wheel | its own view of what the main process sends | `stdio rpath tty` (live: the PeeringDB and kinds files read-only) | the main process, over the control socket |
+| reports (`ntpgeo top`, ...) | the caller | a read-only, defensive SQLite connection | `stdio rpath flock`; the database directory read-only | nothing |
 
-The rules are checked at compile time. The Makefile builds with
-`-Wthread-safety -Werror=thread-safety`. Locks are clang capabilities (see
-`thread_safety.h`), data is `GUARDED_BY` its lock, and functions that need a
-lock are `REQUIRES`, so a missing lock is a build error rather than a race.
-`make test-thread-safety` proves the check is live with a file that must fail
-to compile. `owned_lock` also asserts ownership at run time and measures
-contention and hold time; these appear on the Health page.
-
-C limits what can be expressed. A struct field can be `GUARDED_BY` a global
-lock, but not by a lock in the same struct, so the module-owned locks (writer
-queue, diagnostic sink) state their rules on functions instead of fields.
-
-The map below is generated from the annotations by `tests/lock_map.sh`;
-`make test-lock-map` fails if it no longer matches the code.
-
-<!-- lock-map:begin -->
-| Module | Guarded by `state_lock` | Functions that require it |
-|---|---|---|
-| `accounting.h` | accounting_rejection_events, active_minute_capacity, active_minute_count, active_minute_sources, active_minute_tracking_failed, asn_tracking_alloc_failures, asn_unknown, cloud_region_count, cloud_region_provider, estimate, estimate_next, estimate_round, estimate_total, last_accounted_minute, last_accounted_packet, last_parsed_minute, last_parsed_packet, live_asn_capacity, live_asn_count, live_asn_index, live_asn_index_capacity, live_asns, live_bucket_packets, live_bucket_requests, live_cloud_countries, live_cloud_regions, live_clouds, live_country_index, live_country_stats, live_lifetime, live_mem, live_observation, live_phase4, live_registry, live_registry_pairs, live_request_buckets, live_source_store, live_top_heap, live_top_heap_count, live_tracked_packets, live_unknown, mem, mem_country_index, mem_minute, packet_cloud, packet_cloud_region, packet_counts, packet_mono_tick, packet_registry, packet_timestamp, packets_accounted, packets_accounting_failed, packets_ipv4, packets_ipv6, packets_unknown, packets_untracked, registry_checked, registry_codes, registry_count, registry_unallocated, rollover_count, rollover_events, seen, seen_expired, seen_failures, seen_now, source_budget_bytes, source_budget_count, source_budget_refused, source_budget_short, source_capacity, source_evictions, source_growth_callback_max_units, source_growth_last_ns, source_growth_max_ns, source_release_last_ns, source_release_max_ns, source_tracking_alloc_failures, tracking_changed, tracking_disabled | accounting_apply, accounting_asn, accounting_begin_packet, accounting_dispose_sources, accounting_estimate_free, accounting_find_source, accounting_finish_packet, accounting_live_country_slot, accounting_phase4_copy, accounting_reset, accounting_reset_minute_sources, accounting_set_cloud_regions, accounting_set_registry_countries, accounting_set_source_budget, accounting_set_tracking, accounting_source_for, accounting_track_source |
-| `coordinator.h` | - | packet_begin |
-| `poll_scheduler.h` | live_interval_count, live_interval_hist, live_interval_sum, live_polling, packet_poll_late, poll_dirty_queue, poll_queue_count, poll_queue_head, poll_queue_tail, poll_scan_capacity, poll_scan_cursor, poll_source_cursor | poll_scheduler_forget_sources, poll_scheduler_record, poll_scheduler_reset |
-| `reference.h` | - | reference_accounting_setup |
-| `session_flush.h` | flush_attempts, session_history | session_flush_advance, session_flush_begin, session_flush_counters, session_flush_discard, session_flush_enqueue, session_flush_record |
-<!-- lock-map:end -->
-
-The capture thread never formats output while holding `state_lock`. Reports
-and the live view copy what they need under the lock, then format from the
-copy.
+The writer process is cancelled without signals: the main process shuts
+down its sending side and the writer's SQLite progress handler sees the
+socket readable. A writer stuck in I/O is left to finish by itself; the
+main process stops waiting and counts its minute lost.
 
 ## Reference details moved from the man page (3.6.0)
 
@@ -846,7 +821,7 @@ Source concentration uses the exact top-1024 heap at one immutable as-of stamp, 
 
 ### Polling worker queue
 
-Median, cohort, and nominal matching run outside callbacks and state_lock. The fixed dirty queue holds 4096 stable address keys. Each worker pass processes up to eight batches of 256 minimal copied inputs. Revisions requeue sources that change during computation. Overflow triggers bounded 2048-slot recovery scans; votes are not silently lost. There is no full source-table copy per render. Snapshots include observed as-of time, latest analyzed-input age, pending work, overflows, scan state/passes, source eligibility, errors, and confidence counts. Inference is marked PARTIAL/stale while work remains; mixed copy ages are not claimed to be one complete as-of.
+Median, cohort, and nominal matching run outside callbacks, on copies. The fixed dirty queue holds 4096 stable address keys. Each analysis pass processes up to eight batches of 256 minimal copied inputs. Revisions requeue sources that change during computation. Overflow triggers bounded 2048-slot recovery scans; votes are not silently lost. There is no full source-table copy per render. Snapshots include observed as-of time, latest analyzed-input age, pending work, overflows, scan state/passes, source eligibility, errors, and confidence counts. Inference is marked PARTIAL/stale while work remains; mixed copy ages are not claimed to be one complete as-of.
 
 ### Memory sizes measured on OpenBSD amd64
 
@@ -916,7 +891,7 @@ separate from GeoIP source country.
 Updates use HTTPS verification, bounded time, decompression and output sizes,
 and an exclusive lock; a failed update leaves an existing valid file untouched.
 Lookups use sorted in-memory IPv4/IPv6 ranges and perform no DNS or
-worker-thread I/O.
+other I/O.
 
 ### Sandbox notes
 

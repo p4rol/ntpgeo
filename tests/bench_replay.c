@@ -723,10 +723,8 @@ take_snapshot(const struct reference *ref, const char *label, int drained)
 	clock_anchor = began;
 	atomic_store(&clock_runs, 1);
 	workers_stop = 0;
-	assert(
-	    pthread_create(&analysis_thread, NULL, analysis_once, NULL) == 0);
+	assert(analysis_once(NULL) == NULL);
 	for (;;) {
-		ts_mutex_lock(&analysis_state.analysis_lock);
 		const struct analysis_result *r =
 		    analysis_state.published_analysis;
 		if (r != NULL) {
@@ -831,21 +829,16 @@ take_snapshot(const struct reference *ref, const char *label, int drained)
 			    r->polling.pending != 0 || r->polling.rescan,
 			    U64(r->polling.pending),
 			    association_reasons[model.status]);
-			ts_mutex_unlock(&analysis_state.analysis_lock);
 			break;
 		}
-		ts_mutex_unlock(&analysis_state.analysis_lock);
 		assert(wall_ns() - began < 10 * NS_SECOND);
 		struct timespec pause = {0, 1000000};
 		nanosleep(&pause, NULL);
 	}
 	workers_stop = 1;
-	assert(pthread_join(analysis_thread, NULL) == 0);
 	atomic_store(&clock_runs, 0);
-	ts_mutex_lock(&analysis_state.analysis_lock);
 	analysis_result_free(analysis_state.published_analysis);
 	analysis_state.published_analysis = NULL;
-	ts_mutex_unlock(&analysis_state.analysis_lock);
 }
 
 static uint64_t
@@ -1578,16 +1571,6 @@ main(int argc, char **argv)
 	reconcile(&ref, !opt.basic);
 	take_snapshot(&ref, "drained", 1);
 #ifdef SOURCE_STORE_H
-	{
-		struct owned_lock_stats lock;
-		owned_lock_stats(&state_lock, &lock);
-		printf("state_lock acquisitions=%llu contended=%llu "
-		       "wait_max_ms=%.3f hold_max_ms=%.3f\n",
-		    (unsigned long long)lock.acquisitions,
-		    (unsigned long long)lock.contended,
-		    (double)lock.wait_max_ns / 1000000.0,
-		    (double)lock.hold_max_ns / 1000000.0);
-	}
 	printf("source_store_final growth_backlog=%zu index_bytes=%zu "
 	       "retired_bytes=%zu migration_incomplete=%d\n",
 	    source_store_backlog(&accounting.live_source_store),

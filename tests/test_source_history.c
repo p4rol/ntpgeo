@@ -48,9 +48,6 @@ covered(uint64_t start, uint64_t end, const char *session)
 static void
 fresh(void)
 {
-	assert(
-	    db_writer_stop_and_reset(&history_session.db_writer_context.queue,
-		1000) == 0);
 	db_writer_context_destroy(&history_session.db_writer_context);
 	db_writer_context_init(&history_session.db_writer_context);
 	db_close();
@@ -60,11 +57,8 @@ fresh(void)
 	    history_session.db_writer_context.queue.cancel_requested =
 		history_session.db_writer_context.queue.stop_requested =
 		    workers_stop = 0;
-	history_session.db_writer_context.queue.worker_exited =
-	    history_session.db_writer_context.queue.worker_busy =
-		history_session.db_writer_context.queue.worker_started = 0;
-	history_session.db_writer_context.queue.worker_started = 0;
-	history_session.db_writer_context.queue.worker_exited = 0;
+	history_session.db_writer_context.queue.busy =
+	    history_session.inflight_set = 0;
 	atomic_store(&history_session.db_writer_context.queue.stop_requested,
 	    0);
 	atomic_store(&history_session.db_writer_context.queue.cancel_requested,
@@ -847,10 +841,6 @@ test_source_transactions_retention_drain(void)
 						   .db_writer_context.queue,
 			   &drain) == 0);
 	}
-	db_writer_context_set_processor(&history_session.db_writer_context,
-	    session_flush_process, &history_session);
-	assert(db_writer_start(&history_session.db_writer_context.queue,
-		   db_writer_worker, &history_session.db_writer_context) == 0);
 	assert(db_shutdown(1000) == 0 && history_session.flush_successes == 3 &&
 	    history_session.db_writer_context.queue.count == 0);
 	/* Three minutes of one address: one hourly row, two at an hour. */
@@ -865,15 +855,9 @@ test_source_transactions_retention_drain(void)
 		     "minute=(SELECT MAX(minute) FROM capture_minute)") == 1);
 	fresh();
 	struct flush_job cancelled = source_job("cancelled", now_minute());
-	db_writer_context_set_processor(&history_session.db_writer_context,
-	    session_flush_process, &history_session);
-	assert(db_writer_start(&history_session.db_writer_context.queue,
-		   db_writer_worker, &history_session.db_writer_context) == 0);
-	ts_mutex_lock(&history_session.db_writer_context.queue.lock);
 	history_session.db_writer_context.queue.cancel_requested = 1;
 	assert(db_writer_queue_enqueue(&history_session.db_writer_context.queue,
 		   &cancelled) == 0);
-	ts_mutex_unlock(&history_session.db_writer_context.queue.lock);
 	struct db_writer_result cancellation_result;
 	int drain_rc = db_shutdown_with_result(1000, &cancellation_result);
 	if (drain_rc != 0 || cancellation_result.discarded != 1 ||

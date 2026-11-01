@@ -1,7 +1,6 @@
 #include <sys/mman.h>
 
 #include <assert.h>
-#include <pthread.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -201,58 +200,36 @@ test_collision_insert(void)
 	source_store_destroy(&store);
 }
 
-struct concurrent_store {
-	struct source_store store;
-	pthread_mutex_t lock;
-	int done;
-};
-
-static void *
-service_thread(void *argument)
-{
-	struct concurrent_store *test = argument;
-	for (;;) {
-		int done;
-		pthread_mutex_lock(&test->lock);
-		assert(source_store_step(&test->store, 64) <= 64);
-		assert(source_store_release(&test->store) == 0);
-		done = test->done && test->store.old == NULL &&
-		    test->store.retired == NULL;
-		pthread_mutex_unlock(&test->lock);
-		if (done)
-			return NULL;
-	}
-}
-
+/*
+ * Growth serviced between inserts, as the capture loop does: each insert
+ * steps the migration a little, and a larger service step with release
+ * runs between them; afterwards the migration and release finish.
+ */
 static void
-test_concurrent_service(void)
+test_interleaved_service(void)
 {
 	uint64_t key;
-	struct concurrent_store test = {.lock = PTHREAD_MUTEX_INITIALIZER};
-	pthread_t thread;
-	assert(pthread_create(&thread, NULL, service_thread, &test) == 0);
+	struct source_store store = {0};
 	for (key = 0; key < 20000; key++) {
 		struct live_source *value;
-		pthread_mutex_lock(&test.lock);
-		assert(source_store_step(&test.store, 4) <= 4);
-		assert(source_store_reserve(&test.store) == 0);
-		value = source_store_insert(&test.store, key);
+		assert(source_store_step(&store, 4) <= 4);
+		assert(source_store_reserve(&store) == 0);
+		value = source_store_insert(&store, key);
 		assert(value != NULL);
 		value->first_tick = key;
 		value->packets = key + 1;
 		uint64_t previous = key / 2;
-		value =
-		    source_store_find(&test.store, previous, &previous, equal);
+		value = source_store_find(&store, previous, &previous, equal);
 		assert(value != NULL && value->packets == previous + 1);
-		pthread_mutex_unlock(&test.lock);
+		assert(source_store_step(&store, 64) <= 64);
+		assert(source_store_release(&store) == 0);
 	}
-	pthread_mutex_lock(&test.lock);
-	test.done = 1;
-	pthread_mutex_unlock(&test.lock);
-	assert(pthread_join(thread, NULL) == 0);
-	assert(test.store.count == 20000 && test.store.max_units <= 64);
-	source_store_destroy(&test.store);
-	assert(pthread_mutex_destroy(&test.lock) == 0);
+	while (store.old != NULL || store.retired != NULL) {
+		assert(source_store_step(&store, 64) <= 64);
+		assert(source_store_release(&store) == 0);
+	}
+	assert(store.count == 20000 && store.max_units <= 64);
+	source_store_destroy(&store);
 }
 
 static struct live_source *
@@ -674,12 +651,12 @@ main(void)
 	source_store_destroy(&store);
 	test_natural_growth();
 	test_collision_insert();
-	test_concurrent_service();
+	test_interleaved_service();
 	test_production_fidelity();
 	test_production_failure();
 	test_source_capacity_limit();
 	printf("source store tests passed: collision chain, 100k natural "
-	       "growth, concurrent service, partial lookup/census, stable "
+	       "growth, interleaved service, partial lookup/census, stable "
 	       "records, mmap/block failure, bounded release, cancellation; "
 	       "chunk_max_us=%.3f block_alloc_max_us=%.3f block_bytes=%zu\n",
 	    (double)chunk_max / 1000.0, (double)block_max / 1000.0,

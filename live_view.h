@@ -8,9 +8,9 @@
 #include "ui_view_input.h"
 
 /*
- * One live redraw: the coordinator copies what the pages need under
- * state_lock into a sample, then the view composes and writes the frame from
- * that copy and the latest analysis snapshot. Nothing here sees live state.
+ * One live redraw: the coordinator copies what the pages need into a
+ * sample, then the view composes and writes the frame from that copy and the
+ * latest analysis snapshot. Nothing here sees live state.
  */
 struct live_view_sample {
 	struct phase4_stats phase4;

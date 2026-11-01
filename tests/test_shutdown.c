@@ -9,7 +9,6 @@ enum shutdown_case {
 	NORMAL,
 	WRITE_FAILURE,
 	HANDOFF_REJECTED,
-	CANCELLED,
 	CAPTURE_FAILURE,
 	RECOVERED_REJECTION,
 	EARLIER_LOSS,
@@ -33,7 +32,6 @@ stored_packets(void)
 static int
 child_shutdown(enum shutdown_case scenario)
 {
-	uint64_t started;
 	alarm(15);
 	strlcpy(options.db_path, ":memory:", sizeof(options.db_path));
 	assert(db_open() == 0);
@@ -48,13 +46,6 @@ child_shutdown(enum shutdown_case scenario)
 			       "capture_minute "
 			       "BEGIN SELECT RAISE(ABORT,'shutdown fixture'); "
 			       "END;") == 0);
-	if (scenario == CANCELLED)
-		assert(db_exec("CREATE TRIGGER long_sql BEFORE INSERT ON "
-			       "capture_session BEGIN "
-			       "SELECT sum(x) FROM (WITH RECURSIVE n(x) "
-			       "AS(VALUES(1) UNION ALL "
-			       "SELECT x+1 FROM n WHERE x<1000000000) SELECT x "
-			       "FROM n); END;") == 0);
 	if (scenario == RECOVERED_REJECTION) {
 		history_session.db_writer_context.queue.queued_bytes =
 		    DB_PAYLOAD_BYTE_LIMIT;
@@ -66,47 +57,17 @@ child_shutdown(enum shutdown_case scenario)
 		history_session.db_jobs_dropped = 1;
 		history_session.db_packets_lost = 2;
 	}
-	if (scenario == CANCELLED)
-		assert(session_flush_enqueue(&history_session, 0) == 0);
-	db_writer_context_set_processor(&history_session.db_writer_context,
-	    session_flush_process, &history_session);
-	assert(db_writer_start(&history_session.db_writer_context.queue,
-		   db_writer_worker, &history_session.db_writer_context) == 0);
 	if (scenario == EARLIER_LOSS) {
 		history_session.db_writer_context.queue.result.discarded = 1;
 		history_session.db_writer_context.queue.result.lost_packets = 2;
 	}
 	if (scenario == HANDOFF_REJECTED)
 		history_session.db_writer_context.queue.stop_requested = 1;
-	if (scenario == CANCELLED) {
-		uint64_t deadline = monotonic_ns() + 1000000000ULL;
-		int active;
-		do {
-			ts_mutex_lock(
-			    &history_session.db_writer_context.queue.lock);
-			active =
-			    history_session.db_writer_context.queue.worker_busy;
-			ts_mutex_unlock(
-			    &history_session.db_writer_context.queue.lock);
-			if (!active)
-				sqlite3_sleep(1);
-		} while (!active && monotonic_ns() < deadline);
-		assert(active);
-	}
-	if (scenario == NORMAL) {
-		/*
-		 * The production analysis service, started exactly as main()
-		 * does.
-		 */
-		assert(analysis_bridge_prepare(&analysis_state) == 0);
-		assert(analysis_worker_init_loop(&analysis_state
-						     .analysis_worker_state,
-			   analysis_runtime_iteration,
-			   &analysis_state.analysis_runtime_state,
-			   ANALYSIS_INTERVAL) == 0);
-		assert(analysis_worker_start(
-			   &analysis_state.analysis_worker_state) == 0);
-	}
+	if (scenario == NORMAL)
+		/* Analysis prepared and run once, as the capture loop does. */
+		assert(analysis_bridge_prepare(&analysis_state) == 0 &&
+		    analysis_runtime_iteration(
+			&analysis_state.analysis_runtime_state) >= 0);
 	if (scenario == INTERRUPTED || scenario == TERMINATED) {
 		int sig = scenario == INTERRUPTED ? SIGINT : SIGTERM;
 		struct sigaction action = {0};
@@ -115,19 +76,16 @@ child_shutdown(enum shutdown_case scenario)
 		assert(sigaction(sig, &action, NULL) == 0 && raise(sig) == 0);
 		assert(stop_requested);
 	}
-	started = monotonic_ns();
 	struct shutdown_result result =
-	    finish_capture_state(scenario == CAPTURE_FAILURE,
-		scenario == CANCELLED ? 20 : 1000);
+	    finish_capture_state(scenario == CAPTURE_FAILURE, 1000);
 	assert(result.database_worker_stopped &&
-	    !history_session.db_writer_context.queue.worker_started &&
-	    !analysis_state.analysis_worker_state.service.initialized);
+	    !analysis_state.analysis_runtime_state.initialized);
 	assert(history_session.db_writer_context.queue.count == 0 &&
-	    !history_session.db_writer_context.queue.worker_busy);
+	    !history_session.db_writer_context.queue.busy);
 	assert(result.final_flush_submitted == (scenario != HANDOFF_REJECTED));
 	int expected_failure = scenario == WRITE_FAILURE ||
-	    scenario == HANDOFF_REJECTED || scenario == CANCELLED ||
-	    scenario == CAPTURE_FAILURE || scenario == EARLIER_LOSS;
+	    scenario == HANDOFF_REJECTED || scenario == CAPTURE_FAILURE ||
+	    scenario == EARLIER_LOSS;
 	if (shutdown_exit_status(&result) != expected_failure)
 		fprintf(stderr,
 		    "shutdown status mismatch scenario=%d status=%d "
@@ -140,13 +98,11 @@ child_shutdown(enum shutdown_case scenario)
 		    (unsigned long long)result.write_failures,
 		    (unsigned long long)result.lost_jobs);
 	assert(shutdown_exit_status(&result) == expected_failure);
-	assert(result.database_cancelled == (scenario == CANCELLED));
-	assert(result.database_drain_complete == (scenario != CANCELLED));
+	assert(!result.database_cancelled && result.database_drain_complete);
 	assert(result.capture_failed == (scenario == CAPTURE_FAILURE));
 	diagnostic_flush(&diagnostic_events, stderr);
-	if (scenario == WRITE_FAILURE || scenario == CANCELLED) {
-		assert(result.write_failures == 1 &&
-		    result.lost_jobs == (scenario == CANCELLED ? 2U : 1U) &&
+	if (scenario == WRITE_FAILURE) {
+		assert(result.write_failures == 1 && result.lost_jobs == 1 &&
 		    result.lost_packets == 9);
 		assert(result.flush_successes == 0 && stored_packets() == 0);
 	} else if (scenario == HANDOFF_REJECTED) {
@@ -161,8 +117,6 @@ child_shutdown(enum shutdown_case scenario)
 			    result.queue_rejections == 1 &&
 			    result.lost_jobs == 0);
 	}
-	if (scenario == CANCELLED)
-		assert(monotonic_ns() - started < 2000000000ULL);
 	/*
 	 * Rendering must use only the frozen result, even if later globals
 	 * differ.
@@ -255,8 +209,7 @@ check_shutdown(enum shutdown_case scenario)
 		fprintf(stderr, "%s", output);
 	assert(WIFEXITED(status));
 	int persistence_failed = scenario == WRITE_FAILURE ||
-	    scenario == HANDOFF_REJECTED || scenario == CANCELLED ||
-	    scenario == EARLIER_LOSS;
+	    scenario == HANDOFF_REJECTED || scenario == EARLIER_LOSS;
 	assert(WEXITSTATUS(status) ==
 	    (persistence_failed || scenario == CAPTURE_FAILURE));
 	const char *report =
@@ -266,15 +219,12 @@ check_shutdown(enum shutdown_case scenario)
 	assert(strstr(output,
 		   persistence_failed ? "persistence complete=no" :
 					"persistence complete=yes") != NULL);
-	assert(
-	    strstr(output,
-		scenario == CANCELLED ? "database drain complete=no" :
-					"database drain complete=yes") != NULL);
+	assert(strstr(output, "database drain complete=yes") != NULL);
 	assert(strstr(output, "777") == NULL);
 	assert(strstr(output, "cannot rollback - no transaction is active") ==
 	    NULL);
 	const char *failure = strstr(output, "asynchronous flush failed");
-	if (scenario == WRITE_FAILURE || scenario == CANCELLED)
+	if (scenario == WRITE_FAILURE)
 		assert(failure != NULL && failure < report);
 }
 
@@ -286,7 +236,8 @@ main(void)
 		check_shutdown((enum shutdown_case)scenario);
 	check_broken_live_pipe();
 	puts(
-	    "ntpgeo shutdown tests passed: persistence failures, cancellation, "
-	    "SIGINT/SIGTERM, frozen report, real broken-pipe survival");
+	    "ntpgeo shutdown tests passed: persistence failures, "
+	    "SIGINT/SIGTERM, frozen report, real broken-pipe survival "
+	    "(the writer's cancellation: test_session_pump)");
 	return 0;
 }

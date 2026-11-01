@@ -104,21 +104,6 @@ BEGIN {
 	zero("migration_incomplete")
 }
 
-# Real state_lock measurements from the replay, not a benchmark copy.
-/^state_lock([ \t]|$)/ {
-	section = "state_lock"
-	rows[section]++
-	read_fields(2)
-	limit = lock_max == "" ? 1000 : lock_max + 0
-	if (metric("acquisitions", 1) < 1)
-		fail("state_lock: no acquisitions measured")
-	metric("contended", 1)
-	lock_wait = metric("wait_max_ms", 0)
-	lock_hold = metric("hold_max_ms", 0)
-	if (lock_wait > limit || lock_hold > limit)
-		fail("state_lock: wait or hold peak exceeds " limit " ms")
-}
-
 /^complete([ \t]|$)/ {
 	section = "complete"
 	rows[section]++
@@ -130,8 +115,8 @@ BEGIN {
 
 END {
 	if (!config_only) {
-		split("replay db_loss source_store_final state_lock complete", required, " ")
-		for (i = 1; i <= 5; i++)
+		split("replay db_loss source_store_final complete", required, " ")
+		for (i = 1; i <= 4; i++)
 			if (rows[required[i]] != 1)
 				fail("expected exactly one " required[i] " row")
 	}
