@@ -48,9 +48,9 @@ You need libmaxminddb and sqlite3 from packages, and python3 for the helpers. Th
 database is DB-IP's free country file, fetched and kept current monthly by
 `setup-dbip.sh` after installing the package (IP geolocation by
 [DB-IP](https://db-ip.com), CC BY 4.0); a MaxMind GeoLite2 file kept by
-`geoipupdate` also works. `setup-kinds.sh` fetches the ranges clouds,
-CDNs, iCloud Private Relay, Starlink and crawlers publish and the Tor exits
-daily, for the Kinds page, and `setup-registry.sh` the regional
+`geoipupdate` also works. `setup-kinds.sh` fetches the address kinds
+(the ranges clouds, CDNs, relays and crawlers publish, Tor, Spamhaus DROP,
+and scanners' and hosting companies' networks) daily, for the Kinds page, and `setup-registry.sh` the regional
 registries' delegations, to compare where addresses are located with where
 they are registered. The package installs these scripts, with
 `setup-peeringdb.sh`, in `/usr/local/share/ntpgeo/` (`pkg/` in the source
@@ -80,7 +80,7 @@ doas ntpgeo capture -i em0         # collect into the database
 doas ntpgeo top -s 24 -l 10        # the ten busiest countries today
 doas ntpgeo status                 # check that collection is working
 ntpgeoctl live                     # the live display of the running capture (wheel)
-ntpgeo kinds -s 24                 # traffic from clouds, iCloud Private Relay and Tor
+ntpgeo kinds -s 24                 # traffic from clouds, relays, crawlers and Tor
 ```
 
 ## Documentation

@@ -54,7 +54,12 @@ while; the file does not shrink.
 The same as
 .Fl K .
 .It Ic kind database Ar path | Cm off
-The address kinds (cloud providers, iCloud Private Relay, Tor exits), or
+The address kinds file, which declares its kinds and their ranges (kept
+by
+.Pa ntpgeo-kinds ;
+its sources are listed in
+.Xr ntpgeo 8 ) ,
+or
 .Cm off ;
 the default is
 .Pa /var/db/ntpgeo-kinds/kinds.tsv .

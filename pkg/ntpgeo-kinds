@@ -4,10 +4,13 @@
 Fetches, over HTTPS, the address lists their owners publish: the clouds
 (AWS, Google Cloud, Azure, Oracle Cloud, DigitalOcean, Linode, Vultr), the
 CDNs (Cloudflare, Fastly), iCloud Private Relay's egress ranges, the Tor
-exits, Starlink's, the crawlers' (Googlebot, Bingbot, GPTBot) and the
-Spamhaus DROP list; and, for networks that publish no list (Censys's
-scanners and hosting companies), their AS numbers' ranges from the
-IPtoASN network file ntpgeo-networks keeps. It writes one tab-separated
+exits and every running Tor relay (Onionoo), Starlink's geofeed, the
+crawlers' (Googlebot, Bingbot, GPTBot, Applebot, PerplexityBot,
+DuckDuckBot) and the Spamhaus DROP list; and, for networks that publish no
+list (Censys's scanners; the hosting companies Hetzner, OVHcloud, Contabo,
+Alibaba Cloud, Tencent Cloud, Huawei Cloud, Leaseweb, Scaleway, Hostinger
+and Datacamp (CDN77)), their AS numbers' ranges from the IPtoASN network
+file ntpgeo-networks keeps (--networks). It writes one tab-separated
 file: prefix, provider, region. A provider whose list cannot be fetched
 or read keeps its ranges from the previous file. Nothing is replaced
 unless the result has every provider (the OPTIONAL ones, added later, may

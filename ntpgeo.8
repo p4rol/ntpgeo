@@ -367,7 +367,8 @@ once Health shows the deletion as up to date.
 .It Cm kinds
 How much of the traffic comes from addresses of known kinds
 .Pq Fl C :
-cloud providers' machines, iCloud Private Relay and Tor exits;
+the kinds the kinds file declares, such as clouds, CDNs, relays, crawlers,
+scanners and hosting networks;
 packets, requests and addresses per provider, then per provider and region,
 the busiest first
 .Pq Fl l .
@@ -468,16 +469,16 @@ Traffic from addresses of known kinds
 .Pq Fl C ,
 one row per provider with its kind, packets, requests, addresses and share.
 .Sy cloud :
-the ranges AWS, Google Cloud, Azure, Oracle Cloud, DigitalOcean, Linode and
-Vultr publish for their machines; a client there is a server.
+the ranges cloud providers publish for their machines; a client there is a
+server.
 .Sy cdn :
-Cloudflare and Fastly.
+content delivery networks.
 .Sy satellite :
-Starlink, by the city its users are near.
+satellite internet, by the city its users are near.
 .Sy crawler :
-Googlebot, Bingbot and GPTBot.
+search and AI crawlers, from their operators' own lists.
 .Sy relay :
-iCloud Private Relay, whose region is roughly where the user is.
+privacy relays, whose region is roughly where the user is.
 .Sy tor :
 Tor exits, and the other running Tor relays (servers in the Tor network,
 syncing their own clocks); the lists change hourly, so these figures are
@@ -489,13 +490,15 @@ DROP list \(co The Spamhaus Project SLU, used under its terms
 .Pq Lk https://www.spamhaus.org/drop/terms/ ;
 the credit shows wherever DROP figures do.
 .Sy scanner :
-Censys's internet-wide scanners, by their own AS numbers (398705, 398324).
+internet-wide scanners, by their own AS numbers.
 .Sy hosting :
-Hetzner, OVHcloud, Contabo, Alibaba Cloud, Tencent Cloud, Huawei Cloud,
-Leaseweb, Scaleway, Hostinger and Datacamp (CDN77),
-which publish no address list, by their AS numbers' ranges in the network
-file; each of those networks calls itself Content (hosting) in PeeringDB,
-so no ISP's home customers are counted.
+hosting companies that publish no address list, by their AS numbers'
+ranges in the network file; each of those networks calls itself Content
+(hosting) in PeeringDB, so no ISP's home customers are counted.
+Every kind and its source is listed under
+.Sx FILES ;
+another kinds file may declare other kinds and categories, and the page's
+Categories line names those in use.
 Two lines above the table: packets from unallocated addresses, which no
 regional registry has delegated and are almost certainly spoofed (with the
 registration ranges loaded), and each network type's share of the packets,
@@ -654,9 +657,9 @@ Raise it if Health reports drops on a busy server.
 Not with
 .Fl F .
 .It Fl C Ar file | Cm off
-The address kinds: cloud providers' ranges
-(AWS, Google Cloud, Azure, Oracle Cloud, Cloudflare, DigitalOcean and Linode),
-iCloud Private Relay and Tor exits; or
+The address kinds file (see
+.Sx FILES ) ,
+or
 .Cm off .
 The default is
 .Pa /var/db/ntpgeo-kinds/kinds.tsv ,
@@ -965,18 +968,44 @@ ask for, so the helper can add kinds without a new
 .Nm ;
 up to 255 kinds, each checked (key, name and category from limited
 characters and lengths).
-Then one line per prefix with its kind and region, from
-the lists AWS, Google Cloud, Azure, Oracle Cloud, Cloudflare, DigitalOcean,
-Linode, Vultr and Fastly publish, iCloud Private Relay's egress ranges, the
-Tor exit list and every running Tor relay (from the Tor Project's
-Onionoo), Starlink's geofeed, the crawlers' lists (Googlebot, Bingbot,
-GPTBot, Applebot, PerplexityBot, DuckDuckBot) and the Spamhaus DROP list;
-and, for Censys and the hosting companies, their AS numbers'
-ranges from the network file below, read with the same checks as
+Then one line per prefix with its kind and region.
+The kinds the helper writes, by category:
+.Bl -tag -width "satellite"
+.It cloud
+the ranges AWS, Google Cloud, Azure, Oracle Cloud, DigitalOcean, Linode
+and Vultr publish;
+.It cdn
+Cloudflare and Fastly;
+.It relay
+iCloud Private Relay's egress ranges;
+.It tor
+Tor exits, from the Tor exit list, and Tor relays, every running relay
+from the Tor Project's Onionoo;
+.It satellite
+Starlink, from its geofeed;
+.It crawler
+Googlebot, Bingbot, GPTBot, Applebot, PerplexityBot and DuckDuckBot, from
+their operators' lists;
+.It abuse
+Spamhaus DROP, from the DROP list;
+.It scanner
+Censys, by its AS numbers (398705, 398324);
+.It hosting
+Hetzner, OVHcloud, Contabo, Alibaba Cloud, Tencent Cloud, Huawei Cloud,
+Leaseweb, Scaleway, Hostinger and Datacamp (CDN77), by their AS numbers.
+.El
+.Pp
+The kinds by AS number take their ranges from the network file
+ntpgeo-networks keeps
+.Pq Pa /var/db/ntpgeo-networks/ip2asn-combined.tsv ,
+whatever
+.Ic network database
+names, read with the same checks as
 .Nm
 applies (regular file, not linked, owned by root or
 .Dq _ntpgeo ,
-not writable by others, less than 3 days old).
+not writable by others, less than 3 days old); without it they are left
+out.
 Every list is checked before it is used: no prefix broader than /8 (IPv4)
 or /16 (IPv6), at most 600,000 prefixes a list and 1,000,000 in all, only
 globally routed addresses, and DROP's record count and date against its

@@ -3,6 +3,30 @@
 What changed for people who run ntpgeo. Each release adds an entry here;
 `make test` checks that the current version has one.
 
+## 3.65.0
+
+- **Fix:** the kinds helper now reads the network file `setup-networks.sh`
+  writes, under `NTPGEO_DBDIR` when that is set. Before, it always read
+  `/var/db/ntpgeo-networks`, so a rehearsal on scratch paths took its
+  kinds by AS number from the live file.
+- **Fix:** `deploy.sh` runs `setup-networks.sh` first. Before, the kinds
+  were fetched before the network file existed on a fresh install, and the
+  kinds by AS number were missing until the next day.
+- **Fix:** the example `ntpgeo.conf` showed an old network database path,
+  and a deprecated setting; both corrected.
+- Documentation: the kinds and their sources are listed in one place,
+  ntpgeo(8)'s FILES entry for the kinds file (now a list by category);
+  ntpgeo(8)'s other sections, ntpgeo.conf(5), the Kinds help and the
+  README describe the kinds instead of listing them, so new kinds no
+  longer leave them out of date. ntpgeo(8) says the kinds by AS number
+  follow ntpgeo-networks' file, whatever `network database` names.
+- New regression tests, one for each fix above, and for three earlier
+  fixes that had none: the helper's limit on prefixes in all, saved
+  PeeringDB organization names cleaned again when read, and `ntpgeoctl
+  status` before any packet ("network types: none counted yet").
+  `make test` also checks that every kind is named in ntpgeo(8) and that
+  each path setting's default matches ntpgeo.conf(5) and the example.
+
 ## 3.64.0
 
 - New address kinds, added by the helper alone (3.63.0 made that

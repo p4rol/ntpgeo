@@ -57,6 +57,45 @@ grep -q 'default is 2 seconds' "$man" && grep -q 'DEFAULT_UPDATE_INTERVAL 2$' op
 grep -q '^16M\.$' "$man" && grep -q 'DEFAULT_BPF_BUFFER (16U \* 1024U \* 1024U)' options.h ||
     problem "buffer default must be 16M in both options.h and the page"
 
+# Each path setting's compiled default is the one ntpgeo.conf(5) gives and
+# the example file shows (3.65.0: the example named an old path).
+for pair in "capture database:DEFAULT_DB" "country database:DEFAULT_GEOIP" \
+    "network database:DEFAULT_ASN_MODE" "network names:DEFAULT_PEERINGDB" \
+    "kind database:DEFAULT_CLOUDS" "registry database:DEFAULT_REGISTRY"; do
+	keyword=${pair%%:*}
+	value=$(sed -n "s/^#define ${pair#*:} \"\(.*\)\"/\1/p" options.h)
+	[ -n "$value" ] || problem "no ${pair#*:} in options.h"
+	grep -qxF "#$keyword \"$value\"" pkg/ntpgeo.conf ||
+	    problem "pkg/ntpgeo.conf: $keyword is not shown with its default $value"
+	awk -v k=".It Ic $keyword Ar" -v v=".Pa $value" '
+	    index($0, k) == 1 { on = 1; next } /^\.It / { on = 0 }
+	    on && index($0, v) == 1 { found = 1 } END { exit !found }' ntpgeo.conf.5 ||
+	    problem "ntpgeo.conf.5: $keyword does not give the default $value"
+done
+grep -q '^#network database from' pkg/ntpgeo.conf && problem "pkg/ntpgeo.conf shows a deprecated setting"
+
+# The kinds the helper writes are all named in FILES and in its own
+# description; elsewhere kinds are described, not listed, so adding one
+# changes only those two places.
+files=$(section FILES | tr '\n' ' ')
+doc=$(sed -n '/^"""/,/^"""/p' pkg/ntpgeo-kinds | tr '\n' ' ')
+names=$(sed -n '/^KINDS = /,/))$/p' pkg/ntpgeo-kinds | grep -o '("[a-z0-9-]*", "[^"]*"' | sed 's/^("[^"]*", "//; s/"$//')
+[ "$(printf '%s\n' "$names" | wc -l | tr -d ' ')" -ge 31 ] || problem "kinds not read from the helper: $names"
+missing=$(printf '%s\n' "$names" | while IFS= read -r name; do
+	# The prose says "Tor exit list" and "every running Tor relay".
+	want=${name%s}
+	printf '%s' "$files" | grep -qF -- "$want" || echo "kind $name is not in FILES"
+	printf '%s' "$doc" | grep -qF -- "$want" || echo "kind $name is not in the helper's description"
+done)
+[ -z "$missing" ] || problem "$(printf '%s' "$missing" | tr '\n' ';')"
+outside=$(awk '/^\.Sh FILES/ { on = 1 } /^\.Sh / && !/FILES/ { on = 0 } !on' "$man")
+for name in "Oracle Cloud" DigitalOcean iCloud Googlebot GPTBot Hetzner Leaseweb Starlink Censys; do
+	case $outside in *"$name"*) problem "ntpgeo.8 names $name outside FILES" ;; esac
+	for f in ntpgeo.conf.5 ui_help.c README.md; do
+		grep -qF "$name" "$f" && problem "$f names $name: describe kinds, list them only in ntpgeo.8 FILES"
+	done
+done
+
 # Vocabulary: retired labels stay out of the page.
 if grep -nE 'DataPkts|Data pkts|Pkt/src|Pkts/src|M3/src|Data%|Src%|ACTIVE5|SOURCES \(retained\)|Phase [0-9]' "$man"; then
 	problem "retired labels or development phases in the page"

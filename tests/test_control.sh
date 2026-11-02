@@ -74,6 +74,30 @@ printf 'capture database "%s"\nwhat is this\n' "$work/x.db" >"$work/bad.conf"
 if "$prog" -n -f "$work/bad.conf" 2>"$work/check.err"; then fail "bad configuration accepted"; fi
 grep -qF "$work/bad.conf:2: syntax error" "$work/check.err" || fail "no line number for the error"
 
+# Before any packet: status says the network types are not counted yet,
+# rather than leaving the line out.
+"$helper" --write-pcap "$work/empty.pcap" 0
+mkfifo "$work/empty.fifo"
+(cat "$work/empty.pcap"; exec sleep 60) >"$work/empty.fifo" &
+feeder=$!
+"$prog" capture -f "$conf" -F "$work/empty.fifo" -S "$sock" >"$work/capture.stdout" 2>"$work/capture.stderr" &
+capture=$!
+i=0
+until "$ctl" -S "$sock" -s status >"$work/status" 2>/dev/null; do
+	i=$((i + 1))
+	[ "$i" -lt 100 ] || fail "the empty capture did not answer"
+	kill -0 "$capture" 2>/dev/null || fail "the empty capture exited"
+	sleep 0.2
+done
+grep -qx 'network types: none counted yet' "$work/status" ||
+    fail "before any packet: $(grep '^network types' "$work/status" || echo 'no network types line')"
+kill "$capture" "$feeder"
+wait "$capture" 2>/dev/null || :
+wait "$feeder" 2>/dev/null || :
+capture=
+feeder=
+rm -f "$sock"
+
 "$helper" --write-pcap "$work/input.pcap" 1024
 mkfifo "$work/input.fifo"
 (cat "$work/input.pcap"; exec sleep 60) >"$work/input.fifo" &

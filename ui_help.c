@@ -342,13 +342,16 @@ static const char *const population_help[] = {"# What this page shows",
     "- d: explain the methods and limits behind the numbers.", NULL};
 
 static const char *const kinds_help[] = {"# What this page shows",
-    "Traffic from addresses of known kinds. cloud: the ranges cloud "
-    "providers publish for their machines (AWS, Google Cloud, Azure, Oracle "
-    "Cloud, DigitalOcean, Linode and Vultr); a client there is a server, not "
-    "someone's computer or phone. cdn: Cloudflare and Fastly. relay: iCloud "
-    "Private Relay, Apple's privacy relay; its region is roughly where the "
-    "user is. tor: Tor exits. satellite: Starlink, by the city its users "
-    "are near. crawler: Googlebot, Bingbot and GPTBot.",
+    "Traffic from addresses of known kinds, as the kinds file declares "
+    "them; the Categories line names the categories in use. cloud: the "
+    "ranges cloud providers publish for their machines; a client there is a "
+    "server, not someone's computer or phone. cdn: content delivery "
+    "networks. relay: privacy relays; the region is roughly where the user "
+    "is. tor: Tor exits and relays. satellite: satellite internet, by the "
+    "city its users are near. crawler: search and AI crawlers, from their "
+    "own lists. abuse: the Spamhaus DROP list. scanner: internet-wide "
+    "scanners. hosting: hosting companies that publish no list, by their "
+    "AS numbers. ntpgeo(8) lists every kind and its source.",
     "- Unallocated: packets from addresses no regional registry has "
     "delegated (with the registration ranges loaded). Nobody can answer "
     "there, so they are almost certainly spoofed.",
@@ -359,8 +362,8 @@ static const char *const kinds_help[] = {"# What this page shows",
     "- One row per provider: its packets, requests, addresses in the last 24 "
     "hours, requests per address and share of all packets.",
     "- The ranges come from the providers themselves, fetched daily by "
-    "ntpgeo-kinds; a provider's own region names are used as they are. Tor "
-    "exits change hourly, so its figures are approximate.",
+    "ntpgeo-kinds; a provider's own region names are used as they are. Tor's "
+    "lists change hourly, so its figures are approximate.",
     "", "# Keys on this page",
     "- d: one provider in detail: its busiest regions, and the countries its "
     "addresses are located in. [ and ] step through providers.",

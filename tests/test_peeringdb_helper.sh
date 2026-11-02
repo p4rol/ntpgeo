@@ -70,6 +70,16 @@ cmp -s "$work/expected" "$work/actual" || { problem "file differs:"; diff "$work
 [ "$(stat -f %Lp "$out")" = 644 ] || problem "mode $(stat -f %Lp "$out"), not 644"
 [ ! -x "$parser" ] || "$parser" "$out" >/dev/null || problem "ntpgeo's parser rejects the helper's file"
 
+# A saved name is cleaned again as it is read: an escape and doubled
+# spaces written into organizations.tsv by hand come out as one space.
+cp "$work/organizations.tsv" "$work/organizations.good"
+printf '# ntpgeo-peeringdb-organizations 1\n7\tZeta\033[31m  Group\n' >"$work/organizations.tsv"
+"$python" "$helper" --input "$work/response.json" -o "$out" --minimum 1 || problem "conversion failed"
+grep -qxF "$(printf '64498\tZeta EX\t\tCable/DSL/ISP\tMiddle East\t2001\t7\tZeta[31m Group')" "$out" ||
+    problem "a saved organization name was not cleaned: $(grep '^64498' "$out" | od -c | head -3)"
+cp "$work/organizations.good" "$work/organizations.tsv"
+"$python" "$helper" --input "$work/response.json" -o "$out" --minimum 1 || problem "conversion failed"
+
 # Fewer networks than the previous file by more than 10%: refused.
 printf '{"data": [{"id": 1, "asn": 64500, "name": "Only", "aka": "", "info_type": "NSP", "info_scope": "Global", "status": "ok"}]}\n' >"$work/one.json"
 cp "$out" "$work/before"

@@ -2,7 +2,8 @@
 # The setup scripts without root: stand-ins for id, stat, su and crontab
 # record what they would do. A missing or old file is fetched, a fresh one
 # is not unless -f, the crontab keeps one line per job (two for PeeringDB)
-# and the other users' lines, and setup-kinds.sh drops 3.41.0's line.
+# and the other users' lines, and setup-kinds.sh drops 3.41.0's line and
+# names the network file setup-networks.sh writes, under NTPGEO_DBDIR.
 set -eu
 work=$(mktemp -d "${TMPDIR:-/tmp}/ntpgeo-setup.XXXXXXXX")
 trap 'rm -rf "$work"' 0
@@ -58,6 +59,13 @@ grep -q 'ntpgeo-clouds' "$work/crontab" && problem "3.41.0's ntpgeo-clouds line 
 grep -qxF '0 3 * * * /usr/bin/true' "$work/crontab" || problem "another crontab line was lost"
 [ "$(grep -c ntpgeo-peeringdb "$work/crontab")" = 2 ] || problem "PeeringDB needs its two lines"
 grep -q -- '--organizations' "$work/crontab" || problem "no organizations line"
+nets="--networks $work/db/ntpgeo-networks/ip2asn-combined.tsv -o"
+grep "ntpgeo-kinds " "$work/fetches" | grep -qF -- "$nets" ||
+    problem "the kinds run does not read this network file: $(grep ntpgeo-kinds "$work/fetches")"
+grep "ntpgeo-kinds " "$work/crontab" | grep -qF -- "$nets" ||
+    problem "the kinds crontab line does not read this network file: $(grep ntpgeo-kinds "$work/crontab")"
+grep "ntpgeo-networks " "$work/fetches" | grep -qF -- "-o $work/db/ntpgeo-networks/ip2asn-combined.tsv" ||
+    problem "the networks run writes elsewhere: $(grep ntpgeo-networks "$work/fetches")"
 # Fresh files: not fetched, the lines kept once.
 touch "$work/db/ntpgeo-dbip/dbip-country-lite.mmdb" "$work/db/ntpgeo-kinds/kinds.tsv" \
     "$work/db/ntpgeo-peeringdb/networks.tsv" "$work/db/ntpgeo-registry/registry.tsv" \
@@ -79,4 +87,4 @@ run dbip
 [ "$(fetches dbip)" = 2 ] || problem "an old DB-IP file was not fetched"
 
 [ "$fail" = 0 ] || exit 1
-echo "setup script tests passed: missing and old files fetched, fresh ones kept, -f, crontab lines"
+echo "setup script tests passed: missing and old files fetched, fresh ones kept, -f, crontab lines, the kinds' network file"

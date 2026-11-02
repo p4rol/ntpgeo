@@ -274,6 +274,20 @@ grep -qxF "130.61.0.0/16	oracle	eu-frankfurt-1" "$work/nodrop.tsv" || problem "t
 grep -q '	drop	' "$work/nodrop.tsv" && problem "DROP ranges appeared from nowhere"
 cp "$work/drop.saved" "$in/drop_v4.json"
 
+# More prefixes in all than ntpgeo reads (MAX_TOTAL, lowered in a copy):
+# refused, the earlier file kept.
+sed 's/^MAX_TOTAL = .*/MAX_TOTAL = 10/' "$helper" >"$work/small-total"
+cp "$out" "$work/total.tsv"
+cp "$work/oracle.json.saved" "$in/oracle.json"
+if "$python" "$work/small-total" --networks "$nets" -o "$work/total.tsv" --input "$in" >"$work/log" 2>&1; then
+	problem "more prefixes than MAX_TOTAL were accepted"
+fi
+rm "$in/oracle.json"
+grep -q 'kept the earlier list' "$work/log" && problem "MAX_TOTAL run had a failed provider: $(cat "$work/log")"
+grep -q 'prefixes in all, more than ntpgeo reads (10); the earlier file is kept' "$work/log" ||
+    problem "MAX_TOTAL: $(cat "$work/log")"
+cmp -s "$out" "$work/total.tsv" || problem "a run over MAX_TOTAL changed the file"
+
 # Without an earlier list, nothing is written.
 cp "$out" "$work/before"
 if "$python" "$helper" --networks "$nets" -o "$work/fresh.tsv" --input "$in" >"$work/log" 2>&1; then
@@ -283,4 +297,4 @@ fi
 [ -z "$(find "$work" -name '.kinds.*')" ] || problem "a temporary file was left"
 
 [ "$fail" = 0 ] || exit 1
-echo "kinds helper tests passed: every provider's format, duplicates, a failed provider kept, broad prefixes and private networks, DROP's checks and copyright, kinds by AS number and the network file's checks, Tor relays and their checks, an optional provider, no partial file"
+echo "kinds helper tests passed: every provider's format, duplicates, a failed provider kept, broad prefixes and private networks, DROP's checks and copyright, kinds by AS number and the network file's checks, Tor relays and their checks, an optional provider, the total cap, no partial file"

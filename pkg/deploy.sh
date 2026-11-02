@@ -47,7 +47,9 @@ check "database size" "$(stat -f %z "$db" 2>/dev/null || echo none)" "$before"
 [ "$fail" = 0 ] || { echo "deploy.sh: checks failed" >&2; exit 1; }
 # A failed fetch does not undo the install: the script says so, and the
 # daily run or the next deploy tries again.
-for setup in /usr/local/share/ntpgeo/setup-*.sh; do
+# Networks first: the kinds by AS number read its file.
+for setup in networks dbip kinds peeringdb registry; do
+	setup=/usr/local/share/ntpgeo/setup-$setup.sh
 	sh "$setup" || echo "deploy.sh: $(basename "$setup") failed; run it again later" >&2
 done
 echo "deploy.sh: ntpgeo $version installed; start it with: ntpgeo live -r 1 (as root), or rcctl start ntpgeo"

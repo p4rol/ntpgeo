@@ -53,6 +53,14 @@ cmp -s "$work/share/examples/ntpgeo/ntpgeo.conf" pkg/ntpgeo.conf || problem "pac
 for setup in dbip kinds networks peeringdb registry; do
 	cmp -s "$work/share/ntpgeo/setup-$setup.sh" "pkg/setup-$setup.sh" || problem "packaged setup-$setup.sh differs"
 done
+# deploy.sh runs every setup script, the networks before the kinds that
+# read its file.
+order=$(sed -n 's/^for setup in \(.*\); do$/\1/p' pkg/deploy.sh)
+for setup in pkg/setup-*.sh; do
+	setup=${setup#pkg/setup-}
+	case " $order " in *" ${setup%.sh} "*) ;; *) problem "deploy.sh does not run setup-$setup" ;; esac
+done
+case " $order " in *" networks "*" kinds "*) ;; *) problem "deploy.sh runs kinds before networks: $order" ;; esac
 # The example, every setting commented out, is a valid configuration.
 "$prog" -n -f pkg/ntpgeo.conf 2>/dev/null || problem "pkg/ntpgeo.conf does not check out"
 # The packaged program is this build.
