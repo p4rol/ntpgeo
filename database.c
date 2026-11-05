@@ -373,6 +373,36 @@ database_scalar(struct database *database, const char *sql, const char *text,
  * minute range and deletes it, so freed pages are reused at once and the
  * file and WAL stay small even when the disk is nearly full.
  */
+/*
+ * The run's key and its first and last minutes, in one transaction: -1
+ * when they cannot be read.
+ */
+static int
+database_upgrade_bounds(struct database *database, const char *session,
+    sqlite3_int64 *run, sqlite3_int64 *first, sqlite3_int64 *last)
+{
+	/* A run without a session row (impossible unless damaged) gets one. */
+	if (database_scalar(database,
+		"INSERT INTO "
+		"capture_session(session_id,start_us,end_us,closed) "
+		"SELECT ?1,MIN(minute)*60000000,(MAX(minute)+1)*60000000,1 "
+		"FROM capture_source WHERE session_id=?1 "
+		"ON CONFLICT(session_id) DO NOTHING",
+		session, run) == -1 ||
+	    database_scalar(database,
+		"SELECT run FROM capture_session WHERE session_id=?", session,
+		run) != 1 ||
+	    database_scalar(database,
+		"SELECT MIN(minute) FROM capture_source WHERE session_id=?",
+		session, first) != 1 ||
+	    database_scalar(database,
+		"SELECT MAX(minute) FROM capture_source WHERE session_id=?",
+		session, last) != 1 ||
+	    database_exec(database, "COMMIT;") == -1)
+		return -1;
+	return 0;
+}
+
 static int
 database_upgrade_run(struct database *database, const char *session,
     uint64_t *moved)
@@ -382,24 +412,8 @@ database_upgrade_run(struct database *database, const char *session,
 	int rc = SQLITE_OK;
 	if (database_exec(database, "BEGIN IMMEDIATE;") == -1)
 		return -1;
-	/* A run without a session row (impossible unless damaged) gets one. */
-	if (database_scalar(database,
-		"INSERT INTO "
-		"capture_session(session_id,start_us,end_us,closed) "
-		"SELECT ?1,MIN(minute)*60000000,(MAX(minute)+1)*60000000,1 "
-		"FROM capture_source WHERE session_id=?1 "
-		"ON CONFLICT(session_id) DO NOTHING",
-		session, &run) == -1 ||
-	    database_scalar(database,
-		"SELECT run FROM capture_session WHERE session_id=?", session,
-		&run) != 1 ||
-	    database_scalar(database,
-		"SELECT MIN(minute) FROM capture_source WHERE session_id=?",
-		session, &first) != 1 ||
-	    database_scalar(database,
-		"SELECT MAX(minute) FROM capture_source WHERE session_id=?",
-		session, &last) != 1 ||
-	    database_exec(database, "COMMIT;") == -1)
+	if (database_upgrade_bounds(database, session, &run, &first, &last) ==
+	    -1)
 		goto fail;
 	rc = sqlite3_prepare_v2(database->handle,
 	    "INSERT OR IGNORE INTO source_history SELECT "
@@ -566,23 +580,13 @@ database_rename_if_exists(struct database *database, const char *from,
  * which readers treat exactly as they treated the tags. One transaction (the
  * caller's): these tables hold a few MB per day of capture.
  */
+/*
+ * The sessions, keyed by run: those capture_run numbered first (RUNS),
+ * then the rest in the order they started.
+ */
 static int
-database_upgrade_runs(struct database *database)
+database_upgrade_sessions(struct database *database, int runs)
 {
-	char sql[2048];
-	int runs, minutes, dimensions, intervals, format, coverage, found;
-	log_info("upgrading database to schema 4 (one run table)");
-	if (database_table_exists(database, "capture_run", &runs) == -1 ||
-	    database_rename_if_exists(database, "capture_session",
-		"old_session", &found) == -1 ||
-	    database_rename_if_exists(database, "capture_minute", "old_minute",
-		&minutes) == -1 ||
-	    database_rename_if_exists(database, "capture_dimension",
-		"old_dimension", &dimensions) == -1 ||
-	    database_rename_if_exists(database, "capture_interval",
-		"old_interval", &intervals) == -1 ||
-	    database_exec(database, history_schema_sql) == -1)
-		return -1;
 	if (runs &&
 	    database_exec(database,
 		"INSERT INTO "
@@ -621,33 +625,59 @@ database_upgrade_runs(struct database *database)
 		"capture_session c WHERE c.session_id=s.session_id) "
 		"ORDER BY start_us,session_id;") == -1)
 		return -1;
-	if (minutes) {
-		if (database_column_exists(database, "old_minute",
-			"source_format", &format) == -1 ||
-		    database_column_exists(database, "old_minute",
-			"source_coverage", &coverage) == -1)
-			return -1;
-		(void)snprintf(sql, sizeof(sql),
-		    "INSERT INTO capture_minute SELECT "
-		    "m.minute,c.run,m.start_us,m.end_us,m.duration_us,m.closed,"
-		    "m.complete,"
-		    "m.errors|CASE WHEN m.metric_format=1 AND "
-		    "m.interval_format=1 AND o.session_format=1 AND "
-		    "o.metric_format=1 AND o.interval_format=1 THEN 0 ELSE "
-		    "%llu END,"
-		    "m.seen,m.rejected,m.ignored,m.pre_truncated,m.accounted,m."
-		    "requests,m.data,m.control,m.private,"
-		    "m.invalid,m.truncated,m.interval_count,m.interval_sum,%s,%"
-		    "s "
-		    "FROM old_minute m JOIN old_session o USING(session_id) "
-		    "JOIN capture_session c USING(session_id);"
-		    "DROP TABLE old_minute;",
-		    HISTORY_ERROR_INCOMPATIBLE,
-		    format ? "m.source_format" : "0",
-		    coverage ? "m.source_coverage" : "0");
-		if (database_exec(database, sql) == -1)
-			return -1;
-	}
+	return 0;
+}
+
+/* The minutes, by run, their old format tags folded into errors. */
+static int
+database_upgrade_minutes(struct database *database)
+{
+	char sql[2048];
+	int format, coverage;
+
+	if (database_column_exists(database, "old_minute", "source_format",
+		&format) == -1 ||
+	    database_column_exists(database, "old_minute", "source_coverage",
+		&coverage) == -1)
+		return -1;
+	(void)snprintf(sql, sizeof(sql),
+	    "INSERT INTO capture_minute SELECT "
+	    "m.minute,c.run,m.start_us,m.end_us,m.duration_us,m.closed,"
+	    "m.complete,"
+	    "m.errors|CASE WHEN m.metric_format=1 AND "
+	    "m.interval_format=1 AND o.session_format=1 AND "
+	    "o.metric_format=1 AND o.interval_format=1 THEN 0 ELSE "
+	    "%llu END,"
+	    "m.seen,m.rejected,m.ignored,m.pre_truncated,m.accounted,m."
+	    "requests,m.data,m.control,m.private,"
+	    "m.invalid,m.truncated,m.interval_count,m.interval_sum,%s,%"
+	    "s "
+	    "FROM old_minute m JOIN old_session o USING(session_id) "
+	    "JOIN capture_session c USING(session_id);"
+	    "DROP TABLE old_minute;",
+	    HISTORY_ERROR_INCOMPATIBLE, format ? "m.source_format" : "0",
+	    coverage ? "m.source_coverage" : "0");
+	return database_exec(database, sql);
+}
+
+static int
+database_upgrade_runs(struct database *database)
+{
+	int runs, minutes, dimensions, intervals, found;
+	log_info("upgrading database to schema 4 (one run table)");
+	if (database_table_exists(database, "capture_run", &runs) == -1 ||
+	    database_rename_if_exists(database, "capture_session",
+		"old_session", &found) == -1 ||
+	    database_rename_if_exists(database, "capture_minute", "old_minute",
+		&minutes) == -1 ||
+	    database_rename_if_exists(database, "capture_dimension",
+		"old_dimension", &dimensions) == -1 ||
+	    database_rename_if_exists(database, "capture_interval",
+		"old_interval", &intervals) == -1 ||
+	    database_exec(database, history_schema_sql) == -1 ||
+	    database_upgrade_sessions(database, runs) == -1 ||
+	    (minutes && database_upgrade_minutes(database) == -1))
+		return -1;
 	if (dimensions &&
 	    database_exec(database,
 		"INSERT INTO capture_dimension SELECT "
@@ -668,19 +698,15 @@ database_upgrade_runs(struct database *database)
 	return found ? database_exec(database, "DROP TABLE old_session;") : 0;
 }
 
-int
-database_open(struct database *database)
+/*
+ * The writer's connection: opened, waiting up to 5 seconds on a lock, and
+ * defensive. -1 on a failure, the caller closing what was opened.
+ */
+static int
+database_connect(struct database *database)
 {
-	int schema, rc, legacy, sessions, current = 1, move = 0;
-	if (database == NULL || database->handle != NULL ||
-	    database->path == NULL)
-		return -1;
-	database->readonly = 0;
-	if (database_mkdir_parent(database->path) == -1) {
-		log_warn("mkdir");
-		return database_error(database, SQLITE_CANTOPEN);
-	}
-	rc = sqlite3_open(database->path, &database->handle);
+	int rc = sqlite3_open(database->path, &database->handle);
+
 	db_sql_context_init(&database->status, database->handle, database->path,
 	    0);
 	if (rc != SQLITE_OK) {
@@ -688,25 +714,28 @@ database_open(struct database *database)
 		    database->handle ? sqlite3_errmsg(database->handle) :
 				       "allocation failed");
 		database_error(database, rc);
-		goto fail;
+		return -1;
 	}
 	rc = sqlite3_busy_timeout(database->handle, 5000);
 	if (rc != SQLITE_OK) {
 		log_warnx("sqlite busy timeout: %s",
 		    sqlite3_errmsg(database->handle));
 		database_error(database, rc);
-		goto fail;
+		return -1;
 	}
 	/* No writable_schema and the like, even from a crafted file. */
 	if (sqlite3_db_config(database->handle, SQLITE_DBCONFIG_DEFENSIVE, 1,
 		NULL) != SQLITE_OK) {
 		database_error(database, SQLITE_ERROR);
-		goto fail;
+		return -1;
 	}
-	if (database_schema_version(database, &schema) == -1 ||
-	    database_exec(database, "BEGIN IMMEDIATE;") == -1 ||
-	    database_schema_version(database, &schema) == -1)
-		goto fail;
+	return 0;
+}
+
+/* The per-minute country table and minute totals, the first schema's. */
+static int
+database_base_tables(struct database *database)
+{
 	if (database_exec(database,
 		"CREATE TABLE IF NOT EXISTS traffic ("
 		"minute INTEGER NOT NULL,"
@@ -717,10 +746,29 @@ database_open(struct database *database)
 	    database_exec(database,
 		"CREATE INDEX IF NOT EXISTS traffic_minute "
 		"ON traffic(minute);") == -1)
-		goto fail;
-	if (database_exec(database,
-		"CREATE TABLE IF NOT EXISTS minute_stats ("
-		"minute INTEGER PRIMARY KEY,packets INTEGER NOT NULL);") == -1)
+		return -1;
+	return database_exec(database,
+	    "CREATE TABLE IF NOT EXISTS minute_stats ("
+	    "minute INTEGER PRIMARY KEY,packets INTEGER NOT NULL);");
+}
+
+int
+database_open(struct database *database)
+{
+	int schema, legacy, sessions, current = 1, move = 0;
+	if (database == NULL || database->handle != NULL ||
+	    database->path == NULL)
+		return -1;
+	database->readonly = 0;
+	if (database_mkdir_parent(database->path) == -1) {
+		log_warn("mkdir");
+		return database_error(database, SQLITE_CANTOPEN);
+	}
+	if (database_connect(database) == -1 ||
+	    database_schema_version(database, &schema) == -1 ||
+	    database_exec(database, "BEGIN IMMEDIATE;") == -1 ||
+	    database_schema_version(database, &schema) == -1 ||
+	    database_base_tables(database) == -1)
 		goto fail;
 	/* Per-run tables without a run column predate schema 4. */
 	if (database_table_exists(database, "source_minute", &legacy) == -1 ||

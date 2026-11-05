@@ -21,13 +21,9 @@ longfunc	analysis.c	2
 longfunc	capture_child.c	1
 longfunc	capture_io.c	1
 longfunc	capture_session.c	1
-longfunc	database.c	3
-longfunc	db_writer_sql.c	2
-longfunc	history_query.c	7
 longfunc	live_terminal.c	1
 longfunc	live_view.c	1
 longfunc	packet_parse.c	2
-longfunc	reports.c	4
 longfunc	session_flush.c	1
 longfunc	tests/bench_replay.c	5
 longfunc	tests/bench_ui.c	3

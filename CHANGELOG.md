@@ -3,6 +3,15 @@
 What changed for people who run ntpgeo. Each release adds an entry here;
 `make test` checks that the current version has one.
 
+## 3.67.0
+
+- No change in behaviour: the history queries, reports and database code
+  split into short functions (the second of four such releases). The
+  queries in `history_query.c` that were written out again and again
+  share two small helpers, and a filter passed as one value. No function
+  in `history_query.c`, `reports.c`, `database.c` or `db_writer_sql.c`
+  is longer than 80 lines now.
+
 ## 3.66.0
 
 - No change in behaviour: the main process's longest functions split

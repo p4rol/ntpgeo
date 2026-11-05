@@ -185,8 +185,9 @@ if "$prog" vacuum -f "$conf" >/dev/null 2>"$work/vacuum.err"; then fail "vacuum 
 grep -qF 'is in use by a capture; stop it first' "$work/vacuum.err" || fail "no vacuum refusal message"
 
 # ntpgeoctl live: the live display drawn from the capture, plain, once a
-# second; SIGTERM detaches cleanly.
-"$ctl" -S "$sock" live -o plain -r 1 >"$work/live.out" 2>"$work/live.err" &
+# second; SIGTERM detaches cleanly. The test's own file names its small
+# tables: the default would load this host's, which take seconds to read.
+"$ctl" -f "$conf" -S "$sock" live -o plain -r 1 >"$work/live.out" 2>"$work/live.err" &
 attached=$!
 sleep 3
 kill -TERM "$attached"
@@ -231,7 +232,7 @@ EOF
 	if grep -qF 'setup-kinds' "$work/kinds.out"; then fail "the attached Kinds page asks for setup"; fi
 fi
 # Still attached when capture stops: the display ends and says so.
-"$ctl" -S "$sock" live -o plain -r 1 >/dev/null 2>"$work/live.err" &
+"$ctl" -f "$conf" -S "$sock" live -o plain -r 1 >/dev/null 2>"$work/live.err" &
 attached=$!
 sleep 2
 

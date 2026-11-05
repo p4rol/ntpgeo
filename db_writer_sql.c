@@ -481,20 +481,16 @@ fail:
 	return -1;
 }
 
-int
-db_writer_sql_write_history(struct db_writer_sql *sql,
+/* The minute's totals, added to its row for the run. */
+static int
+db_writer_sql_minute_row(struct db_writer_sql *sql,
     const struct flush_job *job, sqlite3_int64 run)
 {
 	sqlite3_stmt *st = NULL;
+	const struct history_period *h = &job->history;
 	int rc, b, complete, i;
 	size_t n;
-	const struct history_period *h;
 	const char *statement;
-	if (sql == NULL || sql->database == NULL || job == NULL)
-		return -1;
-	if (!job->history.session[0])
-		return 0;
-	h = &job->history;
 	complete = h->closed && job->persist_sources && h->errors == 0 &&
 	    !db_writer_sql_tainted(sql) &&
 	    h->start_us == h->minute * 60000000ULL &&
@@ -549,8 +545,22 @@ db_writer_sql_write_history(struct db_writer_sql *sql,
 	if (rc != SQLITE_DONE)
 		goto fail;
 	sqlite3_finalize(st);
-	st = NULL;
-	statement =
+	return 0;
+fail:
+	db_writer_sql_error(sql, rc);
+	sqlite3_finalize(st);
+	return -1;
+}
+
+/* Each country, network and family's protocol counts for the minute. */
+static int
+db_writer_sql_dimension_rows(struct db_writer_sql *sql,
+    const struct flush_job *job, sqlite3_int64 run)
+{
+	sqlite3_stmt *st = NULL;
+	int rc, b;
+	size_t n;
+	const char *statement =
 	    "INSERT INTO capture_dimension "
 	    "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON "
 	    "CONFLICT(minute,run,country,asn,family) "
@@ -571,7 +581,8 @@ db_writer_sql_write_history(struct db_writer_sql *sql,
 		SQL_TRY(sqlite3_reset(st));
 		SQL_TRY(sqlite3_clear_bindings(st));
 		b = 1;
-		SQL_TRY(sqlite3_bind_int64(st, b++, (sqlite3_int64)h->minute));
+		SQL_TRY(sqlite3_bind_int64(st, b++,
+		    (sqlite3_int64)job->history.minute));
 		SQL_TRY(sqlite3_bind_int64(st, b++, run));
 		SQL_TRY(
 		    sqlite3_bind_text(st, b++, g->country, -1, SQLITE_STATIC));
@@ -593,7 +604,21 @@ db_writer_sql_write_history(struct db_writer_sql *sql,
 			goto fail;
 	}
 	sqlite3_finalize(st);
-	st = NULL;
+	return 0;
+fail:
+	db_writer_sql_error(sql, rc);
+	sqlite3_finalize(st);
+	return -1;
+}
+
+/* The minute's poll intervals by bin, the empty bins left out. */
+static int
+db_writer_sql_interval_rows(struct db_writer_sql *sql,
+    const struct history_period *h, sqlite3_int64 run)
+{
+	sqlite3_stmt *st = NULL;
+	int rc, i;
+
 	SQL_TRY(sqlite3_prepare_v2(sql->database,
 	    "INSERT INTO capture_interval VALUES(?,?,?,?) ON "
 	    "CONFLICT(minute,run,bin) DO UPDATE SET count=count+excluded.count",
@@ -621,15 +646,99 @@ fail:
 }
 
 int
+db_writer_sql_write_history(struct db_writer_sql *sql,
+    const struct flush_job *job, sqlite3_int64 run)
+{
+	if (sql == NULL || sql->database == NULL || job == NULL)
+		return -1;
+	if (!job->history.session[0])
+		return 0;
+	if (db_writer_sql_minute_row(sql, job, run) == -1 ||
+	    db_writer_sql_dimension_rows(sql, job, run) == -1 ||
+	    db_writer_sql_interval_rows(sql, &job->history, run) == -1)
+		return -1;
+	return 0;
+}
+
+/*
+ * The minute's address rows, each added to its hourly row, and their
+ * packets and requests summed for the coverage check.
+ */
+static int
+db_writer_sql_job_sources(struct db_writer_sql *sql,
+    const struct flush_job *job, uint64_t *row_packets,
+    uint64_t *row_requests)
+{
+	size_t i;
+
+	for (i = 0; i < job->source_count; i++) {
+		struct source_persist_row projected;
+		const struct source_persist_row *src;
+		if (job->persist_rows != NULL)
+			src = &job->persist_rows[i];
+		else {
+			if (sql->runtime.source_row == NULL ||
+			    sql->runtime.source_row(sql->runtime.source_context,
+				job, i, &projected) != 0) {
+				db_writer_sql_error(sql, SQLITE_MISUSE);
+				return -1;
+			}
+			src = &projected;
+		}
+		if (db_writer_sql_source_history_row(sql, job->history.session,
+			src) == -1)
+			return -1;
+		*row_packets += src->minute_packets;
+		*row_requests += src->minute_client_requests;
+	}
+	return 0;
+}
+
+/*
+ * Complete when the minute's address rows add up to its totals; they are
+ * summed by the caller, since hourly rows hold more than this minute.
+ */
+static int
+db_writer_sql_coverage(struct db_writer_sql *sql, const struct flush_job *job,
+    sqlite3_int64 run, uint64_t row_packets, uint64_t row_requests)
+{
+	sqlite3_stmt *coverage = NULL;
+	int rc;
+	const char *statement =
+	    "UPDATE capture_minute SET "
+	    "source_format=1,source_coverage=CASE WHEN (errors & ?3)=0 "
+	    "AND accounted=?4 AND requests=?5 THEN 1 ELSE 0 END "
+	    "WHERE minute=?2 AND run=?1";
+
+	SQL_TRY(sqlite3_prepare_v2(sql->database, statement, -1, &coverage,
+	    NULL));
+	SQL_TRY(sqlite3_bind_int64(coverage, 1, run));
+	SQL_TRY(sqlite3_bind_int64(coverage, 2, (sqlite3_int64)job->minute));
+	SQL_TRY(sqlite3_bind_int64(coverage, 3, HISTORY_ERROR_SOURCE_TRACKING));
+	SQL_TRY(sqlite3_bind_int64(coverage, 4, (sqlite3_int64)row_packets));
+	SQL_TRY(sqlite3_bind_int64(coverage, 5, (sqlite3_int64)row_requests));
+	rc = sqlite3_step(coverage);
+	if (rc != SQLITE_DONE)
+		goto fail;
+	sqlite3_finalize(coverage);
+	return 0;
+fail:
+	db_writer_sql_error(sql, rc);
+	sqlite3_finalize(coverage);
+	return -1;
+}
+
+int
 db_writer_sql_write_job(struct db_writer_sql *sql, const struct flush_job *job)
 {
 	size_t i;
-	sqlite3_stmt *coverage = NULL;
 	sqlite3_int64 run = 0;
 	uint64_t row_packets = 0, row_requests = 0;
-	int rc = SQLITE_ERROR;
+	/* Address rows exist only with a session: they are keyed by its run. */
+	int sources;
 	if (sql == NULL || sql->database == NULL || job == NULL)
 		return -1;
+	sources = job->persist_sources && job->history.session[0];
 	if (db_writer_sql_begin(sql) == -1)
 		return -1;
 	if (job->history.session[0] &&
@@ -646,61 +755,17 @@ db_writer_sql_write_job(struct db_writer_sql *sql, const struct flush_job *job)
 			job->countries[i].v6) == -1)
 			goto rollback;
 	}
-	/* Address rows exist only with a session: they are keyed by its run. */
-	if (job->persist_sources && job->history.session[0]) {
-		for (i = 0; i < job->source_count; i++) {
-			struct source_persist_row projected;
-			const struct source_persist_row *src;
-			if (job->persist_rows != NULL)
-				src = &job->persist_rows[i];
-			else {
-				if (sql->runtime.source_row == NULL ||
-				    sql->runtime.source_row(sql->runtime
-								.source_context,
-					job, i, &projected) != 0) {
-					db_writer_sql_error(sql, SQLITE_MISUSE);
-					goto rollback;
-				}
-				src = &projected;
-			}
-			if (db_writer_sql_source_history_row(sql,
-				job->history.session, src) == -1)
-				goto rollback;
-			row_packets += src->minute_packets;
-			row_requests += src->minute_client_requests;
-		}
-	}
+	if (sources &&
+	    db_writer_sql_job_sources(sql, job, &row_packets, &row_requests) ==
+		-1)
+		goto rollback;
 	if (db_writer_sql_mark_minute(sql, job->minute, job->packets) == -1 ||
 	    db_writer_sql_write_history(sql, job, run) == -1)
 		goto rollback;
-	if (job->persist_sources && job->history.session[0]) {
-		/*
-		 * Complete when the minute's address rows add up to its
-		 * totals; they are summed here, since hourly rows hold more
-		 * than this minute.
-		 */
-		const char *statement =
-		    "UPDATE capture_minute SET "
-		    "source_format=1,source_coverage=CASE WHEN (errors & ?3)=0 "
-		    "AND accounted=?4 AND requests=?5 THEN 1 ELSE 0 END "
-		    "WHERE minute=?2 AND run=?1";
-		SQL_TRY(sqlite3_prepare_v2(sql->database, statement, -1,
-		    &coverage, NULL));
-		SQL_TRY(sqlite3_bind_int64(coverage, 1, run));
-		SQL_TRY(sqlite3_bind_int64(coverage, 2,
-		    (sqlite3_int64)job->minute));
-		SQL_TRY(sqlite3_bind_int64(coverage, 3,
-		    HISTORY_ERROR_SOURCE_TRACKING));
-		SQL_TRY(sqlite3_bind_int64(coverage, 4,
-		    (sqlite3_int64)row_packets));
-		SQL_TRY(sqlite3_bind_int64(coverage, 5,
-		    (sqlite3_int64)row_requests));
-		rc = sqlite3_step(coverage);
-		if (rc != SQLITE_DONE)
-			goto fail;
-		sqlite3_finalize(coverage);
-		coverage = NULL;
-	}
+	if (sources &&
+	    db_writer_sql_coverage(sql, job, run, row_packets, row_requests) ==
+		-1)
+		goto rollback;
 	if (db_writer_sql_cancel_progress(sql)) {
 		db_writer_sql_error(sql, SQLITE_INTERRUPT);
 		goto rollback;
@@ -708,9 +773,6 @@ db_writer_sql_write_job(struct db_writer_sql *sql, const struct flush_job *job)
 	if (db_writer_sql_commit(sql) == -1)
 		goto rollback;
 	return 0;
-fail:
-	db_writer_sql_error(sql, rc);
-	sqlite3_finalize(coverage);
 rollback:
 	/*
 	 * Keep the failing statement/COMMIT result even if rollback is
