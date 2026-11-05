@@ -97,6 +97,14 @@ for name in "Oracle Cloud" DigitalOcean iCloud Googlebot GPTBot Hetzner Leaseweb
 	done
 done
 
+# Every state change a capture logs is documented.
+events=$(grep -oE '"(capture|database|disk|addresses|daily|events): [^"%(]*' log_events.c | sed 's/^"//; s/ *$//')
+[ "$(printf '%s\n' "$events" | wc -l | tr -d ' ')" -ge 12 ] || problem "syslog messages not read: $events"
+undocumented=$(printf '%s\n' "$events" | while IFS= read -r message; do
+	grep -qF -- "$message" "$man" || echo "$message"
+done)
+[ -z "$undocumented" ] || problem "syslog messages not in the page: $(printf '%s' "$undocumented" | tr '\n' ';')"
+
 # Vocabulary: retired labels stay out of the page.
 if grep -nE 'DataPkts|Data pkts|Pkt/src|Pkts/src|M3/src|Data%|Src%|ACTIVE5|SOURCES \(retained\)|Phase [0-9]' "$man"; then
 	problem "retired labels or development phases in the page"

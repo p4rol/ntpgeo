@@ -3,6 +3,17 @@
 What changed for people who run ntpgeo. Each release adds an entry here;
 `make test` checks that the current version has one.
 
+## 3.72.0
+
+- A detached capture now says in syslog when something goes wrong and when
+  it has recovered: kernel drops, failing database writes, low disk, the
+  retention purge falling behind, addresses refused at the memory limit,
+  and packets stopping. One line going wrong, one after 10 clear minutes,
+  nothing in between, at most 12 lines in any hour, and never a client's
+  address. ntpgeo(8) lists them under DIAGNOSTICS.
+- One line a day at midnight UTC, with the day's packets, drops and losses
+  and anything unresolved. On a healthy day it is the only line.
+
 ## 3.71.0
 
 - A quieter syslog for a detached capture; the terminal is unchanged.

@@ -9,8 +9,9 @@
 
 #include "coordinator.h"
 #include "log.h"
+#include "log_events.h"
 
-#define VERSION "3.71.0"
+#define VERSION "3.72.0"
 
 struct coordinator_clock coordinator_clock = {clock_gettime, time};
 const char coordinator_version[] = VERSION;
@@ -114,6 +115,7 @@ coordinator_globals(void)
 
 /* The signal that stopped capture, for the line it leaves in syslog. */
 static volatile sig_atomic_t stop_signal;
+static struct log_events capture_events;
 
 /* A stop key in the live display ends capture like a signal does. */
 static void
@@ -1046,9 +1048,22 @@ capture_rollover(void)
 	return 0;
 }
 
-/* The periodic counter flush, statistics and free-space sample. */
+/* A state change: syslog, or kept for the end when the screen is stderr. */
 static void
-capture_periodic(int live, time_t now, time_t *last_stats, time_t *last_disk)
+capture_event(void *context, int priority, const char *line)
+{
+	(void)context;
+	if (live_mode)
+		diagnostic_emit(&diagnostic_events, "%s", line);
+	else if (priority == LOG_WARNING)
+		log_warnx("%s", line);
+	else
+		log_info("%s", line);
+}
+
+/* The periodic counter flush, statistics and the once-a-minute sample. */
+static void
+capture_periodic(time_t now, time_t *last_stats, time_t *last_disk)
 {
 	if ((uint64_t)now - history_session.last_flush >= FLUSH_INTERVAL) {
 		if (session_flush_counters(&history_session, 0) == -1)
@@ -1061,13 +1076,14 @@ capture_periodic(int live, time_t now, time_t *last_stats, time_t *last_disk)
 		*last_stats = now;
 	}
 	/*
-	 * The live display samples free space as it draws Health;
-	 * without it, once a minute, for ntpgeoctl.
+	 * Free space for ntpgeoctl, as the live display samples it to draw
+	 * Health, and what goes to syslog.
 	 */
-	if (!live && now - *last_disk >= 60) {
+	if (now - *last_disk >= 60) {
 		struct ui_health_view sample;
 
 		collect_ui_health(&sample);
+		log_events_check(&capture_events, &sample, monotonic_ns(), now);
 		*last_disk = now;
 	}
 }
@@ -1110,6 +1126,7 @@ run_capture(int live)
 
 	live_mode = live;
 	capture_report_style = shutdown_report_detect_style(stderr, 0);
+	log_events_init(&capture_events, capture_event, NULL);
 	if (capture_startup(live) == -1)
 		return 1;
 	log_detail("startup complete; starting capture in 1 second");
@@ -1137,7 +1154,7 @@ run_capture(int live)
 			fatal = 1;
 			break;
 		}
-		capture_periodic(live, now, &last_stats, &last_disk);
+		capture_periodic(now, &last_stats, &last_disk);
 	}
 	return capture_finish(live, fatal);
 }

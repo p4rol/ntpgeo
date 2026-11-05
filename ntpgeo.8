@@ -269,7 +269,9 @@ The package installs the service script; set the interface and start it:
 .Pp
 Messages go to syslog
 .Pq Pa /var/log/daemon :
-what was loaded at the start, warnings, and one line when it stops.
+what was loaded at the start, warnings, one line when it stops, and the
+changes listed under
+.Sx DIAGNOSTICS .
 Start-up progress and the full reports at exit go out at debug priority,
 which syslog discards unless
 .Xr syslog.conf 5
@@ -1146,8 +1148,7 @@ Messages start with
 and go to standard error; once
 .Cm capture
 has detached they go to syslog
-.Pq Pa /var/log/daemon ,
-including the report written when it stops.
+.Pq Pa /var/log/daemon .
 Run
 .Cm capture
 with
@@ -1235,6 +1236,48 @@ is reused for new rows.
 To return it to the disk, stop capture and run
 .Ql ntpgeo vacuum .
 .El
+.Ss In syslog
+A detached capture says when something goes wrong and when it has recovered,
+and little else: on a healthy day, one line.
+It checks once a minute.
+A problem logs a warning at once, and nothing more while it lasts; it
+counts as over after 10 minutes without it, so one that comes and goes is one
+incident.
+Never more than 12 of these lines in an hour; any held back are counted in the
+line
+.Ql events:\& .
+No line names a client.
+.Bl -tag -width Ds
+.It Ql capture: kernel dropping packets
+BPF dropped packets in the last minute.
+.It Ql capture: kernel drops stopped
+Followed by the number dropped and for how long.
+.It Ql database: writes failing
+Minutes could not be saved or were lost.
+.It Ql database: writing again
+Followed by the packets lost and for how long.
+.It Ql database: retention purge behind
+Old rows are not being deleted as fast as they expire.
+.It Ql database: retention purge caught up
+.It Ql disk: low,\&
+Free space is low, or falling fast enough to fill the disk within a day.
+.It Ql disk: no longer low,\&
+.It Ql addresses: not all kept, at the memory limit
+Addresses were refused because the memory budget has nothing left to evict,
+or for lack of memory.
+Evicting the oldest address to make room is normal, and is not logged.
+.It Ql addresses: all kept again
+.It Ql capture: no packets for 5 minutes
+Traffic had been arriving, and has stopped.
+.It Ql capture: packets arriving again,\&
+.It Ql daily:\&
+At midnight UTC: the day's packets, kernel drops and losses, the retention,
+and anything still unresolved.
+.El
+.Pp
+With
+.Cm live
+these are printed when it exits instead.
 .Sh SEE ALSO
 .Xr pledge 2 ,
 .Xr unveil 2 ,

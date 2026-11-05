@@ -2,7 +2,7 @@ PROG=		ntpgeo
 # make install matches ntpgeo.rc and the man page's GETTING STARTED.
 BINDIR?=	/usr/local/sbin
 MANDIR?=	/usr/local/man/man
-SRCS=		ntpgeo.c capture_io.c shutdown_report.c ui_output.c diagnostics.c db_writer.c db_sql_context.c db_writer_sql.c history_query.c snapshot_store.c ui_page_dispatch.c ui_page_country.c ui_page_sources.c ui_page_networks.c ui_page_protocol.c ui_page_health.c ui_context.c ui_sort.c ui_frame.c ui_help.c ui_render.c peeringdb.c log.c
+SRCS=		ntpgeo.c capture_io.c shutdown_report.c ui_output.c diagnostics.c log_events.c db_writer.c db_sql_context.c db_writer_sql.c history_query.c snapshot_store.c ui_page_dispatch.c ui_page_country.c ui_page_sources.c ui_page_networks.c ui_page_protocol.c ui_page_health.c ui_context.c ui_sort.c ui_frame.c ui_help.c ui_render.c peeringdb.c log.c
 
 CFLAGS+=	-Wall -Wextra -O2
 CFLAGS+=	-Wshadow -Wconversion -Wpointer-arith -Wstrict-prototypes
@@ -21,12 +21,12 @@ MAN=		ntpgeo.8 ntpgeo.conf.5 ntpgeoctl.8
 # ntpgeoctl is the same program, as ntpctl is ntpd.
 LINKS=		${BINDIR}/ntpgeo ${BINDIR}/ntpgeoctl
 
-APPLICATION_HEADERS= capture_schedule.h capture_io.h db_writer.h db_value_types.h db_sql_context.h db_writer_sql.h history_query.h observability_stats.h polling_stats.h association_model.h historical_stats.h source_store.h source_persist.h source_capacity.h analysis_types.h analysis_snapshot.h snapshot_store.h ui_view_input.h shutdown_result.h shutdown_report.h ui_output.h diagnostics.h ui_context.h ui_sort.h ui_frame.h ui_help.h ui_format.h ui_presentation.h ui_catalog.h ui_render.h ui_row.h
-APPLICATION_OBJECTS= capture_io.o shutdown_report.o ui_output.o diagnostics.o db_writer.o db_sql_context.o db_writer_sql.o history_query.o snapshot_store.o ui_page_dispatch.o ui_page_country.o ui_page_sources.o ui_page_networks.o ui_page_protocol.o ui_page_health.o ui_context.o ui_sort.o ui_frame.o ui_help.o ui_render.o peeringdb.o log.o
+APPLICATION_HEADERS= log_events.h capture_schedule.h capture_io.h db_writer.h db_value_types.h db_sql_context.h db_writer_sql.h history_query.h observability_stats.h polling_stats.h association_model.h historical_stats.h source_store.h source_persist.h source_capacity.h analysis_types.h analysis_snapshot.h snapshot_store.h ui_view_input.h shutdown_result.h shutdown_report.h ui_output.h diagnostics.h ui_context.h ui_sort.h ui_frame.h ui_help.h ui_format.h ui_presentation.h ui_catalog.h ui_render.h ui_row.h
+APPLICATION_OBJECTS= capture_io.o shutdown_report.o ui_output.o diagnostics.o log_events.o db_writer.o db_sql_context.o db_writer_sql.o history_query.o snapshot_store.o ui_page_dispatch.o ui_page_country.o ui_page_sources.o ui_page_networks.o ui_page_protocol.o ui_page_health.o ui_context.o ui_sort.o ui_frame.o ui_help.o ui_render.o peeringdb.o log.o
 APPLICATION_TESTS= tests/test_privileges tests/test_ui_io tests/test_ui_acquisition tests/test_parser tests/test_stats tests/test_polling tests/test_versions tests/test_history tests/test_source_history tests/test_source_growth tests/bench_replay tests/test_shutdown tests/test_characterization
 UI_OBJECTS= ui_page_dispatch.o ui_page_country.o ui_page_sources.o ui_page_networks.o ui_page_protocol.o ui_page_health.o ui_page_kinds.o ui_context.o ui_sort.o ui_frame.o ui_help.o ui_render.o peeringdb.o cloud_table.o filecheck.o
 UI_HEADERS= peeringdb.h cloud_table.h fetched.h ui_view_input.h ui_context.h ui_frame.h ui_help.h ui_render.h ui_row.h ui_format.h ui_presentation.h ui_catalog.h analysis_snapshot.h analysis_types.h db_value_types.h observability_stats.h polling_stats.h association_model.h
-STANDALONE_HEADERS= capture_schedule.h observability_stats.h polling_stats.h association_model.h historical_stats.h source_capacity.h analysis_types.h analysis_snapshot.h snapshot_store.h db_writer_sql.h ui_view_input.h shutdown_result.h shutdown_report.h history_query.h ui_format.h ui_presentation.h ui_catalog.h
+STANDALONE_HEADERS= log_events.h capture_schedule.h observability_stats.h polling_stats.h association_model.h historical_stats.h source_capacity.h analysis_types.h analysis_snapshot.h snapshot_store.h db_writer_sql.h ui_view_input.h shutdown_result.h shutdown_report.h history_query.h ui_format.h ui_presentation.h ui_catalog.h
 
 SRCS+= database.c analysis.c packet_parse.c capture_record.c capture_channel.c capture_child.c asn_table.c packet_counters.c options.c sandbox.c reports.c live_terminal.c live_view.c accounting.c geoip.c poll_scheduler.c session_flush.c asn_source.c capture_session.c analysis_bridge.c db_proc.c db_job.c seen_store.c
 APPLICATION_HEADERS+= db_proc.h db_job.h disk_trend.h seen_store.h log.h peeringdb.h database.h source_persist_types.h analysis.h packet_parse.h capture_record.h capture_channel.h capture_child.h asn_table.h packet_counters.h options.h sandbox.h reports.h live_terminal.h live_view.h accounting.h geoip.h poll_scheduler.h session_flush.h asn_source.h capture_session.h analysis_bridge.h coordinator.h
@@ -51,6 +51,7 @@ ${APPLICATION_TESTS}: tests/coordinator.o ${APPLICATION_OBJECTS}
 shutdown_report.o: shutdown_report.h shutdown_result.h
 ui_output.o: ui_output.h
 diagnostics.o: diagnostics.h
+log_events.o: log_events.h ui_view_input.h ui_format.h
 capture_io.o: capture_io.h
 db_writer.o: db_writer.h historical_stats.h
 db_sql_context.o: db_sql_context.h
@@ -74,6 +75,7 @@ CLEANFILES+=	tests/test_history
 CLEANFILES+=	tests/test_shutdown
 CLEANFILES+=	tests/test_shutdown_report
 CLEANFILES+=	tests/test_log
+CLEANFILES+=	tests/test_log_events
 CLEANFILES+=	tests/test_ui_output
 CLEANFILES+=	tests/test_ui_output_pty
 CLEANFILES+=	tests/test_diagnostics
@@ -270,6 +272,13 @@ tests/test_shutdown: tests/test_shutdown.c
 
 test-shutdown: tests/test_shutdown
 	@./tests/test_shutdown
+
+tests/test_log_events: tests/test_log_events.c log_events.h log_events.o
+	${CC} ${CFLAGS} ${CPPFLAGS} -o ${.TARGET} tests/test_log_events.c log_events.o
+
+test: test-log-events
+test-log-events: tests/test_log_events
+	@./tests/test_log_events
 
 tests/test_log: tests/test_log.c log.h log.o
 	${CC} ${CFLAGS} ${CPPFLAGS} -o ${.TARGET} tests/test_log.c log.o -Wl,--wrap=syslog -Wl,--wrap=vsyslog
