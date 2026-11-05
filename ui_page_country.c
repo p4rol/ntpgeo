@@ -278,67 +278,36 @@ done:
 	    "; arrows scroll");
 }
 
-void
-render_country_page(struct ui_render_context *ctx, const struct row *rows,
-    int nrows, uint64_t total, const uint64_t diagnostics[10])
-{
-	int c, i;
-	size_t d;
+static const char *const country_headers[] = {"Rank", "Country", "CC",
+    "Packets", "NTPv1", "NTPv2", "NTPv3", "NTPv4", "Addresses", "Reqs/addr",
+    "Share"};
 
-	static const char *const headers[] = {"Rank", "Country", "CC",
-	    "Packets", "NTPv1", "NTPv2", "NTPv3", "NTPv4", "Addresses",
-	    "Reqs/addr", "Share"};
-	char data[32], countries[32], unknown[32], cells[5][128], rank[32],
-	    line[512], count[32], versions[4][32];
-	char marked[11][48];
-	const char *header_values[11];
-	struct row sorted[NCOUNTRY];
-	int width = ctx->view->environment.width > 0 ?
-	    ctx->view->environment.width :
-	    80;
-	int height = ctx->view->environment.height > 0 ?
-	    ctx->view->environment.height :
-	    24;
-	int cw[] = {4, 7, 2, 7, 5, 5, 5, 5, 9, 9, 5}, omitted = 0, shown,
-	    rows_left;
-	int sources_complete =
-	    source_tracking_complete(diagnostics[4], diagnostics[9]);
-	int sort = ctx->ui->sort_column[UI_TABLE_COUNTRY];
-	if (nrows > NCOUNTRY)
-		nrows = NCOUNTRY;
-	if (ctx->ui->traffic_detail_view != 0) {
-		/*
-		 * Detail steps through the table it was opened from, in its
-		 * order.
-		 */
-		struct row listed[NCOUNTRY];
-		int table = ui_context_view_table(ctx->ui);
-		if (table < UI_TABLE_COUNTRY ||
-		    table > UI_TABLE_COUNTRY_VALIDATION)
-			table = UI_TABLE_COUNTRY;
-		if (table == UI_TABLE_COUNTRY_VALIDATION &&
-		    ctx->view->analysis != NULL)
-			nrows = country_validation_rows(ctx,
-			    ctx->view->analysis, listed),
-			rows = listed;
-		country_sort(ctx, table, rows, nrows, sorted);
-		country_detail(ctx, sorted, nrows, total, sources_complete);
-		return;
-	}
-	country_sort(ctx, UI_TABLE_COUNTRY, rows, nrows, sorted);
-	rows = sorted;
-	for (c = 0; c < 11; c++) {
-		ui_sort_header(ctx, UI_TABLE_COUNTRY, c, headers[c], marked[c],
-		    sizeof(marked[c]));
-		header_values[c] = marked[c];
-		if ((int)strlen(marked[c]) > cw[c])
-			cw[c] = (int)strlen(marked[c]);
-	}
-	ctx->ui->traffic_row_count = (size_t)nrows;
-	if (nrows != 0)
-		ctx->ui->traffic_row_offset %= (size_t)nrows;
-	else
-		ctx->ui->traffic_row_offset = 0;
+/* Detail steps through the table it was opened from, in its order. */
+static void
+country_open_detail(struct ui_render_context *ctx, const struct row *rows,
+    int nrows, uint64_t total, int sources_complete)
+{
+	struct row listed[NCOUNTRY], sorted[NCOUNTRY];
+	int table = ui_context_view_table(ctx->ui);
+
+	if (table < UI_TABLE_COUNTRY || table > UI_TABLE_COUNTRY_VALIDATION)
+		table = UI_TABLE_COUNTRY;
+	if (table == UI_TABLE_COUNTRY_VALIDATION &&
+	    ctx->view->analysis != NULL)
+		nrows = country_validation_rows(ctx, ctx->view->analysis,
+		    listed),
+		rows = listed;
+	country_sort(ctx, table, rows, nrows, sorted);
+	country_detail(ctx, sorted, nrows, total, sources_complete);
+}
+
+/* The page's title, totals and notes above the table. */
+static void
+country_summary(struct ui_render_context *ctx, int nrows, uint64_t total,
+    const uint64_t diagnostics[10], int sources_complete)
+{
+	char data[32], countries[32], unknown[32];
+
 	live_page_begin(ctx, "Country ranking");
 	country_search_status(ctx, nrows);
 	ui_format_count(data, sizeof(data), total);
@@ -350,7 +319,7 @@ render_country_page(struct ui_render_context *ctx, const struct row *rows,
 	live_text(ctx,
 	    "Share = part of all counted packets; Reqs/addr = requests per "
 	    "address.");
-	ui_sort_status(ctx, UI_TABLE_COUNTRY, headers);
+	ui_sort_status(ctx, UI_TABLE_COUNTRY, country_headers);
 	if (!sources_complete)
 		live_text(ctx,
 		    "N/A: address tracking incomplete; Reqs/addr unavailable; "
@@ -359,11 +328,20 @@ render_country_page(struct ui_render_context *ctx, const struct row *rows,
 		live_text(ctx,
 		    "~ Addresses: tracking is off; an estimate of the last 24 "
 		    "hours, within about 3%.");
+}
+
+/* The width each column would like. */
+static void
+country_measure(struct ui_render_context *ctx, const struct row *rows,
+    int nrows, uint64_t total, int sources_complete, int *cw)
+{
+	static const int fields[] = {2, 3, 8, 9, 10};
+	char cells[5][128], versions[4][32];
+	int c, i, v;
+
 	for (i = 0; i < nrows; i++) {
-		int v;
 		traffic_country_cells(ctx, &rows[i], total, sources_complete,
 		    cells);
-		int fields[] = {2, 3, 8, 9, 10};
 		for (c = 0; c < 5; c++)
 			if ((int)strlen(cells[c]) > cw[fields[c]])
 				cw[fields[c]] = (int)strlen(cells[c]);
@@ -376,8 +354,16 @@ render_country_page(struct ui_render_context *ctx, const struct row *rows,
 	}
 	if (cw[1] > 32)
 		cw[1] = 32;
-	/* Narrow terminals drop the least important columns first. */
+}
+
+/* Narrow terminals drop the least important columns first. */
+static void
+country_fit(struct ui_render_context *ctx, int *cw, int width)
+{
 	static const int drop[] = {9, 8, 2, 4, 5, 6, 7};
+	int sort = ctx->ui->sort_column[UI_TABLE_COUNTRY], omitted = 0;
+	size_t d;
+
 	for (d = 0; d < sizeof(drop) / sizeof(drop[0]) &&
 	    ui_columns_width(ctx, cw, 11) > width;
 	    d++) {
@@ -395,6 +381,17 @@ render_country_page(struct ui_render_context *ctx, const struct row *rows,
 		live_text(ctx,
 		    "Lower-priority columns omitted for width; d shows a "
 		    "country in full.");
+}
+
+/* The header and the rows that fit from the scroll offset. */
+static void
+country_table_rows(struct ui_render_context *ctx, const struct row *rows,
+    int nrows, uint64_t total, int sources_complete, const int *cw,
+    const char *const *header_values, int height)
+{
+	char cells[5][128], rank[32], line[512], count[32], versions[4][32];
+	int i, shown, rows_left;
+
 	rows_left = height - 2 - ui_rows(ctx, ctx->frame) - 2;
 	if (rows_left < 0)
 		rows_left = 0;
@@ -428,6 +425,49 @@ render_country_page(struct ui_render_context *ctx, const struct row *rows,
 	}
 	ui_format_count(count, sizeof(count), (uint64_t)(nrows - shown));
 	ui_pair(ctx, "Countries not shown", count, NULL, NULL);
+}
+
+void
+render_country_page(struct ui_render_context *ctx, const struct row *rows,
+    int nrows, uint64_t total, const uint64_t diagnostics[10])
+{
+	char marked[11][48];
+	const char *header_values[11];
+	struct row sorted[NCOUNTRY];
+	int width = ctx->view->environment.width > 0 ?
+	    ctx->view->environment.width :
+	    80;
+	int height = ctx->view->environment.height > 0 ?
+	    ctx->view->environment.height :
+	    24;
+	int cw[] = {4, 7, 2, 7, 5, 5, 5, 5, 9, 9, 5}, c;
+	int sources_complete =
+	    source_tracking_complete(diagnostics[4], diagnostics[9]);
+	if (nrows > NCOUNTRY)
+		nrows = NCOUNTRY;
+	if (ctx->ui->traffic_detail_view != 0) {
+		country_open_detail(ctx, rows, nrows, total, sources_complete);
+		return;
+	}
+	country_sort(ctx, UI_TABLE_COUNTRY, rows, nrows, sorted);
+	rows = sorted;
+	for (c = 0; c < 11; c++) {
+		ui_sort_header(ctx, UI_TABLE_COUNTRY, c, country_headers[c],
+		    marked[c], sizeof(marked[c]));
+		header_values[c] = marked[c];
+		if ((int)strlen(marked[c]) > cw[c])
+			cw[c] = (int)strlen(marked[c]);
+	}
+	ctx->ui->traffic_row_count = (size_t)nrows;
+	if (nrows != 0)
+		ctx->ui->traffic_row_offset %= (size_t)nrows;
+	else
+		ctx->ui->traffic_row_offset = 0;
+	country_summary(ctx, nrows, total, diagnostics, sources_complete);
+	country_measure(ctx, rows, nrows, total, sources_complete, cw);
+	country_fit(ctx, cw, width);
+	country_table_rows(ctx, rows, nrows, total, sources_complete, cw,
+	    header_values, height);
 }
 
 static void

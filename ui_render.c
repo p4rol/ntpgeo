@@ -173,108 +173,77 @@ live_span_row(struct ui_render_context *ctx, struct live_frame *out,
 	return 1;
 }
 
-void
-live_frame_finish(struct ui_render_context *ctx, struct live_frame *frame)
+/*
+ * The sort column's header highlighted in its row. The span is UI-owned
+ * metadata, applied only after plain clipping.
+ */
+static void
+frame_sort_row(struct ui_render_context *ctx, struct live_frame *out,
+    const struct live_frame *frame, const char *row)
 {
-	struct live_frame laid_out = {0};
-	int width = ctx->view->environment.width > 0 ?
-	    ctx->view->environment.width :
-	    80;
-	int height = ctx->view->environment.height > 0 ?
-	    ctx->view->environment.height :
-	    24;
-	int limit = height > 1 ? height - 2 : 0, rows = 0;
-	int colors = ctx->view->environment.colors;
-	char *row, *start, *end, footer[128], now[32], max[32];
-	int asking;
-	snprintf(footer, sizeof(footer), "1-%d Pages  Tab Next  ? Help  q %s",
-	    UI_PAGE_COUNT, ctx->ui->attached ? "Detach" : "Quit");
-	if (frame->failed || !frame->chrome)
-		return;
-	row = malloc((size_t)width + 1);
-	if (row == NULL) {
-		frame->failed = 1;
-		return;
-	}
-	if (ctx->view->environment.terminal_controls)
-		live_frame_append(ctx, &laid_out, "\033[2J\033[H", 7);
-	for (start = frame->data;
-	    rows < limit && start != NULL && *start != '\0'; start = end + 1) {
-		int last;
-		end = strchr(start, '\n');
-		if (end == NULL)
-			end = start + strlen(start);
-		last = *end == '\0';
-		*end = '\0';
-		ui_format_layout(row, (size_t)width + 1, start, (size_t)width,
-		    0, 0);
-		char *selected = strchr(row, '['),
-		     *close = selected != NULL ? strchr(selected, ']') : NULL;
-		if (rows == 1 && colors && close != NULL) {
-			live_frame_append(ctx, &laid_out, row,
-			    (size_t)(selected - row));
-			live_frame_append(ctx, &laid_out,
-			    ui_presentation_style(UI_STYLE_SELECTED), 7);
-			live_frame_append(ctx, &laid_out, selected,
-			    (size_t)(close - selected + 1));
-			live_frame_append(ctx, &laid_out, "\033[0m", 4);
-			live_frame_append(ctx, &laid_out, close + 1,
-			    strlen(close + 1));
-			live_frame_append(ctx, &laid_out, "\n", 1);
-		} else if (ui_page_searchable(ctx->ui->page) && colors &&
-		    frame->focus_row_set && (size_t)rows == frame->focus_row) {
-			live_styled_row(ctx, &laid_out, row, UI_STYLE_FOCUS,
-			    colors);
-		} else if (colors && frame->sort_length != 0 &&
-		    (size_t)rows == frame->sort_row &&
-		    frame->sort_start <= strlen(row) &&
-		    frame->sort_length <= strlen(row) - frame->sort_start) {
-			/*
-			 * Header span is UI-owned metadata, applied only after
-			 * plain clipping.
-			 */
-			const char *bold =
-			    ui_presentation_style(UI_STYLE_HEADING);
-			const char *sgr =
-			    ui_presentation_style(UI_STYLE_SELECTED);
-			live_frame_append(ctx, &laid_out, bold, strlen(bold));
-			live_frame_append(ctx, &laid_out, row,
-			    frame->sort_start);
-			live_frame_append(ctx, &laid_out, sgr, strlen(sgr));
-			live_frame_append(ctx, &laid_out,
-			    row + frame->sort_start, frame->sort_length);
-			live_frame_append(ctx, &laid_out, "\033[0m", 4);
-			live_frame_append(ctx, &laid_out, bold, strlen(bold));
-			live_frame_append(ctx, &laid_out,
-			    row + frame->sort_start + frame->sort_length,
-			    strlen(row) - frame->sort_start -
-				frame->sort_length);
-			live_frame_append(ctx, &laid_out, "\033[0m", 4);
-			live_frame_append(ctx, &laid_out, "\n", 1);
-		} else if (rows > 2 &&
-		    live_span_row(ctx, &laid_out, frame, (size_t)rows, row,
-			colors)) {
-			/* styled part by part */
-		} else
-			live_styled_row(ctx, &laid_out, row,
-			    rows == 0 ?
-				UI_STYLE_SELECTED :
-				rows == 2 ?
-				(strstr(row, "! capture loss") != NULL ||
-					    strstr(row, "! disk nearly full") !=
-						NULL ?
-					UI_STYLE_FAILURE :
-					UI_STYLE_HEADING) :
-				ui_presentation_row_style(ctx->ui->page, row),
-			    colors);
-		rows++;
-		if (last)
-			break;
-	}
-	while (rows++ < limit)
-		live_frame_append(ctx, &laid_out, "\n", 1);
-	/* Page keys; the arrows scroll every view, so they are listed once. */
-	const char *keys = ctx->ui->page == UI_PAGE_COUNTRY &&
+	const char *bold = ui_presentation_style(UI_STYLE_HEADING);
+	const char *sgr = ui_presentation_style(UI_STYLE_SELECTED);
+
+	live_frame_append(ctx, out, bold, strlen(bold));
+	live_frame_append(ctx, out, row, frame->sort_start);
+	live_frame_append(ctx, out, sgr, strlen(sgr));
+	live_frame_append(ctx, out, row + frame->sort_start,
+	    frame->sort_length);
+	live_frame_append(ctx, out, "\033[0m", 4);
+	live_frame_append(ctx, out, bold, strlen(bold));
+	live_frame_append(ctx, out,
+	    row + frame->sort_start + frame->sort_length,
+	    strlen(row) - frame->sort_start - frame->sort_length);
+	live_frame_append(ctx, out, "\033[0m", 4);
+	live_frame_append(ctx, out, "\n", 1);
+}
+
+/* One clipped row of the frame, styled by what it is. */
+static void
+frame_row(struct ui_render_context *ctx, struct live_frame *out,
+    const struct live_frame *frame, int rows, char *row, int colors)
+{
+	char *selected = strchr(row, '['),
+	     *close = selected != NULL ? strchr(selected, ']') : NULL;
+
+	if (rows == 1 && colors && close != NULL) {
+		live_frame_append(ctx, out, row, (size_t)(selected - row));
+		live_frame_append(ctx, out,
+		    ui_presentation_style(UI_STYLE_SELECTED), 7);
+		live_frame_append(ctx, out, selected,
+		    (size_t)(close - selected + 1));
+		live_frame_append(ctx, out, "\033[0m", 4);
+		live_frame_append(ctx, out, close + 1, strlen(close + 1));
+		live_frame_append(ctx, out, "\n", 1);
+	} else if (ui_page_searchable(ctx->ui->page) && colors &&
+	    frame->focus_row_set && (size_t)rows == frame->focus_row) {
+		live_styled_row(ctx, out, row, UI_STYLE_FOCUS, colors);
+	} else if (colors && frame->sort_length != 0 &&
+	    (size_t)rows == frame->sort_row &&
+	    frame->sort_start <= strlen(row) &&
+	    frame->sort_length <= strlen(row) - frame->sort_start) {
+		frame_sort_row(ctx, out, frame, row);
+	} else if (rows > 2 &&
+	    live_span_row(ctx, out, frame, (size_t)rows, row, colors)) {
+		/* styled part by part */
+	} else
+		live_styled_row(ctx, out, row,
+		    rows == 0 ?
+			UI_STYLE_SELECTED :
+			rows == 2 ?
+			(strstr(row, "! capture loss") != NULL ||
+				    strstr(row, "! disk nearly full") != NULL ?
+				UI_STYLE_FAILURE :
+				UI_STYLE_HEADING) :
+			ui_presentation_row_style(ctx->ui->page, row),
+		    colors);
+}
+
+/* Page keys; the arrows scroll every view, so they are listed once. */
+static const char *
+footer_keys(const struct ui_render_context *ctx)
+{
+	return ctx->ui->page == UI_PAGE_COUNTRY &&
 		ctx->ui->traffic_detail_view != 0 ?
 	    "  d Back [/] Country" :
 	    ctx->ui->page == UI_PAGE_COUNTRY ?
@@ -303,41 +272,95 @@ live_frame_finish(struct ui_render_context *ctx, struct live_frame *frame)
 	    "  [/] Section r Rates d Summary" :
 	    ctx->ui->page == UI_PAGE_HEALTH ? "  r Rates d Technical" :
 					      "";
+}
+
+/* The footer: the keys that fit, or the question being asked. */
+static void
+footer_text(const struct ui_render_context *ctx, char *footer, size_t size,
+    int width)
+{
+	const char *keys = footer_keys(ctx);
+	char now[32], max[32];
+
 	if (strlen(footer) + strlen(keys) <= (size_t)width)
-		strlcat(footer, keys, sizeof(footer));
+		strlcat(footer, keys, size);
 	/* Search before the arrows: help describes the arrows on every page. */
 	if (ui_page_searchable(ctx->ui->page) && !ctx->ui->help_visible &&
 	    strlen(footer) + 10 <= (size_t)width)
-		strlcat(footer, "  / Search", sizeof(footer));
+		strlcat(footer, "  / Search", size);
 	if (!ctx->ui->help_visible && strlen(footer) + 15 <= (size_t)width)
-		strlcat(footer, "  Arrows Scroll", sizeof(footer));
+		strlcat(footer, "  Arrows Scroll", size);
 	if (ctx->ui->help_visible && strlen(footer) + 11 <= (size_t)width)
-		strlcat(footer, "  Esc Close", sizeof(footer));
+		strlcat(footer, "  Esc Close", size);
 	if (strlen(footer) + 8 <= (size_t)width)
-		strlcat(footer, "  C Mono", sizeof(footer));
+		strlcat(footer, "  C Mono", size);
 	if (ctx->ui->quit_confirm)
-		strlcpy(footer, "Quit ntpgeo and stop capture? y/n",
-		    sizeof(footer));
+		strlcpy(footer, "Quit ntpgeo and stop capture? y/n", size);
 	else if (ctx->ui->tracking_confirm)
 		strlcpy(footer,
 		    "Turn off address tracking? Kept addresses are "
 		    "discarded. y/n",
-		    sizeof(footer));
+		    size);
 	else if (ctx->ui->budget_confirm) {
 		ui_format_bytes(now, sizeof(now), ctx->ui->budget_pending);
-		snprintf(footer, sizeof(footer),
+		snprintf(footer, size,
 		    "Lower the address memory to %s? The oldest addresses "
 		    "go. y/n",
 		    now);
 	} else if (ctx->ui->budget_editing) {
 		ui_format_bytes(now, sizeof(now), ctx->ui->budget_now);
 		ui_format_bytes(max, sizeof(max), ctx->ui->budget_max);
-		snprintf(footer, sizeof(footer),
+		snprintf(footer, size,
 		    "Address memory (now %s, max %s): %s_%s", now, max,
 		    ctx->ui->budget_text,
 		    ctx->ui->budget_invalid ? "  16M to max, K/M/G" :
 					      "  Enter, Esc");
 	}
+}
+
+void
+live_frame_finish(struct ui_render_context *ctx, struct live_frame *frame)
+{
+	struct live_frame laid_out = {0};
+	int width = ctx->view->environment.width > 0 ?
+	    ctx->view->environment.width :
+	    80;
+	int height = ctx->view->environment.height > 0 ?
+	    ctx->view->environment.height :
+	    24;
+	int limit = height > 1 ? height - 2 : 0, rows = 0;
+	int colors = ctx->view->environment.colors;
+	char *row, *start, *end, footer[128];
+	int asking;
+	snprintf(footer, sizeof(footer), "1-%d Pages  Tab Next  ? Help  q %s",
+	    UI_PAGE_COUNT, ctx->ui->attached ? "Detach" : "Quit");
+	if (frame->failed || !frame->chrome)
+		return;
+	row = malloc((size_t)width + 1);
+	if (row == NULL) {
+		frame->failed = 1;
+		return;
+	}
+	if (ctx->view->environment.terminal_controls)
+		live_frame_append(ctx, &laid_out, "\033[2J\033[H", 7);
+	for (start = frame->data;
+	    rows < limit && start != NULL && *start != '\0'; start = end + 1) {
+		int last;
+		end = strchr(start, '\n');
+		if (end == NULL)
+			end = start + strlen(start);
+		last = *end == '\0';
+		*end = '\0';
+		ui_format_layout(row, (size_t)width + 1, start, (size_t)width,
+		    0, 0);
+		frame_row(ctx, &laid_out, frame, rows, row, colors);
+		rows++;
+		if (last)
+			break;
+	}
+	while (rows++ < limit)
+		live_frame_append(ctx, &laid_out, "\n", 1);
+	footer_text(ctx, footer, sizeof(footer), width);
 	asking = ctx->ui->quit_confirm || ctx->ui->tracking_confirm ||
 	    ctx->ui->budget_confirm || ctx->ui->budget_editing;
 	ui_format_layout(row, (size_t)width + 1, footer, (size_t)width, 0, 0);
@@ -778,37 +801,16 @@ ui_sort_status(struct ui_render_context *ctx, int table,
 	live_text(ctx, line);
 }
 
-void
-ui_ranked_table(struct ui_render_context *ctx,
-    const struct ui_ranked_layout *layout, size_t count, size_t *offset)
+/*
+ * Narrows a ranked table to the screen: columns dropped in the layout's
+ * order, then the name cut. 1 when a column was left out.
+ */
+static int
+ranked_fit(struct ui_render_context *ctx,
+    const struct ui_ranked_layout *layout, int *widths, int columns, int width)
 {
-	size_t r;
-	int c, i;
-	char cells[UI_RANKED_MAX][128], marked[UI_RANKED_MAX][48], line[2048],
-	    remaining[32];
-	const char *headers[UI_RANKED_MAX], *values[UI_RANKED_MAX];
-	int columns =
-	    layout->columns < UI_RANKED_MAX ? layout->columns : UI_RANKED_MAX;
-	int widths[UI_RANKED_MAX] = {0}, omitted = 0, shown, rows_left;
-	int sort = ctx->ui->sort_column[layout->table];
-	int width = ctx->view->environment.width > 0 ?
-	    ctx->view->environment.width :
-	    80;
-	int height = ctx->view->environment.height > 0 ?
-	    ctx->view->environment.height :
-	    24;
-	for (c = 0; c < columns; c++) {
-		ui_sort_header(ctx, layout->table, c, layout->headers[c],
-		    marked[c], sizeof(marked[c]));
-		headers[c] = marked[c];
-		widths[c] = (int)strlen(headers[c]);
-	}
-	for (r = 0; r < count; r++) {
-		layout->row(ctx, layout->data, r, cells);
-		for (c = 0; c < columns; c++)
-			if ((int)strlen(cells[c]) > widths[c])
-				widths[c] = (int)strlen(cells[c]);
-	}
+	int sort = ctx->ui->sort_column[layout->table], omitted = 0, c, i;
+
 	if (widths[layout->name] > 40)
 		widths[layout->name] = 40;
 	/*
@@ -835,6 +837,40 @@ ui_ranked_table(struct ui_render_context *ctx,
 		if (widths[layout->name] < 2)
 			widths[layout->name] = 2;
 	}
+	return omitted;
+}
+
+void
+ui_ranked_table(struct ui_render_context *ctx,
+    const struct ui_ranked_layout *layout, size_t count, size_t *offset)
+{
+	size_t r;
+	int c, i;
+	char cells[UI_RANKED_MAX][128], marked[UI_RANKED_MAX][48], line[2048],
+	    remaining[32];
+	const char *headers[UI_RANKED_MAX], *values[UI_RANKED_MAX];
+	int columns =
+	    layout->columns < UI_RANKED_MAX ? layout->columns : UI_RANKED_MAX;
+	int widths[UI_RANKED_MAX] = {0}, omitted, shown, rows_left;
+	int width = ctx->view->environment.width > 0 ?
+	    ctx->view->environment.width :
+	    80;
+	int height = ctx->view->environment.height > 0 ?
+	    ctx->view->environment.height :
+	    24;
+	for (c = 0; c < columns; c++) {
+		ui_sort_header(ctx, layout->table, c, layout->headers[c],
+		    marked[c], sizeof(marked[c]));
+		headers[c] = marked[c];
+		widths[c] = (int)strlen(headers[c]);
+	}
+	for (r = 0; r < count; r++) {
+		layout->row(ctx, layout->data, r, cells);
+		for (c = 0; c < columns; c++)
+			if ((int)strlen(cells[c]) > widths[c])
+				widths[c] = (int)strlen(cells[c]);
+	}
+	omitted = ranked_fit(ctx, layout, widths, columns, width);
 	if (omitted && layout->omitted != NULL)
 		live_text(ctx, layout->omitted);
 	if (count != 0)

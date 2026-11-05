@@ -16,8 +16,6 @@ c99for	tests/test_ui_sort.c	1
 c99for	tests/test_versions.c	14
 long	tests/bench_ui.c	10
 long	tests/test_ui_layout.c	12
-longfunc	live_terminal.c	1
-longfunc	live_view.c	1
 longfunc	tests/bench_replay.c	5
 longfunc	tests/bench_ui.c	3
 longfunc	tests/fuzz_asn.c	1
@@ -46,11 +44,3 @@ longfunc	tests/test_ui_output_pty.c	1
 longfunc	tests/test_ui_pages.c	2
 longfunc	tests/test_ui_peeringdb.c	1
 longfunc	tests/test_versions.c	2
-longfunc	ui_context.c	1
-longfunc	ui_page_country.c	1
-longfunc	ui_page_health.c	3
-longfunc	ui_page_networks.c	1
-longfunc	ui_page_population.c	2
-longfunc	ui_page_protocol.c	2
-longfunc	ui_page_sources.c	1
-longfunc	ui_render.c	2

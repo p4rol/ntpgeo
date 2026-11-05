@@ -163,6 +163,62 @@ table_scroll(struct live_terminal *t, int direction)
 		t->redraw_requested = 1;
 }
 
+/* One byte read from the keyboard, through the key decoder. */
+static void
+terminal_byte(struct live_terminal *t, unsigned char byte, uint64_t now)
+{
+	int key;
+
+	if (byte == 0x1b) {
+		t->ui->escape_help = t->ui->help_visible;
+		ui_context_escape_begin(t->ui);
+	}
+	if (t->key_decoder.state != 0 || byte == 0x1b)
+		t->key_fragment_ns = now;
+	key = ui_presentation_key(&t->key_decoder, byte);
+	if (key >= UI_KEY_NEXT && key != UI_KEY_ESCAPE &&
+	    (ui_context_escape_sequence(t->ui) || t->ui->search_editing)) {
+		/* An arrow sequence, not a lone Esc: keep typing the search. */
+		t->ui->escape_help = 0;
+		t->redraw_requested = 1;
+	} else if (key >= UI_KEY_UP &&
+	    (t->ui->help_visible || t->ui->escape_help)) {
+		/* The sequence began with Esc, which closed help; reopen it. */
+		t->ui->help_visible = 1;
+		t->ui->escape_help = 0;
+		ui_context_scroll_help(t->ui,
+		    key == UI_KEY_UP          ? -1 :
+			key == UI_KEY_DOWN    ? 1 :
+			key == UI_KEY_PAGE_UP ? -2 :
+						2,
+		    (size_t)(t->height > 6 ? t->height - 6 : 1));
+		t->redraw_requested = 1;
+	} else if (key == UI_KEY_UP)
+		table_scroll(t, -1);
+	else if (key == UI_KEY_DOWN)
+		table_scroll(t, 1);
+	else if (key == UI_KEY_PAGE_UP)
+		table_scroll(t, -2);
+	else if (key == UI_KEY_PAGE_DOWN)
+		table_scroll(t, 2);
+	else if (key == UI_KEY_NEXT || key == UI_KEY_PREVIOUS) {
+		if (t->ui->escape_help)
+			t->ui->help_visible = 1;
+		t->ui->escape_help = 0;
+		t->ui->page = key == UI_KEY_NEXT ?
+		    ui_page_next(t->ui->page) :
+		    ui_page_previous(t->ui->page);
+		t->ui->help_scroll = 0;
+		t->redraw_requested = 1;
+	} else if (key == UI_KEY_ESCAPE)
+		live_terminal_key(t, 0x1b);
+	else if (key >= 0 && key < 256) {
+		t->ui->escape_help = 0;
+		live_terminal_key(t, (unsigned char)key);
+	} else if (t->key_decoder.state == 0)
+		t->ui->escape_help = 0;
+}
+
 void
 live_terminal_keyboard_poll(struct live_terminal *t, uint64_t now_ns)
 {
@@ -191,64 +247,7 @@ live_terminal_keyboard_poll(struct live_terminal *t, uint64_t now_ns)
 		if (n <= 0)
 			break;
 		remaining -= (size_t)n;
-		for (i = 0; i < n; i++) {
-			int key;
-			if (buf[i] == 0x1b) {
-				t->ui->escape_help = t->ui->help_visible;
-				ui_context_escape_begin(t->ui);
-			}
-			if (t->key_decoder.state != 0 || buf[i] == 0x1b)
-				t->key_fragment_ns = now;
-			key = ui_presentation_key(&t->key_decoder, buf[i]);
-			if (key >= UI_KEY_NEXT && key != UI_KEY_ESCAPE &&
-			    (ui_context_escape_sequence(t->ui) ||
-				t->ui->search_editing)) {
-				/*
-				 * An arrow sequence, not a lone Esc: keep
-				 * typing the search.
-				 */
-				t->ui->escape_help = 0;
-				t->redraw_requested = 1;
-			} else if (key >= UI_KEY_UP &&
-			    (t->ui->help_visible || t->ui->escape_help)) {
-				/*
-				 * The arrow sequence began with Esc, which
-				 * closed help; reopen it.
-				 */
-				t->ui->help_visible = 1;
-				t->ui->escape_help = 0;
-				ui_context_scroll_help(t->ui,
-				    key == UI_KEY_UP          ? -1 :
-					key == UI_KEY_DOWN    ? 1 :
-					key == UI_KEY_PAGE_UP ? -2 :
-								2,
-				    (size_t)(t->height > 6 ? t->height - 6 :
-							     1));
-				t->redraw_requested = 1;
-			} else if (key == UI_KEY_UP)
-				table_scroll(t, -1);
-			else if (key == UI_KEY_DOWN)
-				table_scroll(t, 1);
-			else if (key == UI_KEY_PAGE_UP)
-				table_scroll(t, -2);
-			else if (key == UI_KEY_PAGE_DOWN)
-				table_scroll(t, 2);
-			else if (key == UI_KEY_NEXT || key == UI_KEY_PREVIOUS) {
-				if (t->ui->escape_help)
-					t->ui->help_visible = 1;
-				t->ui->escape_help = 0;
-				t->ui->page = key == UI_KEY_NEXT ?
-				    ui_page_next(t->ui->page) :
-				    ui_page_previous(t->ui->page);
-				t->ui->help_scroll = 0;
-				t->redraw_requested = 1;
-			} else if (key == UI_KEY_ESCAPE)
-				live_terminal_key(t, 0x1b);
-			else if (key >= 0 && key < 256) {
-				t->ui->escape_help = 0;
-				live_terminal_key(t, (unsigned char)key);
-			} else if (t->key_decoder.state == 0)
-				t->ui->escape_help = 0;
-		}
+		for (i = 0; i < n; i++)
+			terminal_byte(t, buf[i], now);
 	}
 }

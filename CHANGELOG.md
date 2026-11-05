@@ -3,6 +3,14 @@
 What changed for people who run ntpgeo. Each release adds an entry here;
 `make test` checks that the current version has one.
 
+## 3.69.0
+
+- No change in behaviour: the terminal pages split into short functions,
+  the last of four such releases. Together with 3.66.0 to 3.68.0 that is
+  46 functions of more than 80 lines brought under it, the longest of
+  305. `make test` now refuses any function over 80 lines outside
+  `tests/`; the baseline no longer allows exceptions there.
+
 ## 3.68.0
 
 - No change in behaviour: the minute's flush, the per-packet accounting,

@@ -228,59 +228,33 @@ protocol_matrix_value(struct ui_render_context *ctx,
 					stats->cross.stratum_version[row][col];
 }
 
+/* Each column's width: [0] is the row label, the rest its widest cell. */
 static void
-protocol_matrix(struct ui_render_context *ctx, const struct phase4_stats *stats)
+matrix_widths(struct ui_render_context *ctx, const struct phase4_stats *stats,
+    int rows, int columns, int *widths)
 {
+	char field[64];
 	int col, row;
-	int rows;
-	rows = ctx->ui->ntp_view == 1 ? NTP_VERSION_MAX : 17;
-	int columns = ctx->ui->ntp_view == 3 ? NTP_VERSION_MAX : NTP_MODE_MAX;
-	int width = ctx->view->environment.width > 0 ?
-	    ctx->view->environment.width :
-	    80,
-	    widths[9] = {3};
-	char fields[9][64], line[1024], title[128];
-	const char *cells[9];
+
 	for (col = 0; col < columns; col++) {
 		widths[col + 1] = 2;
 		for (row = 0; row < rows; row++) {
-			ui_format_count(fields[0], 64,
+			ui_format_count(field, sizeof(field),
 			    protocol_matrix_value(ctx, stats, row, col));
-			if ((int)strlen(fields[0]) > widths[col + 1])
-				widths[col + 1] = (int)strlen(fields[0]);
+			if ((int)strlen(field) > widths[col + 1])
+				widths[col + 1] = (int)strlen(field);
 		}
 	}
-	ctx->ui->ntp_col_offset %= (size_t)columns;
-	int first = (int)ctx->ui->ntp_col_offset, end = first, used = 3;
-	while (end < columns && used + widths[end + 1] + 1 <= width) {
-		used += widths[end + 1] + 1;
-		end++;
-	}
-	if (end == first) {
-		live_text(ctx,
-		    "Exact matrix cell does not fit; use a wider terminal.");
-		return;
-	}
-	snprintf(title, sizeof(title), "DATA only: %s x %s",
-	    ctx->ui->ntp_view == 1 ? "version" : "stratum",
-	    ctx->ui->ntp_view == 3 ? "version" : "mode");
-	live_page_begin(ctx, title);
-	live_frame_printf(ctx, "DATA only; %c%d-%c%d; [/] columns\n",
-	    ctx->ui->ntp_view == 3 ? 'v' : 'm', first,
-	    ctx->ui->ntp_view == 3 ? 'v' : 'm', end - 1);
-	int shown_widths[9] = {3};
-	strlcpy(fields[0], ctx->ui->ntp_view == 1 ? "Ver" : "Str", 64);
-	cells[0] = fields[0];
-	for (col = first; col < end; col++) {
-		int slot = col - first + 1;
-		shown_widths[slot] = widths[col + 1];
-		snprintf(fields[slot], 64, "%c%d",
-		    ctx->ui->ntp_view == 3 ? 'v' : 'm', col);
-		cells[slot] = fields[slot];
-	}
-	ui_table_row(ctx, line, sizeof(line), cells, shown_widths,
-	    end - first + 1, 510);
-	live_text(ctx, line);
+}
+
+/* The rows that fit from the scroll offset; CELLS points into FIELDS. */
+static void
+matrix_rows(struct ui_render_context *ctx, const struct phase4_stats *stats,
+    int rows, int first, int end, char fields[9][64],
+    const char *const *cells, const int *shown_widths)
+{
+	char line[1024];
+	int col, row;
 	int height = ctx->view->environment.height > 0 ?
 	    ctx->view->environment.height :
 	    24;
@@ -314,6 +288,54 @@ protocol_matrix(struct ui_render_context *ctx, const struct phase4_stats *stats)
 		    row_end > row_first ? row_end - 1 : row_first, rows);
 }
 
+static void
+protocol_matrix(struct ui_render_context *ctx, const struct phase4_stats *stats)
+{
+	int col;
+	int rows;
+	rows = ctx->ui->ntp_view == 1 ? NTP_VERSION_MAX : 17;
+	int columns = ctx->ui->ntp_view == 3 ? NTP_VERSION_MAX : NTP_MODE_MAX;
+	int width = ctx->view->environment.width > 0 ?
+	    ctx->view->environment.width :
+	    80,
+	    widths[9] = {3};
+	char fields[9][64], line[1024], title[128];
+	const char *cells[9];
+	matrix_widths(ctx, stats, rows, columns, widths);
+	ctx->ui->ntp_col_offset %= (size_t)columns;
+	int first = (int)ctx->ui->ntp_col_offset, end = first, used = 3;
+	while (end < columns && used + widths[end + 1] + 1 <= width) {
+		used += widths[end + 1] + 1;
+		end++;
+	}
+	if (end == first) {
+		live_text(ctx,
+		    "Exact matrix cell does not fit; use a wider terminal.");
+		return;
+	}
+	snprintf(title, sizeof(title), "DATA only: %s x %s",
+	    ctx->ui->ntp_view == 1 ? "version" : "stratum",
+	    ctx->ui->ntp_view == 3 ? "version" : "mode");
+	live_page_begin(ctx, title);
+	live_frame_printf(ctx, "DATA only; %c%d-%c%d; [/] columns\n",
+	    ctx->ui->ntp_view == 3 ? 'v' : 'm', first,
+	    ctx->ui->ntp_view == 3 ? 'v' : 'm', end - 1);
+	int shown_widths[9] = {3};
+	strlcpy(fields[0], ctx->ui->ntp_view == 1 ? "Ver" : "Str", 64);
+	cells[0] = fields[0];
+	for (col = first; col < end; col++) {
+		int slot = col - first + 1;
+		shown_widths[slot] = widths[col + 1];
+		snprintf(fields[slot], 64, "%c%d",
+		    ctx->ui->ntp_view == 3 ? 'v' : 'm', col);
+		cells[slot] = fields[slot];
+	}
+	ui_table_row(ctx, line, sizeof(line), cells, shown_widths,
+	    end - first + 1, 510);
+	live_text(ctx, line);
+	matrix_rows(ctx, stats, rows, first, end, fields, cells, shown_widths);
+}
+
 /*
  * Control and private packets from Spamhaus DROP netblocks (hijacked and
  * criminal networks), where abuse shows; with the address kinds loaded.
@@ -344,15 +366,131 @@ protocol_drop(struct ui_render_context *ctx, const struct phase4_stats *stats)
 	ui_pair(ctx, "DROP control+private", value, "DROP data", second);
 }
 
+/* The counts above the tables. */
+static void
+protocol_counts(struct ui_render_context *ctx,
+    const struct phase4_stats *stats, int sources_complete)
+{
+	char value[32], second[32];
+	uint64_t valid = stats->data + stats->control + stats->private;
+
+	if (!sources_complete)
+		live_text(ctx,
+		    "N/A: address tracking incomplete; address counts by "
+		    "version describe the addresses kept.");
+	ui_format_count(value, sizeof(value), stats->seen);
+	ui_format_count(second, sizeof(second), stats->recognized);
+	ui_pair(ctx, "CAPTURE callbacks", value, "UDP 123 recognized", second);
+	ui_format_count(value, sizeof(value), valid);
+	ui_format_count(second, sizeof(second), stats->mode3);
+	ui_pair(ctx, "STRUCTURAL valid", value, "Requests", second);
+	ui_format_count(value, sizeof(value), stats->invalid);
+	ui_format_count(second, sizeof(second), stats->truncated);
+	ui_pair(ctx, "INVALID", value, "TRUNCATED", second);
+	protocol_drop(ctx, stats);
+	ui_format_count(value, sizeof(value), stats->accounted);
+	ui_format_count(second, sizeof(second), stats->data);
+	ui_pair(ctx, "PACKETS counted", value, "PACKETS admitted", second);
+}
+
+/* The three tables side by side, the spare width shared out. */
+static void
+protocol_panels(struct ui_render_context *ctx, struct live_frame *body,
+    const struct protocol_table *tables, const int *minimum, int width)
+{
+	struct live_frame panels[3] = {{0}};
+	char line[1024], field[512];
+	int panel_widths[3], extra, i;
+
+	extra = width - minimum[0] - minimum[1] - minimum[2] - 6;
+	panel_widths[0] = minimum[0] + extra * 42 / 100;
+	panel_widths[1] = minimum[1] + (extra - extra * 42 / 100) / 2;
+	panel_widths[2] = width - 6 - panel_widths[0] - panel_widths[1];
+	for (i = 0; i < 3; i++) {
+		ctx->frame = &panels[i];
+		protocol_table_render(ctx, &tables[i], panel_widths[i], 0);
+		if (panels[i].failed)
+			body->failed = 1;
+	}
+	ctx->frame = body;
+	char *cursor[3] = {panels[0].data, panels[1].data, panels[2].data};
+	while ((cursor[0] != NULL && *cursor[0] != '\0') ||
+	    (cursor[1] != NULL && *cursor[1] != '\0') ||
+	    (cursor[2] != NULL && *cursor[2] != '\0')) {
+		line[0] = '\0';
+		for (i = 0; i < 3; i++) {
+			char *end = cursor[i] != NULL ?
+			    strchr(cursor[i], '\n') :
+			    NULL;
+			if (end != NULL)
+				*end = '\0';
+			ui_format_field(field, sizeof(field),
+			    cursor[i] != NULL ? cursor[i] : "",
+			    (size_t)panel_widths[i], 0);
+			strlcat(line, i ? " | " : "", sizeof(line));
+			strlcat(line, field, sizeof(line));
+			cursor[i] = end != NULL ? end + 1 : NULL;
+		}
+		live_frame_printf(ctx, "%s\n", line);
+	}
+	for (i = 0; i < 3; i++)
+		free(panels[i].data);
+}
+
+/* d: outcomes, the version population and attribution. */
+static void
+protocol_detail(struct ui_render_context *ctx,
+    const struct phase4_stats *stats)
+{
+	static const char *const labels[] = {"Country known", "No country",
+	    "Network known", "No network"};
+	const struct validation_stats *const rows[] =
+	    {&stats->attributed[ATTR_COUNTRY],
+		&stats->unattributable[ATTR_COUNTRY],
+		&stats->attributed[ATTR_ASN],
+		&stats->unattributable[ATTR_ASN]};
+	char value[32], second[32], third[32], line[1024];
+	int v;
+
+	live_text(ctx, "");
+	live_text(ctx, "EXCLUSIVE OUTCOMES / ACCOUNTING");
+	ui_format_count(value, sizeof(value), stats->control);
+	ui_format_count(second, sizeof(second), stats->private);
+	ui_pair(ctx, "CONTROL headers", value, "PRIVATE headers", second);
+	ui_format_count(value, sizeof(value), stats->ipv4);
+	ui_format_count(second, sizeof(second), stats->ipv6);
+	ui_pair(ctx, "Accounted IPv4", value, "IPv6", second);
+	live_text(ctx,
+	    "Invalid is an exclusive outcome; diagnostic reasons can "
+	    "overlap.");
+	live_text(ctx,
+	    "Reason counters are not in this protocol snapshot; see "
+	    "Page 4. No sums.");
+	live_text(ctx, "");
+	live_text(ctx, "VERSION POPULATION (retained addresses, not devices)");
+	for (v = 1; v < NTP_VERSION_MAX; v++) {
+		snprintf(line, sizeof(line), "Only NTPv%d addresses", v);
+		ui_format_count(value, sizeof(value),
+		    stats->population.only[v]);
+		ui_pair(ctx, line, value, NULL, NULL);
+	}
+	ui_format_count(third, sizeof(third), stats->population.mixed);
+	ui_pair(ctx, "Addresses using several versions", third, NULL, NULL);
+	live_text(ctx, "");
+	live_text(ctx,
+	    "ATTRIBUTION (UDP 123 packets by outcome; not another "
+	    "packet total)");
+	ui_validation_summary(ctx, labels, rows, 4);
+}
+
 static void
 render_page3(struct ui_render_context *ctx, const struct phase4_stats *stats,
     uint64_t asof_ns, uint64_t start_ns, const uint64_t data[NTP_VERSION_MAX],
     uint64_t mode_total, uint64_t strata_total, int sources_complete)
 {
 	int i;
-	struct live_frame *parent = ctx->frame, body = {0}, panels[3] = {{0}};
+	struct live_frame *parent = ctx->frame, body = {0};
 	struct protocol_table tables[3] = {{0}};
-	char value[32], second[32], third[32], line[1024], field[512];
 	int width = ctx->view->environment.width > 0 ?
 	    ctx->view->environment.width :
 	    80,
@@ -374,26 +512,9 @@ render_page3(struct ui_render_context *ctx, const struct phase4_stats *stats,
 	    ctx->ui->ntp_detail_visible ? "Protocol detail" :
 					  "Protocol overview");
 	ctx->frame = &body;
-	if (!sources_complete)
-		live_text(ctx,
-		    "N/A: address tracking incomplete; address counts by "
-		    "version describe the addresses kept.");
-	ui_format_count(value, sizeof(value), stats->seen);
-	ui_format_count(second, sizeof(second), stats->recognized);
-	ui_pair(ctx, "CAPTURE callbacks", value, "UDP 123 recognized", second);
-	uint64_t valid = stats->data + stats->control + stats->private;
-	ui_format_count(value, sizeof(value), valid);
-	ui_format_count(second, sizeof(second), stats->mode3);
-	ui_pair(ctx, "STRUCTURAL valid", value, "Requests", second);
-	ui_format_count(value, sizeof(value), stats->invalid);
-	ui_format_count(second, sizeof(second), stats->truncated);
-	ui_pair(ctx, "INVALID", value, "TRUNCATED", second);
-	protocol_drop(ctx, stats);
-	ui_format_count(value, sizeof(value), stats->accounted);
-	ui_format_count(second, sizeof(second), stats->data);
-	ui_pair(ctx, "PACKETS counted", value, "PACKETS admitted", second);
+	protocol_counts(ctx, stats, sources_complete);
 	protocol_tables(ctx, stats, data, mode_total, strata_total, tables);
-	int panel_widths[3], minimum[3], extra;
+	int minimum[3];
 	minimum[0] =
 	    tables[0].widths[0] + tables[0].widths[1] + tables[0].widths[2] + 2;
 	for (i = 1; i < 3; i++)
@@ -401,43 +522,9 @@ render_page3(struct ui_render_context *ctx, const struct phase4_stats *stats,
 	int wide = !ctx->ui->ntp_detail_visible && width >= 160 &&
 	    height >= 45 && minimum[0] + minimum[1] + minimum[2] + 6 <= width;
 	live_text(ctx, "");
-	if (wide) {
-		extra = width - minimum[0] - minimum[1] - minimum[2] - 6;
-		panel_widths[0] = minimum[0] + extra * 42 / 100;
-		panel_widths[1] = minimum[1] + (extra - extra * 42 / 100) / 2;
-		panel_widths[2] = width - 6 - panel_widths[0] - panel_widths[1];
-		for (i = 0; i < 3; i++) {
-			ctx->frame = &panels[i];
-			protocol_table_render(ctx, &tables[i], panel_widths[i],
-			    0);
-			if (panels[i].failed)
-				body.failed = 1;
-		}
-		ctx->frame = &body;
-		char *cursor[3] = {panels[0].data, panels[1].data,
-		    panels[2].data};
-		while ((cursor[0] != NULL && *cursor[0] != '\0') ||
-		    (cursor[1] != NULL && *cursor[1] != '\0') ||
-		    (cursor[2] != NULL && *cursor[2] != '\0')) {
-			line[0] = '\0';
-			for (i = 0; i < 3; i++) {
-				char *end = cursor[i] != NULL ?
-				    strchr(cursor[i], '\n') :
-				    NULL;
-				if (end != NULL)
-					*end = '\0';
-				ui_format_field(field, sizeof(field),
-				    cursor[i] != NULL ? cursor[i] : "",
-				    (size_t)panel_widths[i], 0);
-				strlcat(line, i ? " | " : "", sizeof(line));
-				strlcat(line, field, sizeof(line));
-				cursor[i] = end != NULL ? end + 1 : NULL;
-			}
-			live_frame_printf(ctx, "%s\n", line);
-		}
-		for (i = 0; i < 3; i++)
-			free(panels[i].data);
-	} else {
+	if (wide)
+		protocol_panels(ctx, &body, tables, minimum, width);
+	else {
 		for (i = 0; i < 3; i++) {
 			protocol_table_render(ctx, &tables[i], width,
 			    ctx->ui->ntp_detail_visible);
@@ -455,49 +542,8 @@ render_page3(struct ui_render_context *ctx, const struct phase4_stats *stats,
 	live_text(ctx,
 	    "Pkts/addr = tracked packets / addresses using that version; an "
 	    "address can use several.");
-	if (ctx->ui->ntp_detail_visible) {
-		int v;
-		live_text(ctx, "");
-		live_text(ctx, "EXCLUSIVE OUTCOMES / ACCOUNTING");
-		ui_format_count(value, sizeof(value), stats->control);
-		ui_format_count(second, sizeof(second), stats->private);
-		ui_pair(ctx, "CONTROL headers", value, "PRIVATE headers",
-		    second);
-		ui_format_count(value, sizeof(value), stats->ipv4);
-		ui_format_count(second, sizeof(second), stats->ipv6);
-		ui_pair(ctx, "Accounted IPv4", value, "IPv6", second);
-		live_text(ctx,
-		    "Invalid is an exclusive outcome; diagnostic reasons can "
-		    "overlap.");
-		live_text(ctx,
-		    "Reason counters are not in this protocol snapshot; see "
-		    "Page 4. No sums.");
-		live_text(ctx, "");
-		live_text(ctx,
-		    "VERSION POPULATION (retained addresses, not devices)");
-		for (v = 1; v < NTP_VERSION_MAX; v++) {
-			snprintf(line, sizeof(line), "Only NTPv%d addresses",
-			    v);
-			ui_format_count(value, sizeof(value),
-			    stats->population.only[v]);
-			ui_pair(ctx, line, value, NULL, NULL);
-		}
-		ui_format_count(third, sizeof(third), stats->population.mixed);
-		ui_pair(ctx, "Addresses using several versions", third, NULL,
-		    NULL);
-		live_text(ctx, "");
-		live_text(ctx,
-		    "ATTRIBUTION (UDP 123 packets by outcome; not another "
-		    "packet total)");
-		static const char *const labels[] = {"Country known",
-		    "No country", "Network known", "No network"};
-		const struct validation_stats *const rows[] =
-		    {&stats->attributed[ATTR_COUNTRY],
-			&stats->unattributable[ATTR_COUNTRY],
-			&stats->attributed[ATTR_ASN],
-			&stats->unattributable[ATTR_ASN]};
-		ui_validation_summary(ctx, labels, rows, 4);
-	}
+	if (ctx->ui->ntp_detail_visible)
+		protocol_detail(ctx, stats);
 	protocol_window(ctx, parent, &body);
 }
 

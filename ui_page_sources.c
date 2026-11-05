@@ -149,41 +149,17 @@ done:
 	    "; arrows scroll");
 }
 
-void
-render_sources_page(struct ui_render_context *ctx,
-    const struct analysis_result *snapshot,
-    const struct live_source *const *sources, int nsources, uint64_t total,
-    const uint64_t diagnostics[10])
-{
-	int c, i;
-	size_t d;
+static const char *const source_headers[] = {"Rank", "Address", "Org",
+    "ASN", "CC", "Packets", "Share", "Requests", "Last seen"};
 
-	static const char *const headers[] = {"Rank", "Address", "Org", "ASN",
-	    "CC", "Packets", "Share", "Requests", "Last seen"};
-	char retained[32], rows_text[32], count[32], cells[6][128], rank[32],
-	    requests[32], seen[64], line[512];
-	char marked[9][48];
-	const char *header_values[9];
-	int sort = ctx->ui->sort_column[UI_TABLE_SOURCES];
-	int width = ctx->view->environment.width > 0 ?
-	    ctx->view->environment.width :
-	    80;
-	int height = ctx->view->environment.height > 0 ?
-	    ctx->view->environment.height :
-	    24;
-	int sw[] = {4, 16, 8, 7, 2, 8, 6, 8, 9}, omitted = 0, shown, rows_left,
-	    space;
-	int sources_complete =
-	    source_tracking_complete(diagnostics[4], diagnostics[9]);
-	if (ctx->ui->source_detail_visible) {
-		source_detail(ctx, sources, nsources, total, sources_complete);
-		return;
-	}
-	ctx->ui->source_row_count = (size_t)nsources;
-	if (nsources != 0)
-		ctx->ui->source_row_offset %= (size_t)nsources;
-	else
-		ctx->ui->source_row_offset = 0;
+/* The page's title, totals and notes above the table. */
+static void
+sources_summary(struct ui_render_context *ctx,
+    const struct analysis_result *snapshot, int nsources,
+    const uint64_t diagnostics[10], int sources_complete)
+{
+	char retained[32], rows_text[32], count[32];
+
 	live_page_begin(ctx, "Busiest source addresses");
 	if (ctx->ui->search_editing == UI_PAGE_SOURCES ||
 	    ui_context_search(ctx->ui, UI_PAGE_SOURCES) != NULL) {
@@ -203,7 +179,7 @@ render_sources_page(struct ui_render_context *ctx,
 	live_text(ctx,
 	    "Share = part of all counted packets; Requests = client time "
 	    "requests.");
-	ui_sort_status(ctx, UI_TABLE_SOURCES, headers);
+	ui_sort_status(ctx, UI_TABLE_SOURCES, source_headers);
 	if (snapshot == NULL)
 		live_text(ctx,
 		    "Addresses N/A: waiting for the first analysis.");
@@ -224,16 +200,20 @@ render_sources_page(struct ui_render_context *ctx,
 		live_text(ctx,
 		    "N/A: address tracking incomplete; rows describe the "
 		    "addresses kept.");
-	for (c = 0; c < 9; c++) {
-		ui_sort_header(ctx, UI_TABLE_SOURCES, c, headers[c], marked[c],
-		    sizeof(marked[c]));
-		header_values[c] = marked[c];
-		if ((int)strlen(marked[c]) > sw[c])
-			sw[c] = (int)strlen(marked[c]);
-	}
+}
+
+/* The width each column would like. */
+static void
+sources_measure(struct ui_render_context *ctx,
+    const struct live_source *const *sources, int nsources, uint64_t total,
+    int *sw)
+{
+	static const int fields[] = {1, 2, 3, 5, 6, 4};
+	char cells[6][128], requests[32], seen[64];
+	int c, i;
+
 	for (i = 0; i < nsources; i++) {
 		traffic_source_cells(ctx, sources[i], total, cells);
-		int fields[] = {1, 2, 3, 5, 6, 4};
 		for (c = 0; c < 6; c++)
 			if (c != 1 && (int)strlen(cells[c]) > sw[fields[c]])
 				sw[fields[c]] = (int)strlen(cells[c]);
@@ -245,11 +225,19 @@ render_sources_page(struct ui_render_context *ctx,
 		if ((int)strlen(seen) > sw[8])
 			sw[8] = (int)strlen(seen);
 	}
-	/*
-	 * Narrow terminals drop the least important columns first; Org takes
-	 * the rest.
-	 */
+}
+
+/*
+ * Narrow terminals drop the least important columns first; Org takes
+ * the rest.
+ */
+static void
+sources_fit(struct ui_render_context *ctx, int *sw, int width)
+{
 	static const int drop[] = {8, 7, 0, 4, 3, 6, 2};
+	int sort = ctx->ui->sort_column[UI_TABLE_SOURCES], omitted = 0, space;
+	size_t d;
+
 	for (d = 0; d < sizeof(drop) / sizeof(drop[0]) &&
 	    ui_columns_width(ctx, sw, 9) > width;
 	    d++) {
@@ -271,6 +259,19 @@ render_sources_page(struct ui_render_context *ctx,
 		live_text(ctx,
 		    "Lower-priority columns omitted for width; d shows an "
 		    "address in full.");
+}
+
+/* The header and the rows that fit from the scroll offset. */
+static void
+sources_rows(struct ui_render_context *ctx,
+    const struct analysis_result *snapshot,
+    const struct live_source *const *sources, int nsources, uint64_t total,
+    const int *sw, const char *const *header_values, int height)
+{
+	char count[32], cells[6][128], rank[32], requests[32], seen[64],
+	    line[512];
+	int i, shown, rows_left;
+
 	rows_left = height - 2 - ui_rows(ctx, ctx->frame) - 2;
 	if (rows_left < 0)
 		rows_left = 0;
@@ -304,6 +305,46 @@ render_sources_page(struct ui_render_context *ctx,
 	}
 	ui_format_count(count, sizeof(count), (uint64_t)(nsources - shown));
 	ui_pair(ctx, "Addresses not shown", count, NULL, NULL);
+}
+
+void
+render_sources_page(struct ui_render_context *ctx,
+    const struct analysis_result *snapshot,
+    const struct live_source *const *sources, int nsources, uint64_t total,
+    const uint64_t diagnostics[10])
+{
+	char marked[9][48];
+	const char *header_values[9];
+	int width = ctx->view->environment.width > 0 ?
+	    ctx->view->environment.width :
+	    80;
+	int height = ctx->view->environment.height > 0 ?
+	    ctx->view->environment.height :
+	    24;
+	int sw[] = {4, 16, 8, 7, 2, 8, 6, 8, 9}, c;
+	int sources_complete =
+	    source_tracking_complete(diagnostics[4], diagnostics[9]);
+	if (ctx->ui->source_detail_visible) {
+		source_detail(ctx, sources, nsources, total, sources_complete);
+		return;
+	}
+	ctx->ui->source_row_count = (size_t)nsources;
+	if (nsources != 0)
+		ctx->ui->source_row_offset %= (size_t)nsources;
+	else
+		ctx->ui->source_row_offset = 0;
+	sources_summary(ctx, snapshot, nsources, diagnostics, sources_complete);
+	for (c = 0; c < 9; c++) {
+		ui_sort_header(ctx, UI_TABLE_SOURCES, c, source_headers[c],
+		    marked[c], sizeof(marked[c]));
+		header_values[c] = marked[c];
+		if ((int)strlen(marked[c]) > sw[c])
+			sw[c] = (int)strlen(marked[c]);
+	}
+	sources_measure(ctx, sources, nsources, total, sw);
+	sources_fit(ctx, sw, width);
+	sources_rows(ctx, snapshot, sources, nsources, total, sw, header_values,
+	    height);
 }
 
 int

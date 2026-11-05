@@ -334,6 +334,122 @@ population_primary(struct ui_render_context *ctx,
 	}
 }
 
+/* The accepted intervals: quantiles, mean and the table of ranges. */
+static void
+polling_observed(struct ui_render_context *ctx,
+    const struct analysis_result *snapshot)
+{
+	static const unsigned int percent[] = {50, 75, 90, 95, 99};
+	static const char *const headers[] = {"Accepted interval range",
+	    "Count", "Accepted%"};
+	char ranges[5][40], mean[64], cells[11][8][64];
+	int i;
+
+	for (i = 0; i < 5; i++) {
+		int bin = poll_quantile(snapshot->hist, snapshot->intervals,
+		    percent[i]);
+		strlcpy(ranges[i], bin < 0 ? "N/A" : poll_ranges[bin],
+		    sizeof(ranges[i]));
+	}
+	ui_format_duration(mean, sizeof(mean),
+	    snapshot->intervals ?
+		snapshot->interval_sum / (double)snapshot->intervals :
+		0.0,
+	    UI_TIME_S, snapshot->intervals != 0);
+	ui_pair(ctx, "Packet-weighted P50", ranges[0], "P90", ranges[2]);
+	ui_pair(ctx, "Observed packet mean", mean, NULL, NULL);
+	live_text(ctx,
+	    "Accepted interval ranges, not invented medians; overflow "
+	    "<=24h.");
+	for (i = 0; i < HIST_BINS; i++) {
+		strlcpy(cells[i][0], poll_ranges[i], sizeof(cells[i][0]));
+		ui_format_count(cells[i][1], 64, snapshot->hist[i]);
+		ui_format_percent(cells[i][2], 64,
+		    snapshot->intervals ?
+			100.0 * (double)snapshot->hist[i] /
+			    (double)snapshot->intervals :
+			0.0,
+		    snapshot->intervals != 0);
+	}
+	ui_table(ctx, headers, cells, HIST_BINS, 3, 6);
+	ui_pair(ctx, "P75", ranges[1], "P95", ranges[3]);
+	ui_pair(ctx, "P99", ranges[4], NULL, NULL);
+}
+
+/* One cohort's table row; with d, its most common nominal interval. */
+static void
+polling_cohort_row(struct ui_render_context *ctx,
+    const struct poll_summary *summary, int c, char row[8][64])
+{
+	uint64_t sources = 0;
+	int i, median, p90, leader = -1;
+
+	for (i = 0; i < POLL_BINS; i++)
+		sources += summary->votes[c][i];
+	median = poll_quantile(summary->votes[c], sources, 50);
+	p90 = poll_quantile(summary->votes[c], sources, 90);
+	strlcpy(row[0], poll_cohort_labels[c], 64);
+	ui_format_count(row[1], 64, sources);
+	ui_format_count(row[2], 64, summary->low_confidence[c]);
+	strlcpy(row[3], "N/A", 64);
+	strlcpy(row[4], median < 0 ? "N/A" : poll_ranges[median], 64);
+	strlcpy(row[5], p90 < 0 ? "N/A" : poll_ranges[p90], 64);
+	for (i = 0; i < POLL_COMMON; i++)
+		if (summary->common[c][i] &&
+		    (leader < 0 ||
+			summary->common[c][i] > summary->common[c][leader]))
+			leader = i;
+	if (!ctx->ui->population_detail_visible)
+		return;
+	ui_pair(ctx, "Cohort", poll_cohort_labels[c], NULL, NULL);
+	if (leader < 0)
+		ui_count_pair(ctx, "Common: none; unmatched",
+		    summary->common[c][POLL_COMMON], NULL, 0);
+	else {
+		char label[64];
+		snprintf(label, sizeof(label), "Nominal %us (+/-10%%)",
+		    poll_nominal[leader]);
+		ui_count_pair(ctx, label, summary->common[c][leader],
+		    "Unmatched", summary->common[c][POLL_COMMON]);
+	}
+}
+
+/* The inferred polling groups, one vote per eligible address. */
+static void
+polling_cohorts(struct ui_render_context *ctx,
+    const struct analysis_result *snapshot, const struct poll_summary *summary,
+    uint64_t now)
+{
+	static const char *const headers[] = {"Cohort", "Eligible", "Low",
+	    "Mean", "P50 range", "P90 range"};
+	double inference_age = summary->inferred_asof_ns &&
+		now >= summary->inferred_asof_ns ?
+	    (double)(now - summary->inferred_asof_ns) / 1000000000.0 :
+	    0.0;
+	char inference[64], analyzed[32], cells[POLL_COHORTS][8][64];
+	int c, bin;
+
+	ui_format_duration(inference, sizeof(inference), inference_age,
+	    UI_TIME_S, summary->inferred_asof_ns != 0);
+	ui_format_count(analyzed, sizeof(analyzed), summary->analyzed_sources);
+	ui_pair(ctx, "Addresses analysed", analyzed, "Latest copy age",
+	    inference);
+	live_text(ctx,
+	    "Source-weighted: one median-bucket vote/eligible source; "
+	    ">=4 intervals.");
+	live_text(ctx,
+	    "Cohort Mean N/A: source-weighted mean is not retained.");
+	for (c = 0; c < POLL_COHORTS; c++)
+		polling_cohort_row(ctx, summary, c, cells[c]);
+	ui_table(ctx, headers, cells, POLL_COHORTS, 6, 6);
+	bin = poll_quantile(snapshot->hist, snapshot->intervals, 50);
+	ui_pair(ctx, "Packet-weighted comparison P50",
+	    bin < 0 ? "N/A" : poll_ranges[bin], NULL, NULL);
+	live_text(ctx,
+	    "Common 16..2048s matching approximate, not a protocol "
+	    "fingerprint.");
+}
+
 void
 render_live_polling_page(struct ui_render_context *ctx,
     const struct analysis_result *snapshot)
@@ -356,118 +472,10 @@ render_live_polling_page(struct ui_render_context *ctx,
 	ui_count_pair(ctx, "Addresses sending requests",
 	    summary->client_sources, "Observations", summary->observations);
 	ui_count_pair(ctx, "Accepted intervals", snapshot->intervals, NULL, 0);
-	if (ctx->ui->population_poll_view == 1) {
-		int i;
-		char ranges[5][40];
-		static const unsigned int percent[] = {50, 75, 90, 95, 99};
-		for (i = 0; i < 5; i++) {
-			int bin = poll_quantile(snapshot->hist,
-			    snapshot->intervals, percent[i]);
-			strlcpy(ranges[i], bin < 0 ? "N/A" : poll_ranges[bin],
-			    sizeof(ranges[i]));
-		}
-		char mean[64], cells[11][8][64];
-		ui_format_duration(mean, sizeof(mean),
-		    snapshot->intervals ?
-			snapshot->interval_sum / (double)snapshot->intervals :
-			0.0,
-		    UI_TIME_S, snapshot->intervals != 0);
-		ui_pair(ctx, "Packet-weighted P50", ranges[0], "P90",
-		    ranges[2]);
-		ui_pair(ctx, "Observed packet mean", mean, NULL, NULL);
-		live_text(ctx,
-		    "Accepted interval ranges, not invented medians; overflow "
-		    "<=24h.");
-		static const char *const headers[] = {"Accepted interval range",
-		    "Count", "Accepted%"};
-		for (i = 0; i < HIST_BINS; i++) {
-			strlcpy(cells[i][0], poll_ranges[i],
-			    sizeof(cells[i][0]));
-			ui_format_count(cells[i][1], 64, snapshot->hist[i]);
-			ui_format_percent(cells[i][2], 64,
-			    snapshot->intervals ?
-				100.0 * (double)snapshot->hist[i] /
-				    (double)snapshot->intervals :
-				0.0,
-			    snapshot->intervals != 0);
-		}
-		ui_table(ctx, headers, cells, HIST_BINS, 3, 6);
-		ui_pair(ctx, "P75", ranges[1], "P95", ranges[3]);
-		ui_pair(ctx, "P99", ranges[4], NULL, NULL);
-	} else {
-		int c;
-		double inference_age = summary->inferred_asof_ns &&
-			now >= summary->inferred_asof_ns ?
-		    (double)(now - summary->inferred_asof_ns) / 1000000000.0 :
-		    0.0;
-		char inference[64], cells[POLL_COHORTS][8][64];
-		ui_format_duration(inference, sizeof(inference), inference_age,
-		    UI_TIME_S, summary->inferred_asof_ns != 0);
-		char analyzed[32];
-		ui_format_count(analyzed, sizeof(analyzed),
-		    summary->analyzed_sources);
-		ui_pair(ctx, "Addresses analysed", analyzed, "Latest copy age",
-		    inference);
-		live_text(ctx,
-		    "Source-weighted: one median-bucket vote/eligible source; "
-		    ">=4 intervals.");
-		live_text(ctx,
-		    "Cohort Mean N/A: source-weighted mean is not retained.");
-		for (c = 0; c < POLL_COHORTS; c++) {
-			int median;
-			int i;
-			uint64_t sources = 0;
-			for (i = 0; i < POLL_BINS; i++)
-				sources += summary->votes[c][i];
-			median = poll_quantile(summary->votes[c], sources, 50);
-			int p90 = poll_quantile(summary->votes[c], sources, 90);
-			strlcpy(cells[c][0], poll_cohort_labels[c], 64);
-			ui_format_count(cells[c][1], 64, sources);
-			ui_format_count(cells[c][2], 64,
-			    summary->low_confidence[c]);
-			strlcpy(cells[c][3], "N/A", 64);
-			strlcpy(cells[c][4],
-			    median < 0 ? "N/A" : poll_ranges[median], 64);
-			strlcpy(cells[c][5], p90 < 0 ? "N/A" : poll_ranges[p90],
-			    64);
-			int leader = -1;
-			for (i = 0; i < POLL_COMMON; i++)
-				if (summary->common[c][i] &&
-				    (leader < 0 ||
-					summary->common[c][i] >
-					    summary->common[c][leader]))
-					leader = i;
-			if (ctx->ui->population_detail_visible) {
-				ui_pair(ctx, "Cohort", poll_cohort_labels[c],
-				    NULL, NULL);
-				if (leader < 0)
-					ui_count_pair(ctx,
-					    "Common: none; unmatched",
-					    summary->common[c][POLL_COMMON],
-					    NULL, 0);
-				else {
-					char label[64];
-					snprintf(label, sizeof(label),
-					    "Nominal %us (+/-10%%)",
-					    poll_nominal[leader]);
-					ui_count_pair(ctx, label,
-					    summary->common[c][leader],
-					    "Unmatched",
-					    summary->common[c][POLL_COMMON]);
-				}
-			}
-		}
-		static const char *const headers[] = {"Cohort", "Eligible",
-		    "Low", "Mean", "P50 range", "P90 range"};
-		ui_table(ctx, headers, cells, POLL_COHORTS, 6, 6);
-		int bin =
-		    poll_quantile(snapshot->hist, snapshot->intervals, 50);
-		ui_pair(ctx, "Packet-weighted comparison P50",
-		    bin < 0 ? "N/A" : poll_ranges[bin], NULL, NULL);
-		live_text(ctx,
-		    "Common 16..2048s matching approximate, not a protocol "
-		    "fingerprint.");
-	}
+	if (ctx->ui->population_poll_view == 1)
+		polling_observed(ctx, snapshot);
+	else
+		polling_cohorts(ctx, snapshot, summary, now);
 	if (ctx->ui->population_detail_visible) {
 		population_poll_metadata(ctx, snapshot);
 		population_methods(ctx);
@@ -501,6 +509,114 @@ render_live_model_page(struct ui_render_context *ctx,
 	population_warnings(ctx, snapshot);
 	population_model(ctx, snapshot, &model);
 	population_window(ctx, parent, &body);
+}
+
+/* Each window's active, new, returning and departed addresses. */
+static void
+population_activity(struct ui_render_context *ctx,
+    const struct analysis_result *snapshot, uint64_t age,
+    char activity[OBS_WINDOWS][8][64])
+{
+	int i;
+
+	for (i = 0; i < OBS_WINDOWS; i++) {
+		uint64_t union_count = snapshot->active_windows[i] +
+		    snapshot->departed_windows[i];
+		uint64_t returning = snapshot->active_windows[i] >=
+			snapshot->new_windows[i] ?
+		    snapshot->active_windows[i] - snapshot->new_windows[i] :
+		    0;
+		snprintf(activity[i][0], 64, "%um", obs_windows[i] / 60);
+		if (age < (uint64_t)obs_windows[i] * 2)
+			strlcpy(activity[i][5], "N/A(young)", 64);
+		else if (union_count == 0)
+			strlcpy(activity[i][5], "N/A(empty)", 64);
+		else
+			ui_format_percent(activity[i][5], 64,
+			    100.0 *
+				(double)(snapshot->new_windows[i] +
+				    snapshot->departed_windows[i]) /
+				(double)union_count,
+			    1);
+		if (age < obs_windows[i] &&
+		    !ctx->ui->population_detail_visible) {
+			int c;
+			for (c = 1; c < 5; c++)
+				strlcpy(activity[i][c], "N/A(young)", 64);
+		} else {
+			ui_format_count(activity[i][1], 64,
+			    snapshot->active_windows[i]);
+			ui_format_count(activity[i][2], 64,
+			    snapshot->new_windows[i]);
+			ui_format_count(activity[i][3], 64, returning);
+			ui_format_count(activity[i][4], 64,
+			    snapshot->departed_windows[i]);
+		}
+	}
+}
+
+/* The busiest addresses' shares, N/A where they are not known. */
+static void
+population_shares(const struct analysis_result *snapshot, char shares[6][64])
+{
+	size_t k;
+
+	for (k = 0; k < 6; k++) {
+		if ((snapshot->source_concentration_mask & (1U << k)) != 0 &&
+		    snapshot->requests != 0)
+			ui_format_percent(shares[k], 64,
+			    100.0 * (double)snapshot->source_concentration[k] /
+				(double)snapshot->requests,
+			    1);
+		else
+			strlcpy(shares[k], "N/A", 64);
+	}
+}
+
+/* One lane's (mode 3 or data) rate windows, session rate and peak. */
+static void
+population_rate_lane(struct ui_render_context *ctx,
+    const struct analysis_result *snapshot, int lane, uint64_t coverage,
+    uint64_t full_start, double elapsed)
+{
+	const struct obs_rate_view *rate = &snapshot->rates[lane];
+	char rates[3][64], count[64], seconds[64], label[64];
+	int i;
+
+	for (i = 0; i < 3; i++) {
+		if (coverage < obs_windows[i])
+			strlcpy(rates[i], "N/A(young)", sizeof(rates[i]));
+		else
+			ui_format_rate(rates[i], sizeof(rates[i]),
+			    (double)rate->counts[i] / obs_windows[i], 1);
+		snprintf(label, sizeof(label), "%s counts %um",
+		    lane ? "Data" : "Mode3", obs_windows[i] / 60);
+		ui_format_count(count, sizeof(count), rate->counts[i]);
+		ui_pair(ctx, label, count, "Rate", rates[i]);
+	}
+	ui_format_rate(count, sizeof(count),
+	    elapsed > 0.0 ? (double)rate->total / elapsed : 0.0, elapsed > 0.0);
+	ui_pair(ctx, lane ? "Data session rate" : "Mode3 session rate", count,
+	    NULL, NULL);
+	if (!rate->peak_minute) {
+		live_text(ctx,
+		    lane ? "Data peak1m=0; time=N/A" :
+			   "Mode3 peak1m=0; time=N/A");
+		return;
+	}
+	ui_count_pair(ctx, lane ? "Data peak1m" : "Mode3 peak1m",
+	    rate->peak_minute, NULL, 0);
+	ui_format_rate(count, sizeof(count), (double)rate->peak_minute / 60.0,
+	    1);
+	ui_format_duration(seconds, sizeof(seconds),
+	    (double)rate->peak_tick -
+		(double)snapshot->start_ns / 1000000000.0,
+	    UI_TIME_S, 1);
+	ui_pair(ctx, "Peak rate", count, "end+", seconds);
+	if (rate->peak_tick < full_start + 60)
+		live_text(ctx,
+		    "[partial-start] peak includes the partial starting "
+		    "minute.");
 }
 
 void
@@ -542,127 +658,22 @@ render_live_population_page(struct ui_render_context *ctx,
 		}
 		population_buckets(ctx, snapshot, eligible, requests, age);
 	} else {
-		size_t k;
 		uint64_t full_start = snapshot->start_ns / 1000000000ULL +
 		    (snapshot->start_ns % 1000000000ULL != 0);
 		uint64_t coverage = tick >= full_start ? tick - full_start : 0;
 		char activity[OBS_WINDOWS][8][64], shares[6][64];
-		for (i = 0; i < OBS_WINDOWS; i++) {
-			uint64_t union_count = snapshot->active_windows[i] +
-			    snapshot->departed_windows[i];
-			uint64_t returning = snapshot->active_windows[i] >=
-				snapshot->new_windows[i] ?
-			    snapshot->active_windows[i] -
-				snapshot->new_windows[i] :
-			    0;
-			snprintf(activity[i][0], 64, "%um",
-			    obs_windows[i] / 60);
-			if (age < (uint64_t)obs_windows[i] * 2)
-				strlcpy(activity[i][5], "N/A(young)", 64);
-			else if (union_count == 0)
-				strlcpy(activity[i][5], "N/A(empty)", 64);
-			else
-				ui_format_percent(activity[i][5], 64,
-				    100.0 *
-					(double)(snapshot->new_windows[i] +
-					    snapshot->departed_windows[i]) /
-					(double)union_count,
-				    1);
-			if (age < obs_windows[i] &&
-			    !ctx->ui->population_detail_visible) {
-				int c;
-				for (c = 1; c < 5; c++)
-					strlcpy(activity[i][c], "N/A(young)",
-					    64);
-			} else {
-				ui_format_count(activity[i][1], 64,
-				    snapshot->active_windows[i]);
-				ui_format_count(activity[i][2], 64,
-				    snapshot->new_windows[i]);
-				ui_format_count(activity[i][3], 64, returning);
-				ui_format_count(activity[i][4], 64,
-				    snapshot->departed_windows[i]);
-			}
-		}
-		for (k = 0; k < 6; k++) {
-			if ((snapshot->source_concentration_mask & (1U << k)) !=
-				0 &&
-			    snapshot->requests != 0)
-				ui_format_percent(shares[k], sizeof(shares[k]),
-				    100.0 *
-					(double)
-					    snapshot->source_concentration[k] /
-					(double)snapshot->requests,
-				    1);
-			else
-				strlcpy(shares[k], "N/A", sizeof(shares[k]));
-		}
+
+		population_activity(ctx, snapshot, age, activity);
+		population_shares(snapshot, shares);
 		population_primary(ctx, snapshot, activity, shares);
 		if (ctx->ui->population_detail_visible) {
-			int lane;
 			live_text(ctx, "");
 			live_text(ctx,
 			    "RAW RATE WINDOWS (completed seconds; unchanged "
 			    "eligibility)");
-			for (lane = 0; lane < 2; lane++) {
-				const struct obs_rate_view *rate =
-				    &snapshot->rates[lane];
-				char rates[3][64], count[64], seconds[64],
-				    label[64];
-				for (i = 0; i < 3; i++) {
-					if (coverage < obs_windows[i])
-						strlcpy(rates[i], "N/A(young)",
-						    sizeof(rates[i]));
-					else
-						ui_format_rate(rates[i],
-						    sizeof(rates[i]),
-						    (double)rate->counts[i] /
-							obs_windows[i],
-						    1);
-					snprintf(label, sizeof(label),
-					    "%s counts %um",
-					    lane ? "Data" : "Mode3",
-					    obs_windows[i] / 60);
-					ui_format_count(count, sizeof(count),
-					    rate->counts[i]);
-					ui_pair(ctx, label, count, "Rate",
-					    rates[i]);
-				}
-				ui_format_rate(count, sizeof(count),
-				    elapsed > 0.0 ?
-					(double)rate->total / elapsed :
-					0.0,
-				    elapsed > 0.0);
-				ui_pair(ctx,
-				    lane ? "Data session rate" :
-					   "Mode3 session rate",
-				    count, NULL, NULL);
-				if (rate->peak_minute) {
-					ui_count_pair(ctx,
-					    lane ? "Data peak1m" :
-						   "Mode3 peak1m",
-					    rate->peak_minute, NULL, 0);
-					ui_format_rate(count, sizeof(count),
-					    (double)rate->peak_minute / 60.0,
-					    1);
-					ui_format_duration(seconds,
-					    sizeof(seconds),
-					    (double)rate->peak_tick -
-						(double)snapshot->start_ns /
-						    1000000000.0,
-					    UI_TIME_S, 1);
-					ui_pair(ctx, "Peak rate", count, "end+",
-					    seconds);
-					if (rate->peak_tick < full_start + 60)
-						live_text(ctx,
-						    "[partial-start] peak "
-						    "includes the partial "
-						    "starting minute.");
-				} else
-					live_text(ctx,
-					    lane ? "Data peak1m=0; time=N/A" :
-						   "Mode3 peak1m=0; time=N/A");
-			}
+			for (i = 0; i < 2; i++)
+				population_rate_lane(ctx, snapshot, i, coverage,
+				    full_start, elapsed);
 			population_methods(ctx);
 		}
 	}

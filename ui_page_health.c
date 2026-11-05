@@ -1208,6 +1208,86 @@ health_render_sections(struct ui_render_context *ctx,
 }
 
 /*
+ * One screen row of a band: the next line of each section, side by side,
+ * each part keeping the style it would have alone. 0 at the band's end.
+ */
+static int
+health_band_row(struct ui_render_context *ctx, const char **cursor, int band,
+    int last, int columns, int column_width)
+{
+	int styles[UI_HEALTH_SECTIONS] = {0};
+	size_t starts[UI_HEALTH_SECTIONS] = {0},
+	       lengths[UI_HEALTH_SECTIONS] = {0};
+	size_t row = (size_t)ui_rows(ctx, ctx->frame), used;
+	char line[1024] = "";
+	int i, more = 0;
+
+	for (i = band; i < last; i++) {
+		const char *text = cursor[i] != NULL ? cursor[i] : "";
+		const char *end = strchr(text, '\n');
+		int length = end != NULL ? (int)(end - text) : 0;
+		char part[512];
+		if (end != NULL) {
+			cursor[i] = end + 1;
+			more = 1;
+		} else
+			cursor[i] = NULL;
+		if (length > column_width)
+			length = column_width;
+		used = strlen(line);
+		snprintf(line + used, sizeof(line) - used, "%s%-*.*s",
+		    i == band ? "" : "   ",
+		    i + 1 < last ? column_width : length, length, text);
+		snprintf(part, sizeof(part), "%.*s", length, text);
+		styles[i] =
+		    (int)ui_presentation_row_style(UI_PAGE_HEALTH, part);
+		starts[i] = used + (i == band ? 0 : 3);
+		lengths[i] = (size_t)length;
+	}
+	if (!more)
+		return 0;
+	for (used = strlen(line); used > 0 && line[used - 1] == ' '; used--)
+		line[used - 1] = '\0';
+	if (columns > 1) {
+		ui_frame_span(ctx->frame, row, 0, 0,
+		    /* styled by parts */
+		    UI_STYLE_NONE);
+		for (i = band; i < last; i++)
+			if (styles[i] != UI_STYLE_NONE)
+				ui_frame_span(ctx->frame, row, starts[i],
+				    lengths[i], styles[i]);
+	}
+	live_text(ctx, line);
+	return 1;
+}
+
+/* The sections in bands of COLUMNS, under the status line. */
+static void
+health_bands(struct ui_render_context *ctx, const struct ui_health_view *view,
+    const struct live_frame *parts, int columns, int width)
+{
+	int column_width = (width - HEALTH_GAP * (columns - 1)) / columns;
+	int band, i;
+
+	health_line(ctx, "Status", view->health);
+	for (band = 0; band < UI_HEALTH_SECTIONS; band += columns) {
+		const char *cursor[UI_HEALTH_SECTIONS];
+		int last = band + columns < UI_HEALTH_SECTIONS ?
+		    band + columns :
+		    UI_HEALTH_SECTIONS;
+		live_text(ctx, "");
+		for (i = band; i < last; i++) {
+			ctx->ui->health_sections[i] =
+			    (size_t)ui_rows(ctx, ctx->frame);
+			cursor[i] = parts[i].data;
+		}
+		while (health_band_row(ctx, cursor, band, last, columns,
+		    column_width))
+			continue;
+	}
+}
+
+/*
  * Sections side by side when the terminal is wide, in bands whose headings
  * and first table rows line up. The fewest columns that fit the screen
  * win; when none fit, the layout with the fewest rows.
@@ -1217,7 +1297,6 @@ health_technical(struct ui_render_context *ctx,
     const struct ui_health_view *view)
 {
 	int i;
-	size_t used;
 	struct live_frame parts[UI_HEALTH_SECTIONS] = {{0}};
 	int width = ctx->view->environment.width > 0 ?
 	    ctx->view->environment.width :
@@ -1246,88 +1325,10 @@ health_technical(struct ui_render_context *ctx,
 	if (rows >= 0 && rendered != best)
 		rows = health_render_sections(ctx, view, parts, best,
 		    (width - HEALTH_GAP * (best - 1)) / best);
-	columns = best;
 	if (rows < 0)
 		ctx->frame->failed = 1;
-	else {
-		int band;
-		int column_width =
-		    (width - HEALTH_GAP * (columns - 1)) / columns;
-		health_line(ctx, "Status", view->health);
-		for (band = 0; band < UI_HEALTH_SECTIONS; band += columns) {
-			const char *cursor[UI_HEALTH_SECTIONS];
-			int last = band + columns < UI_HEALTH_SECTIONS ?
-			    band + columns :
-			    UI_HEALTH_SECTIONS,
-			    more = 1;
-			live_text(ctx, "");
-			for (i = band; i < last; i++) {
-				ctx->ui->health_sections[i] =
-				    (size_t)ui_rows(ctx, ctx->frame);
-				cursor[i] = parts[i].data;
-			}
-			while (more) {
-				size_t row;
-				char line[1024] = "";
-				more = 0;
-				row = (size_t)ui_rows(ctx, ctx->frame);
-				int styles[UI_HEALTH_SECTIONS] = {0};
-				size_t starts[UI_HEALTH_SECTIONS] = {0},
-				       lengths[UI_HEALTH_SECTIONS] = {0};
-				for (i = band; i < last; i++) {
-					const char *text =
-					    cursor[i] != NULL ? cursor[i] : "";
-					const char *end = strchr(text, '\n');
-					int length =
-					    end != NULL ? (int)(end - text) : 0;
-					char part[512];
-					if (end != NULL) {
-						cursor[i] = end + 1;
-						more = 1;
-					} else
-						cursor[i] = NULL;
-					if (length > column_width)
-						length = column_width;
-					used = strlen(line);
-					snprintf(line + used,
-					    sizeof(line) - used, "%s%-*.*s",
-					    i == band ? "" : "   ",
-					    i + 1 < last ? column_width :
-							   length,
-					    length, text);
-					/*
-					 * Each section's part keeps the style
-					 * it would have alone.
-					 */
-					snprintf(part, sizeof(part), "%.*s",
-					    length, text);
-					styles[i] =
-					    (int)ui_presentation_row_style(
-						UI_PAGE_HEALTH, part);
-					starts[i] = used + (i == band ? 0 : 3);
-					lengths[i] = (size_t)length;
-				}
-				if (!more)
-					break;
-				for (used = strlen(line);
-				    used > 0 && line[used - 1] == ' '; used--)
-					line[used - 1] = '\0';
-				if (columns > 1) {
-					ui_frame_span(ctx->frame, row, 0, 0,
-					    /* styled by parts */
-					    UI_STYLE_NONE);
-					for (i = band; i < last; i++)
-						if (styles[i] != UI_STYLE_NONE)
-							ui_frame_span(
-							    ctx->frame, row,
-							    starts[i],
-							    lengths[i],
-							    styles[i]);
-				}
-				live_text(ctx, line);
-			}
-		}
-	}
+	else
+		health_bands(ctx, view, parts, best, width);
 	for (i = 0; i < UI_HEALTH_SECTIONS; i++)
 		free(parts[i].data);
 }
@@ -1339,6 +1340,41 @@ health_body(struct ui_render_context *ctx, const struct ui_health_view *view)
 		health_technical(ctx, view);
 	else
 		health_main(ctx, view);
+}
+
+/* The line naming the sections at the scroll offset. */
+static void
+health_section_line(struct ui_render_context *ctx, size_t offset)
+{
+	/* Sections side by side share a starting row; name them all. */
+	int first_section = 0, last_section = 0, i;
+	char names[256] = "";
+
+	for (i = 0; i < UI_HEALTH_SECTIONS; i++)
+		if (ctx->ui->health_sections[i] <= offset)
+			last_section = i;
+	while (last_section + 1 < UI_HEALTH_SECTIONS &&
+	    ctx->ui->health_sections[last_section + 1] ==
+		ctx->ui->health_sections[last_section])
+		last_section++;
+	first_section = last_section;
+	while (first_section > 0 &&
+	    ctx->ui->health_sections[first_section - 1] ==
+		ctx->ui->health_sections[last_section])
+		first_section--;
+	for (i = first_section; i <= last_section; i++) {
+		strlcat(names, i == first_section ? "" : ", ", sizeof(names));
+		strlcat(names, health_section_names[i], sizeof(names));
+	}
+	if (first_section == last_section)
+		live_frame_printf(ctx,
+		    "Section %d of %d: %s; [/] previous/next section\n",
+		    first_section + 1, UI_HEALTH_SECTIONS, names);
+	else
+		live_frame_printf(ctx,
+		    "Sections %d-%d of %d: %s; [/] previous/next row\n",
+		    first_section + 1, last_section + 1, UI_HEALTH_SECTIONS,
+		    names);
 }
 
 /*
@@ -1369,38 +1405,8 @@ health_window(struct ui_render_context *ctx, struct live_frame *parent,
 	if (offset > (size_t)(count > limit ? count - limit : 0))
 		offset = (size_t)(count > limit ? count - limit : 0);
 	ctx->ui->health_row_offset = offset;
-	if (detail) {
-		int i;
-		/* Sections side by side share a starting row; name them all. */
-		int first_section = 0, last_section = 0;
-		char names[256] = "";
-		for (i = 0; i < UI_HEALTH_SECTIONS; i++)
-			if (ctx->ui->health_sections[i] <= offset)
-				last_section = i;
-		while (last_section + 1 < UI_HEALTH_SECTIONS &&
-		    ctx->ui->health_sections[last_section + 1] ==
-			ctx->ui->health_sections[last_section])
-			last_section++;
-		first_section = last_section;
-		while (first_section > 0 &&
-		    ctx->ui->health_sections[first_section - 1] ==
-			ctx->ui->health_sections[last_section])
-			first_section--;
-		for (i = first_section; i <= last_section; i++) {
-			strlcat(names, i == first_section ? "" : ", ",
-			    sizeof(names));
-			strlcat(names, health_section_names[i], sizeof(names));
-		}
-		if (first_section == last_section)
-			live_frame_printf(ctx,
-			    "Section %d of %d: %s; [/] previous/next section\n",
-			    first_section + 1, UI_HEALTH_SECTIONS, names);
-		else
-			live_frame_printf(ctx,
-			    "Sections %d-%d of %d: %s; [/] previous/next row\n",
-			    first_section + 1, last_section + 1,
-			    UI_HEALTH_SECTIONS, names);
-	}
+	if (detail)
+		health_section_line(ctx, offset);
 	for (n = 0; n < offset && line != NULL; n++) {
 		end = strchr(line, '\n');
 		line = end != NULL ? end + 1 : NULL;
@@ -1431,33 +1437,20 @@ health_window(struct ui_render_context *ctx, struct live_frame *parent,
 	free(body->data);
 }
 
-/*
- * r: request rates and source activity, moved here from the old Traffic page.
- */
-void
-render_live_rates_page(struct ui_render_context *ctx,
-    const struct analysis_result *snapshot)
+/* The request rates over completed seconds, and the busiest minute. */
+static void
+rates_summary(struct ui_render_context *ctx,
+    const struct analysis_result *snapshot, double elapsed)
 {
-	int i;
-	struct live_frame *parent = ctx->frame, body = {0};
+	const struct obs_rate_view *rate = &snapshot->rates[0];
 	char number[64], value[64], when[64], label[64];
-	live_page_begin(ctx, "Traffic rates and address activity");
-	if (snapshot == NULL || snapshot->start_ns == 0) {
-		live_text(ctx, "N/A: awaiting capture snapshot");
-		return;
-	}
-	ctx->frame = &body;
-	live_text(ctx,
-	    "Request rates over completed seconds; addresses are not devices.");
-	double elapsed = snapshot->asof_ns >= snapshot->start_ns ?
-	    (double)(snapshot->asof_ns - snapshot->start_ns) / 1000000000.0 :
-	    0.0;
+	int i;
 	uint64_t coverage = snapshot->asof_ns / 1000000000ULL >=
 		(snapshot->start_ns + 999999999ULL) / 1000000000ULL ?
 	    snapshot->asof_ns / 1000000000ULL -
 		(snapshot->start_ns + 999999999ULL) / 1000000000ULL :
 	    0;
-	const struct obs_rate_view *rate = &snapshot->rates[0];
+
 	if (coverage >= 1) {
 		ui_format_count(number, sizeof(number), rate->current_count);
 		snprintf(value, sizeof(value), "%s/s", number);
@@ -1492,16 +1485,19 @@ render_live_rates_page(struct ui_render_context *ctx,
 		ui_pair(ctx, "Peak 1m", value, "at +", when);
 	} else
 		live_text(ctx, "Peak 1m N/A (no full minute)");
-	live_text(ctx, "");
-	ui_format_count(number, sizeof(number), snapshot->source_total);
-	ui_pair(ctx, "Addresses kept this session", number, NULL, NULL);
-	if (!analysis_sources_complete(snapshot))
-		live_text(ctx,
-		    "N/A: address tracking incomplete; activity covers only "
-		    "the addresses kept.");
+}
+
+/* Addresses active, new and returning in each window. */
+static void
+rates_activity(struct ui_render_context *ctx,
+    const struct analysis_result *snapshot, double elapsed)
+{
 	static const char *const headers[] = {"Window", "Active", "New",
 	    "Returning"};
 	char activity[OBS_WINDOWS][8][64] = {{{0}}};
+	char number[64], label[64];
+	int i;
+
 	for (i = 0; i < OBS_WINDOWS; i++) {
 		ui_format_count(number, sizeof(number), obs_windows[i] / 60);
 		snprintf(label, sizeof(label), "%sm", number);
@@ -1529,6 +1525,37 @@ render_live_rates_page(struct ui_render_context *ctx,
 	} else
 		live_text(ctx,
 		    "New addresses per minute: N/A (session too young)");
+}
+
+/*
+ * r: request rates and source activity, moved here from the old Traffic page.
+ */
+void
+render_live_rates_page(struct ui_render_context *ctx,
+    const struct analysis_result *snapshot)
+{
+	struct live_frame *parent = ctx->frame, body = {0};
+	char number[64];
+	live_page_begin(ctx, "Traffic rates and address activity");
+	if (snapshot == NULL || snapshot->start_ns == 0) {
+		live_text(ctx, "N/A: awaiting capture snapshot");
+		return;
+	}
+	ctx->frame = &body;
+	live_text(ctx,
+	    "Request rates over completed seconds; addresses are not devices.");
+	double elapsed = snapshot->asof_ns >= snapshot->start_ns ?
+	    (double)(snapshot->asof_ns - snapshot->start_ns) / 1000000000.0 :
+	    0.0;
+	rates_summary(ctx, snapshot, elapsed);
+	live_text(ctx, "");
+	ui_format_count(number, sizeof(number), snapshot->source_total);
+	ui_pair(ctx, "Addresses kept this session", number, NULL, NULL);
+	if (!analysis_sources_complete(snapshot))
+		live_text(ctx,
+		    "N/A: address tracking incomplete; activity covers only "
+		    "the addresses kept.");
+	rates_activity(ctx, snapshot, elapsed);
 	ui_window_at(ctx, parent, &body, &ctx->ui->rates_offset,
 	    "; arrows scroll; r health");
 }

@@ -1134,6 +1134,131 @@ budget_key(struct ui_context *cxt, unsigned char c)
 	return UI_ACTION_REDRAW;
 }
 
+/* A question or the budget prompt takes the key: 1, with its action. */
+static int
+prompt_key(struct ui_context *cxt, unsigned char c, int *action)
+{
+	if (cxt->quit_confirm) {
+		cxt->quit_confirm = 0;
+		*action = c == 'y' || c == 'Y' ? UI_ACTION_STOP :
+						 UI_ACTION_REDRAW;
+		return 1;
+	}
+	if (cxt->tracking_confirm) {
+		cxt->tracking_confirm = 0;
+		if (c == 'y' || c == 'Y')
+			cxt->request_tracking = 1;
+		*action = UI_ACTION_REDRAW;
+		return 1;
+	}
+	if (cxt->budget_confirm) {
+		cxt->budget_confirm = 0;
+		if (c == 'y' || c == 'Y')
+			cxt->request_budget = cxt->budget_pending;
+		*action = UI_ACTION_REDRAW;
+		return 1;
+	}
+	if (cxt->budget_editing) {
+		*action = budget_key(cxt, c);
+		return 1;
+	}
+	return 0;
+}
+
+/* The keys that open a question or quit: 1, with their action. */
+static int
+command_key(struct ui_context *cxt, unsigned char c, int *action)
+{
+	if (c == 'i') {
+		/* Off discards data, so it asks; on does not. */
+		if (!cxt->tracking_off)
+			cxt->tracking_confirm = 1;
+		else
+			cxt->request_tracking = 2;
+		*action = UI_ACTION_REDRAW;
+		return 1;
+	}
+	if (c == 'M') {
+		cxt->budget_editing = 1;
+		cxt->budget_invalid = 0;
+		cxt->budget_text[0] = '\0';
+		*action = UI_ACTION_REDRAW;
+		return 1;
+	}
+	if (c == 'q') {
+		*action = UI_ACTION_REDRAW;
+		/* On the help page q closes help, like Esc. */
+		if (cxt->help_visible)
+			cxt->help_visible = 0;
+		else if (cxt->attached)
+			*action = UI_ACTION_STOP;
+		else
+			cxt->quit_confirm = 1;
+		return 1;
+	}
+	return 0;
+}
+
+/* Esc closes help, or clears the page's search. */
+static int
+escape_key(struct ui_context *cxt)
+{
+	if (cxt->help_visible) {
+		cxt->help_visible = 0;
+		return UI_ACTION_REDRAW;
+	}
+	if (ui_context_search(cxt, cxt->page) != NULL) {
+		cxt->search[cxt->page][0] = '\0';
+		*search_offset(cxt, cxt->page) = 0;
+		cxt->cache_generation++;
+		return UI_ACTION_REDRAW | UI_ACTION_INVALIDATE;
+	}
+	return 0;
+}
+
+/*
+ * Search filters the table the view shows, so the view stays; only a
+ * detail view, which shows one item, goes back to its table.
+ */
+static void
+search_open(struct ui_context *cxt)
+{
+	if (cxt->page == UI_PAGE_COUNTRY)
+		cxt->traffic_detail_view = 0;
+	else if (cxt->page == UI_PAGE_SOURCES)
+		cxt->source_detail_visible = 0;
+	else
+		cxt->asn_detail_visible = 0;
+	cxt->search_editing = cxt->page;
+}
+
+/* v: the next view of the page. */
+static int
+view_key(struct ui_context *cxt)
+{
+	int result = UI_ACTION_REDRAW;
+
+	if (cxt->page == UI_PAGE_COUNTRY) {
+		cxt->traffic_detail_view = 0;
+		cxt->traffic_detail_offset = 0;
+		cxt->traffic_detail_scroll = 0;
+		cxt->country_view = (cxt->country_view + 1) % 3;
+		cxt->traffic_row_offset = 0;
+	} else if (cxt->page == UI_PAGE_NETWORKS) {
+		cxt->asn_view = (cxt->asn_view + 1) % 3;
+		cxt->asn_detail_visible = 0;
+		cxt->asn_row_offset = cxt->asn_detail_scroll = 0;
+		/* each table keeps its own order */
+		cxt->cache_generation++;
+		result |= UI_ACTION_INVALIDATE;
+	} else {
+		cxt->ntp_view = (cxt->ntp_view + 1) % 4;
+		cxt->ntp_detail_visible = 0;
+		cxt->ntp_row_offset = cxt->ntp_col_offset = 0;
+	}
+	return result;
+}
+
 int
 ui_context_key(struct ui_context *cxt, unsigned char c)
 {
@@ -1149,76 +1274,17 @@ ui_context_key(struct ui_context *cxt, unsigned char c)
 	/* ^C quits at once, even while a question is asked. */
 	if (c == 3)
 		return UI_ACTION_STOP;
-	if (cxt->quit_confirm) {
-		cxt->quit_confirm = 0;
-		return c == 'y' || c == 'Y' ? UI_ACTION_STOP : UI_ACTION_REDRAW;
-	}
-	if (cxt->tracking_confirm) {
-		cxt->tracking_confirm = 0;
-		if (c == 'y' || c == 'Y')
-			cxt->request_tracking = 1;
-		return UI_ACTION_REDRAW;
-	}
-	if (cxt->budget_confirm) {
-		cxt->budget_confirm = 0;
-		if (c == 'y' || c == 'Y')
-			cxt->request_budget = cxt->budget_pending;
-		return UI_ACTION_REDRAW;
-	}
-	if (cxt->budget_editing)
-		return budget_key(cxt, c);
-	if (c == 'i') {
-		/* Off discards data, so it asks; on does not. */
-		if (!cxt->tracking_off)
-			cxt->tracking_confirm = 1;
-		else
-			cxt->request_tracking = 2;
-		return UI_ACTION_REDRAW;
-	}
-	if (c == 'M') {
-		cxt->budget_editing = 1;
-		cxt->budget_invalid = 0;
-		cxt->budget_text[0] = '\0';
-		return UI_ACTION_REDRAW;
-	}
-	if (c == 'q') {
-		/* On the help page q closes help, like Esc. */
-		if (cxt->help_visible)
-			cxt->help_visible = 0;
-		else if (cxt->attached)
-			return UI_ACTION_STOP;
-		else
-			cxt->quit_confirm = 1;
-		return UI_ACTION_REDRAW;
-	}
+	if (prompt_key(cxt, c, &result) || command_key(cxt, c, &result))
+		return result;
 	if (c == '?') {
 		cxt->help_visible = !cxt->help_visible;
 		cxt->help_scroll = 0;
 		result |= UI_ACTION_REDRAW;
-	} else if (c == 0x1b) {
-		if (cxt->help_visible) {
-			cxt->help_visible = 0;
-			result |= UI_ACTION_REDRAW;
-		} else if (ui_context_search(cxt, cxt->page) != NULL) {
-			cxt->search[cxt->page][0] = '\0';
-			*search_offset(cxt, cxt->page) = 0;
-			cxt->cache_generation++;
-			result |= UI_ACTION_REDRAW | UI_ACTION_INVALIDATE;
-		}
-	} else if (c == '/' && !cxt->help_visible &&
+	} else if (c == 0x1b)
+		result |= escape_key(cxt);
+	else if (c == '/' && !cxt->help_visible &&
 	    ui_page_searchable(cxt->page)) {
-		/*
-		 * Search filters the table the view shows, so the view stays;
-		 * only a detail view, which shows one item, goes back to its
-		 * table.
-		 */
-		if (cxt->page == UI_PAGE_COUNTRY)
-			cxt->traffic_detail_view = 0;
-		else if (cxt->page == UI_PAGE_SOURCES)
-			cxt->source_detail_visible = 0;
-		else
-			cxt->asn_detail_visible = 0;
-		cxt->search_editing = cxt->page;
+		search_open(cxt);
 		result |= UI_ACTION_REDRAW;
 	} else if (c == 'C') {
 		cxt->monochrome = !cxt->monochrome;
@@ -1233,27 +1299,9 @@ ui_context_key(struct ui_context *cxt, unsigned char c)
 		result |= UI_ACTION_REDRAW;
 	} else if (c == 'v' &&
 	    (cxt->page == UI_PAGE_COUNTRY || cxt->page == UI_PAGE_NETWORKS ||
-		cxt->page == UI_PAGE_PROTOCOL)) {
-		if (cxt->page == UI_PAGE_COUNTRY) {
-			cxt->traffic_detail_view = 0;
-			cxt->traffic_detail_offset = 0;
-			cxt->traffic_detail_scroll = 0;
-			cxt->country_view = (cxt->country_view + 1) % 3;
-			cxt->traffic_row_offset = 0;
-		} else if (cxt->page == UI_PAGE_NETWORKS) {
-			cxt->asn_view = (cxt->asn_view + 1) % 3;
-			cxt->asn_detail_visible = 0;
-			cxt->asn_row_offset = cxt->asn_detail_scroll = 0;
-			/* each table keeps its own order */
-			cxt->cache_generation++;
-			result |= UI_ACTION_INVALIDATE;
-		} else {
-			cxt->ntp_view = (cxt->ntp_view + 1) % 4;
-			cxt->ntp_detail_visible = 0;
-			cxt->ntp_row_offset = cxt->ntp_col_offset = 0;
-		}
-		result |= UI_ACTION_REDRAW;
-	} else if ((c == 's' || c == 'S' || c == 'r') &&
+		cxt->page == UI_PAGE_PROTOCOL))
+		result |= view_key(cxt);
+	else if ((c == 's' || c == 'S' || c == 'r') &&
 	    ui_context_table(cxt) >= 0)
 		result |= sort_key(cxt, ui_context_table(cxt), c);
 	else if (cxt->page >= 1 && cxt->page <= UI_PAGE_COUNT &&

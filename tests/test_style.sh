@@ -2,7 +2,8 @@
 # style(9) ratchet: counts, per file, each rule the code is being brought
 # in line with, and fails if any count rose above tests/style-baseline.
 # "sh tests/test_style.sh baseline" rewrites the baseline from the tree;
-# do that only when counts went down.
+# do that only when counts went down. longfunc is absolute for the program:
+# since 3.69.0 no function outside tests/ may pass 80 lines, baseline or not.
 #
 # Rules (C source and tests):
 #   long        lines wider than 80 columns, tabs at 8
@@ -124,6 +125,10 @@ improved=0
 while IFS="	" read -r rule file count; do
 	allowed=$(awk -F'\t' -v r="$rule" -v f="$file" '$1 == r && $2 == f { print $3 }' "$baseline")
 	allowed=${allowed:-0}
+	case $rule:$file in
+	longfunc:tests/*) ;;
+	longfunc:*) allowed=0 ;;
+	esac
 	if [ "$count" -gt "$allowed" ]; then
 		printf 'style check failed: %s in %s rose from %s to %s\n' "$rule" "$file" "$allowed" "$count" >&2
 		fail=1
