@@ -309,10 +309,10 @@ test_keys(void)
 	feed("??", 2);
 	live_terminal_keyboard_poll(&t, clock_ns);
 	assert(!ui.help_visible);
-	feed("\033X5", 3);
+	feed("\033X4", 3);
 	live_terminal_keyboard_poll(&t, clock_ns);
-	assert(ui.page == 5);
-	feed("6", 1);
+	assert(ui.page == 4);
+	feed("5", 1);
 	live_terminal_keyboard_poll(&t, clock_ns);
 	assert(ui.page == UI_PAGE_HEALTH);
 	ui.rates_view = 0;
@@ -416,21 +416,6 @@ test_keys(void)
 		live_terminal_key(&t, 'v');
 		assert(ui.ntp_view == i % 4);
 	}
-	ui.page = UI_PAGE_POPULATION;
-	ui.population_bucket_view = ui.population_poll_view =
-	    ui.population_model_view = 0;
-	live_terminal_key(&t, 'b');
-	assert(ui.population_bucket_view);
-	live_terminal_key(&t, 'p');
-	assert(!ui.population_bucket_view && ui.population_poll_view == 1);
-	live_terminal_key(&t, 'p');
-	assert(ui.population_poll_view == 2);
-	live_terminal_key(&t, 'p');
-	assert(!ui.population_poll_view);
-	live_terminal_key(&t, 'm');
-	assert(ui.population_model_view);
-	live_terminal_key(&t, 'b');
-	assert(!ui.population_model_view);
 	stop_requested = 0;
 	ui.help_visible = 1;
 	feed("\033[q", 3);

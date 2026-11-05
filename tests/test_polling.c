@@ -11,7 +11,6 @@
 MMDB_lookup_result_s __wrap_MMDB_lookup_sockaddr(const MMDB_s *,
     const struct sockaddr *, int *);
 int __wrap_MMDB_get_value(MMDB_entry_s *, MMDB_entry_data_s *, ...);
-#include "ui_application_fixture.h"
 
 static uint64_t mono_ns = 1000000000000ULL;
 static double realtime_seconds;
@@ -394,24 +393,6 @@ test_pressure(void)
 	    polls.live_polling.pending == clients);
 	assert(polls.live_polling.overflows == 3000 &&
 	    polls.live_polling.rescan && votes(0) == 0);
-	struct analysis_result partial = {0};
-	struct live_frame frame = {0};
-	partial.start_ns = capture_start_ns;
-	partial.asof_ns = mono_ns;
-	partial.polling = polls.live_polling;
-	partial.intervals = polls.live_interval_count;
-	memcpy(partial.hist, polls.live_interval_hist, sizeof(partial.hist));
-	terminal.width = 80;
-	terminal.height = 24;
-	ui_context.population_poll_view = 2;
-	test_render.frame = &frame;
-	test_application_sync();
-	render_live_population_page(&test_render, &partial);
-	test_render.frame = NULL;
-	assert(strstr(frame.data, "PARTIAL/stale") != NULL &&
-	    strstr(frame.data, "overflow=3,000") != NULL);
-	free(frame.data);
-	ui_context.population_poll_view = 0;
 	drain();
 	assert(votes(0) == clients &&
 	    polls.live_polling.analyzed_sources == clients);
@@ -423,7 +404,6 @@ test_schema_and_ui(void)
 {
 	sqlite3_stmt *st;
 	int i;
-	int panel;
 	strlcpy(options.db_path, ":memory:", sizeof(options.db_path));
 	assert(db_open() == 0);
 	assert(db_source_history("a", source(1)) == 0);
@@ -475,41 +455,6 @@ test_schema_and_ui(void)
 		   "interval_format=1",
 		   NULL, NULL, NULL) == SQLITE_CONSTRAINT);
 	db_close();
-	struct analysis_result r = {0};
-	r.start_ns = capture_start_ns;
-	r.asof_ns = mono_ns;
-	r.intervals = polls.live_interval_count;
-	r.interval_sum = polls.live_interval_sum;
-	memcpy(r.hist, polls.live_interval_hist, sizeof(r.hist));
-	r.polling = polls.live_polling;
-	r.polling.observed_asof_ns = mono_ns;
-	for (panel = 1; panel <= 2; panel++) {
-		int lines;
-		struct live_frame frame = {0};
-		terminal.width = 80;
-		terminal.height = 24;
-		ui_context.population_poll_view = panel;
-		test_render.frame = &frame;
-		test_application_sync();
-		render_live_population_page(&test_render, &r);
-		test_render.frame = NULL;
-		live_frame_finish(&test_render, &frame);
-		assert(!frame.failed &&
-		    strstr(frame.data, "no device counts") != NULL);
-		assert(strstr(frame.data, "46.341") == NULL);
-		assert(strstr(frame.data,
-			   panel == 1 ? "overflow <=24h" :
-					"one median-bucket vote") != NULL);
-		lines = 0;
-		for (const char *line = frame.data, *end;
-		    (end = strchr(line, '\n')) != NULL; line = end + 1) {
-			assert(end - line <= 80);
-			lines++;
-		}
-		assert(lines == 23);
-		free(frame.data); /* Header/footer plus safety row. */
-	}
-	ui_context.population_poll_view = 0;
 }
 
 static void
@@ -562,36 +507,6 @@ model_cohort(unsigned int sources, unsigned int requests, unsigned int period,
 }
 
 static void
-check_model_ui(struct analysis_result *r, const char *expected)
-{
-	int lines;
-	struct live_frame frame = {0};
-	terminal.width = 80;
-	terminal.height = 24;
-	ui_context.page = 5;
-	ui_context.population_model_view = 1;
-	test_render.frame = &frame;
-	test_application_sync();
-	render_live_population_page(&test_render, r);
-	test_render.frame = NULL;
-	live_frame_finish(&test_render, &frame);
-	assert(!frame.failed &&
-	    strstr(frame.data, "physical devices not identifiable") != NULL);
-	assert(strstr(frame.data, "not confidence intervals") != NULL);
-	assert(strstr(frame.data, "Cannot exclude top1%") != NULL);
-	assert(strstr(frame.data, expected) != NULL);
-	lines = 0;
-	for (const char *line = frame.data, *end;
-	    (end = strchr(line, '\n')) != NULL; line = end + 1) {
-		assert(end - line <= 80);
-		lines++;
-	}
-	assert(lines == 23);
-	free(frame.data);
-	ui_context.population_model_view = 0;
-}
-
-static void
 test_models(void)
 {
 	struct association_result result;
@@ -604,9 +519,6 @@ test_models(void)
 	assert(result.qps == 0.5 && result.scenarios[1].bin == 4);
 	assert(
 	    result.scenarios[1].lower == 32 && result.scenarios[1].upper == 64);
-	struct analysis_result r;
-	model_snapshot(&r);
-	check_model_ui(&r, "[32, 64)");
 	model_cohort(30, 10, 128, 0);
 	result = current_model();
 	assert(result.status == ASSOCIATION_READY && result.requests == 300);
@@ -620,8 +532,6 @@ test_models(void)
 	model_emit(1, 3, 1280);
 	assert(current_model().status == ASSOCIATION_PARTIAL &&
 	    polls.live_polling.requests[2] == 300);
-	model_snapshot(&r);
-	check_model_ui(&r, "PARTIAL/stale");
 	drain();
 	assert(polls.live_polling.requests[2] == 301 &&
 	    polls.live_polling.intervals[2] == 271);
@@ -644,8 +554,6 @@ test_models(void)
 	model_cohort(30, 5, 3600, 0);
 	assert(current_model().status == ASSOCIATION_READY &&
 	    current_model().scenarios[2].open_upper);
-	model_snapshot(&r);
-	check_model_ui(&r, "[38, open)");
 	model_cohort(29, 16, 64, 0);
 	assert(current_model().status == ASSOCIATION_TOO_FEW);
 	model_cohort(30, 4, 512, 0);
@@ -673,31 +581,6 @@ test_models(void)
 	assert(result.scenarios[1].bin == baseline.scenarios[1].bin &&
 	    result.qps > baseline.qps * 4);
 	assert(result.scenarios[1].lower > baseline.scenarios[1].lower * 4);
-	model_snapshot(&r);
-	check_model_ui(&r, "High-volume outliers");
-	mono_ns += 6000000000ULL;
-	check_model_ui(&r, "stale observed snapshot");
-	model_snapshot(&r);
-	r.polling.gap_epoch = 1;
-	check_model_ui(&r, "known capture-loss");
-	r.polling.gap_epoch = 0;
-	r.polling.low_confidence[2] = 1;
-	check_model_ui(&r, "low-confidence");
-	r.polling.low_confidence[2] = 0;
-	r.polling.requests[2] = 123456789012ULL;
-	check_model_ui(&r, "e+10"); /* inferred output is rounded, not raw
-				       request count */
-	ui_context.page = 5;
-	live_terminal_key(&terminal, 'm');
-	assert(ui_context.population_model_view == 1);
-	live_terminal_key(&terminal, 'p');
-	assert(!ui_context.population_model_view &&
-	    ui_context.population_poll_view == 1);
-	live_terminal_key(&terminal, 'm');
-	live_terminal_key(&terminal, 'b');
-	assert(!ui_context.population_model_view &&
-	    ui_context.population_bucket_view == 1);
-	ui_context.population_poll_view = ui_context.population_bucket_view = 0;
 	printf("ntpgeo model callback tests passed: %u callbacks, %u "
 	       "cohorts/cases; source=%llu profile=%llu summary=%llu "
 	       "snapshot=%llu result=%llu bytes; heavy requests=%llu\n",

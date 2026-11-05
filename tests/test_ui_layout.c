@@ -51,6 +51,41 @@ decode_frame(char *plain, size_t size, const char *styled, int width)
 	return rows;
 }
 
+/* The names in the page tabs stay put as the selected page changes. */
+static void
+test_tabs_stay(void)
+{
+	static const char *const names[] = {"Country", "Networks", "Sources",
+	    "Protocol", "Health", "Kinds"};
+	long first[UI_PAGE_COUNT];
+	int page, n;
+
+	for (page = 1; page <= UI_PAGE_COUNT; page++) {
+		struct live_frame frame = {0};
+		const char *row;
+		char selected[32];
+		ui_context.page = page;
+		test_render.frame = &frame;
+		test_sync();
+		live_page_header(&test_render, "Title", 0, 0, 0);
+		test_render.frame = NULL;
+		row = strchr(frame.data, '\n') + 1;
+		for (n = 0; n < UI_PAGE_COUNT; n++) {
+			const char *name = strstr(row, names[n]);
+			assert(name != NULL);
+			if (page == 1)
+				first[n] = name - row;
+			else
+				assert(name - row == first[n]);
+		}
+		snprintf(selected, sizeof(selected), "[%d %s]", page,
+		    names[page - 1]);
+		assert(strstr(row, selected) != NULL);
+		free(frame.data);
+	}
+	ui_context.page = UI_PAGE_COUNTRY;
+}
+
 static void
 test_chrome(void)
 {
@@ -58,7 +93,7 @@ test_chrome(void)
 	static const int dimensions[][2] = {{80, 24}, {100, 30}, {120, 40},
 	    {160, 45}, {200, 60}, {237, 62}};
 	static const char *const names[] = {"Country", "Networks", "Sources",
-	    "Protocol", "Population", "Health", "Kinds"};
+	    "Protocol", "Health", "Kinds"};
 	struct analysis_result snapshot = {0}, before;
 	struct live_source source = {0}, source_before;
 	struct live_asn asn = {0}, asn_before;
@@ -121,7 +156,7 @@ test_chrome(void)
 			assert(strstr(plain, selected) != NULL);
 			assert(
 			    strstr(plain,
-				"1-7 Pages  Tab Next  ? Help  q Quit") != NULL);
+				"1-6 Pages  Tab Next  ? Help  q Quit") != NULL);
 			assert(strstr(frame.data, "\033[1;36m") != NULL);
 			assert(strstr(frame.data, "\033]") == NULL);
 			assert(strstr(frame.data, "\033[31m") == NULL);
@@ -166,12 +201,12 @@ test_capabilities_help(void)
 			assert(decode_frame(plain, sizeof(plain), frame.data,
 				   80) == 23);
 			assert(strstr(plain, "Page ") != NULL &&
-			    strstr(plain, "/7 | Help | Requests ") != NULL);
+			    strstr(plain, "/6 | Help | Requests ") != NULL);
 			assert(strstr(plain, "WHAT THIS PAGE SHOWS\n") != NULL);
 			assert(strstr(plain, "-- lines 1-18 of ") != NULL);
 			assert(
 			    strstr(plain,
-				"1-7 Pages  Tab Next  ? Help  q Quit") != NULL);
+				"1-6 Pages  Tab Next  ? Help  q Quit") != NULL);
 			assert(strstr(frame.data, "\033[1;36m") != NULL ?
 				mode == 0 :
 				mode != 0);
@@ -191,10 +226,6 @@ test_capabilities_help(void)
 				assert(strstr(plain,
 					   "What kind of NTP packets are "
 					   "arriving") != NULL);
-			if (page == UI_PAGE_POPULATION)
-				assert(strstr(plain,
-					   "How the set of addresses sending "
-					   "requests") != NULL);
 			if (page == UI_PAGE_HEALTH)
 				assert(strstr(plain,
 					   "Whether ntpgeo itself is working "
@@ -227,12 +258,12 @@ test_capabilities_help(void)
 	    UI_STYLE_HEADING);
 	assert(ui_presentation_row_style(UI_PAGE_HEALTH,
 		   "Metric Current Peak") == UI_STYLE_HEADING);
-	assert(ui_presentation_row_style(UI_PAGE_POPULATION,
-		   "Window Active New Returning") == UI_STYLE_HEADING);
-	assert(ui_presentation_row_style(UI_PAGE_POPULATION,
-		   "Request bucket Addresses Addr share") == UI_STYLE_HEADING);
-	assert(ui_presentation_row_style(UI_PAGE_POPULATION,
-		   "Accepted interval range Count") == UI_STYLE_HEADING);
+	assert(ui_presentation_row_style(UI_PAGE_KINDS,
+		   "From address kinds 400 | Share 5%") == UI_STYLE_HEADING);
+	assert(ui_presentation_row_style(UI_PAGE_KINDS,
+		   "Region Packets Requests") == UI_STYLE_HEADING);
+	assert(ui_presentation_row_style(UI_PAGE_KINDS,
+		   "Country CC Packets") == UI_STYLE_HEADING);
 	for (state = 0; state < 3; state++) {
 		static const char *const labels[] = {"OK", "WAITING/UNKNOWN",
 		    "LOSS/FAILURE"};
@@ -514,7 +545,7 @@ test_country_page(void)
 					    f.snapshot.requests, f.diagnostics);
 					check_frame(&frame, plain,
 					    sizeof(plain));
-					assert(strstr(plain, "Page 1/7 | ") !=
+					assert(strstr(plain, "Page 1/6 | ") !=
 						NULL &&
 					    strstr(plain, " | Requests ") !=
 						NULL);
@@ -863,7 +894,7 @@ test_sources_page(void)
 					    f.snapshot.requests, f.diagnostics);
 					check_frame(&frame, plain,
 					    sizeof(plain));
-					assert(strstr(plain, "Page 3/7 | ") !=
+					assert(strstr(plain, "Page 3/6 | ") !=
 						NULL &&
 					    strstr(plain, " | Requests ") !=
 						NULL);
@@ -1063,7 +1094,7 @@ test_rates_view(void)
 		test_sync();
 		render_live_rates_page(&test_render, &f.snapshot);
 		check_frame(&frame, plain, sizeof(plain));
-		assert(strstr(plain, "Page 6/7 | ") != NULL &&
+		assert(strstr(plain, "Page 5/6 | ") != NULL &&
 		    strstr(plain, "r Health") != NULL);
 		assert(strstr(plain, "Rows ") != NULL);
 		free(frame.data);
@@ -1144,7 +1175,7 @@ test_loss_marker(void)
 			assert(decode_frame(plain, sizeof(plain), frame.data,
 				   80) == 23);
 			marked = strstr(plain,
-				     "! capture loss: see 6 Health") != NULL;
+				     "! capture loss: see 5 Health") != NULL;
 			assert(marked == (loss && page != UI_PAGE_HEALTH));
 			if (marked)
 				assert(strstr(frame.data, "\033[31m") != NULL);
@@ -2705,307 +2736,11 @@ test_narrow_review_regressions(void)
 		ui_context.ntp_row_offset = ui_context.ntp_col_offset = 0;
 }
 
-static void
-test_page5(void)
-{
-	int scenario;
-	static const int sizes[][2] = {{80, 24}, {100, 30}, {120, 40},
-	    {160, 45}, {200, 60}, {237, 62}};
-	struct analysis_result snapshot = {0}, before;
-	struct live_source sources[2] = {{0}}, sources_before[2];
-	struct live_asn asns[2] = {{0}}, asns_before[2];
-	struct mem_country countries_before[NCOUNTRY];
-	struct capture_schedule schedule_before = capture_schedule;
-	char plain[65536], bracket[64];
-	snapshot.sources = sources;
-	snapshot.asns = asns;
-	ui_context.page = UI_PAGE_POPULATION;
-	live_stdout_tty = 1;
-	output_mode = OUTPUT_AUTO;
-	assert(setenv("TERM", "xterm", 1) == 0 && unsetenv("NO_COLOR") == 0);
-	for (scenario = 0; scenario < 13; scenario++) {
-		struct association_result result_before;
-		size_t size;
-		memset(&snapshot, 0, sizeof(snapshot));
-		snapshot.sources = sources;
-		snapshot.asns = asns;
-		snapshot.start_ns = 1000000000ULL;
-		snapshot.asof_ns = 1801000000000ULL;
-		test_view.environment.monotonic_now =
-		    snapshot.asof_ns + 200000000ULL;
-		if (scenario >= 2) {
-			int k;
-			int i;
-			int c;
-			snapshot.source_total = 100;
-			snapshot.source_count = snapshot.asn_count = 2;
-			snapshot.mode3_requests = 960;
-			snapshot.requests = 2000;
-			snapshot.source_concentration_mask = 63;
-			snapshot.source_concentration_ready = 1;
-			for (k = 0; k < 6; k++)
-				snapshot.source_concentration[k] =
-				    (uint64_t)(k + 1) * 100;
-			for (i = 0; i < OBS_WINDOWS; i++) {
-				snapshot.active_windows[i] = 80;
-				snapshot.new_windows[i] = 10;
-				snapshot.departed_windows[i] = 5;
-			}
-			snapshot.request_buckets[2] = 100;
-			snapshot.bucket_requests[2] = 960;
-			snapshot.bucket_packets[2] = 1200;
-			snapshot.lifetime[5] = 100;
-			snapshot.intervals = 300;
-			snapshot.hist[7] = 300;
-			snapshot.interval_sum = 240000.0;
-			snapshot.polling.client_sources = 100;
-			snapshot.polling.observations = 960;
-			snapshot.polling.observed_asof_ns = snapshot.asof_ns;
-			snapshot.polling.inferred_asof_ns = snapshot.asof_ns;
-			for (c = 0; c < POLL_COHORTS; c++) {
-				snapshot.polling.votes[c][4] = 40;
-				snapshot.polling.requests[c] = 900;
-				snapshot.polling.intervals[c] = 200;
-				snapshot.polling.common[c][2] = 40;
-			}
-		}
-		if (scenario == 2) {
-			snapshot.asof_ns = 31000000000ULL;
-			test_view.environment.monotonic_now = snapshot.asof_ns;
-			snapshot.polling.observed_asof_ns = snapshot.asof_ns;
-		}
-		if (scenario == 4) {
-			snapshot.polling.pending = 12;
-			snapshot.polling.rescan = 1;
-			snapshot.polling.overflows = 3000;
-		}
-		if (scenario == 5)
-			test_view.environment.monotonic_now =
-			    snapshot.asof_ns + 6000000000ULL;
-		if (scenario == 6) {
-			snapshot.source_tracking_alloc_failures = 1;
-			snapshot.source_concentration_mask = 0;
-		}
-		if (scenario == 7)
-			snapshot.polling.gap_epoch = 1;
-		if (scenario == 8)
-			snapshot.polling.low_confidence[ASSOCIATION_COHORT] = 1;
-		if (scenario == 9) {
-			memset(snapshot.polling.votes, 0,
-			    sizeof(snapshot.polling.votes));
-			snapshot.polling
-			    .votes[ASSOCIATION_COHORT][POLL_BINS - 1] = 40;
-		}
-		if (scenario == 10) {
-			int i;
-			snapshot.source_total = snapshot.mode3_requests =
-			    snapshot.requests = UINT64_MAX;
-			for (i = 0; i < OBS_WINDOWS; i++) {
-				snapshot.active_windows[i] = UINT64_MAX;
-				snapshot.new_windows[i] =
-				    UINT64_C(9223372036854775807);
-				snapshot.departed_windows[i] = 1;
-			}
-			snapshot.polling.requests[ASSOCIATION_COHORT] =
-			    UINT64_MAX;
-		}
-		if (scenario >= 11) {
-			snapshot.source_limit_rejections = 1;
-			if (scenario == 12)
-				snapshot.source_tracking_alloc_failures = 1;
-			snapshot.source_concentration_mask = 0;
-		}
-		memcpy(&before, &snapshot, sizeof(before));
-		memcpy(sources_before, sources, sizeof(sources));
-		memcpy(asns_before, asns, sizeof(asns));
-		memcpy(countries_before, snapshot.countries,
-		    sizeof(countries_before));
-		result_before =
-		    association_evaluate(&snapshot.polling, snapshot.start_ns,
-			snapshot.asof_ns, test_view.environment.monotonic_now,
-			!analysis_sources_complete(&snapshot));
-		for (size = 0; size < sizeof(sizes) / sizeof(sizes[0]);
-		    size++) {
-			int view;
-			test_view.environment.width = sizes[size][0];
-			test_view.environment.height = sizes[size][1];
-			for (view = 0; view < 5; view++) {
-				int detail;
-				ui_context.population_bucket_view = view == 1;
-				ui_context.population_poll_view = view == 2 ?
-				    1 :
-				    view == 3 ? 2 :
-						0;
-				ui_context.population_model_view = view == 4;
-				for (detail = 0; detail < 2; detail++) {
-					struct live_frame frame = {0};
-					test_render.frame = &frame;
-					test_sync();
-					ui_context.population_detail_visible =
-					    detail;
-					ui_context.population_row_offset = 0;
-					ui_context.monochrome = detail;
-					render_live_population_page(
-					    &test_render,
-					    scenario == 0 ? NULL : &snapshot);
-					assert(ui_rows(&test_render, &frame) <=
-					    test_view.environment.height - 2);
-					for (const char *line = frame.data,
-							*end;
-					    (end = strchr(line, '\n')) != NULL;
-					    line = end + 1)
-						assert(end - line <=
-						    test_view.environment
-							.width);
-					live_frame_finish(&test_render, &frame);
-					test_render.frame = NULL;
-					assert(!frame.failed &&
-					    decode_frame(plain, sizeof(plain),
-						frame.data,
-						test_view.environment.width) ==
-						test_view.environment.height -
-						    1);
-					if (scenario == 0)
-						assert(strstr(plain, "N/A:") !=
-						    NULL);
-					else if (view == 0) {
-						assert(
-						    strstr(plain,
-							"Address population") !=
-						    NULL);
-						assert(
-						    strstr(plain,
-							analysis_sources_complete(
-							    &snapshot) ?
-							    "SESSION "
-							    "addresses" :
-							    "SESSION addresses "
-							    "kept") != NULL);
-						assert(
-						    strstr(plain,
-							"Requests ") != NULL);
-						if (scenario == 2 && !detail)
-							assert(
-							    strstr(plain,
-								"N/A(young)") !=
-							    NULL);
-					}
-					if (view == 4 && scenario != 0) {
-						assert(
-						    strstr(plain,
-							"Confidence: not "
-							"quantified") != NULL);
-						if (result_before.status !=
-						    ASSOCIATION_READY)
-							assert(
-							    strstr(plain,
-								association_reasons
-								    [result_before
-									    .status]) !=
-							    NULL);
-						else {
-							population_association_format_range(
-							    &test_render,
-							    bracket,
-							    sizeof(bracket),
-							    &result_before
-								.scenarios[1]);
-							assert(strstr(plain,
-								   bracket) !=
-							    NULL);
-						}
-					}
-					if (scenario == 4 && view != 4)
-						assert(strstr(plain,
-							   "PARTIAL/stale") !=
-						    NULL);
-					free(frame.data);
-				}
-			}
-		}
-		struct association_result result_after =
-		    association_evaluate(&snapshot.polling, snapshot.start_ns,
-			snapshot.asof_ns, test_view.environment.monotonic_now,
-			!analysis_sources_complete(&snapshot));
-		assert(memcmp(&result_before, &result_after,
-			   sizeof(result_before)) == 0);
-		assert(memcmp(&snapshot, &before, sizeof(snapshot)) == 0);
-		assert(memcmp(sources, sources_before, sizeof(sources)) == 0 &&
-		    memcmp(asns, asns_before, sizeof(asns)) == 0);
-		assert(memcmp(snapshot.countries, countries_before,
-			   sizeof(countries_before)) == 0);
-		assert(memcmp(&capture_schedule, &schedule_before,
-			   sizeof(schedule_before)) == 0);
-	}
-	snapshot.source_limit_rejections =
-	    snapshot.source_tracking_alloc_failures = 0;
-	test_view.environment.width = 80;
-	test_view.environment.height = 24;
-	ui_context.population_model_view = ui_context.population_bucket_view =
-	    0;
-	ui_context.population_poll_view = 1;
-	ui_context.population_detail_visible = 1;
-	{
-		struct live_frame frame = {0};
-		ui_context.population_row_offset = 0;
-		test_render.frame = &frame;
-		test_sync();
-		render_live_population_page(&test_render, &snapshot);
-		test_render.frame = NULL;
-		assert(
-		    strstr(frame.data, "[512,1024)s") != NULL); /* Original
-								   bucket,
-								   never a
-								   mean
-								   masquerading
-								   as median.
-								 */
-		assert(strstr(frame.data, "Observed packet mean") != NULL &&
-		    strstr(frame.data, "13m20s") != NULL);
-		free(frame.data);
-	}
-	ui_context.population_poll_view = 2;
-	{
-		struct live_frame frame = {0};
-		ui_context.population_row_offset = 0;
-		test_render.frame = &frame;
-		test_sync();
-		render_live_population_page(&test_render, &snapshot);
-		test_render.frame = NULL;
-		assert(strstr(frame.data, "one median-bucket vote") != NULL &&
-		    strstr(frame.data, "Mean N/A") != NULL);
-		free(frame.data);
-	}
-	ui_context.population_poll_view = ui_context.population_bucket_view =
-	    ui_context.population_model_view =
-		ui_context.population_detail_visible = 0;
-	ui_context.population_row_offset = 0;
-	ui_context.page = UI_PAGE_POPULATION;
-	ui_context_key(&ui_context, 'd');
-	assert(ui_context.population_detail_visible);
-	ui_context_key(&ui_context, ']');
-	assert(ui_context.population_row_offset == 1);
-	ui_context_key(&ui_context, 'p');
-	assert(!ui_context.population_detail_visible &&
-	    !ui_context.population_row_offset &&
-	    ui_context.population_poll_view == 1);
-	ui_context_key(&ui_context, 'p');
-	ui_context_key(&ui_context, 'p');
-	assert(ui_context.population_poll_view == 0);
-	ui_context_key(&ui_context, 'b');
-	assert(ui_context.population_bucket_view);
-	ui_context_key(&ui_context, 'm');
-	assert(ui_context.population_model_view &&
-	    !ui_context.population_bucket_view);
-	ui_context_key(&ui_context, 'm');
-	assert(!ui_context.population_model_view);
-	ui_context.monochrome = 0;
-}
-
 int
 main(void)
 {
 	test_fixture_init();
+	test_tabs_stay();
 	test_chrome();
 	test_capabilities_help();
 	test_original_and_cells();
@@ -3019,7 +2754,6 @@ main(void)
 	test_page4();
 	test_page4_scroll_coverage();
 	test_narrow_review_regressions();
-	test_page5();
 	ui_context_destroy(&ui_context);
 	puts("ntpgeo standalone UI layout tests passed");
 	return 0;

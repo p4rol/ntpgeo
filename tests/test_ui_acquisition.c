@@ -473,12 +473,12 @@ check_summary_viewport(void)
 			    strstr(rendered_frame, header) == rendered_frame);
 			if (page == UI_PAGE_COUNTRY) {
 				assert(strstr(rendered_frame,
-					   "Page 1/7 | Country ranking | "
+					   "Page 1/6 | Country ranking | "
 					   "Requests ") != NULL);
 				assert(strstr(rendered_frame, "AA") != NULL);
 			} else {
 				assert(strstr(rendered_frame,
-					   "Page 3/7 | Busiest source "
+					   "Page 3/6 | Busiest source "
 					   "addresses | Requests ") != NULL);
 				if (capped)
 					assert(strstr(rendered_frame,

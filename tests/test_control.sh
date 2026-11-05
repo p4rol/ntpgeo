@@ -220,14 +220,14 @@ def read(seconds):
             except OSError:
                 return
 read(3)
-os.write(fd, b"7")
+os.write(fd, b"6")
 read(3)
 os.write(fd, b"q")
 read(2)
 sys.stdout.write(out.decode("utf-8", "replace"))
 EOF
 	python3 "$work/drive.py" "$ctl" -f "$conf" -S "$sock" live -r 1 >"$work/kinds.out" 2>&1
-	grep -qF 'Page 7/7' "$work/kinds.out" || fail "7 did not show the Kinds page attached"
+	grep -qF 'Page 6/6' "$work/kinds.out" || fail "6 did not show the Kinds page attached"
 	grep -qF 'AWS' "$work/kinds.out" || fail "the attached Kinds page lacks the configured kinds"
 	if grep -qF 'setup-kinds' "$work/kinds.out"; then fail "the attached Kinds page asks for setup"; fi
 fi

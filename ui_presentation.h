@@ -133,23 +133,12 @@ ui_presentation_row_style(int page, const char *row)
 		if (*c == '\0')
 			return UI_STYLE_HEADING;
 	}
-	if (page == UI_PAGE_POPULATION) {
-		if (strncmp(row, "Inference PARTIAL/stale", 22) == 0 ||
-		    strncmp(row, "Tracking loss ", 14) == 0 ||
-		    strncmp(row, "Known capture-loss epochs ", 26) == 0)
-			return UI_STYLE_WARNING;
-		if (strncmp(row, "MEASURED ADDRESS ACTIVITY", 25) == 0 ||
-		    strncmp(row, "PACKET CONCENTRATION", 20) == 0 ||
-		    strncmp(row, "SESSION addresses ", 18) == 0)
-			return UI_STYLE_HEADING;
-		if (strncmp(row, "Scenario ", 9) == 0 ||
-		    strncmp(row, "Request bucket ", 15) == 0 ||
-		    strncmp(row, "Lifetime ", 9) == 0 ||
-		    strncmp(row, "Window ", 7) == 0 ||
-		    strncmp(row, "Accepted interval range ", 24) == 0 ||
-		    strncmp(row, "Cohort ", 7) == 0)
-			return UI_STYLE_HEADING;
-	}
+	if (page == UI_PAGE_KINDS &&
+	    (strncmp(row, "From address kinds ", 19) == 0 ||
+		strncmp(row, "Kind ", 5) == 0 ||
+		strncmp(row, "Region ", 7) == 0 ||
+		strncmp(row, "Country ", 8) == 0))
+		return UI_STYLE_HEADING;
 	if (strncmp(row, "N/A:", 4) == 0 ||
 	    strcmp(row, "BPF capture health: unavailable") == 0)
 		return UI_STYLE_WARNING;

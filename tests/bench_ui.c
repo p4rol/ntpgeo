@@ -302,13 +302,12 @@ struct bench_view {
 	const char *name;
 };
 /* Views before the UI_PRESENTATION_H block: the default benchmark set. */
-#define BENCH_BASE_VIEWS 18
+#define BENCH_BASE_VIEWS 13
 static const struct bench_view views[] = {
     {UI_PAGE_COUNTRY, 0, "country"},
     {UI_PAGE_NETWORKS, 0, "networks"},
     {UI_PAGE_SOURCES, 0, "sources"},
     {UI_PAGE_PROTOCOL, 0, "protocol"},
-    {UI_PAGE_POPULATION, 0, "population"},
     {UI_PAGE_HEALTH, 0, "health"},
     {UI_PAGE_HEALTH, 2, "rates"},
     {UI_PAGE_COUNTRY, 2, "country-versions"},
@@ -318,22 +317,16 @@ static const struct bench_view views[] = {
     {UI_PAGE_PROTOCOL, 1, "version-mode"},
     {UI_PAGE_PROTOCOL, 2, "stratum-mode"},
     {UI_PAGE_PROTOCOL, 3, "stratum-version"},
-    {UI_PAGE_POPULATION, 1, "buckets"},
-    {UI_PAGE_POPULATION, 2, "poll-observed"},
-    {UI_PAGE_POPULATION, 3, "poll-inferred"},
-    {UI_PAGE_POPULATION, 4, "model"},
 #ifdef UI_PRESENTATION_H
     {UI_PAGE_COUNTRY, 4, "country-detail"},
     {UI_PAGE_SOURCES, 1, "source-detail"},
     {UI_PAGE_NETWORKS, 3, "asn-detail"},
     {UI_PAGE_PROTOCOL, 4, "protocol-detail"},
     {UI_PAGE_HEALTH, 1, "health-detail"},
-    {UI_PAGE_POPULATION, 5, "methods"},
     {UI_PAGE_COUNTRY, 9, "help"},
     {UI_PAGE_NETWORKS, 9, "help"},
     {UI_PAGE_SOURCES, 9, "help"},
     {UI_PAGE_PROTOCOL, 9, "help"},
-    {UI_PAGE_POPULATION, 9, "help"},
     {UI_PAGE_HEALTH, 9, "help"},
     {UI_PAGE_NETWORKS, 4, "sort-packets"},
     {UI_PAGE_NETWORKS, 5, "sort-share"},
@@ -348,8 +341,6 @@ select_view(const struct bench_view *view)
 	ui_context.page = view->page;
 	ui_context.country_view = ui_context.rates_view = ui_context.asn_view =
 	    ui_context.ntp_view = 0;
-	ui_context.population_bucket_view = ui_context.population_poll_view =
-	    ui_context.population_model_view = 0;
 	ui_context.sort_column[UI_TABLE_NETWORKS] = 4; /* Addresses */
 	ui_context.sort_reverse[UI_TABLE_NETWORKS] = 0;
 	if (view->page == UI_PAGE_COUNTRY)
@@ -362,13 +353,6 @@ select_view(const struct bench_view *view)
 		ui_context.asn_view = view->view;
 	else if (view->page == UI_PAGE_PROTOCOL && view->view <= 3)
 		ui_context.ntp_view = view->view;
-	else if (view->page == UI_PAGE_POPULATION) {
-		ui_context.population_bucket_view = view->view == 1;
-		ui_context.population_poll_view = view->view == 2 ? 1 :
-		    view->view == 3                               ? 2 :
-								    0;
-		ui_context.population_model_view = view->view == 4;
-	}
 #ifdef UI_PRESENTATION_H
 	ui_context.traffic_detail_view =
 	    view->page == UI_PAGE_COUNTRY && view->view == 4;
@@ -380,13 +364,11 @@ select_view(const struct bench_view *view)
 	    view->page == UI_PAGE_PROTOCOL && view->view == 4;
 	ui_context.health_detail_visible =
 	    view->page == UI_PAGE_HEALTH && view->view == 1;
-	ui_context.population_detail_visible =
-	    view->page == UI_PAGE_POPULATION && view->view == 5;
 	ui_context.help_visible = view->view == 9;
 	ui_context.traffic_detail_offset = ui_context.source_detail_offset =
 	    ui_context.asn_row_offset = ui_context.asn_detail_scroll = 0;
 	ui_context.ntp_row_offset = ui_context.ntp_col_offset =
-	    ui_context.health_row_offset = ui_context.population_row_offset = 0;
+	    ui_context.health_row_offset = 0;
 	if (view->page == UI_PAGE_NETWORKS && view->view >= 4 &&
 	    view->view <= 7) {
 		/* Packets, Share, Packets 5m, Pkts/addr */

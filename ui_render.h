@@ -190,12 +190,6 @@ void health_window(struct ui_render_context *ctx, struct live_frame *parent,
     struct live_frame *body);
 void health_coarse_ms(struct ui_render_context *ctx, char *dst, size_t size,
     uint64_t value, int available);
-void render_live_population_page(struct ui_render_context *ctx,
-    const struct analysis_result *snapshot);
-void render_live_model_page(struct ui_render_context *ctx,
-    const struct analysis_result *snapshot);
-void render_live_polling_page(struct ui_render_context *ctx,
-    const struct analysis_result *snapshot);
 void population_association_format_range(struct ui_render_context *ctx,
     char *dst, size_t size, const struct association_range *range);
 

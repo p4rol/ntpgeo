@@ -35,7 +35,6 @@ live_page_header(struct ui_render_context *ctx, const char *name, time_t now,
 	    [UI_PAGE_NETWORKS] = "Networks",
 	    [UI_PAGE_SOURCES] = "Sources",
 	    [UI_PAGE_PROTOCOL] = "Protocol",
-	    [UI_PAGE_POPULATION] = "Population",
 	    [UI_PAGE_KINDS] = "Kinds",
 	    [UI_PAGE_HEALTH] = "Health"};
 	char clock[16] = "N/A", elapsed[40] = "N/A", line[256], tab[32],
@@ -54,11 +53,11 @@ live_page_header(struct ui_render_context *ctx, const char *name, time_t now,
 	    ctx->ui->tracking_off ? " | addresses off" : "",
 	    ctx->ui->attached ? " | attached" : "");
 	line[0] = '\0';
+	/* Every tab keeps room for the brackets, so that no name moves. */
 	for (page = 1; page <= UI_PAGE_COUNT; page++) {
 		snprintf(tab, sizeof(tab),
-		    page == ctx->ui->page ? "[%d %s]" : "%d %s", page,
+		    page == ctx->ui->page ? "[%d %s]" : " %d %s ", page,
 		    tabs[page]);
-		strlcat(line, page == 1 ? "" : "  ", sizeof(line));
 		strlcat(line, tab, sizeof(line));
 	}
 	live_frame_printf(ctx, "%s\n", line);
@@ -77,9 +76,9 @@ live_page_header(struct ui_render_context *ctx, const char *name, time_t now,
 	    ctx->ui->page, UI_PAGE_COUNT, name, requests, rate);
 	if (ctx->ui->page != UI_PAGE_HEALTH && health != NULL &&
 	    strcmp(health, "LOSS/FAILURE") == 0)
-		strlcat(line, " | ! capture loss: see 6 Health", sizeof(line));
+		strlcat(line, " | ! capture loss: see 5 Health", sizeof(line));
 	else if (ctx->ui->page != UI_PAGE_HEALTH && ctx->view->health.disk_low)
-		strlcat(line, " | ! disk nearly full: see 6 Health",
+		strlcat(line, " | ! disk nearly full: see 5 Health",
 		    sizeof(line));
 	live_frame_printf(ctx, "%s\n", line);
 }
@@ -215,8 +214,10 @@ frame_row(struct ui_render_context *ctx, struct live_frame *out,
 		live_frame_append(ctx, out, "\033[0m", 4);
 		live_frame_append(ctx, out, close + 1, strlen(close + 1));
 		live_frame_append(ctx, out, "\n", 1);
-	} else if (ui_page_searchable(ctx->ui->page) && colors &&
-	    frame->focus_row_set && (size_t)rows == frame->focus_row) {
+	} else if ((ui_page_searchable(ctx->ui->page) ||
+		       ctx->ui->page == UI_PAGE_KINDS) &&
+	    colors && frame->focus_row_set &&
+	    (size_t)rows == frame->focus_row) {
 		live_styled_row(ctx, out, row, UI_STYLE_FOCUS, colors);
 	} else if (colors && frame->sort_length != 0 &&
 	    (size_t)rows == frame->sort_row &&
@@ -264,8 +265,6 @@ footer_keys(const struct ui_render_context *ctx)
 	    "  v Views [/] Columns d Detail" :
 	    ctx->ui->page == UI_PAGE_PROTOCOL ?
 	    "  v Views d Detail" :
-	    ctx->ui->page == UI_PAGE_POPULATION ?
-	    "  b Buckets p Poll m Model d Detail" :
 	    ctx->ui->page == UI_PAGE_HEALTH && ctx->ui->rates_view ?
 	    "  r Health" :
 	    ctx->ui->page == UI_PAGE_HEALTH && ctx->ui->health_detail_visible ?

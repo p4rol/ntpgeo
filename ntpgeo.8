@@ -441,10 +441,7 @@ NTP versions, modes and stratum: what kind of packets are arriving.
 With the address kinds loaded, the control and private packets from
 Spamhaus DROP netblocks, and their share, beside the data packets from
 them.
-.It Sy 5 Population
-How many addresses are active, new and returning, how evenly the traffic
-is spread, and how often clients poll.
-.It Sy 6 Health
+.It Sy 5 Health
 Whether
 .Nm
 is seeing every packet, keeping up, and saving its results: capture drops,
@@ -464,7 +461,7 @@ switches to the summary, and the choice then stays until
 .Nm
 exits.
 Look here when the other pages seem wrong.
-.It Sy 7 Kinds
+.It Sy 6 Kinds
 Traffic from addresses of known kinds
 .Pq Fl C ,
 one row per provider with its kind, packets, requests, addresses and share.
@@ -519,7 +516,7 @@ Press
 on any page for a full description of everything it shows.
 .Ss Keys
 .Bl -tag -width "PgUp PgDn"
-.It Ic 1 No - Ic 7
+.It Ic 1 No - Ic 6
 Go to a page.
 .It Ic Tab , Right
 Next page.
@@ -558,7 +555,7 @@ In a table the underlined row is selected.
 Move one screen at a time.
 .It Ic d
 Show the selected country, network or address in full, or technical
-detail on the Protocol, Population and Health pages.
+detail on the Protocol and Health pages.
 Press again to go back.
 .It Ic \&[ , \&]
 Previous or next country, network or address in a detail view; columns
@@ -594,9 +591,6 @@ On Networks and Sources, switch tidied network names (aliases and
 PeeringDB) on or off.
 .It Ic g
 On Networks, group the networks by PeeringDB organization, or back.
-.It Ic b , p , m
-On Population, show request and lifetime buckets, cycle the polling views,
-or show the experimental scenarios.
 .El
 .Ss Colour and plain output
 The display uses colour on a terminal and leaves the background alone.

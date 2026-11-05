@@ -84,7 +84,7 @@ tags 7,201 slots, retaining two hours for the 60-minute departed comparison.
 Updating a source removes its previous last-seen contribution only when the
 slot's tag still matches. No 4,096-source expiration scan remains.
 
-On page 5, `b` switches between the overview and bucket detail. Request/source
+`ntpgeo population` reports the request and lifetime buckets. Request/source
 buckets use successfully accounted, retained **mode-3 requests**, not all data:
 1, 2-5, 6-20, 21-100, 101-1000, 1001-10000, and >10000. Each row shows source,
 mode-3 request, and data-packet counts with percentages. Their denominators are
@@ -142,8 +142,8 @@ histogram updates and a 20,003-source capture-free integration population.
 
 ## Phase 3 Client Polling Evidence
 
-On page 5, `p` cycles **observed client intervals**, **inferred source polling
-cohorts**, and the Phase 2 overview; `b` still selects request/lifetime buckets.
+`ntpgeo population` reports **observed client intervals** and **inferred source
+polling cohorts**.
 Only structurally admitted, successfully accounted, retained **mode-3 client
 observations** contribute intervals. Modes 1/2/4/5 do not change the client's
 previous timestamp, and control/private/invalid/truncated packets do not enter
@@ -302,8 +302,7 @@ parser, activity and polling gates remain in normal `make test`.
 
 ## Phase 5 Experimental Association Scenarios
 
-On page 5, `m` toggles the model/overview view; `p` and `b` still select polling
-and bucket views. The output is explicitly **EXPERIMENTAL traffic-association
+`ntpgeo population` prints the model. The output is explicitly **EXPERIMENTAL traffic-association
 scenarios**, not confidence intervals or finite physical-device bounds.
 **Physical devices are not identifiable.** There is no central point device
 estimate. ASN polling/churn models remain unavailable. Historical scenarios use

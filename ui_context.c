@@ -486,7 +486,7 @@ ui_context_filter_rows(const struct ui_context *c, const struct row *rows,
 }
 
 /*
- * Source columns: 1 Address, 2 Org, 3 ASN, 4 CC, 5 Packets, 6 Share,
+ * Source columns: 1 Address, 2 Network, 3 ASN, 4 CC, 5 Packets, 6 Share,
  * 7 Requests, 8 Last seen (most recent first).
  */
 static void
@@ -687,8 +687,6 @@ ui_context_scroll(struct ui_context *c, int direction, size_t page_rows)
 		}
 	} else if (c->page == UI_PAGE_PROTOCOL)
 		offset = &c->ntp_row_offset;
-	else if (c->page == UI_PAGE_POPULATION)
-		offset = &c->population_row_offset;
 	else if (c->page == UI_PAGE_HEALTH)
 		offset =
 		    c->rates_view ? &c->rates_offset : &c->health_row_offset;
@@ -1013,47 +1011,6 @@ health_key(struct ui_context *cxt, unsigned char c)
 	return result;
 }
 
-/* Keys of the Population page. */
-static int
-population_key(struct ui_context *cxt, unsigned char c)
-{
-	int result = 0;
-
-	if (c == 'b') {
-		cxt->population_detail_visible = 0;
-		cxt->population_row_offset = 0;
-		cxt->population_model_view = 0;
-		cxt->population_poll_view = 0;
-		cxt->population_bucket_view = !cxt->population_bucket_view;
-		result |= UI_ACTION_REDRAW;
-	} else if (c == 'p') {
-		cxt->population_detail_visible = 0;
-		cxt->population_row_offset = 0;
-		cxt->population_model_view = 0;
-		cxt->population_bucket_view = 0;
-		cxt->population_poll_view = (cxt->population_poll_view + 1) % 3;
-		result |= UI_ACTION_REDRAW;
-	} else if (c == 'm') {
-		cxt->population_detail_visible = 0;
-		cxt->population_row_offset = 0;
-		cxt->population_poll_view = cxt->population_bucket_view = 0;
-		cxt->population_model_view = !cxt->population_model_view;
-		result |= UI_ACTION_REDRAW;
-	} else if (c == 'd') {
-		cxt->population_detail_visible =
-		    !cxt->population_detail_visible;
-		cxt->population_row_offset = 0;
-		result |= UI_ACTION_REDRAW;
-	} else if ((c == '[' || c == ']')) {
-		if (c == ']' && cxt->population_row_offset < SIZE_MAX)
-			cxt->population_row_offset++;
-		else if (c == '[' && cxt->population_row_offset != 0)
-			cxt->population_row_offset--;
-		result |= UI_ACTION_REDRAW;
-	}
-	return result;
-}
-
 /* Page keys, checked after the keys every page shares. */
 static int (*const page_keys[UI_PAGE_COUNT + 1])(struct ui_context *,
     unsigned char) = {
@@ -1062,7 +1019,6 @@ static int (*const page_keys[UI_PAGE_COUNT + 1])(struct ui_context *,
     [UI_PAGE_PROTOCOL] = protocol_key,
     [UI_PAGE_SOURCES] = sources_key,
     [UI_PAGE_HEALTH] = health_key,
-    [UI_PAGE_POPULATION] = population_key,
     [UI_PAGE_KINDS] = kinds_key,
 };
 

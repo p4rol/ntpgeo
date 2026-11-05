@@ -152,82 +152,6 @@ snapshot(uint64_t tick)
 }
 
 static void
-check_ui(struct analysis_result *r, int bucket_view)
-{
-	int lines;
-	size_t offset;
-	struct live_frame frame = {0};
-	terminal.width = 80;
-	terminal.height = 24;
-	options.output_mode = OUTPUT_PLAIN;
-	ui_context.page = 5;
-	ui_context.population_bucket_view = bucket_view;
-	test_render.frame = &frame;
-	test_application_sync();
-	render_live_population_page(&test_render, r);
-	live_frame_finish(&test_render, &frame);
-	test_render.frame = NULL;
-	assert(!frame.failed && strstr(frame.data, "Page 5/7") != NULL);
-	if (bucket_view) {
-		assert(strstr(frame.data, "Request bucket") != NULL ||
-		    strstr(frame.data, "Addresses kept with no requests") !=
-			NULL);
-	} else {
-		char sources[32], expected[64];
-		ui_format_count(sources, sizeof(sources), r->source_total);
-		snprintf(expected, sizeof(expected), "SESSION addresses %s",
-		    sources);
-		assert(strstr(frame.data, expected) != NULL);
-		assert(strstr(frame.data, "Requests ") != NULL &&
-		    strstr(frame.data, "Packets ") != NULL);
-		assert(strstr(frame.data, "Share: top 10 addresses") != NULL);
-	}
-	lines = 0;
-	for (const char *line = frame.data, *end;
-	    (end = strchr(line, '\n')) != NULL; line = end + 1) {
-		assert(end - line <= terminal.width);
-		lines++;
-	}
-	/* Chrome/footer, with one safety row. */
-	assert(lines == terminal.height - 1);
-	free(frame.data);
-	/*
-	 * Old raw fields remain fully available in detail, not silently dropped
-	 * by the primary hierarchy. Only their presentation strings/units
-	 * changed.
-	 */
-	int request_last = 0, lifetime_last = 0, mode3 = 0, data = 0,
-	    last_window = 0, peak = 0, partial = 0, young = 0;
-	ui_context.population_detail_visible = 1;
-	for (offset = 0; offset < 180; offset += 10) {
-		memset(&frame, 0, sizeof(frame));
-		ui_context.population_row_offset = offset;
-		test_render.frame = &frame;
-		test_application_sync();
-		render_live_population_page(&test_render, r);
-		test_render.frame = NULL;
-		request_last |= strstr(frame.data, ">10000") != NULL;
-		lifetime_last |= strstr(frame.data, ">24h") != NULL;
-		mode3 |= strstr(frame.data, "Mode3 counts") != NULL;
-		data |= strstr(frame.data, "Data counts") != NULL;
-		last_window |= strstr(frame.data, "60m") != NULL;
-		peak |= strstr(frame.data, "end+ 1.5s") != NULL;
-		partial |= strstr(frame.data, "[partial-start]") != NULL;
-		young |= strstr(frame.data, "N/A(young)") != NULL;
-		free(frame.data);
-	}
-	if (bucket_view)
-		assert(request_last && lifetime_last);
-	else {
-		assert(mode3 && data && last_window);
-		if (r->asof_ns / 1000000000ULL == 102)
-			assert(peak && partial && young);
-	}
-	ui_context.population_detail_visible = 0;
-	ui_context.population_row_offset = 0;
-}
-
-static void
 test_complete_concentration(void)
 {
 	size_t i;
@@ -345,8 +269,8 @@ test_capacity_quality(int limited)
 		assert((strcmp(cells[3], "N/A") == 0) == limited);
 		/* page 1 here is the rates view, now under Health. */
 		static const int shown[] = {0, UI_PAGE_HEALTH, UI_PAGE_NETWORKS,
-		    UI_PAGE_PROTOCOL, UI_PAGE_HEALTH, UI_PAGE_POPULATION};
-		for (page = 1; page <= 5; page++) {
+		    UI_PAGE_PROTOCOL, UI_PAGE_HEALTH};
+		for (page = 1; page <= 4; page++) {
 			struct live_frame frame = {0};
 			ui_context.page = shown[page];
 			ui_context.rates_view = page == 1;
@@ -360,10 +284,8 @@ test_capacity_quality(int limited)
 				render_live_ntp_page(&test_render, &r->phase4,
 				    r->asof_ns, r->start_ns,
 				    analysis_sources_complete(r));
-			else if (page == 4)
-				test_application_health(&test_render);
 			else
-				render_live_population_page(&test_render, r);
+				test_application_health(&test_render);
 			test_render.frame = NULL;
 			assert(!frame.failed && frame.data != NULL);
 			assert((strstr(frame.data,
@@ -375,9 +297,6 @@ test_capacity_quality(int limited)
 			if (limited && page == 4)
 				assert(strstr(frame.data,
 					   "Status    LOSS/FAILURE") != NULL);
-			if (limited && page == 5)
-				assert(strstr(frame.data,
-					   "SESSION addresses kept 2") != NULL);
 			free(frame.data);
 		}
 		ui_context.rates_view = 0;
@@ -457,14 +376,6 @@ test_capacity_quality(int limited)
 		assert(model.status ==
 		    (limited ? ASSOCIATION_TRACKING_LOSS : ASSOCIATION_READY));
 		if (limited) {
-			struct live_frame frame = {0};
-			test_render.frame = &frame;
-			test_application_sync();
-			render_live_model_page(&test_render, r);
-			test_render.frame = NULL;
-			assert(strstr(frame.data,
-				   "address tracking incomplete") != NULL);
-			free(frame.data);
 			/*
 			 * Retrying after removing the cap cannot repair a
 			 * session's missing history.
@@ -530,8 +441,6 @@ main(void)
 	assert(r->request_buckets[0] == n - 1 && r->request_buckets[1] == 1);
 	assert(r->country_count == 2 && r->country_top2 == n + 1 &&
 	    r->country_top5 == n + 1);
-	check_ui(r, 0);
-	check_ui(r, 1);
 	/* Published statistics must not change when capture state moves on. */
 	test_mono_ns = 3702000000000ULL;
 	emit(1, 4);
@@ -578,7 +487,6 @@ main(void)
 		[accounting.live_country_index[accounting_country_key("US")] -
 		    1]
 		    .sources == 10003);
-	check_ui(r, 1);
 	analysis_result_free(r);
 	struct live_asn a = {.asn = 1,
 	    .sources = 2,

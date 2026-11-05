@@ -36,7 +36,6 @@ done <<'EOF'
 3 - sources
 4 - protocol
 4 d protocol-detail
-5 d population-detail
-6 d health-detail
+5 d health-detail
 EOF
 echo "scroll checks passed: $checked views move and return"

@@ -44,9 +44,9 @@ check_layout(int height, int width)
 
 	assert(!frame.failed && frame.data != NULL);
 	assert(strstr(frame.data, "ntpgeo " VERSION " | local ") == frame.data);
-	assert(strstr(frame.data, "Page 6/7 | Capture health") != NULL);
+	assert(strstr(frame.data, "Page 5/6 | Capture health") != NULL);
 	assert(
-	    strstr(frame.data, "1-7 Pages  Tab Next  ? Help  q Quit") != NULL);
+	    strstr(frame.data, "1-6 Pages  Tab Next  ? Help  q Quit") != NULL);
 	assert(strstr(frame.data, "Status    WAITING/UNKNOWN") != NULL);
 	assert(strstr(frame.data, "BPF drops 0 of 123,456 received") != NULL &&
 	    strstr(frame.data, "IPv6 decoder on") != NULL);
@@ -178,7 +178,7 @@ check_disk_and_sections(void)
 							       in Status */
 	free(data);
 	data = render_page(UI_PAGE_COUNTRY, 0);
-	assert(strstr(data, "| ! disk nearly full: see 6 Health") != NULL);
+	assert(strstr(data, "| ! disk nearly full: see 5 Health") != NULL);
 	free(data);
 	/* Capture loss outranks the disk warning in the header. */
 	test_view.health.health = "LOSS/FAILURE";

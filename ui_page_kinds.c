@@ -2,7 +2,7 @@
 #include "ui_render.h"
 
 /*
- * Page 7, Kinds: traffic from addresses of known kinds (the ranges clouds,
+ * Page 6, Kinds: traffic from addresses of known kinds (the ranges clouds,
  * CDNs, relays, Starlink and crawlers publish), one row per provider, and
  * one provider's regions and countries in detail (d).
  */

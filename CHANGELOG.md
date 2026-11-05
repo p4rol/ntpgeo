@@ -3,6 +3,17 @@
 What changed for people who run ntpgeo. Each release adds an entry here;
 `make test` checks that the current version has one.
 
+## 3.70.0
+
+- **Removed:** the Population page. Health is now page 5 and Kinds page 6.
+  The `ntpgeo population` report stays, with the same figures.
+- Page names no longer move: each tab keeps room for its brackets.
+- Page 3's Org column is now called Network, as on page 2, and takes up
+  to 80 columns as it does there. It stopped at 40, whatever the terminal's
+  width.
+- The Kinds page is coloured as the other pages are: the selected row is
+  underlined, and the summary line and detail tables' headings are bold.
+
 ## 3.69.0
 
 - No change in behaviour: the terminal pages split into short functions,

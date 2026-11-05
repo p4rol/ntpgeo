@@ -18,8 +18,6 @@ ui_page_dispatch(struct ui_render_context *ctx)
 		return ui_page_sources_render(ctx);
 	else if (ctx->ui->page == UI_PAGE_PROTOCOL)
 		return ui_page_protocol_render(ctx);
-	else if (ctx->ui->page == UI_PAGE_POPULATION)
-		return ui_page_population_render(ctx);
 	else if (ctx->ui->page == UI_PAGE_HEALTH)
 		return ui_page_health_render(ctx);
 	else if (ctx->ui->page == UI_PAGE_KINDS)

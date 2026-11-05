@@ -152,7 +152,6 @@ int ui_page_sources_render(struct ui_render_context *);
 int ui_page_networks_render(struct ui_render_context *);
 int ui_page_protocol_render(struct ui_render_context *);
 int ui_page_health_render(struct ui_render_context *);
-int ui_page_population_render(struct ui_render_context *);
 int ui_page_kinds_render(struct ui_render_context *);
 int ui_page_dispatch(struct ui_render_context *);
 

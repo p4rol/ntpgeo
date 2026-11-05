@@ -195,13 +195,6 @@ main(void)
 			} else if (page == UI_PAGE_HEALTH) {
 				ui.health_detail_visible = variant % 2;
 				ui.rates_view = variant == 2;
-			} else {
-				ui.population_bucket_view = variant == 1;
-				ui.population_poll_view = variant == 2 ? 1 :
-				    variant == 3                       ? 2 :
-									 0;
-				ui.population_model_view = variant == 4;
-				ui.population_detail_visible = variant >= 5;
 			}
 			if (variant == 6)
 				ui.help_visible = 1;

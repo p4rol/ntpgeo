@@ -21,7 +21,6 @@ enum ui_page {
 	UI_PAGE_NETWORKS,
 	UI_PAGE_SOURCES,
 	UI_PAGE_PROTOCOL,
-	UI_PAGE_POPULATION,
 	UI_PAGE_HEALTH,
 	UI_PAGE_KINDS,
 	UI_PAGE_COUNT = UI_PAGE_KINDS
@@ -113,14 +112,12 @@ struct ui_context {
 	 * d makes a choice, which then holds for the session.
 	 */
 	int health_view_auto;
-	int population_detail_visible, population_bucket_view,
-	    population_poll_view, population_model_view;
 	size_t selected_row, scroll_row, selected_column, detail_scroll;
 	size_t traffic_detail_offset, traffic_detail_scroll, traffic_row_offset,
 	    traffic_row_count;
 	size_t asn_row_offset, asn_detail_scroll;
 	size_t ntp_row_offset, ntp_col_offset;
-	size_t health_row_offset, population_row_offset;
+	size_t health_row_offset;
 	/*
 	 * First body line of each Health technical section, from the last
 	 * frame.

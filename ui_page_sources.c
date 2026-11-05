@@ -149,7 +149,7 @@ done:
 	    "; arrows scroll");
 }
 
-static const char *const source_headers[] = {"Rank", "Address", "Org",
+static const char *const source_headers[] = {"Rank", "Address", "Network",
     "ASN", "CC", "Packets", "Share", "Requests", "Last seen"};
 
 /* The page's title, totals and notes above the table. */
@@ -194,7 +194,7 @@ sources_summary(struct ui_render_context *ctx,
 	}
 	if (diagnostics[4] != 0)
 		live_text(ctx,
-		    "Address tracking ran out of memory; page 6 (d) has the "
+		    "Address tracking ran out of memory; page 5 (d) has the "
 		    "exact counts.");
 	if (!sources_complete)
 		live_text(ctx,
@@ -228,8 +228,8 @@ sources_measure(struct ui_render_context *ctx,
 }
 
 /*
- * Narrow terminals drop the least important columns first; Org takes
- * the rest.
+ * Narrow terminals drop the least important columns first; Network takes
+ * the rest, up to the same 80 columns as on the Networks page.
  */
 static void
 sources_fit(struct ui_render_context *ctx, int *sw, int width)
@@ -252,8 +252,8 @@ sources_fit(struct ui_render_context *ctx, int *sw, int width)
 		sw[1] = 1;
 	space = width - ui_columns_width(ctx, sw, 9);
 	if (sw[2] != 0 && space > 0) {
-		int org = sw[2] + space;
-		sw[2] = org > 40 ? 40 : org;
+		int network = sw[2] + space;
+		sw[2] = network > 80 ? 80 : network;
 	}
 	if (omitted)
 		live_text(ctx,

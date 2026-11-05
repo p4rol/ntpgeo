@@ -74,14 +74,10 @@ test_isolation(void)
 			a.ntp_detail_visible = b.ntp_detail_visible = detail;
 			a.health_detail_visible = b.health_detail_visible =
 			    detail;
-			a.population_detail_visible =
-			    b.population_detail_visible = detail;
 			a.traffic_detail_scroll = a.asn_detail_scroll =
-			    a.ntp_row_offset = a.health_row_offset =
-				a.population_row_offset = SIZE_MAX;
+			    a.ntp_row_offset = a.health_row_offset = SIZE_MAX;
 			b.traffic_detail_scroll = b.asn_detail_scroll =
-			    b.ntp_row_offset = b.health_row_offset =
-				b.population_row_offset = SIZE_MAX;
+			    b.ntp_row_offset = b.health_row_offset = SIZE_MAX;
 			render(&a, &va, &fa);
 			saved = a;
 			render(&b, &vb, &fb);
@@ -149,17 +145,6 @@ test_precedence_and_failure(void)
 	assert(strstr(frame.data, "Network detail") != NULL);
 	free(frame.data);
 	frame = (struct live_frame){0};
-	ui.page = UI_PAGE_POPULATION;
-	ui.population_model_view = ui.population_poll_view =
-	    ui.population_bucket_view = 1;
-	render(&ui, &view, &frame);
-	assert(strstr(frame.data, "Experimental associations") != NULL);
-	free(frame.data);
-	frame = (struct live_frame){0};
-	ui.population_model_view = 0;
-	render(&ui, &view, &frame);
-	assert(strstr(frame.data, "Observed request intervals") != NULL);
-	free(frame.data);
 	for (page = 1; page <= UI_PAGE_COUNT; page++) {
 		ui.page = page;
 		frame = (struct live_frame){.failed = 1};
@@ -394,7 +379,6 @@ test_scroll_every_view(void)
 	    {UI_PAGE_NETWORKS, 3, &ui.asn_detail_scroll},
 	    {UI_PAGE_SOURCES, 4, &ui.source_detail_scroll},
 	    {UI_PAGE_PROTOCOL, 0, &ui.ntp_row_offset},
-	    {UI_PAGE_POPULATION, 0, &ui.population_row_offset},
 	    {UI_PAGE_HEALTH, 0, &ui.health_row_offset},
 	    {UI_PAGE_HEALTH, 5, &ui.rates_offset},
 	};
@@ -490,7 +474,7 @@ test_help_scroll(void)
 	    .height = 20,
 	    .version = "test"};
 	ui.help_visible = 1;
-	ui.page = UI_PAGE_POPULATION;
+	ui.page = UI_PAGE_HEALTH;
 	ui_context_scroll_help(&ui, 2, 14);
 	ui_context_scroll_help(&ui, -1, 14);
 	assert(ui.help_scroll == 12);
@@ -517,7 +501,7 @@ test_help_scroll(void)
 	    ui_context_key(&ui, 'n') == UI_ACTION_REDRAW && !ui.quit_confirm);
 	assert(ui_context_key(&ui, 'q') == UI_ACTION_REDRAW &&
 	    ui_context_key(&ui, '2') == UI_ACTION_REDRAW &&
-	    ui.page == UI_PAGE_POPULATION); /* the answer is not a page key */
+	    ui.page == UI_PAGE_HEALTH); /* the answer is not a page key */
 	assert(ui_context_key(&ui, 'q') == UI_ACTION_REDRAW &&
 	    ui_context_key(&ui, 'y') == UI_ACTION_STOP);
 	ui.quit_confirm = 0;
@@ -658,6 +642,20 @@ kinds_ranges(struct cloud_table *clouds)
 }
 
 /* Page 7: the providers ranked, one in detail, and no ranges loaded. */
+/* Coloured as the other pages: a bold summary, the row underlined. */
+static void
+kinds_colours(struct ui_context *ui, struct ui_view_input *view)
+{
+	struct live_frame frame = {0};
+
+	view->environment.colors = 1;
+	render(ui, view, &frame);
+	view->environment.colors = 0;
+	assert(strstr(frame.data, "\033[1mFrom address kinds ") != NULL);
+	assert(strstr(frame.data, "\033[4;36m") != NULL);
+	free(frame.data);
+}
+
 static void
 test_kinds_page(void)
 {
@@ -701,7 +699,7 @@ test_kinds_page(void)
 	    .wait_mode = "timer"};
 	view.analysis = &snapshot;
 	render(&ui, &view, &frame);
-	assert(strstr(frame.data, "Page 7/7 | Address kinds") != NULL &&
+	assert(strstr(frame.data, "Page 6/6 | Address kinds") != NULL &&
 	    strstr(frame.data, "Google Cloud") != NULL);
 	assert(strstr(frame.data, "Unallocated: 40 packets (0.50%)") != NULL);
 	assert(strstr(frame.data, "Network types (PeeringDB): Cable/DSL/ISP "
@@ -712,6 +710,7 @@ test_kinds_page(void)
 	assert(strstr(frame.data, "AWS") < strstr(frame.data, "Google Cloud"));
 	assert(ui.kinds_row_count == 3);
 	free(frame.data);
+	kinds_colours(&ui, &view);
 	/* d: the first provider's regions and countries. */
 	memset(&frame, 0, sizeof(frame));
 	assert(ui_context_key(&ui, 'd') == UI_ACTION_REDRAW &&
@@ -734,6 +733,56 @@ test_kinds_page(void)
 	ui_context_destroy(&ui);
 	cloud_table_clear(&clouds);
 	peeringdb_clear(&peeringdb);
+}
+
+/*
+ * Page 3 calls the column what page 2 does, and a long name fits when the
+ * terminal has the room: the column grows past 40 as page 2's does.
+ */
+static void
+test_sources_network(void)
+{
+	static const char name[] = "A Network Name of Sixty Characters or So, "
+				   "Holdings and Partners";
+	static struct analysis_result snapshot;
+	static struct live_source source;
+	struct ui_context ui;
+	struct ui_view_input view;
+	struct live_frame frame = {0};
+
+	assert(sizeof(name) - 1 > 60);
+	memset(&snapshot, 0, sizeof(snapshot));
+	memset(&source, 0, sizeof(source));
+	memset(&view, 0, sizeof(view));
+	source.used = 1;
+	source.family = AF_INET;
+	source.addr4.s_addr = htonl(0xc0000201);
+	source.asn = 64500;
+	source.asn_org = name;
+	source.packets = 5;
+	snapshot.sources = &source;
+	snapshot.source_count = snapshot.source_total = 1;
+	snapshot.requests = 5;
+	view.analysis = &snapshot;
+	view.traffic.sources = &source;
+	view.traffic.nsources = 1;
+	view.traffic.total = 5;
+	view.health = (struct ui_health_view){.health = "OK",
+	    .ipv6 = "enabled",
+	    .filter = "udp dst 123",
+	    .wait_mode = "timer"};
+	view.environment = (struct ui_environment){.width = 180,
+	    .height = 30,
+	    .version = "test",
+	    .monotonic_now = 1000000000};
+	ui_context_init(&ui);
+	ui.page = UI_PAGE_SOURCES;
+	render(&ui, &view, &frame);
+	assert(strstr(frame.data, name) != NULL);
+	assert(strstr(frame.data, " Network") != NULL &&
+	    strstr(frame.data, " Org ") == NULL);
+	free(frame.data);
+	ui_context_destroy(&ui);
 }
 
 /*
@@ -941,8 +990,7 @@ static void
 test_hostile_names(void)
 {
 	static const int pages[] = {UI_PAGE_COUNTRY, UI_PAGE_NETWORKS,
-	    UI_PAGE_SOURCES, UI_PAGE_PROTOCOL, UI_PAGE_POPULATION,
-	    UI_PAGE_HEALTH, UI_PAGE_KINDS};
+	    UI_PAGE_SOURCES, UI_PAGE_PROTOCOL, UI_PAGE_HEALTH, UI_PAGE_KINDS};
 	struct ui_context ui;
 	struct ui_view_input view;
 	struct live_frame frame;
@@ -986,6 +1034,7 @@ main(void)
 	test_live_controls();
 	test_estimated_addresses();
 	test_kinds_page();
+	test_sources_network();
 	test_registration();
 	test_hostile_names();
 	puts("ntpgeo real page dispatch/context tests passed");

@@ -60,7 +60,7 @@ static const char *const country_help[] = {"# What this page shows",
     "often wrong for mobile, VPN and cloud addresses.",
     "- N/A means there is not enough information yet. This is common for the "
     "first seconds or minutes after starting.",
-    "- Request rates over 1, 5 and 15 minutes are on page 6: press 6, then r.",
+    "- Request rates over 1, 5 and 15 minutes are on page 5: press 5, then r.",
     "", "# Keys on this page",
     "- v: switch to the NTP versions table, then the validation table, then "
     "back. The versions table lists, for each country, how many addresses used "
@@ -92,8 +92,8 @@ static const char *const sources_help[] = {"# What this page shows",
     "are kept for display, so on a busy server this is smaller than the number "
     "kept.",
     "", "# The address table", "Each row is one sending address.",
-    "- Org: the organisation that runs the network the address belongs to, "
-    "such as an internet provider or a cloud company.",
+    "- Network: the name of the network the address belongs to, such as an "
+    "internet provider or a cloud company.",
     "- ASN: that network's identifying number. Page 2 explains these.",
     "- CC: the two-letter country code of the address.",
     "- Packets and Share: packets from this address, and its percentage of "
@@ -301,46 +301,6 @@ static const char *const health_help[] = {"# What this page shows",
     "view; once you press d, your choice stays.",
     NULL};
 
-static const char *const population_help[] = {"# What this page shows",
-    "How the set of addresses sending requests changes over time. It shows how "
-    "many are active, which are new, which come back, and how regularly they "
-    "ask for the time.",
-    "", "# Activity windows",
-    "- Active: addresses seen during the window, for example the last 5 "
-    "minutes.",
-    "- New: addresses seen for the first time during the window.",
-    "- Returning: active addresses that had been seen before.",
-    "- Departed: addresses seen before the window but not during it.",
-    "- Churn: how much the population is turning over, from 0% (the same "
-    "addresses all along) towards 100% (constantly changing).",
-    "A window shows N/A until ntpgeo has been running at least that long.", "",
-    "# Concentration",
-    "The share of all traffic sent by the busiest few countries or addresses. "
-    "A high share means a small number of senders produce most of the load.",
-    "", "# Polling: how often clients ask",
-    "A typical NTP client asks for the time again every 64 to 1024 seconds. "
-    "The gap between two requests from the same address is called the poll "
-    "interval. The observed view lists the intervals actually measured. The "
-    "inferred view groups addresses by their typical interval. Very short "
-    "intervals usually mean misconfigured or aggressive clients.",
-    "", "# Model scenarios",
-    "The model view estimates what the traffic would look like under a few "
-    "simple assumptions about client behaviour. These are what-if scenarios, "
-    "not measurements, and not counts of devices.",
-    "", "# Good to know",
-    "- One address can hide many devices behind a router (NAT), and devices "
-    "can change address. Fake (spoofed) addresses are also possible. Treat "
-    "address counts as a rough guide to the number of clients.",
-    "- Interval figures are packet-weighted, which means busy addresses "
-    "influence them more.",
-    "", "# Keys on this page",
-    "- b: show request and lifetime buckets, which group addresses by how much "
-    "they sent and how long they stayed.",
-    "- p: cycle through the polling views (observed intervals, then inferred "
-    "groups).",
-    "- m: show model scenarios.",
-    "- d: explain the methods and limits behind the numbers.", NULL};
-
 static const char *const kinds_help[] = {"# What this page shows",
     "Traffic from addresses of known kinds, as the kinds file declares "
     "them; the Categories line names the categories in use. cloud: the "
@@ -386,9 +346,8 @@ static const char *const words_help[] = {"# Words used on these pages",
     "- N/A: not enough information yet. It never means zero.", NULL};
 
 static const char *const moving_help[] = {"# Moving around",
-    "- 1 to 7: jump straight to a page: 1 Country, 2 Networks, 3 Sources, 4 "
-    "Protocol, 5 Population, 6 Health, 7 Kinds. Tab or the Right arrow goes to "
-    "the next "
+    "- 1 to 6: jump straight to a page: 1 Country, 2 Networks, 3 Sources, 4 "
+    "Protocol, 5 Health, 6 Kinds. Tab or the Right arrow goes to the next "
     "page, and Shift-Tab or the Left arrow goes back. With help open, these "
     "show the help for that page.",
     "- Up/Down: move one row or line. Page Up/Page Down: move one screen. "
@@ -493,8 +452,7 @@ help_content(struct help_writer *w, int page)
 	    [UI_PAGE_NETWORKS] = networks_help,
 	    [UI_PAGE_SOURCES] = sources_help,
 	    [UI_PAGE_PROTOCOL] = protocol_help,
-	    [UI_PAGE_POPULATION] = population_help,
-	    [UI_PAGE_HEALTH] = health_help,
+		    [UI_PAGE_HEALTH] = health_help,
 	    [UI_PAGE_KINDS] = kinds_help};
 	help_section(w,
 	    pages[page >= 1 && page <= UI_PAGE_COUNT ? page : UI_PAGE_COUNTRY]);
