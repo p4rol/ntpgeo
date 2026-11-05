@@ -157,6 +157,46 @@ restrict_child(const struct capture_child_identity *id, int offline)
 	return 0;
 }
 
+/*
+ * Nothing is read from the capture until the parent finishes setup: 1
+ * once it starts the capture, 0 when it closed first, -1 on an error.
+ */
+static int
+child_wait_start(struct imsgbuf *ibuf, struct capture_io *io, int *started)
+{
+	ssize_t n;
+
+	for (;;) {
+		if (child_control(ibuf, io, started) == -1)
+			return -1;
+		if (*started)
+			return 1;
+		if ((n = imsgbuf_read(ibuf)) == 0)
+			return 0; /* parent closed before START */
+		if (n == -1)
+			return -1;
+	}
+}
+
+/*
+ * After the end of a capture file: STATS_REQUEST answered until the
+ * parent closes. The child's exit status.
+ */
+static int
+child_after_end(struct imsgbuf *ibuf, struct capture_io *io, int *started)
+{
+	ssize_t n;
+
+	for (;;) {
+		if (child_control(ibuf, io, started) == -1)
+			return 1;
+		if ((n = imsgbuf_read(ibuf)) == 0)
+			return 0;
+		if (n == -1)
+			return 1;
+	}
+}
+
 static int
 child_main(struct capture_io *io, int sock, int offline,
     const struct capture_child_identity *id)
@@ -189,16 +229,11 @@ child_main(struct capture_io *io, int sock, int offline,
 	    (uint32_t)capture_io_filter_installed(io)};
 	if (send_message(&ibuf, CAPTURE_MSG_HELLO, &hello, sizeof(hello)) == -1)
 		return 1;
-	/* Nothing is read from the capture until the parent finishes setup. */
-	for (;;) {
-		if (child_control(&ibuf, io, &started) == -1)
-			return 1;
-		if (started)
-			break;
-		if ((n = imsgbuf_read(&ibuf)) == 0)
-			return 0; /* parent closed before START */
-		if (n == -1)
-			return 1;
+	switch (child_wait_start(&ibuf, io, &started)) {
+	case 0:
+		return 0;
+	case -1:
+		return 1;
 	}
 	batch.ibuf = &ibuf;
 	batch.dlt = capture_io_datalink(io);
@@ -231,17 +266,7 @@ child_main(struct capture_io *io, int sock, int offline,
 				if (send_message(&ibuf, CAPTURE_MSG_END, NULL,
 					0) == -1)
 					return 0;
-				/* Answer STATS_REQUEST until the parent closes.
-				 */
-				for (;;) {
-					if (child_control(&ibuf, io,
-						&started) == -1)
-						return 1;
-					if ((n = imsgbuf_read(&ibuf)) == 0)
-						return 0;
-					if (n == -1)
-						return 1;
-				}
+				return child_after_end(&ibuf, io, &started);
 			}
 		}
 		if (!offline && clock_gettime(CLOCK_MONOTONIC, &now) == 0 &&

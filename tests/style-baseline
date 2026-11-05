@@ -16,15 +16,8 @@ c99for	tests/test_ui_sort.c	1
 c99for	tests/test_versions.c	14
 long	tests/bench_ui.c	10
 long	tests/test_ui_layout.c	12
-longfunc	accounting.c	2
-longfunc	analysis.c	2
-longfunc	capture_child.c	1
-longfunc	capture_io.c	1
-longfunc	capture_session.c	1
 longfunc	live_terminal.c	1
 longfunc	live_view.c	1
-longfunc	packet_parse.c	2
-longfunc	session_flush.c	1
 longfunc	tests/bench_replay.c	5
 longfunc	tests/bench_ui.c	3
 longfunc	tests/fuzz_asn.c	1

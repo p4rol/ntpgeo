@@ -1141,6 +1141,155 @@ accounting_reset_minute_sources(struct accounting *a)
 	a->active_minute_tracking_failed = 0;
 }
 
+/*
+ * A new address's record, or NULL when it is not kept: past the record
+ * limit, at a budget nothing can make room in, or short of memory.
+ */
+static struct live_source *
+source_admit(struct accounting *a, const struct sockaddr *sa,
+    const void *address, uint64_t hash, const char *country, time_t seen)
+{
+	struct live_source *src;
+
+	if (source_capacity_reject(&a->source_capacity,
+		a->live_source_store.count)) {
+		a->source_capacity.limit_rejections++;
+		a->source_capacity.tracking_incomplete = 1;
+		return NULL;
+	}
+	/*
+	 * At the budget the oldest address makes room. When none can
+	 * go (every address active this minute, as in a flood of new
+	 * addresses, or the index migrating), this one is not kept:
+	 * the budget is a hard limit. Its packet still counts
+	 * everywhere but in address figures.
+	 */
+	if (a->source_budget_count != 0 &&
+	    a->live_source_store.count >= a->source_budget_count &&
+	    accounting_evict_oldest(a) != 0) {
+		a->source_budget_refused++;
+		a->source_capacity.tracking_incomplete = 1;
+		a->packets_untracked++;
+		return NULL;
+	}
+	if (live_source_ensure_capacity(a) == -1 ||
+	    (src = source_store_insert(&a->live_source_store, hash)) == NULL) {
+		a->source_tracking_alloc_failures++;
+		a->source_capacity.tracking_incomplete = 1;
+		return NULL;
+	}
+	memset(src, 0, sizeof(*src));
+	src->used = 1;
+	src->top_heap_index = SIZE_MAX;
+	src->family = sa->sa_family;
+	if (sa->sa_family == AF_INET)
+		memcpy(&src->addr4, address, sizeof(src->addr4));
+	else
+		memcpy(&src->addr6, address, sizeof(src->addr6));
+	strlcpy(src->country, country, sizeof(src->country));
+	src->first_seen = seen;
+	src->first_tick = a->packet_mono_tick;
+	if (a->hooks.asn_enabled(a->hooks.context)) {
+		const struct asn_range *range =
+		    a->hooks.asn(a->hooks.context, sa);
+		/* src->asn stays 0 without a range. */
+		if (range != NULL) {
+			src->asn = range->asn;
+			src->asn_org = range->org;
+		}
+		if (src->asn != 0 && live_asn_get_or_add(a, src->asn,
+		    range->country, range->org) == NULL) {
+			a->asn_tracking_alloc_failures++;
+			src->asn = 0;
+		}
+	}
+	return src;
+}
+
+/* The request and lifetime buckets, moved for this packet. */
+static void
+source_buckets(struct accounting *a, struct live_source *src, time_t seen,
+    int request, int new_source)
+{
+	int old_bucket, new_bucket;
+
+	if (src->requests_mode3 != 0) {
+		old_bucket = obs_request_bucket(src->requests_mode3);
+		a->live_request_buckets[old_bucket]--;
+		a->live_bucket_requests[old_bucket] -= src->requests_mode3;
+		a->live_bucket_packets[old_bucket] -= src->packets;
+	}
+	src->packets++;
+	if (request)
+		src->requests_mode3++;
+	a->live_tracked_packets++;
+	if (src->requests_mode3 != 0) {
+		new_bucket = obs_request_bucket(src->requests_mode3);
+		a->live_request_buckets[new_bucket]++;
+		a->live_bucket_requests[new_bucket] += src->requests_mode3;
+		a->live_bucket_packets[new_bucket] += src->packets;
+	}
+	old_bucket = obs_lifetime_bucket(
+	    new_source ? 0 : src->last_tick - src->first_tick);
+	if (!new_source)
+		a->live_lifetime[old_bucket]--;
+	src->last_seen = seen;
+	new_bucket = obs_lifetime_bucket(a->packet_mono_tick - src->first_tick);
+	a->live_lifetime[new_bucket]++;
+}
+
+/* The address's figures for the current minute, started over in a new one. */
+static void
+source_minute_packet(struct accounting *a, struct live_source *src,
+    int request, unsigned int version)
+{
+	if (src->minute != a->mem_minute) {
+		(void)active_minute_touch(a, src);
+		src->minute = a->mem_minute;
+		src->minute_packets = 0;
+		src->minute_first_seen = a->packet_timestamp;
+		src->interval_count = 0;
+		src->interval_sum = src->interval_min = src->interval_max = 0.0;
+		memset(src->interval_hist, 0, sizeof(src->interval_hist));
+		src->minute_client_requests = 0;
+		src->minute_client_first = src->minute_client_last = 0;
+		src->minute_first_interval_prev = src->minute_first_interval =
+		    0;
+		src->minute_version_mask = 0;
+	}
+	src->minute_packets++;
+	if (src->minute_packets == 1)
+		src->minute_first_seen = a->packet_timestamp;
+	src->minute_last_seen = a->packet_timestamp;
+	src->minute_version_mask |= (unsigned char)(1U << (version - 1));
+	if (request) {
+		if (src->minute_client_requests == 0)
+			src->minute_client_first = a->packet_timestamp;
+		src->minute_client_last = a->packet_timestamp;
+		src->minute_client_requests++;
+	}
+}
+
+/* The packet in its network's figures. */
+static void
+source_asn_packet(struct accounting *a, const struct live_source *src,
+    unsigned int version, int new_source)
+{
+	struct live_asn *asn = accounting_asn(a, src->asn);
+
+	if (asn == NULL)
+		return;
+	if (!new_source)
+		obs_bin_remove(asn->activity, OBS_ASN_SLOTS, src->last_tick);
+	obs_bin_add(asn->activity, OBS_ASN_SLOTS, a->packet_mono_tick, 1);
+	asn->packets++;
+	if (a->packet_cloud != CLOUD_NONE)
+		asn->cloud_packets++;
+	asn->registry_known += a->packet_registry != 0;
+	asn->registry_elsewhere += a->packet_registry == 2;
+	asn->versions.packets[version]++;
+}
+
 void
 accounting_track_source(struct accounting *a, const struct sockaddr *sa,
     const char *country, time_t seen, int request, unsigned int version)
@@ -1169,60 +1318,10 @@ accounting_track_source(struct accounting *a, const struct sockaddr *sa,
 	if (src != NULL)
 		source_store_touch(&a->live_source_store, src);
 	else {
-		if (source_capacity_reject(&a->source_capacity,
-			a->live_source_store.count)) {
-			a->source_capacity.limit_rejections++;
-			a->source_capacity.tracking_incomplete = 1;
+		src = source_admit(a, sa, address, hash, country, seen);
+		if (src == NULL)
 			return;
-		}
-		/*
-		 * At the budget the oldest address makes room. When none can
-		 * go (every address active this minute, as in a flood of new
-		 * addresses, or the index migrating), this one is not kept:
-		 * the budget is a hard limit. Its packet still counts
-		 * everywhere but in address figures.
-		 */
-		if (a->source_budget_count != 0 &&
-		    a->live_source_store.count >= a->source_budget_count &&
-		    accounting_evict_oldest(a) != 0) {
-			a->source_budget_refused++;
-			a->source_capacity.tracking_incomplete = 1;
-			a->packets_untracked++;
-			return;
-		}
-		if (live_source_ensure_capacity(a) == -1 ||
-		    (src = source_store_insert(&a->live_source_store, hash)) ==
-			NULL) {
-			a->source_tracking_alloc_failures++;
-			a->source_capacity.tracking_incomplete = 1;
-			return;
-		}
-		memset(src, 0, sizeof(*src));
-		src->used = 1;
-		src->top_heap_index = SIZE_MAX;
-		src->family = sa->sa_family;
-		if (sa->sa_family == AF_INET)
-			memcpy(&src->addr4, address, sizeof(src->addr4));
-		else
-			memcpy(&src->addr6, address, sizeof(src->addr6));
-		strlcpy(src->country, country, sizeof(src->country));
-		src->first_seen = seen;
-		src->first_tick = a->packet_mono_tick;
 		new_source = 1;
-		if (a->hooks.asn_enabled(a->hooks.context)) {
-			const struct asn_range *range =
-			    a->hooks.asn(a->hooks.context, sa);
-			/* src->asn stays 0 without a range. */
-			if (range != NULL) {
-				src->asn = range->asn;
-				src->asn_org = range->org;
-			}
-			if (src->asn != 0 && live_asn_get_or_add(a, src->asn,
-			    range->country, range->org) == NULL) {
-				a->asn_tracking_alloc_failures++;
-				src->asn = 0;
-			}
-		}
 	}
 	/* Counted once per 24-hour record; kept current on every packet. */
 	if (seen > a->seen_now)
@@ -1239,78 +1338,62 @@ accounting_track_source(struct accounting *a, const struct sockaddr *sa,
 		    src->last_tick);
 	obs_bin_add(a->live_observation.last, OBS_LAST_SLOTS,
 	    a->packet_mono_tick, 1);
-	if (src->requests_mode3 != 0) {
-		int old_bucket = obs_request_bucket(src->requests_mode3);
-		a->live_request_buckets[old_bucket]--;
-		a->live_bucket_requests[old_bucket] -= src->requests_mode3;
-		a->live_bucket_packets[old_bucket] -= src->packets;
-	}
-	src->packets++;
-	if (request)
-		src->requests_mode3++;
-	a->live_tracked_packets++;
-	if (src->requests_mode3 != 0) {
-		int new_bucket = obs_request_bucket(src->requests_mode3);
-		a->live_request_buckets[new_bucket]++;
-		a->live_bucket_requests[new_bucket] += src->requests_mode3;
-		a->live_bucket_packets[new_bucket] += src->packets;
-	}
-	{
-		int old_bucket = obs_lifetime_bucket(
-		    new_source ? 0 : src->last_tick - src->first_tick);
-		int new_bucket;
-		if (!new_source)
-			a->live_lifetime[old_bucket]--;
-		src->last_seen = seen;
-		new_bucket =
-		    obs_lifetime_bucket(a->packet_mono_tick - src->first_tick);
-		a->live_lifetime[new_bucket]++;
-	}
-	if (src->minute != a->mem_minute) {
-		(void)active_minute_touch(a, src);
-		src->minute = a->mem_minute;
-		src->minute_packets = 0;
-		src->minute_first_seen = a->packet_timestamp;
-		src->interval_count = 0;
-		src->interval_sum = src->interval_min = src->interval_max = 0.0;
-		memset(src->interval_hist, 0, sizeof(src->interval_hist));
-		src->minute_client_requests = 0;
-		src->minute_client_first = src->minute_client_last = 0;
-		src->minute_first_interval_prev = src->minute_first_interval =
-		    0;
-		src->minute_version_mask = 0;
-	}
-	src->minute_packets++;
-	if (src->minute_packets == 1)
-		src->minute_first_seen = a->packet_timestamp;
-	src->minute_last_seen = a->packet_timestamp;
-	src->minute_version_mask |= (unsigned char)(1U << (version - 1));
-	if (request) {
-		if (src->minute_client_requests == 0)
-			src->minute_client_first = a->packet_timestamp;
-		src->minute_client_last = a->packet_timestamp;
-		src->minute_client_requests++;
-	}
+	source_buckets(a, src, seen, request, new_source);
+	source_minute_packet(a, src, request, version);
 	if (request)
 		a->hooks.poll_client(a->hooks.context, src);
-	if (src->asn != 0) {
-		struct live_asn *asn = accounting_asn(a, src->asn);
-		if (asn != NULL) {
-			if (!new_source)
-				obs_bin_remove(asn->activity, OBS_ASN_SLOTS,
-				    src->last_tick);
-			obs_bin_add(asn->activity, OBS_ASN_SLOTS,
-			    a->packet_mono_tick, 1);
-			asn->packets++;
-			if (a->packet_cloud != CLOUD_NONE)
-				asn->cloud_packets++;
-			asn->registry_known += a->packet_registry != 0;
-			asn->registry_elsewhere += a->packet_registry == 2;
-			asn->versions.packets[version]++;
-		}
-	}
+	if (src->asn != 0)
+		source_asn_packet(a, src, version, new_source);
 	src->last_tick = a->packet_mono_tick;
 	live_top_update(a, src);
+}
+
+/*
+ * The country's slots this minute and live: -1, counted as an accounting
+ * failure, when either is full.
+ */
+static int
+account_slots(struct accounting *a, const char *country, int *slot,
+    int *live_slot)
+{
+	*slot = country_slot(a, country);
+	if (*slot < 0) {
+		a->packets_accounting_failed++;
+		a->accounting_rejection_events++;
+		return -1;
+	}
+	*live_slot = country_slot_live(a, country);
+	if (*live_slot < 0) {
+		a->packets_accounting_failed++;
+		a->accounting_rejection_events++;
+		return -1;
+	}
+	return 0;
+}
+
+/*
+ * A new minute: session history rolls over itself; otherwise flush here.
+ * -1, counted as an accounting failure, when it cannot.
+ */
+static int
+account_rollover(struct accounting *a)
+{
+	int rolled;
+
+	if (a->mem_minute == 0 || a->mem_minute == accounting_minute(a))
+		return 0;
+	rolled = a->hooks.rollover(a->hooks.context);
+	if (rolled == -1) {
+		a->packets_accounting_failed++;
+		a->rollover_events++;
+		return -1;
+	}
+	if (rolled == 0) {
+		a->rollover_count++;
+		a->rollover_events++;
+		a->mem_minute = accounting_minute(a);
+	}
+	return 0;
 }
 
 static int
@@ -1345,37 +1428,9 @@ account_packet(struct accounting *a, const struct sockaddr *sa, int request,
 	attribute_udp123(a, sa, PACKET_DATA, known_country, country, version,
 	    mode);
 
-	/*
-	 * A new minute: session history rolls over itself; otherwise flush
-	 * here.
-	 */
-	if (a->mem_minute != 0 && a->mem_minute != accounting_minute(a)) {
-		int rolled = a->hooks.rollover(a->hooks.context);
-		if (rolled == -1) {
-			a->packets_accounting_failed++;
-			a->rollover_events++;
-			return -1;
-		}
-		if (rolled == 0) {
-			a->rollover_count++;
-			a->rollover_events++;
-			a->mem_minute = accounting_minute(a);
-		}
-	}
-
-	slot = country_slot(a, country);
-	if (slot < 0) {
-		a->packets_accounting_failed++;
-		a->accounting_rejection_events++;
+	if (account_rollover(a) == -1 ||
+	    account_slots(a, country, &slot, &live_slot) == -1)
 		return -1;
-	}
-	live_slot = country_slot_live(a, country);
-	if (live_slot < 0) {
-		a->packets_accounting_failed++;
-		a->accounting_rejection_events++;
-		return -1;
-	}
-
 	a->mem[slot].total++;
 	if (family == AF_INET)
 		a->mem[slot].v4++;

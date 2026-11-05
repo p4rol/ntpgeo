@@ -39,56 +39,49 @@ report_section(const char *label, const struct shutdown_report_row *rows,
 	(void)shutdown_report_table(log_stream(), rows, count, style);
 }
 
-void
-capture_session_report(struct capture_session *cs, const char *reason,
+/* What the parser admitted, and what accounting made of it. */
+static void
+report_packets(const struct capture_report_counts *report,
+    enum shutdown_report_style style)
+{
+	const struct packet_counters *c = &report->counts;
+	struct shutdown_report_row admission[] = {
+	    shutdown_count("Seen", c->seen, "Packets received by the parser"),
+	    shutdown_count("UDP123", c->recognized,
+		"Packets addressed to NTP port 123"),
+	    shutdown_count("Ignored", c->ignored,
+		"Valid packets not used for NTP accounting"),
+	    shutdown_count("Rejected", c->rejected,
+		"Packets rejected during parsing"),
+	    shutdown_count("Truncated", c->truncated,
+		"Packets cut short by capture or protocol limits")};
+	struct shutdown_report_row accounting_rows[] = {
+	    shutdown_count("Data", c->data, "NTP data packets"),
+	    shutdown_count("Control", c->control, "NTP control packets"),
+	    shutdown_count("Private", c->private_msgs, "NTP private packets"),
+	    shutdown_count("Invalid", c->invalid,
+		"Structurally invalid packets"),
+	    shutdown_count("Accounted", report->accounted,
+		"Packets included in totals"),
+	    shutdown_count("Failures", report->failed,
+		"Packets that could not be accounted")};
+
+	report_section("Capture admission", admission,
+	    sizeof(admission) / sizeof(admission[0]), style);
+	report_section("Accounting", accounting_rows,
+	    sizeof(accounting_rows) / sizeof(accounting_rows[0]), style);
+}
+
+/* The capture loop's timings, and the buffer the kernel gave. */
+static void
+report_capture(struct capture_session *cs,
     const struct capture_report_counts *report,
     enum shutdown_report_style style)
 {
-	struct pcap_stat ps;
-	uint32_t interval_drop = 0;
-
-	struct packet_counters counts;
-	uint64_t accounted, failed, minute;
-
-	if (!capture_io_is_open(&cs->io))
-		return;
-	fprintf(log_stream(), "\nntpgeo: %s report\n", reason);
-	counts = report->counts;
-	accounted = report->accounted;
-	failed = report->failed;
-	minute = report->minute;
-	struct shutdown_report_row admission[] = {shutdown_count("Seen",
-						      counts.seen,
-						      "Packets received by the "
-						      "parser"),
-	    shutdown_count("UDP123", counts.recognized,
-		"Packets addressed to NTP port 123"),
-	    shutdown_count("Ignored", counts.ignored,
-		"Valid packets not used for NTP accounting"),
-	    shutdown_count("Rejected", counts.rejected,
-		"Packets rejected during parsing"),
-	    shutdown_count("Truncated", counts.truncated,
-		"Packets cut short by capture or protocol limits")};
-	report_section("Capture admission", admission,
-	    sizeof(admission) / sizeof(admission[0]), style);
-	struct shutdown_report_row accounting_rows[] = {shutdown_count("Data",
-							    counts.data,
-							    "NTP data packets"),
-	    shutdown_count("Control", counts.control, "NTP control packets"),
-	    shutdown_count("Private", counts.private_msgs,
-		"NTP private packets"),
-	    shutdown_count("Invalid", counts.invalid,
-		"Structurally invalid packets"),
-	    shutdown_count("Accounted", accounted,
-		"Packets included in totals"),
-	    shutdown_count("Failures", failed,
-		"Packets that could not be accounted")};
-	report_section("Accounting", accounting_rows,
-	    sizeof(accounting_rows) / sizeof(accounting_rows[0]), style);
-	struct shutdown_report_row timing[] = {shutdown_count("Dispatches",
-						   cs->dispatches,
-						   "Capture-loop dispatch "
-						   "count"),
+	char timeout[32];
+	struct shutdown_report_row timing[] = {
+	    shutdown_count("Dispatches", cs->dispatches,
+		"Capture-loop dispatch count"),
 	    shutdown_count("Full batches", cs->full_batches,
 		"Dispatches that filled a batch"),
 	    shutdown_milliseconds("Max gap", (double)cs->max_gap_ns / 1000000.0,
@@ -98,20 +91,34 @@ capture_session_report(struct capture_session *cs, const char *reason,
 		"Longest packet-processing dispatch"),
 	    shutdown_milliseconds("Max lag", cs->max_lag_ms,
 		"Worst capture processing lag")};
+
 	report_section("Capture timing", timing,
 	    sizeof(timing) / sizeof(timing[0]), style);
-	char timeout[32];
 	snprintf(timeout, sizeof(timeout), "%d ms",
 	    capture_io_wait_timeout_ms(&cs->io));
-	struct shutdown_report_row buffer[] = {shutdown_count("Requested",
-						   report->requested_buffer,
-						   "Requested kernel capture "
-						   "buffer bytes"),
+	struct shutdown_report_row buffer[] = {
+	    shutdown_count("Requested", report->requested_buffer,
+		"Requested kernel capture buffer bytes"),
 	    shutdown_count("Effective", capture_io_effective_buffer(&cs->io),
 		"Buffer bytes actually provided by kernel"),
 	    shutdown_text("Wait timeout", timeout, "Poll wait timeout")};
 	report_section("Capture buffer", buffer,
 	    sizeof(buffer) / sizeof(buffer[0]), style);
+}
+
+void
+capture_session_report(struct capture_session *cs, const char *reason,
+    const struct capture_report_counts *report,
+    enum shutdown_report_style style)
+{
+	struct pcap_stat ps;
+	uint32_t interval_drop = 0;
+
+	if (!capture_io_is_open(&cs->io))
+		return;
+	fprintf(log_stream(), "\nntpgeo: %s report\n", reason);
+	report_packets(report, style);
+	report_capture(cs, report, style);
 	if (capture_io_stats(&cs->io, &ps) != 0)
 		return;
 	if (cs->stats_last_bpf_time != 0 &&
@@ -119,22 +126,21 @@ capture_session_report(struct capture_session *cs, const char *reason,
 		interval_drop = ps.ps_drop - cs->stats_last_bpf_drop;
 	cs->stats_last_bpf_drop = ps.ps_drop;
 	cs->stats_last_bpf_time = time(NULL);
-	struct shutdown_report_row kernel[] = {shutdown_count("Received",
-						   ps.ps_recv,
-						   "Packets reported by the "
-						   "capture driver"),
+	struct shutdown_report_row kernel[] = {
+	    shutdown_count("Received", ps.ps_recv,
+		"Packets reported by the capture driver"),
 	    shutdown_count("Dropped", ps.ps_drop,
 		"Packets dropped by the capture driver"),
 	    shutdown_count("New drops", interval_drop,
 		"Drops since the previous report")};
 	report_section("Kernel packet capture", kernel,
 	    sizeof(kernel) / sizeof(kernel[0]), style);
-	struct shutdown_report_row totals[] = {shutdown_count("UDP123",
-						   counts.recognized,
-						   "Parsed NTP packets"),
-	    shutdown_count("Accounted", accounted,
+	struct shutdown_report_row totals[] = {
+	    shutdown_count("UDP123", report->counts.recognized,
+		"Parsed NTP packets"),
+	    shutdown_count("Accounted", report->accounted,
 		"Packets included in data totals"),
-	    shutdown_count("Current minute", minute,
+	    shutdown_count("Current minute", report->minute,
 		"Current UTC minute index")};
 	report_section("Packet totals", totals,
 	    sizeof(totals) / sizeof(totals[0]), style);

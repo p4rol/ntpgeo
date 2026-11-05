@@ -3,6 +3,15 @@
 What changed for people who run ntpgeo. Each release adds an entry here;
 `make test` checks that the current version has one.
 
+## 3.68.0
+
+- No change in behaviour: the minute's flush, the per-packet accounting,
+  packet parsing, analysis and the capture process split into short
+  functions (the third of four such releases). No function in those
+  files is longer than 80 lines now. The privilege drop stays together in
+  `restrict_child`. Packet throughput measured against 3.67.0: no
+  measurable change.
+
 ## 3.67.0
 
 - No change in behaviour: the history queries, reports and database code

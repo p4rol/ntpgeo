@@ -82,19 +82,17 @@ capture_io_lock(struct capture_io *io)
 	return 0;
 }
 
-int
-capture_io_open(struct capture_io *io, const struct capture_io_config *config)
+/*
+ * The pcap handle for the interface, created, configured and activated:
+ * -1 on a failure, with the handle closed.
+ */
+static int
+capture_io_activate(struct capture_io *io,
+    const struct capture_io_config *config)
 {
 	char errbuf[PCAP_ERRBUF_SIZE];
-	struct bpf_program filter;
 	int nonblock;
-	capture_io_init(io);
-	if (config->savefile != NULL)
-		return capture_io_open_file(io, config->savefile);
-	if (if_nametoindex(config->interface_name) == 0) {
-		log_warnx("interface %s not found", config->interface_name);
-		return -1;
-	}
+
 	io->handle = pcap_create(config->interface_name, errbuf);
 	if (io->handle == NULL) {
 		log_warnx("pcap_create: %s", errbuf);
@@ -136,21 +134,63 @@ capture_io_open(struct capture_io *io, const struct capture_io_config *config)
 		capture_io_close(io);
 		return -1;
 	}
-	{
-		struct timeval timeout = {0, 100000};
-		int fd = pcap_fileno(io->handle);
-		if (ioctl(fd, BIOCSWTIMEOUT, &timeout) == -1)
-			log_warnx("warning: BIOCSWTIMEOUT: %s",
-			    strerror(errno));
-		if (ioctl(fd, BIOCGWTIMEOUT, &timeout) == 0)
-			io->wait_timeout_ms = (int)(timeout.tv_sec * 1000 +
-			    timeout.tv_usec / 1000);
-		else
-			log_warnx("warning: BIOCGWTIMEOUT: %s",
-			    strerror(errno));
-		if (ioctl(fd, BIOCGBLEN, &io->effective_buffer) == -1)
-			log_warnx("warning: BIOCGBLEN: %s", strerror(errno));
+	return 0;
+}
+
+/* BPF's wait timeout and buffer size, as the kernel set them. */
+static void
+capture_io_wait(struct capture_io *io)
+{
+	struct timeval timeout = {0, 100000};
+	int fd = pcap_fileno(io->handle);
+
+	if (ioctl(fd, BIOCSWTIMEOUT, &timeout) == -1)
+		log_warnx("warning: BIOCSWTIMEOUT: %s", strerror(errno));
+	if (ioctl(fd, BIOCGWTIMEOUT, &timeout) == 0)
+		io->wait_timeout_ms =
+		    (int)(timeout.tv_sec * 1000 + timeout.tv_usec / 1000);
+	else
+		log_warnx("warning: BIOCGWTIMEOUT: %s", strerror(errno));
+	if (ioctl(fd, BIOCGBLEN, &io->effective_buffer) == -1)
+		log_warnx("warning: BIOCGBLEN: %s", strerror(errno));
+}
+
+/* The NTP filter: -1 on a failure, with the handle closed. */
+static int
+capture_io_filter(struct capture_io *io)
+{
+	struct bpf_program filter;
+
+	if (pcap_compile(io->handle, &filter, "udp dst port 123", 1,
+		PCAP_NETMASK_UNKNOWN) == -1) {
+		log_warnx("pcap_compile: %s", pcap_geterr(io->handle));
+		capture_io_close(io);
+		return -1;
 	}
+	if (pcap_setfilter(io->handle, &filter) == -1) {
+		log_warnx("pcap_setfilter: %s", pcap_geterr(io->handle));
+		pcap_freecode(&filter);
+		capture_io_close(io);
+		return -1;
+	}
+	pcap_freecode(&filter);
+	io->filter_installed = 1;
+	return 0;
+}
+
+int
+capture_io_open(struct capture_io *io, const struct capture_io_config *config)
+{
+	capture_io_init(io);
+	if (config->savefile != NULL)
+		return capture_io_open_file(io, config->savefile);
+	if (if_nametoindex(config->interface_name) == 0) {
+		log_warnx("interface %s not found", config->interface_name);
+		return -1;
+	}
+	if (capture_io_activate(io, config) == -1)
+		return -1;
+	capture_io_wait(io);
 	io->selectable_fd = pcap_get_selectable_fd(io->handle);
 	if (io->selectable_fd == -1)
 		log_warnx("pcap has no selectable fd; using 50ms service "
@@ -167,20 +207,8 @@ capture_io_open(struct capture_io *io, const struct capture_io_config *config)
 	}
 	log_info("capturing NTP on %s, DLT=%d (%s)", config->interface_name,
 	    io->dlt, pcap_datalink_val_to_name(io->dlt));
-	if (pcap_compile(io->handle, &filter, "udp dst port 123", 1,
-		PCAP_NETMASK_UNKNOWN) == -1) {
-		log_warnx("pcap_compile: %s", pcap_geterr(io->handle));
-		capture_io_close(io);
+	if (capture_io_filter(io) == -1)
 		return -1;
-	}
-	if (pcap_setfilter(io->handle, &filter) == -1) {
-		log_warnx("pcap_setfilter: %s", pcap_geterr(io->handle));
-		pcap_freecode(&filter);
-		capture_io_close(io);
-		return -1;
-	}
-	pcap_freecode(&filter);
-	io->filter_installed = 1;
 	if (capture_io_lock(io) == -1) {
 		capture_io_close(io);
 		return -1;

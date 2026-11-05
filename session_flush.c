@@ -458,183 +458,193 @@ session_flush_shutdown(struct session_flush *s, unsigned int timeout_ms,
 	return cancelled ? -1 : 0;
 }
 
-int
-session_flush_enqueue(struct session_flush *s, int persist_sources)
+/*
+ * The minute's period: its end, capped at the minute's boundary, and its
+ * length; a wall clock out of step with the monotonic one is an error.
+ */
+static void
+flush_job_period(struct session_flush *s, struct flush_job *job)
 {
-	struct flush_job job;
-	uint64_t packets = 0;
-	size_t i;
-	memset(&job, 0, sizeof(job));
-	job.minute = s->accounting->mem_minute;
-	job.persist_sources = persist_sources;
-	for (i = 0; i < NCOUNTRY; i++) {
-		job.countries[i] = s->accounting->mem[i];
-		packets += s->accounting->mem[i].total;
+	uint64_t elapsed;
+	uint64_t real = s->realtime_us(), mono = s->monotonic_ns();
+	uint64_t boundary =
+	    (s->session_history.current.minute + 1) * 60000000ULL;
+	job->history = s->session_history.current;
+	job->history.end_us = real > boundary ? boundary : real;
+	if (job->history.end_us < job->history.start_us) {
+		job->history.end_us = job->history.start_us;
+		s->session_history.errors |= 4;
 	}
-	job.packets = packets;
-	struct history_totals totals;
-	if (s->session_history.active) {
-		uint64_t elapsed;
-		int h;
-		uint64_t real = s->realtime_us(), mono = s->monotonic_ns();
-		uint64_t boundary =
-		    (s->session_history.current.minute + 1) * 60000000ULL;
-		job.history = s->session_history.current;
-		job.history.end_us = real > boundary ? boundary : real;
-		if (job.history.end_us < job.history.start_us) {
-			job.history.end_us = job.history.start_us;
-			s->session_history.errors |= 4;
-		}
-		job.history.duration_us =
-		    job.history.end_us - job.history.start_us;
-		elapsed = mono >= s->session_history.start_mono ?
-		    (mono - s->session_history.start_mono) / 1000 :
-		    0;
-		uint64_t wall = real >= s->session_history.start_real ?
-		    real - s->session_history.start_real :
-		    0;
-		if (elapsed > wall + 1000000ULL || wall > elapsed + 1000000ULL)
-			s->session_history.errors |= 4;
-		session_totals(s, &totals);
-		job.history.totals = totals;
-#define HISTORY_DELTA(field)                                    \
-	job.history.totals.field =                              \
-	    totals.field >= s->session_history.baseline.field ? \
-	    totals.field - s->session_history.baseline.field :  \
+	job->history.duration_us = job->history.end_us - job->history.start_us;
+	elapsed = mono >= s->session_history.start_mono ?
+	    (mono - s->session_history.start_mono) / 1000 :
+	    0;
+	uint64_t wall = real >= s->session_history.start_real ?
+	    real - s->session_history.start_real :
+	    0;
+	if (elapsed > wall + 1000000ULL || wall > elapsed + 1000000ULL)
+		s->session_history.errors |= 4;
+}
+
+/* The minute's totals: the session's now, less those at its start. */
+static void
+flush_job_totals(struct session_flush *s, struct flush_job *job,
+    struct history_totals *totals)
+{
+	int h;
+
+	session_totals(s, totals);
+	job->history.totals = *totals;
+#define HISTORY_DELTA(field)                                     \
+	job->history.totals.field =                              \
+	    totals->field >= s->session_history.baseline.field ? \
+	    totals->field - s->session_history.baseline.field :  \
 	    0
-		HISTORY_DELTA(seen);
-		HISTORY_DELTA(rejected);
-		HISTORY_DELTA(ignored);
-		HISTORY_DELTA(pre_truncated);
-		HISTORY_DELTA(accounted);
-		HISTORY_DELTA(account_errors);
-		HISTORY_DELTA(source_errors);
-		HISTORY_DELTA(intervals);
-		for (h = 0; h < 11; h++)
-			job.history.totals.hist[h] = totals.hist[h] >=
-				s->session_history.baseline.hist[h] ?
-			    totals.hist[h] -
-				s->session_history.baseline.hist[h] :
-			    0;
-		job.history.totals.interval_sum = totals.interval_sum -
-		    s->session_history.baseline.interval_sum;
+	HISTORY_DELTA(seen);
+	HISTORY_DELTA(rejected);
+	HISTORY_DELTA(ignored);
+	HISTORY_DELTA(pre_truncated);
+	HISTORY_DELTA(accounted);
+	HISTORY_DELTA(account_errors);
+	HISTORY_DELTA(source_errors);
+	HISTORY_DELTA(intervals);
+	for (h = 0; h < 11; h++)
+		job->history.totals.hist[h] = totals->hist[h] >=
+			s->session_history.baseline.hist[h] ?
+		    totals->hist[h] - s->session_history.baseline.hist[h] :
+		    0;
+	job->history.totals.interval_sum = totals->interval_sum -
+	    s->session_history.baseline.interval_sum;
 #undef HISTORY_DELTA
-		if (totals.account_errors || totals.source_errors ||
-		    totals.gap_epoch)
-			s->session_history.errors |= 8;
-		if (!source_tracking_complete(
-			s->accounting->source_tracking_alloc_failures,
-			s->accounting->source_capacity.limit_rejections))
-			s->session_history.errors |=
-			    HISTORY_ERROR_SOURCE_TRACKING;
-		job.history.errors = s->session_history.errors;
-		job.history.closed =
-		    s->session_history.closing || s->session_history.shutdown;
-		job.history.session_closed = s->session_history.shutdown;
-		job.history.protocol = s->session_history.delta;
-		if (s->session_history.group_count) {
-			size_t g;
-			job.groups = calloc(s->session_history.group_count,
-			    sizeof(*job.groups));
-			/*
-			 * Short of memory the minute is still saved, with
-			 * its totals and without the network breakdown.
-			 */
-			if (job.groups == NULL)
-				job.history.errors |= 32;
-			for (g = 0;
-			    job.groups != NULL && g < HISTORY_GROUP_SLOTS; g++)
-				if (s->session_history.groups[g].used)
-					job.groups[job.group_count++] =
-					    s->session_history.groups[g];
-		}
+}
+
+/* The minute's network breakdown, copied out of the session's slots. */
+static void
+flush_job_groups(struct session_flush *s, struct flush_job *job)
+{
+	size_t g;
+
+	if (!s->session_history.group_count)
+		return;
+	job->groups =
+	    calloc(s->session_history.group_count, sizeof(*job->groups));
+	/*
+	 * Short of memory the minute is still saved, with its totals and
+	 * without the network breakdown.
+	 */
+	if (job->groups == NULL)
+		job->history.errors |= 32;
+	for (g = 0; job->groups != NULL && g < HISTORY_GROUP_SLOTS; g++)
+		if (s->session_history.groups[g].used)
+			job->groups[job->group_count++] =
+			    s->session_history.groups[g];
+}
+
+/* The session's part of the job: period, totals, errors and networks. */
+static void
+flush_job_history(struct session_flush *s, struct flush_job *job,
+    struct history_totals *totals)
+{
+	flush_job_period(s, job);
+	flush_job_totals(s, job, totals);
+	if (totals->account_errors || totals->source_errors ||
+	    totals->gap_epoch)
+		s->session_history.errors |= 8;
+	if (!source_tracking_complete(
+		s->accounting->source_tracking_alloc_failures,
+		s->accounting->source_capacity.limit_rejections))
+		s->session_history.errors |= HISTORY_ERROR_SOURCE_TRACKING;
+	job->history.errors = s->session_history.errors;
+	job->history.closed =
+	    s->session_history.closing || s->session_history.shutdown;
+	job->history.session_closed = s->session_history.shutdown;
+	job->history.protocol = s->session_history.delta;
+	flush_job_groups(s, job);
+}
+
+/*
+ * The minute's address rows, projected for the writer: from the list of
+ * addresses active this minute, or, when that list could not grow, from
+ * a pass over every address.
+ */
+static void
+flush_job_sources(struct session_flush *s, struct flush_job *job)
+{
+	struct accounting *a = s->accounting;
+	struct source_cursor cursor;
+	struct live_source *src;
+	size_t j;
+
+	if (!a->active_minute_tracking_failed)
+		job->source_count = a->active_minute_count;
+	else {
+		cursor = source_store_cursor(&a->live_source_store);
+		while ((src = source_census_next(&cursor)) != NULL)
+			if (src->minute == a->mem_minute)
+				job->source_count++;
 	}
-	if (persist_sources) {
-		if (!s->accounting->active_minute_tracking_failed)
-			job.source_count = s->accounting->active_minute_count;
-		else {
-			struct source_cursor cursor = source_store_cursor(
-			    &s->accounting->live_source_store);
-			struct live_source *src;
-			while ((src = source_census_next(&cursor)) != NULL)
-				if (src->minute == s->accounting->mem_minute)
-					job.source_count++;
-		}
-		if (job.source_count != 0) {
-			job.persist_rows =
-			    calloc(job.source_count, sizeof(*job.persist_rows));
-			/*
-			 * Short of memory the minute is still saved without
-			 * its address rows; its coverage records that.
-			 */
-			if (job.persist_rows == NULL)
-				job.history.errors |= 32;
-		}
-		job.source_count = 0;
-		if (job.persist_rows != NULL &&
-		    !s->accounting->active_minute_tracking_failed) {
-			size_t j;
-			for (j = 0; j < s->accounting->active_minute_count;
-			    j++) {
-				source_persist_project(&job.persist_rows[j],
-				    s->accounting->active_minute_sources[j]);
-				job.source_count++;
-			}
-		} else if (job.persist_rows != NULL) {
-			struct source_cursor cursor = source_store_cursor(
-			    &s->accounting->live_source_store);
-			struct live_source *src;
-			job.source_count = 0;
-			while ((src = source_census_next(&cursor)) != NULL)
-				if (src->minute == s->accounting->mem_minute)
-					source_persist_project(
-					    &job.persist_rows[job
-						    .source_count++],
-					    src);
-		}
+	if (job->source_count != 0) {
+		job->persist_rows =
+		    calloc(job->source_count, sizeof(*job->persist_rows));
+		/*
+		 * Short of memory the minute is still saved without its
+		 * address rows; its coverage records that.
+		 */
+		if (job->persist_rows == NULL)
+			job->history.errors |= 32;
 	}
-	job.payload_bytes = sizeof(job) +
-	    job.source_count * sizeof(*job.persist_rows) +
-	    job.group_count * sizeof(*job.groups);
-	if (s->db_writer_context.queue.count == DB_QUEUE_CAPACITY ||
-	    s->db_writer_context.queue.stop_requested ||
-	    s->db_writer_context.queue.cancel_requested ||
-	    job.payload_bytes > DB_PAYLOAD_BYTE_LIMIT -
-		    (s->db_writer_context.queue.queued_bytes >
-				DB_PAYLOAD_BYTE_LIMIT -
-				    s->db_writer_context.queue.active_bytes ?
-			    DB_PAYLOAD_BYTE_LIMIT :
-			    s->db_writer_context.queue.queued_bytes +
-				s->db_writer_context.queue.active_bytes)) {
-		s->db_queue_rejections++;
-		if (job.payload_bytes > DB_PAYLOAD_BYTE_LIMIT -
-			(s->db_writer_context.queue.queued_bytes >
-				    DB_PAYLOAD_BYTE_LIMIT -
-					s->db_writer_context.queue
-					    .active_bytes ?
-				DB_PAYLOAD_BYTE_LIMIT :
-				s->db_writer_context.queue.queued_bytes +
-				    s->db_writer_context.queue.active_bytes))
-			s->db_payload_rejections++;
-		s->session_history.errors |= 16;
-		db_writer_job_destroy(&job);
-		log_warnx("enqueue rejected minute=%llu packets=%llu; "
-			  "counters retained",
-		    (unsigned long long)s->accounting->mem_minute,
-		    (unsigned long long)packets);
-		return -1;
+	job->source_count = 0;
+	if (job->persist_rows == NULL)
+		return;
+	if (!a->active_minute_tracking_failed) {
+		for (j = 0; j < a->active_minute_count; j++) {
+			source_persist_project(&job->persist_rows[j],
+			    a->active_minute_sources[j]);
+			job->source_count++;
+		}
+		return;
 	}
-	int submit_result =
-	    db_writer_queue_enqueue(&s->db_writer_context.queue, &job);
-	if (submit_result != DB_SUBMIT_OK) {
-		if (submit_result == DB_SUBMIT_BYTE_FULL ||
-		    submit_result == DB_SUBMIT_OVERSIZE)
-			s->db_payload_rejections++;
-		else
-			s->db_queue_rejections++;
-		db_writer_job_destroy(&job);
-		return -1;
-	}
+	cursor = source_store_cursor(&a->live_source_store);
+	while ((src = source_census_next(&cursor)) != NULL)
+		if (src->minute == a->mem_minute)
+			source_persist_project(
+			    &job->persist_rows[job->source_count++], src);
+}
+
+/*
+ * Whether the queue takes the job: not when full, stopping or cancelled,
+ * nor when the job's bytes would pass the payload limit. A refusal is
+ * counted and logged, the job freed and the counters kept: -1.
+ */
+static int
+flush_job_room(struct session_flush *s, struct flush_job *job,
+    uint64_t packets)
+{
+	const struct db_writer_queue *q = &s->db_writer_context.queue;
+	int oversize = job->payload_bytes > DB_PAYLOAD_BYTE_LIMIT -
+		(q->queued_bytes > DB_PAYLOAD_BYTE_LIMIT - q->active_bytes ?
+			DB_PAYLOAD_BYTE_LIMIT :
+			q->queued_bytes + q->active_bytes);
+
+	if (q->count != DB_QUEUE_CAPACITY && !q->stop_requested &&
+	    !q->cancel_requested && !oversize)
+		return 0;
+	s->db_queue_rejections++;
+	if (oversize)
+		s->db_payload_rejections++;
+	s->session_history.errors |= 16;
+	db_writer_job_destroy(job);
+	log_warnx("enqueue rejected minute=%llu packets=%llu; "
+		  "counters retained",
+	    (unsigned long long)s->accounting->mem_minute,
+	    (unsigned long long)packets);
+	return -1;
+}
+
+/* A queued minute: the highwater marks, then the counters start over. */
+static void
+flush_job_queued(struct session_flush *s, const struct history_totals *totals)
+{
 	if (s->db_writer_context.queue.payload_highwater >
 	    s->db_payload_highwater)
 		s->db_payload_highwater =
@@ -647,13 +657,52 @@ session_flush_enqueue(struct session_flush *s, int persist_sources)
 	memset(s->accounting->mem_country_index, 0,
 	    sizeof(s->accounting->mem_country_index));
 	if (s->session_history.active) {
-		s->session_history.baseline = totals;
+		s->session_history.baseline = *totals;
 		memset(&s->session_history.delta, 0,
 		    sizeof(s->session_history.delta));
 		memset(s->session_history.groups, 0,
 		    sizeof(s->session_history.groups));
 		s->session_history.group_count = 0;
 	}
+}
+
+int
+session_flush_enqueue(struct session_flush *s, int persist_sources)
+{
+	struct flush_job job;
+	struct history_totals totals;
+	uint64_t packets = 0;
+	size_t i;
+	int submit_result;
+	memset(&job, 0, sizeof(job));
+	job.minute = s->accounting->mem_minute;
+	job.persist_sources = persist_sources;
+	for (i = 0; i < NCOUNTRY; i++) {
+		job.countries[i] = s->accounting->mem[i];
+		packets += s->accounting->mem[i].total;
+	}
+	job.packets = packets;
+	if (s->session_history.active)
+		flush_job_history(s, &job, &totals);
+	if (persist_sources)
+		flush_job_sources(s, &job);
+	job.payload_bytes = sizeof(job) +
+	    job.source_count * sizeof(*job.persist_rows) +
+	    job.group_count * sizeof(*job.groups);
+	if (flush_job_room(s, &job, packets) == -1)
+		return -1;
+	submit_result =
+	    db_writer_queue_enqueue(&s->db_writer_context.queue, &job);
+	if (submit_result != DB_SUBMIT_OK) {
+		if (submit_result == DB_SUBMIT_BYTE_FULL ||
+		    submit_result == DB_SUBMIT_OVERSIZE)
+			s->db_payload_rejections++;
+		else
+			s->db_queue_rejections++;
+		db_writer_job_destroy(&job);
+		return -1;
+	}
+	flush_job_queued(s, &totals);
 	return 0;
 }
 
