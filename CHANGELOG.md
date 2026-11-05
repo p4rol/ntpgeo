@@ -3,6 +3,18 @@
 What changed for people who run ntpgeo. Each release adds an entry here;
 `make test` checks that the current version has one.
 
+## 3.71.0
+
+- A quieter syslog for a detached capture; the terminal is unchanged.
+  - Quiet minutes no longer log a line each.
+  - Stopping leaves one line saying why, with the packets, kernel drops
+    and losses: a warning if anything was lost. The full reports and
+    start-up progress go out at debug priority, which syslog discards
+    unless `syslog.conf` asks for `daemon.debug`.
+  - Warnings that can repeat (control socket errors, refused and lost
+    minutes, slow capture steps) log once in 10 minutes, and the next
+    says how many were held back.
+
 ## 3.70.0
 
 - **Removed:** the Population page. Health is now page 5 and Kinds page 6.

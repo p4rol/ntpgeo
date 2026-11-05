@@ -268,7 +268,13 @@ The package installs the service script; set the interface and start it:
 .Ed
 .Pp
 Messages go to syslog
-.Pq Pa /var/log/daemon .
+.Pq Pa /var/log/daemon :
+what was loaded at the start, warnings, and one line when it stops.
+Start-up progress and the full reports at exit go out at debug priority,
+which syslog discards unless
+.Xr syslog.conf 5
+asks for
+.Ql daemon.debug .
 Stop it with
 .Ql rcctl stop ntpgeo ;
 it saves the current minute before exiting.

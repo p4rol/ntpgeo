@@ -10,7 +10,7 @@
 #include "coordinator.h"
 #include "log.h"
 
-#define VERSION "3.70.0"
+#define VERSION "3.71.0"
 
 struct coordinator_clock coordinator_clock = {clock_gettime, time};
 const char coordinator_version[] = VERSION;
@@ -111,6 +111,9 @@ coordinator_globals(void)
 	history_session.wall = wall_clock;
 	history_session.db_writer_context.initialized = 1;
 }
+
+/* The signal that stopped capture, for the line it leaves in syslog. */
+static volatile sig_atomic_t stop_signal;
 
 /* A stop key in the live display ends capture like a signal does. */
 static void
@@ -230,6 +233,7 @@ on_signal(int sig)
 		terminal.resize_requested = 1;
 		return;
 	}
+	stop_signal = sig;
 	stop_requested = 1;
 	capture_io_break_active();
 }
@@ -733,6 +737,7 @@ finish_capture_state(int capture_failed, unsigned int timeout_ms)
 static void
 loop_slow(const char *step, uint64_t start)
 {
+	static struct log_limit limit;
 	uint64_t elapsed = monotonic_ns() - start;
 
 	if (elapsed < 1000000000ULL)
@@ -743,7 +748,8 @@ loop_slow(const char *step, uint64_t start)
 		    "capture loop: %s took %.1f s", step,
 		    (double)elapsed / 1e9);
 	else
-		log_warnx("capture loop: %s took %.1f s", step,
+		log_limited(&limit, monotonic_ns(),
+		    "capture loop: %s took %.1f s", step,
 		    (double)elapsed / 1e9);
 }
 
@@ -793,7 +799,7 @@ capture_references(void)
 		    strcmp(options.geoip_path, DEFAULT_GEOIP) == 0,
 		    (time_t)geoip.mmdb.metadata.build_epoch, 45, time(NULL));
 	asn_deprecated();
-	log_info("loading ASN ranges");
+	log_detail("loading ASN ranges");
 	if (asn_load() == -1)
 		return -1;
 	if (strcmp(options.asn_mode, "off") != 0)
@@ -865,7 +871,7 @@ capture_startup(int live)
 		    coordinator_clock.time(NULL));
 		log_info("address tracking off");
 	}
-	log_info("opening packet capture");
+	log_detail("opening packet capture");
 	if (capture_open() == -1)
 		return -1;
 	if (capture_session_separate(&capture_state,
@@ -873,13 +879,13 @@ capture_startup(int live)
 	    control_setup() == -1 ||
 	    capture_session_drop_privileges(options.db_path) == -1)
 		goto fail;
-	log_info("starting database writer");
+	log_detail("starting database writer");
 	/* A large final minute may take longer than the drain timeout. */
 	history_session.drain_busy_ms = DB_DRAIN_BUSY_MS;
 	if (db_open_writer() == -1)
 		goto fail;
 	opened = 1;
-	log_info("opening GeoIP database");
+	log_detail("opening GeoIP database");
 	if (geoip_open(&geoip, options.geoip_path) == -1)
 		goto fail;
 	opened = 2;
@@ -888,7 +894,7 @@ capture_startup(int live)
 	reference_accounting_setup(&accounting, &cloud_table, &registry_table);
 	history_session.last_flush = (uint64_t)coordinator_clock.time(NULL);
 	accounting.mem_minute = now_minute();
-	log_info("applying sandbox");
+	log_detail("applying sandbox");
 	if (apply_sandbox(SANDBOX_CAPTURE,
 		live && (terminal.stdin_tty || terminal.stdout_tty)) == -1 ||
 	    capture_ui_setup(live) == -1)
@@ -1035,7 +1041,7 @@ capture_rollover(void)
 	}
 	if (flushed == -1)
 		return -1;
-	log_info("idle minute advance old_minute=%llu new_minute=%llu",
+	log_detail("idle minute advance old_minute=%llu new_minute=%llu",
 	    (unsigned long long)old_minute, (unsigned long long)now_minute());
 	return 0;
 }
@@ -1046,7 +1052,7 @@ capture_periodic(int live, time_t now, time_t *last_stats, time_t *last_disk)
 {
 	if ((uint64_t)now - history_session.last_flush >= FLUSH_INTERVAL) {
 		if (session_flush_counters(&history_session, 0) == -1)
-			log_info("periodic counters retained for retry");
+			log_detail("periodic counters retained for retry");
 		history_session.last_flush = (uint64_t)now;
 	}
 	if (now - *last_stats >= FLUSH_INTERVAL) {
@@ -1077,7 +1083,10 @@ capture_finish(int live, int fatal)
 		printf("\n");
 	live_terminal_restore(&terminal);
 	final_shutdown = finish_capture_state(fatal, DB_DRAIN_TIMEOUT_MS);
-	report_failed = shutdown_report_database(log_stream(),
+	capture_session_stop_line(&capture_state, fatal, stop_signal,
+	    options.capture_file[0] != '\0', accounting.packets_accounted,
+	    (uint64_t)capture_uptime(), &final_shutdown);
+	report_failed = shutdown_report_database(log_detail_stream(),
 	    &final_shutdown,
 	    options.output_mode == OUTPUT_PLAIN || ui_context.monochrome ?
 		SHUTDOWN_STYLE_PLAIN :
@@ -1103,7 +1112,7 @@ run_capture(int live)
 	capture_report_style = shutdown_report_detect_style(stderr, 0);
 	if (capture_startup(live) == -1)
 		return 1;
-	log_info("startup complete; starting capture in 1 second");
+	log_detail("startup complete; starting capture in 1 second");
 	sleep(1);
 	capture_schedule_init(&capture_schedule, monotonic_ns(),
 	    accounting.packets_accounted);

@@ -73,6 +73,7 @@ CLEANFILES+=	tests/test_model
 CLEANFILES+=	tests/test_history
 CLEANFILES+=	tests/test_shutdown
 CLEANFILES+=	tests/test_shutdown_report
+CLEANFILES+=	tests/test_log
 CLEANFILES+=	tests/test_ui_output
 CLEANFILES+=	tests/test_ui_output_pty
 CLEANFILES+=	tests/test_diagnostics
@@ -269,6 +270,13 @@ tests/test_shutdown: tests/test_shutdown.c
 
 test-shutdown: tests/test_shutdown
 	@./tests/test_shutdown
+
+tests/test_log: tests/test_log.c log.h log.o
+	${CC} ${CFLAGS} ${CPPFLAGS} -o ${.TARGET} tests/test_log.c log.o -Wl,--wrap=syslog -Wl,--wrap=vsyslog
+
+test: test-log
+test-log: tests/test_log
+	@./tests/test_log
 
 tests/test_shutdown_report: tests/test_shutdown_report.c shutdown_report.h shutdown_result.h shutdown_report.o
 	${CC} ${CFLAGS} ${CPPFLAGS} -o ${.TARGET} tests/test_shutdown_report.c shutdown_report.o -lutil

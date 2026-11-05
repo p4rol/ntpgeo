@@ -195,7 +195,7 @@ capture_io_open(struct capture_io *io, const struct capture_io_config *config)
 	if (io->selectable_fd == -1)
 		log_warnx("pcap has no selectable fd; using 50ms service "
 			  "timer");
-	log_info("capture mode=nonblocking/%s service_ms=50 "
+	log_detail("capture mode=nonblocking/%s service_ms=50 "
 		 "buffer_requested=%u buffer_effective=%u waittimeout_ms=%d",
 	    io->selectable_fd == -1 ? "timer" : "poll+timer",
 	    config->buffer_size, io->effective_buffer, io->wait_timeout_ms);

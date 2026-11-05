@@ -412,11 +412,13 @@ static int
 writer_reply_job(struct imsgbuf *ibuf, struct db_writer_sql *sql,
     struct writer_job *w)
 {
+	static struct log_limit limit;
 	char why[96];
 	int result;
 
 	if (!db_job_valid(w, time(NULL), why, sizeof(why))) {
-		log_warnx("database writer: job refused: %s", why);
+		log_limited(&limit, (uint64_t)time(NULL) * 1000000000ULL,
+		    "database writer: job refused: %s", why);
 		w->pending = 0;
 		result = -1;
 	} else

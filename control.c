@@ -134,6 +134,7 @@ control_drop(struct control_client *cl)
 static void
 control_accept(struct control *c, uint64_t now_ns)
 {
+	static struct log_limit limit;
 	struct control_client *cl = NULL;
 	size_t i;
 	int fd;
@@ -142,7 +143,9 @@ control_accept(struct control *c, uint64_t now_ns)
 	    -1) {
 		if (errno != EWOULDBLOCK && errno != EINTR &&
 		    errno != ECONNABORTED)
-			log_warn("control socket: accept");
+			log_limited(&limit, now_ns,
+			    "control socket: accept: %s",
+			    strerror(errno));
 		return;
 	}
 	for (i = 0; i < CONTROL_CLIENTS && cl == NULL; i++)

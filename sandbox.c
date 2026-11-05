@@ -56,7 +56,7 @@ sandbox_apply(const struct sandbox_paths *paths, enum sandbox_mode mode,
 		warn("pledge");
 		return -1;
 	}
-	log_info("sandbox active mode=%s",
+	log_detail("sandbox active mode=%s",
 	    mode == SANDBOX_WRITER      ? "writer" :
 		mode == SANDBOX_CAPTURE ? "capture" :
 					  "report");

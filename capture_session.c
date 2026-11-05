@@ -14,6 +14,7 @@
 #include "capture_session.h"
 #include "polling_stats.h"
 #include "log.h"
+#include "ui_format.h"
 
 /*
  * Shared per-packet bookkeeping around the outcome; delivered and captured
@@ -35,8 +36,8 @@ static void
 report_section(const char *label, const struct shutdown_report_row *rows,
     size_t count, enum shutdown_report_style style)
 {
-	fprintf(log_stream(), "  %s\n", label);
-	(void)shutdown_report_table(log_stream(), rows, count, style);
+	fprintf(log_detail_stream(), "  %s\n", label);
+	(void)shutdown_report_table(log_detail_stream(), rows, count, style);
 }
 
 /* What the parser admitted, and what accounting made of it. */
@@ -116,7 +117,7 @@ capture_session_report(struct capture_session *cs, const char *reason,
 
 	if (!capture_io_is_open(&cs->io))
 		return;
-	fprintf(log_stream(), "\nntpgeo: %s report\n", reason);
+	fprintf(log_detail_stream(), "\nntpgeo: %s report\n", reason);
 	report_packets(report, style);
 	report_capture(cs, report, style);
 	if (capture_io_stats(&cs->io, &ps) != 0)
@@ -144,6 +145,35 @@ capture_session_report(struct capture_session *cs, const char *reason,
 		"Current UTC minute index")};
 	report_section("Packet totals", totals,
 	    sizeof(totals) / sizeof(totals[0]), style);
+}
+
+/*
+ * Detached, the full reports are detail: this line is what stays in the
+ * log, a warning when anything was lost.
+ */
+void
+capture_session_stop_line(struct capture_session *cs, int fatal,
+    int stop_signal, int from_file, uint64_t packets, uint64_t uptime,
+    const struct shutdown_result *result)
+{
+	char line[256], count[32], elapsed[40], drops[32];
+	struct pcap_stat ps;
+
+	if (log_foreground())
+		return;
+	ui_format_count(count, sizeof(count), packets);
+	ui_format_uptime(elapsed, sizeof(elapsed), uptime);
+	ui_format_count(drops, sizeof(drops),
+	    capture_io_is_open(&cs->io) && capture_io_stats(&cs->io, &ps) == 0 ?
+		ps.ps_drop :
+		0);
+	shutdown_report_line(line, sizeof(line),
+	    shutdown_report_reason(fatal, stop_signal, from_file), count,
+	    elapsed, drops, result);
+	if (fatal || shutdown_exit_status(result))
+		log_warnx("%s", line);
+	else
+		log_info("%s", line);
 }
 
 int

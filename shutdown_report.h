@@ -53,5 +53,11 @@ int shutdown_report_table(FILE *, const struct shutdown_report_row *, size_t,
     enum shutdown_report_style);
 int shutdown_report_database(FILE *, const struct shutdown_result *,
     enum shutdown_report_style);
+/* Why a capture ended, in a word or two. */
+const char *shutdown_report_reason(int fatal, int stop_signal, int from_file);
+/* One line for syslog; the counts come formatted. */
+void shutdown_report_line(char *line, size_t size, const char *reason,
+    const char *packets, const char *elapsed, const char *drops,
+    const struct shutdown_result *);
 
 #endif

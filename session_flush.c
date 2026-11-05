@@ -458,6 +458,13 @@ session_flush_shutdown(struct session_flush *s, unsigned int timeout_ms,
 	return cancelled ? -1 : 0;
 }
 
+/* The clock for limiting messages; tests may have none. */
+static uint64_t
+flush_now(const struct session_flush *s)
+{
+	return s->monotonic_ns != NULL ? s->monotonic_ns() : 0;
+}
+
 /*
  * The minute's period: its end, capped at the minute's boundary, and its
  * length; a wall clock out of step with the monotonic one is an error.
@@ -620,6 +627,7 @@ static int
 flush_job_room(struct session_flush *s, struct flush_job *job,
     uint64_t packets)
 {
+	static struct log_limit limit;
 	const struct db_writer_queue *q = &s->db_writer_context.queue;
 	int oversize = job->payload_bytes > DB_PAYLOAD_BYTE_LIMIT -
 		(q->queued_bytes > DB_PAYLOAD_BYTE_LIMIT - q->active_bytes ?
@@ -634,8 +642,8 @@ flush_job_room(struct session_flush *s, struct flush_job *job,
 		s->db_payload_rejections++;
 	s->session_history.errors |= 16;
 	db_writer_job_destroy(job);
-	log_warnx("enqueue rejected minute=%llu packets=%llu; "
-		  "counters retained",
+	log_limited(&limit, flush_now(s),
+	    "enqueue rejected minute=%llu packets=%llu; counters retained",
 	    (unsigned long long)s->accounting->mem_minute,
 	    (unsigned long long)packets);
 	return -1;
@@ -709,6 +717,7 @@ session_flush_enqueue(struct session_flush *s, int persist_sources)
 void
 session_flush_discard(struct session_flush *s)
 {
+	static struct log_limit limit;
 	uint64_t packets;
 	int i;
 	packets = 0;
@@ -717,8 +726,9 @@ session_flush_discard(struct session_flush *s)
 	s->db_jobs_dropped++;
 	s->db_packets_lost += packets;
 	s->session_history.errors |= 16;
-	log_warnx("LOST minute=%llu unsaved accounted packets=%llu; no "
-		  "complete marker",
+	log_limited(&limit, flush_now(s),
+	    "LOST minute=%llu unsaved accounted packets=%llu; no complete "
+	    "marker",
 	    (unsigned long long)s->accounting->mem_minute,
 	    (unsigned long long)packets);
 	memset(s->accounting->mem, 0, sizeof(s->accounting->mem));

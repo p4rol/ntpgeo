@@ -9,7 +9,8 @@
 
 static int foreground = 1;
 static int verbose;
-static FILE *syslog_stream;
+static FILE *info_stream, *detail_stream;
+static int info_priority = LOG_INFO, detail_priority = LOG_DEBUG;
 
 void
 log_init(int to_terminal, int facility)
@@ -89,6 +90,42 @@ log_info(const char *fmt, ...)
 }
 
 void
+log_detail(const char *fmt, ...)
+{
+	va_list ap;
+
+	va_start(ap, fmt);
+	vlog(LOG_DEBUG, fmt, ap);
+	va_end(ap);
+}
+
+void
+log_limited(struct log_limit *limit, uint64_t now_ns, const char *fmt, ...)
+{
+	char message[900];
+	va_list ap;
+
+	if (!foreground && limit->next_ns != 0 && now_ns < limit->next_ns) {
+		limit->held++;
+		return;
+	}
+	limit->next_ns = now_ns + LOG_LIMIT_NS;
+	va_start(ap, fmt);
+	if (foreground)
+		vlog(LOG_WARNING, fmt, ap);
+	else {
+		vsnprintf(message, sizeof(message), fmt, ap);
+		if (limit->held != 0)
+			syslog(LOG_WARNING, "%s (%llu more held back)", message,
+			    (unsigned long long)limit->held);
+		else
+			syslog(LOG_WARNING, "%s", message);
+	}
+	va_end(ap);
+	limit->held = 0;
+}
+
+void
 log_debug(const char *fmt, ...)
 {
 	va_list ap;
@@ -128,15 +165,15 @@ syslog_write(void *cookie, const char *data, int length)
 {
 	static char line[1024];
 	static size_t used;
+	const int *priority = cookie;
 	int i;
 
-	(void)cookie;
 	for (i = 0; i < length; i++) {
 		if (data[i] == '\n' || used == sizeof(line) - 1) {
 			line[used] = '\0';
 			/* syslog tags lines with the name already. */
 			if (used != 0)
-				syslog(LOG_INFO, "%s",
+				syslog(*priority, "%s",
 				    strncmp(line, "ntpgeo: ", 8) == 0 ?
 					line + 8 :
 					line);
@@ -149,16 +186,28 @@ syslog_write(void *cookie, const char *data, int length)
 	return length;
 }
 
-FILE *
-log_stream(void)
+static FILE *
+stream_at(FILE **stream, int *priority)
 {
 	if (foreground)
 		return stderr;
-	if (syslog_stream == NULL) {
-		syslog_stream = funopen(NULL, NULL, syslog_write, NULL, NULL);
-		if (syslog_stream == NULL)
+	if (*stream == NULL) {
+		*stream = funopen(priority, NULL, syslog_write, NULL, NULL);
+		if (*stream == NULL)
 			return stderr;
-		setvbuf(syslog_stream, NULL, _IOLBF, 0);
+		setvbuf(*stream, NULL, _IOLBF, 0);
 	}
-	return syslog_stream;
+	return *stream;
+}
+
+FILE *
+log_stream(void)
+{
+	return stream_at(&info_stream, &info_priority);
+}
+
+FILE *
+log_detail_stream(void)
+{
+	return stream_at(&detail_stream, &detail_priority);
 }

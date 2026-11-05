@@ -177,6 +177,34 @@ test_write_failure(void)
 	assert(sigaction(SIGPIPE, &original, NULL) == 0);
 }
 
+/* The line a detached capture leaves in syslog. */
+static void
+test_stop_line(void)
+{
+	struct shutdown_result result = {.database_drain_complete = 1};
+	char line[256];
+
+	shutdown_report_line(line, sizeof(line), "SIGTERM", "12,345",
+	    "01:02:03", "0", &result);
+	assert(strcmp(line, "stopping (SIGTERM): 12,345 packets in 01:02:03, 0 "
+			    "dropped by the kernel, 0 packets lost, database "
+			    "drained") == 0);
+	assert(strcmp(shutdown_report_reason(1, SIGTERM, 1),
+		   "capture failed") == 0);
+	assert(strcmp(shutdown_report_reason(0, SIGTERM, 0), "SIGTERM") == 0);
+	assert(strcmp(shutdown_report_reason(0, SIGINT, 0), "SIGINT") == 0);
+	assert(strcmp(shutdown_report_reason(0, 0, 1),
+		   "end of capture file") == 0);
+	assert(strcmp(shutdown_report_reason(0, 0, 0), "quit") == 0);
+	result.database_drain_complete = 0;
+	result.lost_packets = 7;
+	shutdown_report_line(line, sizeof(line), "capture failed", "1",
+	    "00:00:01", "2", &result);
+	assert(strstr(line, "(capture failed)") != NULL &&
+	    strstr(line, "2 dropped") != NULL &&
+	    strstr(line, "7 packets lost, database NOT drained") != NULL);
+}
+
 int
 main(void)
 {
@@ -201,6 +229,7 @@ main(void)
 	assert(waitpid(child, &status, 0) == child && WIFEXITED(status) &&
 	    WEXITSTATUS(status) == 0);
 	test_write_failure();
+	test_stop_line();
 	puts("shutdown report tests passed: linked renderer, column positions, "
 	     "long fields/values, UINT64 units, plain/TTY/NO_COLOR, stream "
 	     "failure, immutable result");

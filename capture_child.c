@@ -329,7 +329,7 @@ capture_child_spawn(struct capture_io *io, int offline, pid_t *pid, int *fd)
 	}
 	(void)close(sv[1]);
 	if (geteuid() == 0)
-		log_info("capture process pid=%ld chroot=%s user=%s",
+		log_detail("capture process pid=%ld chroot=%s user=%s",
 		    (long)child, CAPTURE_CHILD_ROOT, id.name);
 	else
 		log_warnx("capture process pid=%ld (not root: no chroot or "

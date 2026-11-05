@@ -64,6 +64,10 @@ int capture_session_lag(struct capture_session *, double delivered,
 int capture_session_drops_changed(struct capture_session *, uint64_t now_ns);
 void capture_session_report(struct capture_session *, const char *reason,
     const struct capture_report_counts *, enum shutdown_report_style);
+/* Detached: the one line a stopping capture leaves in syslog. */
+void capture_session_stop_line(struct capture_session *, int fatal,
+    int stop_signal, int from_file, uint64_t packets, uint64_t uptime,
+    const struct shutdown_result *);
 /*
  * The database directory's owner, who the main process becomes when run as
  * root; -1 with a message (and the fix) when that would be root or the files

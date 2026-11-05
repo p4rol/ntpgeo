@@ -1,6 +1,7 @@
 #include <errno.h>
 #include <inttypes.h>
 #include <limits.h>
+#include <signal.h>
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
@@ -138,4 +139,28 @@ shutdown_report_database(FILE *stream, const struct shutdown_result *result,
 		return -1;
 	return shutdown_report_table(stream, rows,
 	    sizeof(rows) / sizeof(rows[0]), style);
+}
+
+const char *
+shutdown_report_reason(int fatal, int stop_signal, int from_file)
+{
+	if (fatal)
+		return "capture failed";
+	if (stop_signal == SIGTERM)
+		return "SIGTERM";
+	if (stop_signal == SIGINT)
+		return "SIGINT";
+	return from_file ? "end of capture file" : "quit";
+}
+
+void
+shutdown_report_line(char *line, size_t size, const char *reason,
+    const char *packets, const char *elapsed, const char *drops,
+    const struct shutdown_result *result)
+{
+	snprintf(line, size,
+	    "stopping (%s): %s packets in %s, %s dropped by the kernel, "
+	    "%" PRIu64 " packets lost, database %s",
+	    reason, packets, elapsed, drops, result->lost_packets,
+	    result->database_drain_complete ? "drained" : "NOT drained");
 }
