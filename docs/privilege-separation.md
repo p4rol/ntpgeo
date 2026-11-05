@@ -1,8 +1,10 @@
 # Privilege Separation Design
 
-Status: the capture/parse split (1.1.0), the ASN download child (1.2.0)
-and the database writer process (3.26.0) are implemented. Analysis still
-runs on a thread in the main process; see "Process boundaries".
+ntpgeo runs as three processes, each single-threaded: the capture process,
+the main process and the database writer. Downloads are separate programs that
+run from cron and share nothing with them. See "Process boundaries".
+
+The sections headed with a version record how each boundary came about.
 
 ## Implemented in 3.35.0: the control socket
 
@@ -50,8 +52,8 @@ Modelled on ntpd and ntpctl (checked against the OpenBSD source):
 
 ## Implemented in 3.26.0
 
-- `db_proc.c`: during capture the main process forks a database writer
-  before any thread starts. The writer keeps only its socket, ignores stop
+- `db_proc.c`: during capture the main process forks a database writer.
+  The writer keeps only its socket, ignores stop
   signals, opens and prepares the database itself (SQLite handles must not
   cross `fork(2)`), then unveils only the database directory (`rwc`) and
   promises `stdio rpath wpath cpath fattr flock`.
@@ -60,7 +62,7 @@ Modelled on ntpd and ntpctl (checked against the OpenBSD source):
   `stdio rpath` (`tty` for an interactive live view): no `wpath`, `cpath`,
   `fattr` or `flock`. A compromise of the code that handles capture records
   can no longer write the database or create files.
-- The writer thread in the main process stays as the queue: it sends each
+- The main process's poll loop keeps the queue: it sends each
   minute to the writer process over imsg(3) (`DB_PROC_JOB`, then the
   groups and persist rows as `DB_PROC_DATA` pieces) and waits for
   `DB_PROC_DONE`. The writer checks counts against the existing limits and
@@ -83,33 +85,26 @@ Modelled on ntpd and ntpctl (checked against the OpenBSD source):
   Any failure stops capture. The capture process's `stdio` pledge allows
   `write(2)` on descriptors it holds, so before this a parser compromise
   could have sent frames on the interface.
-- The capture and download processes run as `_ntpgeo` or not at all; the
-  fallback to `nobody` is gone.
+- The capture process and the download helpers run as `_ntpgeo` or not at
+  all; the fallback to `nobody` is gone.
 - The main process refuses to start capture as root when the database
   directory, or the database or its sidecars, are owned by root or by
   another user. It used to keep root with a warning.
 - `umask(077)` first thing in `main`, so the database and its sidecars are
   owner-only. A directory readable by others is a warning and shows on
   Health.
-- The default ASN file is inside the database directory, which the main
-  process can write after dropping root. Downloads are HTTPS only.
+- Downloads are HTTPS only.
 - The capture process's stderr is `/dev/null`; errors go over the socket.
 - Users and the directory come from the package (`docs/packaging.md`).
 
-## Implemented in 1.2.0
+## Downloads
 
-- `asn_fetch.c`: the ASN refresh forks a child that drops to `_ntpgeo` (or
-  `nobody`), unveils only `/etc/ssl`, `/etc/resolv.conf` and `/etc/hosts`
-  read-only, pledges `stdio rpath inet dns`, downloads with libcurl
-  (redirects to HTTPS only), inflates the gzip stream as it arrives, and
-  writes plain text to a pipe. Download and output sizes are capped; an
-  incomplete gzip stream is a failure.
-- The main process writes the stream to a temporary file, validates it with
-  `asn_table_parse`, and renames it into place. It no longer links any
-  download or decompression code paths; an object check enforces this.
-- `asn_table.c`: ASN parsing and lookup as a pure module with its own fuzzer.
-- Verified as root against iptoasn.com: the restricted child fetched and
-  decompressed the full database (45.8 MB, 723,505 rows).
+Nothing that captures also downloads. The reference files are fetched by
+Python helpers in `/usr/local/libexec/ntpgeo/`, run from `_ntpgeo`'s crontab,
+over HTTPS, with redirects to anything else refused. Each writes to a
+temporary file and renames it into place, so a failed run leaves the
+earlier file. ntpgeo reads the result with its own parsers and file checks.
+The helpers have no pledge or unveil; `_ntpgeo` is their containment.
 
 ## Implemented in 1.1.0
 
@@ -119,127 +114,92 @@ Modelled on ntpd and ntpctl (checked against the OpenBSD source):
   message is fatal.
 - `capture_child.c`: the capture process. It keeps only the capture
   descriptor, the socket and stderr, chroots to `/var/empty` and becomes
-  `_ntpgeo` (or `nobody`) when started as root, pledges `stdio bpf`, and
+  `_ntpgeo` when started as root, pledges `stdio bpf`, and
   starts reading only after the parent sends START.
 - The main process opens the capture as root, forks the child, drops to the
-  database directory owner, and only then opens the database, GeoIP and ASN
-  data. It pledges without `bpf`.
+  database directory owner, and only then opens GeoIP and the reference
+  files. The writer opens the database. The main process pledges without
+  `bpf`.
 - `capture -F file` replays a capture file through the same child, and
   `make test-capture-e2e` uses it to test the full pipeline without root.
-- Verified as root on loopback with `fstat(1)`: the child, running as
-  `nobody` and chrooted, held only `/dev/null`, stderr, `bpf0` and the socket;
-  the main process held the database and the socket and no BPF device.
+- Verified as root with `fstat(1)`: the child held only `/dev/null`, stderr,
+  `bpf0` and the socket, and the main process no BPF device.
 
-
-## Current state (0.29.0)
-
-- One process opens BPF, GeoIP, the ASN file and the database, then calls
-  `unveil(2)` and `pledge(2)` before handling any packet.
-- Capture promises `stdio rpath wpath cpath fattr bpf flock` (plus `tty` for
-  an interactive live view). Reports promise `stdio rpath flock`. No mode
-  promises `unix` or `inet`: ASN downloads and GeoIP setup finish first.
-- Every report, including `population`, sandboxes itself before reading rows,
-  because database contents are untrusted input.
-- The process never changes user ID. If it is started as root for BPF access,
-  the packet parser, GeoIP lookups and SQLite writer all run as root, limited
-  only by pledge and unveil.
-- The packet parser (`packet_parse.c`) is a pure function with no globals and
-  links standalone, so it can move into its own process unchanged.
 
 ## Threat model
 
-Untrusted inputs are captured packets (anyone on the network), the ASN and
-GeoIP files (downloaded or administrator-supplied), and stored database rows
-(reports may be run against copied or damaged databases). The goal is that a
-memory-safety bug triggered by any of these cannot write the database,
-read other files, or keep root privileges.
-
-## Recommended first step: drop privileges without splitting
-
-Before any process split, drop to a dedicated unprivileged user (for example
-`_ntpgeo`) in the single process after opening BPF and before the sandbox:
-
-1. Open BPF, GeoIP, the ASN file and the database as root.
-2. `setgroups(1, &gid)`, `setresgid(gid, gid, gid)`, `setresuid(uid, uid, uid)`.
-3. Then `unveil` and `pledge` exactly as today.
-
-This removes root from the parser for little code. It requires the database
-directory and its WAL sidecars to be owned by that user, so it is an
-installation change that needs operator agreement before release.
+Untrusted inputs are captured packets (anyone on the network), the files the
+helpers download (their sources, or anyone who tampers with them), clients of
+the control socket (limited to wheel), and stored database rows (reports may
+be run against copied or damaged databases). The goal is that a memory-safety
+bug triggered by any of these cannot write the database, read other files, or
+keep root privileges.
 
 ## Process boundaries
 
-| Process | Holds | Pledge | Unveil |
-|---|---|---|---|
-| Parent (monitor) | Child PIDs, signal handling, exit status | `stdio proc` | none |
-| Capture/parse | BPF descriptor only; runs `packet_parse` | `stdio bpf` | none |
-| Accounting/analysis | GeoIP and ASN tables, counters, snapshots, live UI | `stdio` (`tty` for live) | none; files opened before fork |
-| Writer (3.26.0) | Database handle | `stdio rpath wpath cpath fattr flock` | database directory `rwc` |
+| Process | Runs as | Holds | Pledge | Unveil |
+|---|---|---|---|---|
+| Capture | `_ntpgeo`, chrooted to `/var/empty` | the BPF descriptor (or a capture file); parses packets | `stdio bpf`, or `stdio` with a capture file | none |
+| Main | the database directory's owner | accounting, GeoIP and reference data, analysis, the control socket, the live display | `stdio rpath`; `stdio rpath unix` with a control socket; `stdio rpath tty` for an interactive display; `stdio rpath unix tty` with both | GeoIP and network files, the database directory read-only |
+| Database writer | as main | the only connection that writes | `stdio rpath wpath cpath fattr flock` | the database directory `rwc` |
 
-- The capture child gets no files and no network. A parser compromise can read
-  packets and nothing else.
-- The accounting child holds GeoIP and ASN data opened before `fork(2)` and has
-  no filesystem access afterwards.
-- Only the writer can touch the database, and it accepts only fixed-size
-  writer jobs, never pointers or text.
-- Reports stay single-process and read-only, as today.
+- The capture process gets no files and no network. A parser compromise can
+  read packets and nothing else.
+- Only the writer can change the database, and it accepts only jobs it can
+  check, never pointers.
+- Reports stay single-process, promising `stdio rpath flock`, or
+  `stdio rpath wpath cpath flock` with a private directory for SQLite's
+  temporary files. They read only inside the sandbox.
+- `ntpgeoctl` promises `stdio`, and `ntpgeoctl live` `stdio rpath tty` while it
+  reads its two files, then `stdio tty`.
 
-## IPC framing
+## Channels
 
-- Unix-domain `socketpair(2)` per edge, `SOCK_SEQPACKET`, so record boundaries
-  survive without a length parser.
-- Every record starts with `uint16_t type`, `uint16_t version`,
-  `uint32_t length`, and the receiver checks all three against a fixed table
-  before reading the payload.
-- Capture to accounting: one record per packet carrying `struct packet_parse`
-  plus the capture timestamp. Records are plain data with no pointers.
-- Accounting to writer: the existing `flush_job` serialized field by field,
-  with source rows sent as `source_persist_row` arrays capped by the existing
-  byte-admission limit.
-- A record whose type, version or length does not match is a protocol error.
-  The receiver logs it once, closes that socket and exits non-zero. It never
-  resynchronizes.
+- Each pair of processes has one `SOCK_STREAM` socketpair, and each message
+  is an imsg(3): its type says what it is, and the payload limit is set on both
+  ends, so a longer message is rejected whole.
+- Capture to main: batches of up to 256 fixed 64-byte records, validated field
+  by field (`capture_record.c`). Records are plain data with no pointers.
+- Main to writer: one job at a time, as `DB_PROC_JOB` and `DB_PROC_DATA`
+  pieces. The writer checks counts against its limits and the received length
+  against the announced one.
+- A message that fails these checks is fatal to that channel: it is never
+  resynchronized.
 
 ## Failure semantics
 
 | Event | Behaviour |
 |---|---|
-| EOF from capture | Accounting performs the normal final flush and exits. |
-| EOF from accounting | Writer commits the job in progress, does not start another, closes the database and exits. |
-| Partial record | Cannot occur with `SOCK_SEQPACKET`; a short read is treated as a protocol error. |
-| Child exits | Parent records the status, sends SIGTERM to the remaining children, waits with the existing drain deadline, then exits with the existing shutdown status rules. |
-| Parent exits | Children see EOF on their sockets and follow the rows above; none outlives the parent. |
-| SIGINT/SIGTERM | Parent only; it closes the capture socket, so shutdown flows downstream as EOF. |
-| Restart | Not automatic. A crashed child ends the run, so loss is visible in the shutdown report instead of being hidden by a respawn. |
+| Capture process dies | The main process sees the channel close, reports it, makes its final flush and exits non-zero. |
+| Writer dies | The main process logs it once and goes on counting. Minutes from then on are not saved, are counted as lost, and the exit status says so. |
+| Main process dies | The capture process and the writer see end of file on their sockets and exit. |
+| SIGINT/SIGTERM | Handled by the main process only; the others ignore them. It flushes, closes the channels, and shutdown follows as end of file. |
+| Malformed message | Fatal to that channel, as above. |
+| Restart | Not automatic. Loss is visible in the shutdown line and on Health, and is never hidden by a silent respawn. |
 
-## Verification checklist (Phase 7, step 6)
+## How to check it
 
-- BPF: only the capture child holds the descriptor (`fstat(1)` after start).
-- SQLite WAL sidecars: `-wal` and `-shm` are created under the writer's
-  unveil and owned by the service user; `make test-sandbox` already checks
-  post-pledge attribute changes.
-- GeoIP and ASN files: opened read-only before fork; no process can reopen
-  them afterwards.
-- Temporary files: SQLite uses `temp_store=MEMORY` on every handle, so no
-  temporary files appear in the database directory or `/tmp`.
-- Database directory: writable only by the writer; reports need read access.
-- Accounting holds no privilege: no `rpath`, `wpath`, `inet` or `bpf`, and
-  runs as the unprivileged user.
+- BPF: only the capture process holds the descriptor (`fstat(1)` after start).
+- SQLite's `-wal` and `-shm` files are created by the writer, under its unveil.
+- Capture keeps SQLite's temporary data in memory, so no temporary files appear
+  in the database directory. Reports use a private directory (mode 0700).
+- A root rehearsal on scratch paths is part of a release when the capture path
+  changes (`docs/packaging.md`).
 
-## Deployment gate (Phase 7, step 8)
+## Sandbox details
 
-Process separation ships only when these tests exist and pass:
+The descriptor the capture process inherits is inbound only, rejects writes and
+is locked. It parses packets and sends fixed-size records that the main process
+validates field by field before use. The main process never reads or parses
+packets. If the database directory, the database or its sidecar files are owned
+by root or by another user, capture refuses to start and prints the chown
+command.
 
-- Framing tests for every record type: wrong type, version and length, and
-  oversized records.
-- Shutdown tests for each failure row above, with deadlines.
-- Characterization goldens unchanged apart from the version header.
-- Fault-injection and soak baselines no worse than the single-process
-  baselines retained under `~/ntpgeo/0.24.0/soak`.
+`live` adds `tty` when either standard input or standard output is a terminal.
+Terminal status is cached before sandboxing; redirected standard output uses an
+80x24 fallback without terminal ioctls. The writer promises `fattr` for SQLite's
+WAL and shared-memory sidecar attributes; read-only reports do not.
 
-## Sandbox details (from the man page, 3.6.0)
-
-This was the OPENBSD section of the man page before 3.6.0; the man page now has
-a short SECURITY section that links here.
-
-Capture runs as two processes. The capture process holds only the BPF device (or capture file) and a socketpair(2) to the main process. When started as root it chroots to `/var/empty`, becomes the unprivileged user "_ntpgeo" (capture does not start without it), and promises only "stdio bpf". The descriptor it inherits is inbound only, rejects writes and is locked (3.14.0). It parses packets and sends fixed-size records that the main process validates field by field before use. The main process never reads or parses packets; once the capture process is running it drops to the owner of the database directory and promises no "bpf". If that directory, the database, or its sidecar files are owned by root or by another user, capture refuses to start and prints the chown command. Refreshing the default ASN database also runs in a separate short-lived process. It drops to the same unprivileged user, can read only `/etc/ssl`, `/etc/resolv.conf` and `/etc/hosts`, promises "stdio rpath inet dns", downloads and decompresses the file, and streams plain text back. The main process validates it with the same parser used at load time before replacing the existing database. Redirects are followed only to HTTPS. OpenBSD, after initialization capture and reporting modes restrict their filesystem view with unveil(2) and apply mode-specific pledge(2) promises. Capture needs BPF access, read access to the GeoIP and ASN files when ASN mode is enabled; live additionally promises "tty" when either standard input or standard output is a terminal. Terminal status is cached before sandboxing; redirected standard output uses an 80x24 fallback without terminal ioctls. Fully redirected live and non-live capture omit the "tty" promise; capture also promises "fattr" for SQLite WAL/shared-memory sidecar attributes after initialization. Read-only reports omit file-attribute promises. Reporting modes need read access to the database directory; capture requires it to be writable by the runtime account. Worker shutdown and writer success/failure telemetry use atomic counters. Queue state and last commit duration are protected by the queue mutex. Invalid and truncated packets do not enter successful accounting or valid header tables. Valid control/private packets enter only version/mode tables, never data-stratum or source tables.
+Invalid and truncated packets do not enter successful accounting or valid header
+tables. Valid control and private packets enter only the version and mode tables,
+never the data-stratum or source tables.

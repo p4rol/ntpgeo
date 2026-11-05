@@ -4,6 +4,10 @@ This is the procedure for turning a commit into a verified ntpgeo binary,
 promoting it, and rolling it back. Verification is automated; promotion and
 rollback on a production host are manual and need separate authorization.
 
+`release.sh`, described here, is no longer the procedure in use and is being
+retired. Releases are validated, packaged and deployed as `packaging.md` says.
+The database compatibility below still applies.
+
 ## 1. Verify a release candidate
 
 `release.sh` never touches a production install or database. Everything it
@@ -69,16 +73,17 @@ Promotion is never automated. With authorization for the target host:
 3. Start capture and repeat the checks from step 5 above.
 
 Rollback needs no database change while the schema version is unchanged
-(see below). Rolling back across 3.8.0 or 3.9.0 does: restore the backup
+(see below). Rolling back across 3.8.0, 3.9.0 or 3.28.0 does: restore the backup
 taken before promotion. Release verification has already rehearsed it on a disposable
 database for every verified release.
 
 ## Database compatibility
 
-- The schema version is stored in `schema_version`. It is currently 4. It was
-  2 for every release from 0.17.0 to 3.7.0, 3 in 3.8.0, and 4 since 3.9.0.
+- The schema version is stored in `schema_version`. It is currently 5. It was
+  2 for every release from 0.17.0 to 3.7.0, 3 in 3.8.0, 4 from 3.9.0, and 5
+  since 3.28.0.
 - Capture opens the database writable and migrates forward only (legacy and
-  versions 1 to 3 to version 4). Reports open read-only and never migrate;
+  versions 1 to 4 to version 5). Reports open read-only and never migrate;
   they read version 2 and 3 files, and one part way through an upgrade, as
   they are.
 - Version 2 to 3 (3.8.0) moves every address row to the smaller
@@ -98,14 +103,13 @@ database for every verified release.
 
 ## Permissions
 
-- Capture currently needs root, or BPF device access, and writes the database
-  directory, including `-wal` and `-shm` sidecars. After start it restricts
-  itself with `unveil` and `pledge`; see `privilege-separation.md` for the
-  planned privilege drop.
+- Capture starts as root to open the packet filter, then drops it: the capture
+  process runs as `_ntpgeo`, and the main process and the writer as the owner
+  of the database directory. See `privilege-separation.md`.
 - Reports need read access to the database directory only. They promise
   `stdio rpath flock`.
-- GeoIP and ASN files must be readable by the capture account. ASN downloads
-  need network access and happen before the sandbox starts.
+- The reference files must be readable by the database directory's owner. Only
+  the helpers, run from cron as `_ntpgeo`, use the network.
 
 ## Authorization
 

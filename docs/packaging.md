@@ -8,7 +8,7 @@ deploys a release.
 
 | Entry | Installed as |
 |---|---|
-| `@newgroup`/`@newuser _ntpgeo:990` | capture and ASN download processes; home `/var/empty`, shell `/sbin/nologin`, class `daemon` |
+| `@newgroup`/`@newuser _ntpgeo:990` | the capture process and the download helpers; home `/var/empty`, shell `/sbin/nologin`, class `daemon` |
 | `@newgroup`/`@newuser _ntpgeodb:991` | the main process; owns the database directory |
 | `@bin sbin/ntpgeo` | `/usr/local/sbin/ntpgeo`, stripped |
 | `@bin sbin/ntpgeoctl` | a hard link to it, as `ntpctl` is to `ntpd` |
@@ -19,23 +19,25 @@ deploys a release.
 | `@rcscript ${RCDIR}/ntpgeo` | `/etc/rc.d/ntpgeo`, from `ntpgeo.rc` |
 | `libexec/ntpgeo/ntpgeo-peeringdb` | the PeeringDB names helper (python3), `docs/peeringdb.md` |
 | `libexec/ntpgeo/ntpgeo-dbip` | the DB-IP country database helper (python3, mmdblookup) |
+| `libexec/ntpgeo/ntpgeo-networks` | the IPtoASN network file helper (python3) |
 | `libexec/ntpgeo/ntpgeo-registry` | the registration ranges helper: the five registries' delegations (python3) |
 | `libexec/ntpgeo/ntpgeo-kinds` | the address kinds helper: clouds, iCloud Private Relay, Tor (python3) |
 | `@sample /var/db/ntpgeo-peeringdb/` | the PeeringDB names directory, `0755 _ntpgeo` |
 | `@sample /var/db/ntpgeo-dbip/` | the DB-IP country database directory, `0755 _ntpgeo` |
+| `@sample /var/db/ntpgeo-networks/` | the IPtoASN network file directory, `0755 _ntpgeo` |
 | `@sample /var/db/ntpgeo-kinds/` | the address kinds directory, `0755 _ntpgeo` |
 | `@sample /var/db/ntpgeo-registry/` | the registration ranges directory, `0755 _ntpgeo` |
 | `@sample /var/db/ntpgeo/` | the database directory, `0700 _ntpgeodb` |
 
-Dependencies are sqlite3, libmaxminddb and python 3 (for the
-PeeringDB helper), with the versions installed on the build host as
-minimums. libpcap and zlib are in base. The package installs the setup
-scripts in `/usr/local/share/ntpgeo/`: `setup-peeringdb.sh` fetches the
-PeeringDB names, `setup-dbip.sh` the DB-IP country database,
-`setup-kinds.sh` the address kinds and `setup-registry.sh` the
-registration ranges; each adds its line to `_ntpgeo`'s crontab, and skips
+Dependencies are sqlite3, libmaxminddb and python 3 (for the helpers),
+with the versions installed on the build host as minimums. libpcap is in
+base. The package installs the setup scripts in
+`/usr/local/share/ntpgeo/`: `setup-networks.sh` fetches the IPtoASN network
+file, `setup-peeringdb.sh` the PeeringDB names, `setup-dbip.sh` the DB-IP
+country database, `setup-kinds.sh` the address kinds and
+`setup-registry.sh` the registration ranges; each adds its line to `_ntpgeo`'s crontab, and skips
 the download while its file is fresh (`-f` forces it). `pkg/deploy.sh`
-runs all four after `pkg_add`; a failed one is reported and does not undo
+runs all five after `pkg_add`, networks first; a failed one is reported and does not undo
 the install. ntpgeo warns at startup, naming the script, when a default
 file is missing or older than 3 days (45 for the country database).
 Package upgrades keep the files and the crontab.
@@ -86,8 +88,9 @@ Every release passes, in order:
 1. `make test`: the suite, with the deterministic fuzzers, the
    differential test of the helpers against the parsers, and the hostile
    names test.
-2. The golden replay: `validate-version.sh VERSION PREVIOUS_GOLDEN LABEL`
-   on the build host, which builds from a clean copy of the source,
+2. The golden replay: `validate-version.sh VERSION PREVIOUS_GOLDEN LABEL`,
+   kept in the home directory of the build host and not yet in this
+   repository, which builds from a clean copy of the source,
    replays the characterization cases three times and compares them with
    the previous release's, allowing only declared changes.
 3. The stress tests, `make test-stress`, including the spoofed flood

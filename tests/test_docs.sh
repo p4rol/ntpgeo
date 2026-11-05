@@ -1,0 +1,79 @@
+#!/bin/sh
+# The developer documents must match the code: files they name exist, links
+# work, every module is on the map, and the schema version, pledge promises,
+# process count, page numbers and helpers are the program's. The man pages
+# have tests/test_man.sh. Words for things that are gone stay out.
+set -eu
+docs="README.md docs/*.md"
+fail=0
+problem() { printf 'documentation check failed: %s\n' "$*" >&2; fail=1; }
+
+# Named files exist. validate-version.sh lives on the build host for now.
+for name in $(grep -ohE '`[A-Za-z0-9_./-]+\.(c|h|sh|py|md|y)`' $docs | tr -d '`' | sort -u); do
+	[ "$name" = validate-version.sh ] && continue
+	[ -e "$name" ] || [ -e "tests/$name" ] || [ -e "pkg/$name" ] ||
+	    [ -e "docs/$name" ] || problem "$name is named but does not exist"
+done
+
+# Links resolve, from the document that holds them.
+for file in $docs; do
+	for link in $(grep -oE '\]\([^)#]+' "$file" | sed 's/^](//' | grep -v '^https\{0,1\}:' || true); do
+		[ -e "$(dirname "$file")/$link" ] || problem "$file links to $link"
+	done
+done
+
+# Every program module is in the module map; ui_*.c go by the wildcard.
+for file in *.c; do
+	case $file in parse.c|ui_*) continue ;; esac
+	grep -qF "\`$file\`" docs/design.md || problem "$file is not in design.md"
+done
+
+# The schema version.
+schema=$(sed -n 's/.*VALUES(1,\([0-9]*\)).*/\1/p' database.c)
+[ -n "$schema" ] || problem "no schema version in database.c"
+grep -q "It is currently $schema\." docs/release-and-rollback.md ||
+    problem "release-and-rollback.md does not give schema $schema"
+
+# Every pledge string in the code, in the document about them.
+for promises in $(grep -ohE '"stdio[a-z ]*"' sandbox.c capture_child.c attach.c ntpgeoctl.c |
+    tr -d '"' | tr ' ' '_' | sort -u); do
+	words=$(printf '%s' "$promises" | tr '_' ' ')
+	grep -qF "\`$words\`" docs/privilege-separation.md ||
+	    problem "privilege-separation.md does not list pledge \"$words\""
+done
+
+# One process for each fork, and the one that forks.
+processes=$(($(cat ./*.c | grep -c '= fork()') + 1))
+case $processes in
+3) word=three ;;
+*) word=$processes; problem "$processes processes: update this test and the documents" ;;
+esac
+grep -q "All $word processes" ntpgeo.8 || problem "ntpgeo.8 does not say $word processes"
+grep -q "runs as $word processes" docs/privilege-separation.md ||
+    problem "privilege-separation.md does not say $word processes"
+
+# Page numbers: the enum's order, by the names on the tabs.
+pages=$(awk '/UI_PAGE_COUNTRY = 1/ { on = 1; n = 0 }
+    on && /UI_PAGE_COUNT =/ { exit }
+    on { n++; sub(/^[ \t]*UI_PAGE_/, ""); sub(/[, =].*/, ""); print n, $0 }' ui_context.h)
+[ -n "$pages" ] || problem "no pages read from ui_context.h"
+for named in $(grep -ohE 'Page [0-9] \([A-Z][a-z]+\)' $docs | sed 's/Page \([0-9]\) (\(.*\))/\1:\2/' | sort -u); do
+	number=${named%%:*}
+	name=$(printf '%s' "${named#*:}" | tr 'a-z' 'A-Z')
+	printf '%s\n' "$pages" | grep -qx "$number $name" ||
+	    problem "documents say page $number is ${named#*:}"
+done
+
+# Every helper in the package's description.
+for helper in pkg/ntpgeo-*; do
+	grep -qF "$(basename "$helper")" docs/packaging.md ||
+	    problem "$(basename "$helper") is not in packaging.md"
+done
+
+# Things that are gone.
+if grep -nE 'lock map|thread-safety|asn_fetch|libcurl|Three threads|analysis worker|writer thread|on a thread|ip2asn\.lock' $docs >&2; then
+	problem "the documents describe something that is gone"
+fi
+
+[ "$fail" = 0 ] || exit 1
+echo "documentation checks passed: files, links, modules, schema $schema, promises, $word processes, pages, helpers"

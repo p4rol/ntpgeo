@@ -32,7 +32,7 @@ classified separately and never enter source/inter-arrival inference. Admission
 is structural only: checksums, authentication, extensions, opcode semantics,
 and full protocol validity are not verified.
 
-Page 6 (Health) prioritizes monotonic capture uptime, exclusive outcome counts, valid/
+Page 5 (Health) prioritizes monotonic capture uptime, exclusive outcome counts, valid/
 invalid/truncated percentages (denominator: recognized UDP123), and absolute
 reconciliation gaps. Its equations are:
 
@@ -116,7 +116,7 @@ floor(0.9*N); concentration describes accounted data, not qualified mode-3 QPS.
 Activity/unique-source metrics describe retained addresses, not devices; source
 allocation failures explicitly disclose incomplete tracking.
 
-Page 6 (Health) reports IPv6 decoder availability, DLT, filter installation, and observed
+Page 5 (Health) reports IPv6 decoder availability, DLT, filter installation, and observed
 IPv6 data separately. Zero observed IPv6 packets does not mean IPv6 is disabled.
 The BPF filter remains `udp dst port 123`; IPv6 extension-header inclusion in the
 filter is not guaranteed even when the decoder supports those headers.
@@ -128,7 +128,7 @@ The legacy hourly first-seen column is labeled `preexisting`, not a returning
 cohort; its SQL calculation is unchanged.
 
 Fixed global rings consume 201,744 bytes, country metadata 4,096 bytes,
-request bucket counters 168 bytes, and lifetime counters 72 bytes. The worker
+request bucket counters 168 bytes, and lifetime counters 72 bytes. Analysis
 uses a 201,744-byte private ring copy; it scans fixed rings outside callbacks and
 sorts only immutable source/ASN/country copies. Phase 2 source entries were 480 bytes
 (Phase 1: 464; Phase 3/4: 688), ASN scalar entries were 176 bytes in Phase 2/3
@@ -214,7 +214,7 @@ record **264 bytes**, summary **976 bytes**, and Phase 3 scalar snapshot **14,09
 The profile includes eleven `uint64_t` counts (88 bytes), eleven `double` bin
 sums (88 bytes), a `uint64_t` count/`double` sum, one previous-client `double`
 timestamp, monotonic `uint64_t` ticks/revisions, and compact confidence/vote flags.
-The fixed dirty queue consumes **81,920 bytes**; worker polling scratch is
+The fixed dirty queue consumes **81,920 bytes**; analysis polling scratch is
 **67,584 bytes**, in addition to Phase 2's **201,744-byte** ring scratch.
 Before the stable-block storage change, source-hash spare slots also held full
 records. The Phase 3 prototype needed about 1.344 GiB of raw table storage for
@@ -315,10 +315,10 @@ capture session of at least **900 seconds** are required. Thirty is a documented
 operational minimum, **not statistical proof**. The optional >=30m/10-request
 comparison is not rendered; only one consistently defined cohort is modeled.
 
-The analysis worker caches two scalar contributions per source, requests and
+Analysis caches two scalar contributions per source, requests and
 accepted intervals, alongside its analyzed cohort membership. Shared totals for
 all five existing cohorts are updated by subtracting the previous analyzed
-contribution and adding the copied input's contribution in the same locked update
+contribution and adding the copied input's contribution in the same update
 as the source's median vote. A newly qualified source contributes its **whole
 session request total**, including requests before qualification, not just the
 request that crossed the threshold. No per-source model array, source scan per
@@ -472,7 +472,7 @@ An enqueue failure retains counters until accepted. At rollover or final retry
 exhaustion, an unavoidable discard counts lost jobs/packets, warns with the UTC
 minute, taints session metadata and never produces a complete marker. Commit
 failure rolls back legacy and new rows together, counts lost jobs/packets, and
-taints future completeness. Retention runs by worker monotonic deadline once per
+taints future completeness. The writer runs retention by monotonic deadline once per
 hour (including idle periods), deletes all new and legacy seven-day minute rows,
 and removes orphan session metadata. No fabricated hourly/daily unique rollups
 are created. DB duration/backlog and analysis duration/age highwater diagnostics
@@ -643,17 +643,21 @@ module.
 | `parse.y` | `/etc/ntpgeo.conf`, read into the options before the command line (yacc, as ntpd's) |
 | `settings.c` | Settings that change while capture runs: the memory budget, the live keys `i` and `M`, retention, and the answers to `ntpgeoctl` |
 | `control.c`, `ntpgeoctl.c` | The control socket in the main process's poll loop; `ntpgeoctl`, the same program under that name |
+| `control_view.c`, `attach.c` | The view sent over the control socket, checked as it arrives; `ntpgeoctl live`, which draws it |
 | `sandbox.c` | The main process's final pledge(2) and unveil(2) |
 | `capture_io.c`, `capture_child.c`, `capture_channel.c`, `capture_record.c` | The capture device, the unprivileged capture process, the imsg(3) channel between them, and the record format with its checks |
 | `capture_session.c` | The main process's side of capture: separation, channel statistics, delivery lag, kernel drops, the capture report, dropping root |
 | `packet_parse.c`, `packet_counters.c` | Decoding (capture process only) and outcome counters |
 | `accounting.c` | Per-packet accounting: country and network attribution, live sources, top-source heap, minute counters |
-| `geoip.c`, `asn_table.c`, `asn_source.c`, `asn_fetch.c` | Country lookup; the ASN table, its loading and daily refresh through the download child |
-| `poll_scheduler.c` | Client polling evidence: recording, the dirty queue, rescans, the worker's batches |
+| `geoip.c`, `asn_table.c`, `asn_source.c` | Country lookup; the ASN table and its loading from the file `ntpgeo-networks` keeps |
+| `cloud_table.c`, `registry_table.c`, `peeringdb.c`, `reference.c`, `filecheck.c` | The address kinds, registration ranges and network names; loading them with the file checks |
+| `poll_scheduler.c` | Client polling evidence: recording, the dirty queue, rescans, analysis's batches |
 | `session_flush.c` | Session history for the open minute, flushing minutes to the writer, the database and writer lifecycle |
-| `database.c`, `db_writer.c`, `db_writer_sql.c`, `history_query.c` | Schema, the writer queue, the SQL, historical queries |
+| `database.c`, `db_writer.c`, `db_writer_sql.c`, `history_query.c`, `db_sql_context.c` | Schema, the writer queue, the SQL, historical queries, SQLite errors |
+| `vacuum.c` | `ntpgeo vacuum` |
 | `db_proc.c` | The database writer process and the main process's side of its imsg(3) channel |
-| `analysis.c`, `analysis_bridge.c` | Analysis in the capture loop over copies of live state, and the published snapshot |
+| `analysis.c`, `analysis_bridge.c`, `snapshot_store.c` | Analysis in the capture loop over copies of live state, and the published snapshot |
+| `log.c`, `log_events.c`, `diagnostics.c`, `shutdown_report.c` | Messages and syslog; state changes in syslog; messages held for exit; the reports at exit |
 | `live_terminal.c`, `live_view.c`, `ui_*.c` | The live display: terminal and keys, frame composition, pages |
 | `reports.c` | The report commands, read-only from the database |
 
@@ -833,7 +837,7 @@ Terminal size is read with TIOCGWINSZ and SIGWINCH is handled without performing
 
 Source concentration uses the exact top-1024 heap at one immutable as-of stamp, with no source tracking allocation loss or capacity rejection. Top-10/100/1000 shares remain exact for large populations. A rank covering every source has 100 percent share. Top one percent is available when ceil(N/100) fits in the heap; bottom 90 percent is the exact complement of the top ceil(N/10) when that rank fits. Unavailable ranks are N/A, including top 10000 above 10000 sources. Percentile ranks use ceil(N/100) and floor(0.9*N). No sampled rank or missing tail is invented. Tracking allocation failures disclose incomplete source observation.
 
-### Polling worker queue
+### Polling queue
 
 Median, cohort, and nominal matching run outside callbacks, on copies. The fixed dirty queue holds 4096 stable address keys. Each analysis pass processes up to eight batches of 256 minimal copied inputs. Revisions requeue sources that change during computation. Overflow triggers bounded 2048-slot recovery scans; votes are not silently lost. There is no full source-table copy per render. Snapshots include observed as-of time, latest analyzed-input age, pending work, overflows, scan state/passes, source eligibility, errors, and confidence counts. Inference is marked PARTIAL/stale while work remains; mixed copy ages are not claimed to be one complete as-of.
 
@@ -855,25 +859,21 @@ On OpenBSD amd64 dimension entries are 168 bytes, fixed 4096-slot table 688128 b
 
 Source records remain at stable addresses in blocks of 32 records. A dual-generation pointer index migrates at most four work units per callback and 64 per servicing chunk. One work unit moves a record or scans an empty bucket. Retired indexes release at most 64 pages per chunk outside callbacks. Lookups use both generations until migration completes. Exact census, heap and minute persistence are independent of migration; no sources are evicted or sampled. On OpenBSD amd64, the stored source is 744 bytes, its cold wrapper is 24 bytes, and a 32-record block is 24592 bytes. Steady block and pointer-index storage is approximately 75.3 MiB for 100000 sources, 374.4 MiB for 500000, 748.9 MiB for one million, and 3728.5 MiB for five million. Allocator overhead, prior indexes during migration, writer jobs, SQLite caches, reference data and other statistics are additional. Live retention lasts for the process lifetime, not seven days. These arithmetic budgets are not RSS or deployment guarantees. The test suite includes real-callback replay reconciliation. The replay benchmark supports paced rates of 2500, 5000 and 10000 callbacks per second and larger source populations subject to memory guards. Replay throughput is not measured BPF capacity or proof of zero live loss. Paced offline targets of 2500, 5000 and 10000 achieved approximately 2491, 4985 and 9962 callbacks per second. The forced-growth callback took about 100 microseconds rather than 1.14 seconds. In the million-source seed, index creation took about 95-108 microseconds rather than 4.8 seconds; maximum observed allocation callback was 4.75ms. The replay retained 1.475 million sources and peaked near 1.45 GiB RSS, versus 2.23 GiB with the previous full-record table. The five-million-source case was rejected for insufficient memory headroom. The additional statistics still cost CPU: equal-instrumentation basic replay against b69c4c0 showed approximately 32 percent lower steady-state throughput. Smaller growth pauses and memory usage do not erase that regression. Source-minute persistence copies sources touched during the minute. If active-minute indexing allocation fails, it falls back to a retained-source census to preserve persistence semantics. Short replay tests do not establish sustained live capture or storage guarantees.
 
-### IPtoASN database file and updates
+### IPtoASN database file
 
-ASN lookups use the IPtoASN combined TSV database, `/var/db/ntpgeo/ip2asn-combined.tsv`
-by default; `-a off` disables them. Automatic provisioning uses libcurl and zlib.
+ASN lookups use the IPtoASN combined TSV database,
+`/var/db/ntpgeo-networks/ip2asn-combined.tsv` by default, which the
+`ntpgeo-networks` helper keeps; `-a off` disables them. ntpgeo itself downloads
+nothing.
 
-- `-a path`: a local IPtoASN combined TSV for capture and live. Custom paths are
-  never downloaded. Columns are range start, range end, ASN, country code and
-  organization. When the default file is missing or older than 24 hours it is
-  downloaded from `https://iptoasn.com/data/ip2asn-combined.tsv.gz`, validated and
-  atomically replaced. A failed update falls back to the existing valid file; with
-  no file at all, startup fails. Rows with ASN 0, country "None" and organization
-  "Not routed" are valid unrouted ranges: their stored country is "??" and they are
-  counted separately. Malformed rows are skipped and counted.
-- `-U`: force an update of the default ASN database before capture starts.
-- `-u url`: a different URL for those updates; HTTPS certificate and host
-  verification stay on.
+- `-a path`: a local IPtoASN combined TSV for capture and live. Columns are range
+  start, range end, ASN, country code and organization. Rows with ASN 0, country
+  "None" and organization "Not routed" are valid unrouted ranges: their stored
+  country is "??" and they are counted separately. Malformed rows are skipped and
+  counted.
+- `-U` and `-u url`: deprecated and ignored, with a warning.
 - `-b size`: the libpcap/BPF buffer is set before activation; dispatch is bounded
   so periodic accounting stays responsive.
-- `/var/db/GeoIP/.ip2asn.lock` serializes automatic ASN updates.
 
 ## Reference details moved from the README (3.7.0)
 
@@ -900,12 +900,10 @@ rows are refreshed on every Networks render. An ASN is marked MIXED when the TSV
 range countries of its observed sources differ; that is range metadata,
 separate from GeoIP source country.
 
-### ASN downloads
+### ASN lookups
 
-Updates use HTTPS verification, bounded time, decompression and output sizes,
-and an exclusive lock; a failed update leaves an existing valid file untouched.
-Lookups use sorted in-memory IPv4/IPv6 ranges and perform no DNS or
-other I/O.
+Lookups use sorted in-memory IPv4 and IPv6 ranges and perform no DNS or other
+I/O.
 
 ### Sandbox notes
 
@@ -913,8 +911,9 @@ Writable capture promises `fattr` because SQLite may call `fchown`/`fchmod` for
 WAL/shared-memory sidecars after startup; read-only reports do not. Every report
 command opens the database and then sandboxes itself before reading any rows,
 because stored rows are untrusted input. Reports promise only
-`stdio rpath flock`; no mode promises `unix` or `inet`, because ASN downloads
-and GeoIP setup finish before the sandbox.
+`stdio rpath flock`, with `wpath cpath` for SQLite's temporary files in a private
+directory. No mode promises `inet`: ntpgeo never uses the network, and only the
+main process, with a control socket, promises `unix`.
 
 ### Live redraw benchmark (pre-3.1 five-page layout)
 

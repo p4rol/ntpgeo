@@ -1338,7 +1338,7 @@ to its directory; the main process can then write no files at all.
 It makes no network connections: the reference files are downloaded by
 separate helpers running as
 .Dq _ntpgeo .
-All four processes limit themselves with
+All three processes limit themselves with
 .Xr pledge 2 ,
 and all but the capture process with
 .Xr unveil 2 .

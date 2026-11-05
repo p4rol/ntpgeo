@@ -112,9 +112,9 @@ ntpgeo kinds -s 24                 # traffic from clouds, relays, crawlers and T
 (options, capture session, accounting, poll scheduler, session history and
 database writer, analysis bridge, live terminal and view, reports), wires them
 together and runs the capture loop. Packets are parsed in a separate,
-unprivileged capture process. Three threads share state in the main process,
-and locking is checked at compile time (`-Wthread-safety -Werror=thread-safety`).
-[docs/design.md](docs/design.md) has the module map and the lock map.
+unprivileged capture process, and only a separate writer process writes the
+database. Every process is single-threaded, so there are no locks.
+[docs/design.md](docs/design.md) has the module map.
 
 ## Development
 

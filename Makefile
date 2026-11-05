@@ -254,6 +254,10 @@ package-check: package
 test-style:
 	@sh tests/test_style.sh
 
+test: test-docs
+test-docs:
+	@sh tests/test_docs.sh
+
 style-baseline:
 	@sh tests/test_style.sh baseline
 
@@ -631,7 +635,7 @@ test: test-fuzz-drivers
 # Fast feedback: build, guards and unit-level tests in well under a minute.
 # The full suite takes about a minute with `make -j4 test` (it is parallel
 # safe) and under three sequentially; validation adds golden replay and stress.
-QUICK_TESTS= test-conf test-control test-control-e2e test-man test-ownership test-headers test-ui-contracts test-ui-pages test-ui-layout test-ui-page-link test-capture-channel test-asn-fetch test-packet-parse test-history-query test-history-status test-history-stats test-history-rank test-history-legacy test-db-sql-context test-db-writer-sql test-analysis-runtime test-snapshot-store test-parser test-cli test-reports test-accounting test-poll-scheduler test-session-flush test-session-pump test-db-proc test-disk-trend test-source-store test-live-terminal test-sandbox test-capture-e2e
+QUICK_TESTS= test-docs test-conf test-control test-control-e2e test-man test-ownership test-headers test-ui-contracts test-ui-pages test-ui-layout test-ui-page-link test-capture-channel test-asn-fetch test-packet-parse test-history-query test-history-status test-history-stats test-history-rank test-history-legacy test-db-sql-context test-db-writer-sql test-analysis-runtime test-snapshot-store test-parser test-cli test-reports test-accounting test-poll-scheduler test-session-flush test-session-pump test-db-proc test-disk-trend test-source-store test-live-terminal test-sandbox test-capture-e2e
 test-quick: ${PROG} ${QUICK_TESTS}
 	@echo "quick tests passed"
 
