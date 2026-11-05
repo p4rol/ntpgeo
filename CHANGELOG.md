@@ -3,6 +3,18 @@
 What changed for people who run ntpgeo. Each release adds an entry here;
 `make test` checks that the current version has one.
 
+## 3.66.0
+
+- No change in behaviour: the main process's longest functions split
+  into short ones, each with one job (the first of four such releases).
+  `run_capture` (305 lines) is now startup, one loop and shutdown, with
+  startup's failures undone in one place instead of on eight paths;
+  `collect_ui_health` (253) fills Health section by section;
+  `capture_poll_ready`, `parse_flags` (one function per group of
+  options) and `options_command` likewise. No function in `ntpgeo.c`
+  or `options.c` is longer than 80 lines now. The golden replay, which
+  records every report and screen on recorded traffic, is identical.
+
 ## 3.65.0
 
 - **Fix:** the kinds helper now reads the network file `setup-networks.sh`

@@ -10,7 +10,7 @@
 #include "coordinator.h"
 #include "log.h"
 
-#define VERSION "3.65.0"
+#define VERSION "3.66.0"
 
 struct coordinator_clock coordinator_clock = {clock_gettime, time};
 const char coordinator_version[] = VERSION;
@@ -558,37 +558,96 @@ capture_close(void)
 	asn_table_clear(&asn_table);
 }
 
-/* Service output readiness independently of the redraw deadline. */
-int
-capture_poll_ready(int live)
+/* The descriptors one capture poll waits on, and where each one sits. */
+struct capture_polls {
+	struct pollfd fds[4 + 1 + CONTROL_CLIENTS];
+	nfds_t count, control_index, control_count;
+	int stdin_index, pcap_index, stdout_index, writer_index;
+};
+
+static void
+capture_poll_build(struct capture_polls *p, int live)
 {
-	struct pollfd pollfds[4 + 1 + CONTROL_CLIENTS];
-	nfds_t poll_count = 0, control_index, control_count;
-	int stdin_index = -1, pcap_index = -1, stdout_index = -1;
-	int writer_index = -1, timeout, result;
+	p->count = 0;
+	p->stdin_index = p->pcap_index = p->stdout_index = -1;
+	p->writer_index = -1;
 	if (live && terminal.tty_enabled) {
-		stdin_index = (int)poll_count;
-		pollfds[poll_count++] =
-		    (struct pollfd){STDIN_FILENO, POLLIN, 0};
+		p->stdin_index = (int)p->count;
+		p->fds[p->count++] = (struct pollfd){STDIN_FILENO, POLLIN, 0};
 	}
 	if (capture_io_fd(&capture_state.io) != -1) {
-		pcap_index = (int)poll_count;
-		pollfds[poll_count++] =
+		p->pcap_index = (int)p->count;
+		p->fds[p->count++] =
 		    (struct pollfd){capture_io_fd(&capture_state.io), POLLIN,
 			0};
 	}
 	/* A partial frame must resume on writability, not the next redraw. */
-	if (live &&
-	    live_terminal_output_pollfd(&terminal, &pollfds[poll_count])) {
-		stdout_index = (int)poll_count;
-		poll_count++;
+	if (live && live_terminal_output_pollfd(&terminal, &p->fds[p->count])) {
+		p->stdout_index = (int)p->count;
+		p->count++;
 	}
-	if (session_flush_pollfd(&history_session, &pollfds[poll_count]))
-		writer_index = (int)poll_count++;
-	control_index = poll_count;
-	control_count = (nfds_t)control_pollfds(&control, &pollfds[poll_count],
-	    sizeof(pollfds) / sizeof(pollfds[0]) - poll_count);
-	poll_count += control_count;
+	if (session_flush_pollfd(&history_session, &p->fds[p->count]))
+		p->writer_index = (int)p->count++;
+	p->control_index = p->count;
+	p->control_count = (nfds_t)control_pollfds(&control,
+	    &p->fds[p->count], sizeof(p->fds) / sizeof(p->fds[0]) - p->count);
+	p->count += p->control_count;
+}
+
+/*
+ * What the poll found: keyboard, control clients, the writer and the
+ * screen serviced; 1 when capture records are ready, -1 on a broken
+ * descriptor.
+ */
+static int
+capture_poll_service(struct capture_polls *p)
+{
+	struct pollfd *fds = p->fds;
+
+	if (p->stdin_index != -1 && (fds[p->stdin_index].revents & POLLNVAL)) {
+		log_warnx("poll: invalid stdin descriptor");
+		return -1;
+	}
+	if (p->stdin_index != -1 &&
+	    (fds[p->stdin_index].revents & (POLLIN | POLLHUP | POLLERR)))
+		live_terminal_keyboard_poll(&terminal, monotonic_ns());
+	if (p->stdin_index != -1 &&
+	    (fds[p->stdin_index].revents & (POLLHUP | POLLERR))) {
+		log_warnx("live input disconnected; disabling keyboard");
+		terminal.tty_enabled = 0;
+	}
+	control_dispatch(&control, &fds[p->control_index], p->control_count,
+	    monotonic_ns());
+	if (p->writer_index != -1 && fds[p->writer_index].revents != 0)
+		session_flush_events(&history_session,
+		    fds[p->writer_index].revents);
+	/* Without a writer process (tests), queued minutes are written here. */
+	session_flush_pump(&history_session);
+	if (stop_requested)
+		return 0;
+	if (p->stdout_index != -1)
+		(void)live_terminal_output_dispatch(&terminal,
+		    fds[p->stdout_index].revents);
+	if (p->pcap_index == -1)
+		return 0;
+	if (capture_channel_pending(&capture_state.channel))
+		return 1;
+	if (fds[p->pcap_index].revents & (POLLERR | POLLHUP | POLLNVAL)) {
+		log_warnx("capture poll descriptor error: revents=0x%x",
+		    (unsigned int)fds[p->pcap_index].revents);
+		return -1;
+	}
+	return (fds[p->pcap_index].revents & POLLIN) != 0;
+}
+
+/* Service output readiness independently of the redraw deadline. */
+int
+capture_poll_ready(int live)
+{
+	struct capture_polls p;
+	int timeout;
+
+	capture_poll_build(&p, live);
 	timeout = capture_schedule_timeout(&capture_schedule, monotonic_ns(),
 	    live && !terminal.output_disabled,
 	    !terminal.output_disabled &&
@@ -596,8 +655,7 @@ capture_poll_ready(int live)
 	/* A message already read from the capture process is ready now. */
 	if (capture_channel_pending(&capture_state.channel))
 		timeout = 0;
-	result = poll(pollfds, poll_count, timeout);
-	if (result == -1) {
+	if (poll(p.fds, p.count, timeout) == -1) {
 		nfds_t i;
 		if (errno != EINTR) {
 			log_warnx("poll: %s", strerror(errno));
@@ -607,46 +665,10 @@ capture_poll_ready(int live)
 		 * Interrupted polls provide no valid readiness, including
 		 * stdout.
 		 */
-		for (i = 0; i < poll_count; i++)
-			pollfds[i].revents = 0;
+		for (i = 0; i < p.count; i++)
+			p.fds[i].revents = 0;
 	}
-	if (stdin_index != -1 && (pollfds[stdin_index].revents & POLLNVAL)) {
-		log_warnx("poll: invalid stdin descriptor");
-		return -1;
-	}
-	if (stdin_index != -1 &&
-	    (pollfds[stdin_index].revents & (POLLIN | POLLHUP | POLLERR)))
-		live_terminal_keyboard_poll(&terminal, monotonic_ns());
-	if (stdin_index != -1 &&
-	    (pollfds[stdin_index].revents & (POLLHUP | POLLERR))) {
-		log_warnx("live input disconnected; disabling keyboard");
-		terminal.tty_enabled = 0;
-	}
-	control_dispatch(&control, &pollfds[control_index], control_count,
-	    monotonic_ns());
-	if (writer_index != -1 && pollfds[writer_index].revents != 0)
-		session_flush_events(&history_session,
-		    pollfds[writer_index].revents);
-	/* Without a writer process (tests), queued minutes are written here. */
-	session_flush_pump(&history_session);
-	if (stop_requested)
-		return 0;
-	if (stdout_index != -1)
-		(void)live_terminal_output_dispatch(&terminal,
-		    pollfds[stdout_index].revents);
-	if (pcap_index != -1) {
-		if (capture_channel_pending(&capture_state.channel))
-			return 1;
-		if (pollfds[pcap_index].revents &
-		    (POLLERR | POLLHUP | POLLNVAL)) {
-			log_warnx("capture poll descriptor error: "
-				  "revents=0x%x",
-			    (unsigned int)pollfds[pcap_index].revents);
-			return -1;
-		}
-		return (pollfds[pcap_index].revents & POLLIN) != 0;
-	}
-	return 0;
+	return capture_poll_service(&p);
 }
 
 struct shutdown_result
@@ -754,15 +776,84 @@ analysis_step(uint64_t now)
 		log_warnx("analysis stopped after a failure");
 }
 
-int
-run_capture(int live)
+/*
+ * The reference files after GeoIP: its freshness, then the ASN ranges,
+ * PeeringDB, the kinds and the registration ranges. -1 on a failure.
+ */
+static int
+capture_references(void)
 {
-	time_t last_stats, last_disk = 0;
-	uint64_t accounted;
-	live_mode = live;
-	capture_report_style = shutdown_report_detect_style(stderr, 0);
-	last_stats = 0;
-	int fatal = 0;
+	if (strcmp(options.geoip_path, DEFAULT_GEOIP) == 0)
+		reference_info_changed(DEFAULT_GEOIP ".info", geoip_changed,
+		    sizeof(geoip_changed));
+	/* Not the DB-IP file: the GeoLite fallback, or none. */
+	if (!options.geoip_set)
+		(void)reference_freshness("DB-IP country database",
+		    "setup-dbip.sh",
+		    strcmp(options.geoip_path, DEFAULT_GEOIP) == 0,
+		    (time_t)geoip.mmdb.metadata.build_epoch, 45, time(NULL));
+	asn_deprecated();
+	log_info("loading ASN ranges");
+	if (asn_load() == -1)
+		return -1;
+	if (strcmp(options.asn_mode, "off") != 0)
+		asn_file_time = file_time(options.asn_mode);
+	if (peeringdb_provision() == -1 ||
+	    reference_clouds_load(&cloud_table, options.cloud_path,
+		DEFAULT_CLOUDS, &cloud_file) == -1 ||
+	    reference_registry_load(&registry_table, options.registry_path,
+		DEFAULT_REGISTRY, &registry_file) == -1)
+		return -1;
+	return 0;
+}
+
+/*
+ * The screen output, diagnostics, the writer's queue, the live terminal
+ * and analysis. On a failure what this set up is undone here, and -1.
+ */
+static int
+capture_ui_setup(int live)
+{
+	ui_output_init(&terminal.output);
+	terminal.output_disabled = 0;
+	ui_context_init(&ui_context);
+	ui_context.peeringdb =
+	    peeringdb_table.count != 0 ? &peeringdb_table : NULL;
+	ui_context.clouds = cloud_table.count != 0 ? &cloud_table : NULL;
+	diagnostic_init(&diagnostic_events);
+	if (history_session.proc == NULL &&
+	    session_flush_prepare(&history_session) == -1) {
+		ui_output_destroy(&terminal.output);
+		diagnostic_destroy(&diagnostic_events);
+		return -1;
+	}
+	if (live && live_terminal_setup(&terminal) == -1) {
+		ui_output_destroy(&terminal.output);
+		diagnostic_destroy(&diagnostic_events);
+		db_writer_context_destroy(&history_session.db_writer_context);
+		log_warnx("cannot configure live terminal: %s",
+		    strerror(errno));
+		return -1;
+	}
+	if (analysis_bridge_prepare(&analysis_state) != 0) {
+		log_warnx("unable to prepare analysis");
+		analysis_runtime_destroy(
+		    &analysis_state.analysis_runtime_state);
+		(void)db_shutdown(DB_DRAIN_TIMEOUT_MS);
+		live_terminal_restore(&terminal);
+		return -1;
+	}
+	return 0;
+}
+
+/*
+ * Startup, from the terminal probes to analysis: -1 when a step fails,
+ * with the capture, the writer and GeoIP closed as far as they were open.
+ */
+static int
+capture_startup(int live)
+{
+	int opened = 0;	/* 1: the database writer, 2: and GeoIP */
 
 	/* isatty may issue terminal ioctls; cache both probes before pledge. */
 	terminal.stdin_tty = isatty(STDIN_FILENO);
@@ -776,280 +867,221 @@ run_capture(int live)
 	}
 	log_info("opening packet capture");
 	if (capture_open() == -1)
-		return 1;
+		return -1;
 	if (capture_session_separate(&capture_state,
 		options.capture_file[0] != '\0', packet_record, NULL) == -1 ||
 	    control_setup() == -1 ||
-	    capture_session_drop_privileges(options.db_path) == -1) {
-		capture_close();
-		return 1;
-	}
+	    capture_session_drop_privileges(options.db_path) == -1)
+		goto fail;
 	log_info("starting database writer");
 	/* A large final minute may take longer than the drain timeout. */
 	history_session.drain_busy_ms = DB_DRAIN_BUSY_MS;
-	if (db_open_writer() == -1) {
-		capture_close();
-		return 1;
-	}
+	if (db_open_writer() == -1)
+		goto fail;
+	opened = 1;
 	log_info("opening GeoIP database");
-	if (geoip_open(&geoip, options.geoip_path) == -1) {
-		capture_close();
-		db_close();
-		return 1;
-	}
-	if (strcmp(options.geoip_path, DEFAULT_GEOIP) == 0)
-		reference_info_changed(DEFAULT_GEOIP ".info", geoip_changed,
-		    sizeof(geoip_changed));
-	/* Not the DB-IP file: the GeoLite fallback, or none. */
-	if (!options.geoip_set)
-		(void)reference_freshness("DB-IP country database",
-		    "setup-dbip.sh",
-		    strcmp(options.geoip_path, DEFAULT_GEOIP) == 0,
-		    (time_t)geoip.mmdb.metadata.build_epoch, 45, time(NULL));
-	asn_deprecated();
-	log_info("loading ASN ranges");
-	if (asn_load() == -1) {
-		capture_close();
-		geoip_close(&geoip);
-		db_close();
-		return 1;
-	}
-	if (strcmp(options.asn_mode, "off") != 0)
-		asn_file_time = file_time(options.asn_mode);
-	if (peeringdb_provision() == -1 ||
-	    reference_clouds_load(&cloud_table, options.cloud_path,
-		DEFAULT_CLOUDS, &cloud_file) == -1 ||
-	    reference_registry_load(&registry_table, options.registry_path,
-		DEFAULT_REGISTRY, &registry_file) == -1) {
-		capture_close();
-		geoip_close(&geoip);
-		db_close();
-		return 1;
-	}
+	if (geoip_open(&geoip, options.geoip_path) == -1)
+		goto fail;
+	opened = 2;
+	if (capture_references() == -1)
+		goto fail;
 	reference_accounting_setup(&accounting, &cloud_table, &registry_table);
 	history_session.last_flush = (uint64_t)coordinator_clock.time(NULL);
 	accounting.mem_minute = now_minute();
 	log_info("applying sandbox");
 	if (apply_sandbox(SANDBOX_CAPTURE,
-		live && (terminal.stdin_tty || terminal.stdout_tty)) == -1) {
-		capture_close();
+		live && (terminal.stdin_tty || terminal.stdout_tty)) == -1 ||
+	    capture_ui_setup(live) == -1)
+		goto fail;
+	return 0;
+
+fail:
+	capture_close();
+	if (opened >= 2)
 		geoip_close(&geoip);
+	if (opened >= 1)
 		db_close();
-		return 1;
-	}
-	ui_output_init(&terminal.output);
-	terminal.output_disabled = 0;
-	ui_context_init(&ui_context);
-	ui_context.peeringdb =
-	    peeringdb_table.count != 0 ? &peeringdb_table : NULL;
-	ui_context.clouds = cloud_table.count != 0 ? &cloud_table : NULL;
-	diagnostic_init(&diagnostic_events);
-	if (history_session.proc == NULL &&
-	    session_flush_prepare(&history_session) == -1) {
-		ui_output_destroy(&terminal.output);
-		diagnostic_destroy(&diagnostic_events);
-		capture_close();
-		geoip_close(&geoip);
-		db_close();
-		return 1;
-	}
-	if (live && live_terminal_setup(&terminal) == -1) {
-		ui_output_destroy(&terminal.output);
-		diagnostic_destroy(&diagnostic_events);
-		db_writer_context_destroy(&history_session.db_writer_context);
-		log_warnx("cannot configure live terminal: %s",
-		    strerror(errno));
-		capture_close();
-		geoip_close(&geoip);
-		db_close();
-		return 1;
-	}
-	if (analysis_bridge_prepare(&analysis_state) != 0) {
-		log_warnx("unable to prepare analysis");
-		analysis_runtime_destroy(
-		    &analysis_state.analysis_runtime_state);
-		(void)db_shutdown(DB_DRAIN_TIMEOUT_MS);
-		live_terminal_restore(&terminal);
-		capture_close();
-		geoip_close(&geoip);
-		db_close();
-		return 1;
-	}
-	log_info("startup complete; starting capture in 1 second");
-	sleep(1);
-	capture_schedule_init(&capture_schedule, monotonic_ns(),
+	return -1;
+}
+
+/* Health's dispatch gap: the longest time between two batches. */
+static void
+capture_note_gap(uint64_t batch_start)
+{
+	if (capture_state.last_dispatch_ns != 0 &&
+	    batch_start - capture_state.last_dispatch_ns >
+		capture_state.max_gap_ns)
+		capture_state.max_gap_ns =
+		    batch_start - capture_state.last_dispatch_ns;
+	capture_state.last_dispatch_ns = batch_start;
+	if (capture_state.max_gap_ns > 1000000000ULL)
+		history_session.session_history.errors |= 64;
+}
+
+/* Health's batch figures, after one batch. */
+static void
+capture_note_batch(uint64_t batch_start, uint64_t batch_end, int rc)
+{
+	capture_state.batch_ms = (batch_end - batch_start) / 1000000ULL;
+	if (batch_end - batch_start > capture_state.max_duration_ns)
+		capture_state.max_duration_ns = batch_end - batch_start;
+	capture_state.dispatches++;
+	if (rc == CAPTURE_BATCH)
+		capture_state.full_batches++;
+}
+
+/*
+ * Records from the capture process, batch after batch while the schedule
+ * allows: -1 when the channel fails. The end of a capture file stops the
+ * capture.
+ */
+static int
+capture_dispatch(int ready)
+{
+	uint64_t mono_now = monotonic_ns(), work_start, batch_start;
+	unsigned int batches = 0;
+	int rc, failed = 0;
+
+	if (!capture_schedule_due(&capture_schedule, mono_now, ready))
+		return 0;
+	work_start = mono_now;
+	capture_schedule_begin(&capture_schedule, mono_now);
+	do {
+		batch_start = monotonic_ns();
+		capture_note_gap(batch_start);
+		rc = capture_channel_dispatch(&capture_state.channel,
+		    packet_record, NULL);
+		capture_session_sync_stats(&capture_state);
+		if (rc == CAPTURE_CHANNEL_END) {
+			log_info("capture file complete");
+			stop_requested = 1;
+			break;
+		}
+		capture_note_batch(batch_start, monotonic_ns(), rc);
+		batches++;
+		capture_schedule_result(&capture_schedule, rc);
+		if (rc < 0) {
+			log_warnx("%s", capture_state.channel.error);
+			polls.live_polling.gap_epoch++;
+			failed = 1;
+			break;
+		}
+		if (options.verbose)
+			log_info("capture batch of %d records", rc);
+	} while (!stop_requested &&
+	    capture_schedule_continue(&capture_schedule, batches, work_start,
+		monotonic_ns()));
+	loop_slow("capture dispatch", work_start);
+	return failed ? -1 : 0;
+}
+
+/*
+ * The rest of a pass: the schedule's sample, the polling check, the
+ * address store, the minute, analysis, then the live screen and its
+ * requests. Returns the time, read once a pass.
+ */
+static time_t
+capture_housekeeping(int live)
+{
+	uint64_t mono_now = monotonic_ns(), step;
+	time_t now;
+
+	(void)capture_schedule_sample(&capture_schedule, mono_now,
 	    accounting.packets_accounted);
-	capture_start_ns = monotonic_ns();
-	session_flush_begin(&history_session, realtime_us(), capture_start_ns);
-	if (capture_channel_start(&capture_state.channel) == -1) {
-		log_warnx("cannot start capture process");
-		fatal = 1;
-		stop_requested = 1;
+	step = monotonic_ns();
+	poll_capture_check(mono_now);
+	loop_slow("polling check", step);
+	step = monotonic_ns();
+	accounting_service_sources(&accounting);
+	loop_slow("address service", step);
+	step = monotonic_ns();
+	session_flush_advance(&history_session, realtime_us(), mono_now);
+	loop_slow("minute close", step);
+	step = monotonic_ns();
+	analysis_step(step);
+	loop_slow("analysis", step);
+	now = coordinator_clock.time(NULL);
+	if (live && !terminal.output_disabled &&
+	    capture_schedule_redraw(&capture_schedule, mono_now,
+		terminal.redraw_requested || terminal.resize_requested,
+		(uint64_t)options.update_interval * 1000000000ULL)) {
+		step = monotonic_ns();
+		live_redraw();
+		loop_slow("live redraw", step);
+		terminal.redraw_requested = 0;
 	}
+	if (live)
+		live_requests();
+	return now;
+}
 
-	while (!stop_requested) {
-		uint64_t old_minute;
-		int ready, rc;
-		uint64_t mono_now, work_start, batch_start, batch_end, step;
-		unsigned int batches = 0;
-		time_t now;
+/*
+ * The minute changed with no packet to close it: without a history
+ * session the counters close it here. -1 when they cannot be queued.
+ */
+static int
+capture_rollover(void)
+{
+	uint64_t old_minute = accounting.mem_minute;
+	int flushed = 1;
 
-		ready = capture_poll_ready(live);
-		if (ready == -1) {
-			fatal = 1;
-			break;
-		}
-		if (stop_requested)
-			break;
-		mono_now = monotonic_ns();
-		if (capture_schedule_due(&capture_schedule, mono_now, ready)) {
-			work_start = mono_now;
-			capture_schedule_begin(&capture_schedule, mono_now);
-			do {
-				batch_start = monotonic_ns();
-				if (capture_state.last_dispatch_ns != 0 &&
-				    batch_start -
-					    capture_state.last_dispatch_ns >
-					capture_state.max_gap_ns)
-					capture_state.max_gap_ns = batch_start -
-					    capture_state.last_dispatch_ns;
-				capture_state.last_dispatch_ns = batch_start;
-				if (capture_state.max_gap_ns > 1000000000ULL) {
-					history_session.session_history
-					    .errors |= 64;
-				}
-				rc = capture_channel_dispatch(&capture_state
-								  .channel,
-				    packet_record, NULL);
-				capture_session_sync_stats(&capture_state);
-				if (rc == CAPTURE_CHANNEL_END) {
-					/*
-					 * A capture file was read to the end:
-					 * shut down normally.
-					 */
-					log_info("capture file complete");
-					stop_requested = 1;
-					break;
-				}
-				batch_end = monotonic_ns();
-				capture_state.batch_ms =
-				    (batch_end - batch_start) / 1000000ULL;
-				if (batch_end - batch_start >
-				    capture_state.max_duration_ns)
-					capture_state.max_duration_ns =
-					    batch_end - batch_start;
-				capture_state.dispatches++;
-				batches++;
-				if (rc == CAPTURE_BATCH)
-					capture_state.full_batches++;
-				capture_schedule_result(&capture_schedule, rc);
-				if (rc < 0) {
-					log_warnx("%s",
-					    capture_state.channel.error);
-					polls.live_polling.gap_epoch++;
-					fatal = 1;
-					break;
-				}
-				if (options.verbose)
-					log_info("capture batch of %d "
-						 "records",
-					    rc);
-			} while (!stop_requested &&
-			    capture_schedule_continue(&capture_schedule,
-				batches, work_start, monotonic_ns()));
-			loop_slow("capture dispatch", work_start);
-		}
-		if (fatal || stop_requested)
-			break;
-
-		mono_now = monotonic_ns();
-		accounted = accounting.packets_accounted;
-		(void)capture_schedule_sample(&capture_schedule, mono_now,
-		    accounted);
-		step = monotonic_ns();
-		poll_capture_check(mono_now);
-		loop_slow("polling check", step);
-		step = monotonic_ns();
-		accounting_service_sources(&accounting);
-		loop_slow("address service", step);
-		step = monotonic_ns();
-		session_flush_advance(&history_session, realtime_us(),
-		    mono_now);
-		loop_slow("minute close", step);
-		step = monotonic_ns();
-		analysis_step(step);
-		loop_slow("analysis", step);
-		now = coordinator_clock.time(NULL);
-		if (live && !terminal.output_disabled &&
-		    capture_schedule_redraw(&capture_schedule, mono_now,
-			terminal.redraw_requested || terminal.resize_requested,
-			(uint64_t)options.update_interval * 1000000000ULL)) {
-			step = monotonic_ns();
-			live_redraw();
-			loop_slow("live redraw", step);
-			terminal.redraw_requested = 0;
-		}
-		if (live)
-			live_requests();
-
-		old_minute = accounting.mem_minute;
-		int rolled = old_minute != 0 && old_minute != now_minute();
-		if (rolled) {
-			int flushed = 1;
-			old_minute = accounting.mem_minute;
-			if (!history_session.session_history.active) {
-				flushed =
-				    session_flush_counters(&history_session, 1);
-				if (flushed == 0)
-					accounting.mem_minute = now_minute();
-			}
-			if (flushed == 1) {
-				/* history owns the rollover */
-			} else if (flushed == -1) {
-				fatal = 1;
-				break;
-			}
-			log_info("idle minute advance old_minute=%llu "
-				 "new_minute=%llu",
-			    (unsigned long long)old_minute,
-			    (unsigned long long)now_minute());
-		}
-
-		if ((uint64_t)now - history_session.last_flush >=
-		    FLUSH_INTERVAL) {
-			if (session_flush_counters(&history_session, 0) == -1)
-				log_info("periodic counters retained for "
-					 "retry");
-			history_session.last_flush = (uint64_t)now;
-		}
-
-		if (now - last_stats >= FLUSH_INTERVAL) {
-			if (options.verbose)
-				capture_stats("periodic");
-			last_stats = now;
-		}
-		/*
-		 * The live display samples free space as it draws Health;
-		 * without it, once a minute, for ntpgeoctl.
-		 */
-		if (!live && now - last_disk >= 60) {
-			struct ui_health_view sample;
-
-			collect_ui_health(&sample);
-			last_disk = now;
-		}
+	if (old_minute == 0 || old_minute == now_minute())
+		return 0;
+	/* An active history session closes the minute itself. */
+	if (!history_session.session_history.active) {
+		flushed = session_flush_counters(&history_session, 1);
+		if (flushed == 0)
+			accounting.mem_minute = now_minute();
 	}
+	if (flushed == -1)
+		return -1;
+	log_info("idle minute advance old_minute=%llu new_minute=%llu",
+	    (unsigned long long)old_minute, (unsigned long long)now_minute());
+	return 0;
+}
+
+/* The periodic counter flush, statistics and free-space sample. */
+static void
+capture_periodic(int live, time_t now, time_t *last_stats, time_t *last_disk)
+{
+	if ((uint64_t)now - history_session.last_flush >= FLUSH_INTERVAL) {
+		if (session_flush_counters(&history_session, 0) == -1)
+			log_info("periodic counters retained for retry");
+		history_session.last_flush = (uint64_t)now;
+	}
+	if (now - *last_stats >= FLUSH_INTERVAL) {
+		if (options.verbose)
+			capture_stats("periodic");
+		*last_stats = now;
+	}
+	/*
+	 * The live display samples free space as it draws Health;
+	 * without it, once a minute, for ntpgeoctl.
+	 */
+	if (!live && now - *last_disk >= 60) {
+		struct ui_health_view sample;
+
+		collect_ui_health(&sample);
+		*last_disk = now;
+	}
+}
+
+/* After the loop: the terminal restored, the writer drained, the report. */
+static int
+capture_finish(int live, int fatal)
+{
+	struct shutdown_result final_shutdown;
+	int report_failed;
 
 	if (live && !terminal.output_disabled)
 		printf("\n");
 	live_terminal_restore(&terminal);
-	struct shutdown_result final_shutdown =
-	    finish_capture_state(fatal, DB_DRAIN_TIMEOUT_MS);
-	int report_failed =
-	    shutdown_report_database(log_stream(), &final_shutdown,
-		options.output_mode == OUTPUT_PLAIN || ui_context.monochrome ?
-		    SHUTDOWN_STYLE_PLAIN :
-		    capture_report_style) == -1;
+	final_shutdown = finish_capture_state(fatal, DB_DRAIN_TIMEOUT_MS);
+	report_failed = shutdown_report_database(log_stream(),
+	    &final_shutdown,
+	    options.output_mode == OUTPUT_PLAIN || ui_context.monochrome ?
+		SHUTDOWN_STYLE_PLAIN :
+		capture_report_style) == -1;
 	ui_output_destroy(&terminal.output);
 	diagnostic_flush(&diagnostic_events, log_stream());
 	diagnostic_destroy(&diagnostic_events);
@@ -1061,6 +1093,46 @@ run_capture(int live)
 	return shutdown_exit_status(&final_shutdown) || report_failed;
 }
 
+int
+run_capture(int live)
+{
+	time_t last_stats = 0, last_disk = 0, now;
+	int fatal = 0, ready;
+
+	live_mode = live;
+	capture_report_style = shutdown_report_detect_style(stderr, 0);
+	if (capture_startup(live) == -1)
+		return 1;
+	log_info("startup complete; starting capture in 1 second");
+	sleep(1);
+	capture_schedule_init(&capture_schedule, monotonic_ns(),
+	    accounting.packets_accounted);
+	capture_start_ns = monotonic_ns();
+	session_flush_begin(&history_session, realtime_us(), capture_start_ns);
+	if (capture_channel_start(&capture_state.channel) == -1) {
+		log_warnx("cannot start capture process");
+		fatal = 1;
+		stop_requested = 1;
+	}
+	while (!stop_requested) {
+		ready = capture_poll_ready(live);
+		if (ready == -1 || (!stop_requested &&
+		    capture_dispatch(ready) == -1)) {
+			fatal = 1;
+			break;
+		}
+		if (stop_requested)
+			break;
+		now = capture_housekeeping(live);
+		if (capture_rollover() == -1) {
+			fatal = 1;
+			break;
+		}
+		capture_periodic(live, now, &last_stats, &last_disk);
+	}
+	return capture_finish(live, fatal);
+}
+
 /* ASN rows are refreshed on every ASN-page render so counters never age out. */
 
 /*
@@ -1069,104 +1141,157 @@ run_capture(int live)
  * Header=3 rows, footer=1; one terminal row remains free to avoid scrolling.
  */
 
-void
-collect_ui_health(struct ui_health_view *result)
+/* Health: the database writer's queue and commits. */
+static void
+health_writer(struct ui_health_view *v)
 {
-	time_t now;
-	size_t i;
-	struct pcap_stat ps;
-	size_t backlog;
-	size_t growth_backlog, growth_units, callback_units, retired_bytes,
-	    source_blocks, index_bytes;
-	uint64_t growth_last, growth_max, release_last, release_max,
-	    index_failures, release_failures;
-	uint64_t flush_ms, dropped, gaps[8], queue_peak, duration_peak,
-	    lost_packets, rejected;
-	uint64_t commits_ok, commits_failed,
-	    uptime = (uint64_t)capture_uptime();
-	uint64_t retained_sources;
-	size_t source_limit;
-	uint64_t source_rejections, source_failures;
-	uint64_t source_budget, source_evictions, source_covers, source_refused;
-	uint64_t seen_count, seen_bytes, seen_expired, seen_estimate;
-	const struct live_source *oldest;
-	int source_budget_short;
-	uint64_t valid;
-	struct packet_counters counts;
-	uint64_t accounted, accounting_failed, ipv6_data, asn_unknown,
-	    asn_failures;
-	now = coordinator_clock.time(NULL);
-	time_t analysis_age = analysis_state.analysis_last_completed &&
-		now >= analysis_state.analysis_last_completed ?
-	    now - analysis_state.analysis_last_completed :
-	    0;
-	backlog = history_session.db_writer_context.queue.count;
-	flush_ms = history_session.db_last_flush_ms;
-	dropped = history_session.db_jobs_dropped;
-	queue_peak = history_session.db_backlog_highwater;
-	duration_peak = history_session.db_flush_highwater_ms;
-	lost_packets = history_session.db_packets_lost;
-	rejected = history_session.db_queue_rejections;
-	commits_ok = history_session.flush_successes;
-	commits_failed = history_session.flush_failures;
-	growth_backlog = source_store_backlog(&accounting.live_source_store);
-	growth_units = accounting.live_source_store.last_units;
-	callback_units = accounting.source_growth_callback_max_units;
-	retired_bytes = accounting.live_source_store.retired_bytes;
-	source_blocks = accounting.live_source_store.blocks;
-	index_bytes = accounting.live_source_store.index_bytes;
-	index_failures = accounting.live_source_store.allocation_failures;
-	release_failures = accounting.live_source_store.release_failures;
-	growth_last = accounting.source_growth_last_ns;
-	growth_max = accounting.source_growth_max_ns;
-	release_last = accounting.source_release_last_ns;
-	release_max = accounting.source_release_max_ns;
-	retained_sources = accounting.live_source_store.count;
-	source_budget = accounting.source_budget_bytes;
-	source_evictions = accounting.source_evictions;
-	source_refused = accounting.source_budget_refused;
-	source_budget_short = accounting.source_budget_short;
-	seen_count =
-	    accounting.seen != NULL ? seen_store_count(accounting.seen) : 0;
-	seen_bytes =
-	    accounting.seen != NULL ? seen_store_bytes(accounting.seen) : 0;
-	seen_expired = accounting.seen_expired;
-	seen_estimate = accounting.tracking_disabled ?
-	    accounting.estimate_total :
-	    0;
-	oldest = source_store_oldest(&accounting.live_source_store);
-	source_covers = oldest != NULL && now >= oldest->last_seen ?
+	v->backlog = history_session.db_writer_context.queue.count;
+	v->flush_ms = history_session.db_last_flush_ms;
+	v->dropped = history_session.db_jobs_dropped;
+	v->queue_peak = history_session.db_backlog_highwater;
+	v->duration_peak = history_session.db_flush_highwater_ms;
+	v->lost_packets = history_session.db_packets_lost;
+	v->rejected = history_session.db_queue_rejections;
+	v->commits_ok = history_session.flush_successes;
+	v->commits_failed = history_session.flush_failures;
+}
+
+/* Health: the address store, its memory budget and the seen store. */
+static void
+health_sources(struct ui_health_view *v, time_t now)
+{
+	const struct source_store *store = &accounting.live_source_store;
+	const struct live_source *oldest = source_store_oldest(store);
+
+	v->growth_backlog = source_store_backlog(store);
+	v->growth_units = store->last_units;
+	v->callback_units = accounting.source_growth_callback_max_units;
+	v->retired_bytes = store->retired_bytes;
+	v->blocks = store->blocks;
+	v->index_bytes = store->index_bytes;
+	v->index_failures = store->allocation_failures;
+	v->release_failures = store->release_failures;
+	v->growth_last_ns = accounting.source_growth_last_ns;
+	v->growth_max_ns = accounting.source_growth_max_ns;
+	v->release_last_ns = accounting.source_release_last_ns;
+	v->release_max_ns = accounting.source_release_max_ns;
+	v->retained_sources = store->count;
+	v->source_budget = accounting.source_budget_bytes;
+	v->source_evictions = accounting.source_evictions;
+	v->source_refused = accounting.source_budget_refused;
+	v->source_budget_short = accounting.source_budget_short;
+	v->source_covers_s = oldest != NULL && now >= oldest->last_seen ?
 	    (uint64_t)(now - oldest->last_seen) :
 	    0;
-	source_limit = accounting.source_capacity.record_limit;
-	source_rejections = accounting.source_capacity.limit_rejections;
-	source_failures = accounting.source_tracking_alloc_failures;
-	counts = accounting.packet_counts;
-	accounted = accounting.packets_accounted;
-	accounting_failed = accounting.packets_accounting_failed;
-	ipv6_data = accounting.packets_ipv6;
-	asn_unknown = accounting.asn_unknown;
-	asn_failures = accounting.asn_tracking_alloc_failures;
-	valid = counts.data + counts.control + counts.private_msgs;
-	accounting_discrepancies(&accounting, gaps);
-	int bpf_available = capture_io_is_open(&capture_state.io) &&
-	    capture_io_stats(&capture_state.io, &ps) == 0;
-	int degraded = accounting_failed != 0 || dropped != 0 ||
-	    commits_failed != 0 ||
-	    !source_tracking_complete(source_failures, source_rejections) ||
-	    asn_failures != 0;
-	for (i = 0; i < sizeof(gaps) / sizeof(gaps[0]); i++)
-		if (gaps[i] != 0)
-			degraded = 1;
-	if (bpf_available && ps.ps_drop != 0)
-		degraded = 1;
-	struct database_usage usage;
+	v->source_limit = accounting.source_capacity.record_limit;
+	v->source_rejections = accounting.source_capacity.limit_rejections;
+	v->source_failures = accounting.source_tracking_alloc_failures;
+	v->seen_count =
+	    accounting.seen != NULL ? seen_store_count(accounting.seen) : 0;
+	v->seen_bytes =
+	    accounting.seen != NULL ? seen_store_bytes(accounting.seen) : 0;
+	v->seen_expired = accounting.seen_expired;
+	v->seen_estimate =
+	    accounting.tracking_disabled ? accounting.estimate_total : 0;
+	v->block_bytes = sizeof(struct source_block);
+	v->node_bytes = sizeof(struct source_node);
+	v->record_bytes = sizeof(struct live_source);
+}
+
+/* Health: the packet counters, accounting and the rejection reasons. */
+static void
+health_counters(struct ui_health_view *v)
+{
+	const struct packet_counters *c = &accounting.packet_counts;
+
+	v->seen = c->seen;
+	v->recognized = c->recognized;
+	v->valid = c->data + c->control + c->private_msgs;
+	v->data = c->data;
+	v->control = c->control;
+	v->private_packets = c->private_msgs;
+	v->invalid = c->invalid;
+	v->truncated = c->truncated;
+	v->requests = c->requests;
+	v->accounted = accounting.packets_accounted;
+	v->accounting_failed = accounting.packets_accounting_failed;
+	v->rejected_parse = c->rejected;
+	v->capture_truncated = c->capture_truncated;
+	v->ignored = c->ignored;
+	v->ipv6_data = accounting.packets_ipv6;
+	v->asn_unknown = accounting.asn_unknown;
+	v->asn_failures = accounting.asn_tracking_alloc_failures;
+	v->protocol_reasons[0] = c->ntp_version;
+	v->protocol_reasons[1] = c->ntp_mode;
+	v->protocol_reasons[2] = c->ntp_stratum;
+	v->protocol_reasons[3] = c->ntp_short;
+	v->protocol_reasons[4] = c->ntp_format;
+	v->protocol_reasons[5] = c->capture_short;
+	v->parser_reasons[0] = c->dlt + c->link;
+	v->parser_reasons[1] = c->ipv4_header;
+	v->parser_reasons[2] = c->ipv4_length;
+	v->parser_reasons[3] = c->ipv4_protocol;
+	v->parser_reasons[4] = c->ipv4_udp;
+	v->parser_reasons[5] = c->ipv6_header;
+	v->parser_reasons[6] = c->ipv6_extension;
+	v->parser_reasons[7] = c->ipv6_fragment;
+	v->parser_reasons[8] = c->ipv6_udp;
+}
+
+/* Health: BPF, the link and filter, and the capture loop's timings. */
+static void
+health_capture(struct ui_health_view *v)
+{
+	struct capture_io *io = &capture_state.io;
+	struct pcap_stat ps;
+	int dlt = capture_io_datalink(io);
+
+	v->bpf_available = capture_io_is_open(io) &&
+	    capture_io_stats(io, &ps) == 0;
+	v->bpf_recv = v->bpf_available ? ps.ps_recv : 0;
+	v->bpf_drop = v->bpf_available ? ps.ps_drop : 0;
+	v->bpf_delta = v->bpf_available &&
+		ps.ps_drop >= capture_state.stats_last_bpf_drop ?
+	    ps.ps_drop - capture_state.stats_last_bpf_drop :
+	    0;
+	v->bpf_locked = capture_io_locked(io);
+	v->ipv6 = dlt == DLT_PPP_ETHER || dlt == DLT_PPP || dlt == DLT_LOOP ||
+		dlt == DLT_EN10MB ?
+	    "enabled" :
+	    "unavailable";
+	v->filter =
+	    capture_io_filter_installed(io) ? "udp dst 123" : "not installed";
+	v->wait_mode = capture_io_fd(io) == -1 ? "timer" : "poll+timer";
+	v->dlt = dlt;
+	v->wait_ms = capture_io_wait_timeout_ms(io);
+	v->uptime = (uint64_t)capture_uptime();
+	v->dispatches = capture_state.dispatches;
+	v->full_batches = capture_state.full_batches;
+	v->gap_max_ns = capture_state.max_gap_ns;
+	v->batch_ms = capture_state.batch_ms;
+	v->duration_max_ns = capture_state.max_duration_ns;
+	v->buffer_req = options.bpf_buffer_size;
+	v->buffer_eff = capture_io_effective_buffer(io);
+	v->lag_ms = capture_state.lag_ms;
+	v->lag_peak_ms = capture_state.max_lag_ms;
+}
+
+/*
+ * Health: the database's size, free space and how fast it falls, the
+ * oldest stored minute and retention.
+ */
+static void
+health_disk(struct ui_health_view *v, time_t now)
+{
 	static struct disk_trend disk_trend;
+	struct database_usage usage;
 	uint64_t oldest_minute = atomic_load(&history_session.db_oldest_minute);
 	double disk_rate = 0;
 	time_t disk_window = 0;
+	int disk_low;
+
 	database_usage(options.db_path, &usage);
-	int disk_low = database_disk_low(&usage);
+	disk_low = database_disk_low(&usage);
 	if (usage.disk_known) {
 		disk_trend_add(&disk_trend, now, usage.free_bytes);
 		/* Full within a day counts as low: the header warns too. */
@@ -1176,151 +1301,99 @@ collect_ui_health(struct ui_health_view *result)
 		    (double)usage.free_bytes / disk_rate < DISK_TREND_DAY)
 			disk_low = 1;
 	}
-	struct ui_health_view view = {.health = degraded ? "LOSS/FAILURE" :
-		disk_low                                 ? "DISK LOW" :
-		bpf_available && analysis_state.analysis_last_completed ?
-			   "OK" :
-			   "WAITING/UNKNOWN",
-	    .db_file_bytes = usage.file_bytes,
-	    .db_wal_bytes = usage.wal_bytes,
-	    .db_known = usage.file_known,
-	    .disk_free_bytes = usage.free_bytes,
-	    .disk_total_bytes = usage.total_bytes,
-	    .disk_known = usage.disk_known,
-	    .disk_low = disk_low,
-	    .disk_rate = disk_rate,
-	    .disk_window = disk_window,
-	    .oldest_known = oldest_minute != 0,
-	    .oldest_age_minutes =
-		oldest_minute != 0 && (uint64_t)now / 60 > oldest_minute ?
-		(uint64_t)now / 60 - oldest_minute :
-		0,
-	    .purge_behind = atomic_load(&history_session.db_purge_behind),
-	    .retention_minutes = retention_minutes(),
-	    .db_directory_shared = usage.directory_shared,
-	    .bpf_locked = capture_io_locked(&capture_state.io),
-	    .ipv6 = capture_io_datalink(&capture_state.io) == DLT_PPP_ETHER ||
-		    capture_io_datalink(&capture_state.io) == DLT_PPP ||
-		    capture_io_datalink(&capture_state.io) == DLT_LOOP ||
-		    capture_io_datalink(&capture_state.io) == DLT_EN10MB ?
-		"enabled" :
-		"unavailable",
-	    .filter = capture_io_filter_installed(&capture_state.io) ?
-		"udp dst 123" :
-		"not installed",
-	    .wait_mode =
-		capture_io_fd(&capture_state.io) == -1 ? "timer" : "poll+timer",
-	    .bpf_available = bpf_available,
-	    .analysis_available = analysis_state.analysis_last_completed != 0,
-	    .dlt = capture_io_datalink(&capture_state.io),
-	    .wait_ms = capture_io_wait_timeout_ms(&capture_state.io),
-	    .uptime = uptime,
-	    .retained_sources = retained_sources,
-	    .seen = counts.seen,
-	    .recognized = counts.recognized,
-	    .valid = valid,
-	    .data = counts.data,
-	    .control = counts.control,
-	    .private_packets = counts.private_msgs,
-	    .invalid = counts.invalid,
-	    .truncated = counts.truncated,
-	    .requests = counts.requests,
-	    .accounted = accounted,
-	    .accounting_failed = accounting_failed,
-	    .rejected_parse = counts.rejected,
-	    .capture_truncated = counts.capture_truncated,
-	    .ignored = counts.ignored,
-	    .ipv6_data = ipv6_data,
-	    .peeringdb = peeringdb_status,
-	    .geoip_type =
-		geoip.opened ? geoip.mmdb.metadata.database_type : NULL,
-	    .geoip_built = geoip.opened ? geoip.mmdb.metadata.build_epoch : 0,
-	    .asn_ranges = asn_table.count,
-	    .asn_file_time = asn_file_time,
-	    .asn_off = strcmp(options.asn_mode, "off") == 0,
-	    .peeringdb_file_time = peeringdb_file_time,
-	    .clouds = cloud_file.status,
-	    .cloud_file_time = cloud_file.time,
-	    .registry = registry_file.status,
-	    .registry_file_time = registry_file.time,
-	    .registry_ranges =
-		registry_table.v4_count + registry_table.v6_count,
-	    .registry_fetched = registry_table.fetched,
-	    .registry_changed = registry_table.changed,
-	    .asn_changed = asn_table.changed,
-	    .geoip_changed = geoip_changed,
-	    .backlog = backlog,
-	    .flush_ms = flush_ms,
-	    .dropped = dropped,
-	    .queue_peak = queue_peak,
-	    .duration_peak = duration_peak,
-	    .lost_packets = lost_packets,
-	    .rejected = rejected,
-	    .commits_ok = commits_ok,
-	    .commits_failed = commits_failed,
-	    .source_failures = source_failures,
-	    .source_limit = source_limit,
-	    .source_rejections = source_rejections,
-	    .asn_unknown = asn_unknown,
-	    .asn_failures = asn_failures,
-	    .asn_malformed = asn_table.malformed,
-	    .asn_unrouted = asn_table.unrouted,
-	    .bpf_recv = bpf_available ? ps.ps_recv : 0,
-	    .bpf_drop = bpf_available ? ps.ps_drop : 0,
-	    .bpf_delta = bpf_available &&
-		    ps.ps_drop >= capture_state.stats_last_bpf_drop ?
-		ps.ps_drop - capture_state.stats_last_bpf_drop :
-		0,
-	    .source_budget = source_budget,
-	    .source_evictions = source_evictions,
-	    .source_refused = source_refused,
-	    .source_covers_s = source_covers,
-	    .source_budget_short = source_budget_short,
-	    .seen_count = seen_count,
-	    .seen_bytes = seen_bytes,
-	    .seen_expired = seen_expired,
-	    .seen_estimate = seen_estimate,
-	    .blocks = source_blocks,
-	    .index_bytes = index_bytes,
-	    .retired_bytes = retired_bytes,
-	    .growth_backlog = growth_backlog,
-	    .growth_units = growth_units,
-	    .callback_units = callback_units,
-	    .growth_last_ns = growth_last,
-	    .growth_max_ns = growth_max,
-	    .release_last_ns = release_last,
-	    .release_max_ns = release_max,
-	    .index_failures = index_failures,
-	    .release_failures = release_failures,
-	    .dispatches = capture_state.dispatches,
-	    .full_batches = capture_state.full_batches,
-	    .gap_max_ns = capture_state.max_gap_ns,
-	    .batch_ms = capture_state.batch_ms,
-	    .duration_max_ns = capture_state.max_duration_ns,
-	    .buffer_req = options.bpf_buffer_size,
-	    .buffer_eff = capture_io_effective_buffer(&capture_state.io),
-	    .lag_ms = capture_state.lag_ms,
-	    .lag_peak_ms = capture_state.max_lag_ms,
-	    .analysis_ms = analysis_state.analysis_last_ms,
-	    .analysis_peak_ms = analysis_state.analysis_highwater_ms,
-	    .analysis_peak_polling_ms = analysis_state.analysis_peak_polling_ms,
-	    .analysis_peak_copy_ms = analysis_state.analysis_peak_copy_ms,
-	    .analysis_age = analysis_age,
-	    .protocol_reasons = {counts.ntp_version, counts.ntp_mode,
-		counts.ntp_stratum, counts.ntp_short, counts.ntp_format,
-		counts.capture_short},
-	    .parser_reasons = {counts.dlt + counts.link, counts.ipv4_header,
-		counts.ipv4_length, counts.ipv4_protocol, counts.ipv4_udp,
-		counts.ipv6_header, counts.ipv6_extension, counts.ipv6_fragment,
-		counts.ipv6_udp}};
-	memcpy(view.gaps, gaps, sizeof(gaps));
-	if ((double)analysis_age > analysis_age_highwater)
-		analysis_age_highwater = (double)analysis_age;
-	view.analysis_age_peak_s = analysis_age_highwater;
+	v->db_file_bytes = usage.file_bytes;
+	v->db_wal_bytes = usage.wal_bytes;
+	v->db_known = usage.file_known;
+	v->disk_free_bytes = usage.free_bytes;
+	v->disk_total_bytes = usage.total_bytes;
+	v->disk_known = usage.disk_known;
+	v->disk_low = disk_low;
+	v->disk_rate = disk_rate;
+	v->disk_window = disk_window;
+	v->db_directory_shared = usage.directory_shared;
+	v->oldest_known = oldest_minute != 0;
+	v->oldest_age_minutes =
+	    oldest_minute != 0 && (uint64_t)now / 60 > oldest_minute ?
+	    (uint64_t)now / 60 - oldest_minute :
+	    0;
+	v->purge_behind = atomic_load(&history_session.db_purge_behind);
+	v->retention_minutes = retention_minutes();
+}
+
+/* Health: the reference files, their dates and sizes. */
+static void
+health_references(struct ui_health_view *v)
+{
+	v->peeringdb = peeringdb_status;
+	v->peeringdb_file_time = peeringdb_file_time;
+	v->geoip_type = geoip.opened ? geoip.mmdb.metadata.database_type : NULL;
+	v->geoip_built = geoip.opened ? geoip.mmdb.metadata.build_epoch : 0;
+	v->geoip_changed = geoip_changed;
+	v->asn_ranges = asn_table.count;
+	v->asn_file_time = asn_file_time;
+	v->asn_off = strcmp(options.asn_mode, "off") == 0;
+	v->asn_changed = asn_table.changed;
+	v->asn_malformed = asn_table.malformed;
+	v->asn_unrouted = asn_table.unrouted;
+	v->clouds = cloud_file.status;
+	v->cloud_file_time = cloud_file.time;
+	v->registry = registry_file.status;
+	v->registry_file_time = registry_file.time;
+	v->registry_ranges = registry_table.v4_count + registry_table.v6_count;
+	v->registry_fetched = registry_table.fetched;
+	v->registry_changed = registry_table.changed;
+}
+
+/* Health: how long analysis takes and how old its last result is. */
+static void
+health_analysis(struct ui_health_view *v, time_t now)
+{
+	time_t age = analysis_state.analysis_last_completed &&
+		now >= analysis_state.analysis_last_completed ?
+	    now - analysis_state.analysis_last_completed :
+	    0;
+
+	v->analysis_available = analysis_state.analysis_last_completed != 0;
+	v->analysis_ms = analysis_state.analysis_last_ms;
+	v->analysis_peak_ms = analysis_state.analysis_highwater_ms;
+	v->analysis_peak_polling_ms = analysis_state.analysis_peak_polling_ms;
+	v->analysis_peak_copy_ms = analysis_state.analysis_peak_copy_ms;
+	v->analysis_age = age;
+	if ((double)age > analysis_age_highwater)
+		analysis_age_highwater = (double)age;
+	v->analysis_age_peak_s = analysis_age_highwater;
+}
+
+void
+collect_ui_health(struct ui_health_view *result)
+{
+	struct ui_health_view view;
+	time_t now = coordinator_clock.time(NULL);
+	size_t i;
+	int degraded;
+
+	memset(&view, 0, sizeof(view));
+	health_writer(&view);
+	health_sources(&view, now);
+	health_counters(&view);
+	accounting_discrepancies(&accounting, view.gaps);
 	accounting_phase4_discrepancies(&accounting, view.phase4_gaps);
-	view.block_bytes = sizeof(struct source_block);
-	view.node_bytes = sizeof(struct source_node);
-	view.record_bytes = sizeof(struct live_source);
+	health_capture(&view);
+	health_disk(&view, now);
+	health_references(&view);
+	health_analysis(&view, now);
+	degraded = view.accounting_failed != 0 || view.dropped != 0 ||
+	    view.commits_failed != 0 ||
+	    !source_tracking_complete(view.source_failures,
+		view.source_rejections) ||
+	    view.asn_failures != 0 || view.bpf_drop != 0;
+	for (i = 0; i < sizeof(view.gaps) / sizeof(view.gaps[0]); i++)
+		if (view.gaps[i] != 0)
+			degraded = 1;
+	view.health = degraded ? "LOSS/FAILURE" :
+	    view.disk_low      ? "DISK LOW" :
+	    view.bpf_available && view.analysis_available ? "OK" :
+							    "WAITING/UNKNOWN";
 	*result = view;
 }
 

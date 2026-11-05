@@ -26,8 +26,6 @@ longfunc	db_writer_sql.c	2
 longfunc	history_query.c	7
 longfunc	live_terminal.c	1
 longfunc	live_view.c	1
-longfunc	ntpgeo.c	3
-longfunc	options.c	2
 longfunc	packet_parse.c	2
 longfunc	reports.c	4
 longfunc	session_flush.c	1

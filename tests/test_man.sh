@@ -26,7 +26,8 @@ man_letters=$(section OPTIONS | sed -n 's/^\.It Fl \([A-Za-z0-9]\).*/\1/p' | sor
 [ "$getopt_letters" = "$man_letters" ] || problem "options: getopt has '$getopt_letters', OPTIONS has '$man_letters'"
 
 # Commands: options_parse and the COMMANDS entries name the same commands.
-code_commands=$(grep -o 'strcmp(cmd, "[a-z]*")' options.c | sed 's/.*"\(.*\)".*/\1/' | sort -u | tr '\n' ' ')
+# Commands are matched with strcmp, or listed in a table with their enum.
+code_commands=$(grep -oE 'strcmp\(cmd, "[a-z]*"\)|\{"[a-z]*", COMMAND_' options.c | sed 's/[^"]*"\([a-z]*\)".*/\1/' | sort -u | tr '\n' ' ')
 man_commands=$(section COMMANDS | sed -n 's/^\.It Cm \([a-z]*\).*/\1/p' | sort -u | tr '\n' ' ')
 [ "$code_commands" = "$man_commands" ] || problem "commands: code has '$code_commands', COMMANDS has '$man_commands'"
 

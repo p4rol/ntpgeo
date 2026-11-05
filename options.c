@@ -291,211 +291,227 @@ struct seen {
 		return -1;   \
 	} while (0)
 
+/* A path option's argument copied in: -1 when invalid or too long. */
+static int
+option_path(const char *arg, const char *what, char *path, size_t size)
+{
+	if (validate_path(arg, what) == -1 || strlcpy(path, arg, size) >= size)
+		return -1;
+	return 0;
+}
+
+/*
+ * The flags below each take one group of options: 0 when the option was
+ * taken, -1 for a bad value (with a message), 1 when it is not theirs.
+ */
+
+/* Capture and live settings. */
+static int
+flag_capture(struct options *o, struct seen *seen, int ch)
+{
+	switch (ch) {
+	case 'i':
+		seen->iface = 1;
+		if (optarg == NULL || *optarg == '\0' ||
+		    strlcpy(o->iface_name, optarg, sizeof(o->iface_name)) >=
+			sizeof(o->iface_name)) {
+			log_warnx("interface name too long");
+			return -1;
+		}
+		return 0;
+	case 'r':
+		seen->refresh = 1;
+		if (parse_positive(optarg, &o->update_interval,
+			"refresh interval") == -1) {
+			log_warnx("refresh interval must be >= 1 second");
+			return -1;
+		}
+		return 0;
+	case 'd':
+		seen->debug = 1;
+		o->debug = 1;
+		return 0;
+	case 'b':
+		seen->bpf = 1;
+		o->bpf_buffer_set = 1;
+		if (parse_bpf_size(optarg, &o->bpf_buffer_size) == -1)
+			return -1;
+		return 0;
+	case 'N':
+		seen->tracking = 1;
+		o->no_tracking = 1;
+		return 0;
+	case 'M':
+		seen->memory = 1;
+		if (parse_memory_size(optarg, &o->memory_budget) == -1)
+			return -1;
+		return 0;
+	case 'o':
+		seen->output = 1;
+		if (parse_output_mode(optarg, &o->output_mode) == -1)
+			return -1;
+		return 0;
+	case 'U':
+		o->asn_force_update = 1;
+		seen->asn_update = 1;
+		return 0;
+	case 'u':
+		seen->asn_update = 1;
+		if (*optarg == '\0' || strlen(optarg) >= sizeof(o->asn_url)) {
+			log_warnx("invalid ASN update URL");
+			return -1;
+		}
+		if (strncmp(optarg, "https://", 8) != 0) {
+			log_warnx("the ASN update URL must start with "
+			    "https://");
+			return -1;
+		}
+		strlcpy(o->asn_url, optarg, sizeof(o->asn_url));
+		return 0;
+	case 'K':
+		seen->retention = 1;
+		if (parse_retention(optarg, &o->retention_minutes) == -1)
+			return -1;
+		return 0;
+	}
+	return 1;
+}
+
+/* The files: the database, the reference files, a capture file, the socket. */
+static int
+flag_files(struct options *o, struct seen *seen, int ch)
+{
+	switch (ch) {
+	case 'D':
+		if (option_path(optarg, "database", o->db_path,
+			sizeof(o->db_path)) == -1) {
+			log_warnx("database path too long");
+			return -1;
+		}
+		return 0;
+	case 'g':
+		seen->geoip = 1;
+		o->geoip_set = 1;
+		if (option_path(optarg, "GeoIP", o->geoip_path,
+			sizeof(o->geoip_path)) == -1) {
+			log_warnx("GeoIP path too long");
+			return -1;
+		}
+		return 0;
+	case 'a':
+		seen->asn = 1;
+		if (validate_path(optarg, "ASN database") == -1 ||
+		    (optarg != NULL && strcmp(optarg, "off") != 0 &&
+			strlcpy(o->asn_mode, optarg, sizeof(o->asn_mode)) >=
+			    sizeof(o->asn_mode))) {
+			log_warnx("ASN mode must be a TSV path or off");
+			return -1;
+		}
+		if (strcmp(optarg, "off") == 0)
+			strlcpy(o->asn_mode, optarg, sizeof(o->asn_mode));
+		return 0;
+	case 'p':
+		seen->peeringdb = 1;
+		if (option_path(optarg, "PeeringDB names file",
+			o->peeringdb_path, sizeof(o->peeringdb_path)) == -1) {
+			log_warnx("PeeringDB names must be a file path or off");
+			return -1;
+		}
+		return 0;
+	case 'F':
+		if (option_path(optarg, "capture file", o->capture_file,
+			sizeof(o->capture_file)) == -1) {
+			log_warnx("capture file path too long");
+			return -1;
+		}
+		return 0;
+	case 'C':
+		seen->cloud = 1;
+		return option_path(optarg, "cloud ranges file", o->cloud_path,
+		    sizeof(o->cloud_path));
+	case 'S':
+		seen->control = 1;
+		return option_path(optarg, "control socket", o->control_path,
+		    sizeof(o->control_path));
+	}
+	return 1;
+}
+
+/* The reports' window, row count, filters and session. */
+static int
+flag_report(struct options *o, int ch)
+{
+	switch (ch) {
+	case 's':
+		if (parse_positive(optarg, &o->hours, "hours") == -1)
+			return -1;
+		if (o->hours != 1 && o->hours != 6 && o->hours != 12 &&
+		    o->hours != 24 && o->hours != 48 && o->hours != 72) {
+			log_warnx("hours must be one of: 1, 6, 12, 24, 48, 72");
+			return -1;
+		}
+		return 0;
+	case 'l':
+		if (parse_positive(optarg, &o->limit, "country count") == -1)
+			return -1;
+		if (o->limit > OPTIONS_LIMIT_MAX)
+			o->limit = OPTIONS_LIMIT_MAX;
+		return 0;
+	case 'c':
+		if (validate_path(optarg, "country") == -1 ||
+		    strlen(optarg) >= OPTIONS_COUNTRY_LEN)
+			return -1;
+		strlcpy(o->population_country, optarg,
+		    sizeof(o->population_country));
+		return 0;
+	case 'A':
+		if (parse_positive(optarg, &o->population_asn, "ASN") == -1)
+			return -1;
+		return 0;
+	case '4':
+		o->population_family = AF_INET;
+		return 0;
+	case '6':
+		o->population_family = AF_INET6;
+		return 0;
+	case 'R':
+		if (strlen(optarg) != 32 ||
+		    strspn(optarg, "0123456789abcdef") != 32) {
+			log_warnx("-R requires 32 lowercase hex session ID");
+			return -1;
+		}
+		strlcpy(o->population_session, optarg,
+		    sizeof(o->population_session));
+		return 0;
+	case 'v':
+		o->verbose = 1;
+		return 0;
+	}
+	return 1;
+}
+
 static int
 parse_flags(struct options *o, struct seen *seen, int argc, char **argv,
     const char *version, int *status)
 {
-	int ch;
+	int ch, rc;
 
 	while ((ch = getopt(argc, argv, OPTIONS_GETOPT)) != -1) {
-		switch (ch) {
-		case 'f':
-		case 'n':
-			/* Read first, before the file: config_flags. */
-			break;
-		case 'i':
-			seen->iface = 1;
-			if (optarg == NULL || *optarg == '\0' ||
-			    strlcpy(o->iface_name, optarg,
-				sizeof(o->iface_name)) >=
-				sizeof(o->iface_name)) {
-				log_warnx("interface name too long");
-				FAIL();
-			}
-			break;
-		case 'r':
-			seen->refresh = 1;
-			if (parse_positive(optarg, &o->update_interval,
-				"refresh interval") == -1) {
-				log_warnx("refresh interval must be >= 1 "
-					  "second");
-				FAIL();
-			}
-			break;
-		case 'd':
-			seen->debug = 1;
-			o->debug = 1;
-			break;
-		case 'D':
-			if (validate_path(optarg, "database") == -1 ||
-			    strlcpy(o->db_path, optarg, sizeof(o->db_path)) >=
-				sizeof(o->db_path)) {
-				log_warnx("database path too long");
-				FAIL();
-			}
-			break;
-		case 'g':
-			seen->geoip = 1;
-			o->geoip_set = 1;
-			if (validate_path(optarg, "GeoIP") == -1 ||
-			    strlcpy(o->geoip_path, optarg,
-				sizeof(o->geoip_path)) >=
-				sizeof(o->geoip_path)) {
-				log_warnx("GeoIP path too long");
-				FAIL();
-			}
-			break;
-		case 'b':
-			seen->bpf = 1;
-			o->bpf_buffer_set = 1;
-			if (parse_bpf_size(optarg, &o->bpf_buffer_size) == -1)
-				FAIL();
-			break;
-		case 'N':
-			seen->tracking = 1;
-			o->no_tracking = 1;
-			break;
-		case 'M':
-			seen->memory = 1;
-			if (parse_memory_size(optarg, &o->memory_budget) == -1)
-				FAIL();
-			break;
-		case 'o':
-			seen->output = 1;
-			if (parse_output_mode(optarg, &o->output_mode) == -1)
-				FAIL();
-			break;
-		case 'a':
-			seen->asn = 1;
-			if (validate_path(optarg, "ASN database") == -1 ||
-			    (optarg != NULL && strcmp(optarg, "off") != 0 &&
-				strlcpy(o->asn_mode, optarg,
-				    sizeof(o->asn_mode)) >=
-				    sizeof(o->asn_mode))) {
-				log_warnx("ASN mode must be a TSV path or "
-					  "off");
-				FAIL();
-			}
-			if (strcmp(optarg, "off") == 0)
-				strlcpy(o->asn_mode, optarg,
-				    sizeof(o->asn_mode));
-			break;
-		case 'p':
-			seen->peeringdb = 1;
-			if (validate_path(optarg, "PeeringDB names file") ==
-				-1 ||
-			    strlcpy(o->peeringdb_path, optarg,
-				sizeof(o->peeringdb_path)) >=
-				sizeof(o->peeringdb_path)) {
-				log_warnx("PeeringDB names must be a file "
-					  "path or off");
-				FAIL();
-			}
-			break;
-		case 'F':
-			if (validate_path(optarg, "capture file") == -1 ||
-			    strlcpy(o->capture_file, optarg,
-				sizeof(o->capture_file)) >=
-				sizeof(o->capture_file)) {
-				log_warnx("capture file path too long");
-				FAIL();
-			}
-			break;
-		case 'U':
-			o->asn_force_update = 1;
-			seen->asn_update = 1;
-			break;
-		case 'u':
-			seen->asn_update = 1;
-			if (*optarg == '\0' ||
-			    strlen(optarg) >= sizeof(o->asn_url)) {
-				log_warnx("invalid ASN update URL");
-				FAIL();
-			}
-			if (strncmp(optarg, "https://", 8) != 0) {
-				log_warnx("the ASN update URL must start "
-					  "with https://");
-				FAIL();
-			}
-			strlcpy(o->asn_url, optarg, sizeof(o->asn_url));
-			break;
-		case 's':
-			if (parse_positive(optarg, &o->hours, "hours") == -1)
-				FAIL();
-			if (o->hours != 1 && o->hours != 6 && o->hours != 12 &&
-			    o->hours != 24 && o->hours != 48 &&
-			    o->hours != 72) {
-				log_warnx("hours must be one of: "
-					  "1, 6, 12, 24, 48, 72");
-				FAIL();
-			}
-			break;
-		case 'l':
-			if (parse_positive(optarg, &o->limit,
-				"country count") == -1)
-				FAIL();
-			if (o->limit > OPTIONS_LIMIT_MAX)
-				o->limit = OPTIONS_LIMIT_MAX;
-			break;
-		case 'C':
-			seen->cloud = 1;
-			if (validate_path(optarg, "cloud ranges file") == -1 ||
-			    strlcpy(o->cloud_path, optarg,
-				sizeof(o->cloud_path)) >= sizeof(o->cloud_path))
-				FAIL();
-			break;
-		case 'K':
-			seen->retention = 1;
-			if (parse_retention(optarg, &o->retention_minutes) ==
-			    -1)
-				FAIL();
-			break;
-		case 'S':
-			seen->control = 1;
-			if (validate_path(optarg, "control socket") == -1 ||
-			    strlcpy(o->control_path, optarg,
-				sizeof(o->control_path)) >=
-				sizeof(o->control_path))
-				FAIL();
-			break;
-		case 'c':
-			if (validate_path(optarg, "country") == -1 ||
-			    strlen(optarg) >= OPTIONS_COUNTRY_LEN)
-				FAIL();
-			strlcpy(o->population_country, optarg,
-			    sizeof(o->population_country));
-			break;
-		case 'A':
-			if (parse_positive(optarg, &o->population_asn, "ASN") ==
-			    -1)
-				FAIL();
-			break;
-		case '4':
-			o->population_family = AF_INET;
-			break;
-		case '6':
-			o->population_family = AF_INET6;
-			break;
-		case 'R':
-			if (strlen(optarg) != 32 ||
-			    strspn(optarg, "0123456789abcdef") != 32) {
-				log_warnx("-R requires 32 lowercase hex "
-					  "session ID");
-				FAIL();
-			}
-			strlcpy(o->population_session, optarg,
-			    sizeof(o->population_session));
-			break;
-		case 'v':
-			o->verbose = 1;
-			break;
-		case 'V':
+		/* Read first, before the file: config_flags. */
+		if (ch == 'f' || ch == 'n')
+			continue;
+		if (ch == 'V') {
 			printf("ntpgeo %s\n", version);
 			*status = 0;
 			return -1;
-		default:
-			USAGE_FAIL();
 		}
+		if ((rc = flag_capture(o, seen, ch)) == 1 &&
+		    (rc = flag_files(o, seen, ch)) == 1)
+			rc = flag_report(o, ch);
+		if (rc == -1)
+			FAIL();
+		if (rc == 1)
+			USAGE_FAIL();
 	}
 	return 0;
 }
@@ -552,6 +568,8 @@ fail:
 
 static int options_command(struct options *, const struct seen *,
     const char *, int, char **, int *);
+static int options_report(struct options *, const struct seen *,
+    const char *, int, char **, int *);
 
 int
 options_parse(struct options *o, int argc, char **argv, const char *version,
@@ -602,7 +620,6 @@ options_command(struct options *o, const struct seen *s, const char *cmd,
     int argc, char **argv, int *status)
 {
 	struct seen seen = *s;
-	int population;
 
 	/* -d used to name the database; say where that moved. */
 	if (seen.debug && optind < argc && argv[optind][0] != '-' &&
@@ -665,7 +682,23 @@ options_command(struct options *o, const struct seen *s, const char *cmd,
 			  "live");
 		FAIL();
 	}
-	population = strcmp(cmd, "population") == 0;
+	return options_report(o, &seen, cmd, argc, argv, status);
+}
+
+/* The reports' rules: population, stats, then the rest. */
+static int
+options_report(struct options *o, const struct seen *seen, const char *cmd,
+    int argc, char **argv, int *status)
+{
+	/* The reports that take no arguments of their own. */
+	static const struct {
+		const char *name;
+		enum options_command command;
+	} plain[] = {{"top", COMMAND_TOP}, {"countries", COMMAND_COUNTRIES},
+	    {"status", COMMAND_STATUS}, {"vacuum", COMMAND_VACUUM}};
+	int population = strcmp(cmd, "population") == 0;
+	size_t i;
+
 	if (!population && strcmp(cmd, "stats") != 0 &&
 	    (o->population_country[0] || o->population_asn >= 0 ||
 		o->population_family)) {
@@ -682,27 +715,23 @@ options_command(struct options *o, const struct seen *s, const char *cmd,
 	if (strcmp(cmd, "stats") == 0) {
 		if (!o->stats_window && optind < argc)
 			o->stats_window = argv[optind++];
-		if (!o->stats_window || optind != argc || seen.iface ||
-		    seen.refresh || seen.geoip || seen.bpf || seen.output ||
-		    seen.memory || seen.tracking)
+		if (!o->stats_window || optind != argc || seen->iface ||
+		    seen->refresh || seen->geoip || seen->bpf || seen->output ||
+		    seen->memory || seen->tracking)
 			USAGE_FAIL();
 		o->command = COMMAND_STATS;
 		return 0;
 	}
-	if (seen.bpf || seen.output || seen.memory || seen.tracking) {
+	if (seen->bpf || seen->output || seen->memory || seen->tracking) {
 		log_warnx("-b, -M, -N and -o apply only to capture and live");
 		FAIL();
 	}
-	if (strcmp(cmd, "top") == 0) {
+	for (i = 0; i < sizeof(plain) / sizeof(plain[0]); i++) {
+		if (strcmp(cmd, plain[i].name) != 0)
+			continue;
 		if (optind != argc)
 			USAGE_FAIL();
-		o->command = COMMAND_TOP;
-		return 0;
-	}
-	if (strcmp(cmd, "countries") == 0) {
-		if (optind != argc)
-			USAGE_FAIL();
-		o->command = COMMAND_COUNTRIES;
+		o->command = plain[i].command;
 		return 0;
 	}
 	if (strcmp(cmd, "country") == 0) {
@@ -718,27 +747,14 @@ options_command(struct options *o, const struct seen *s, const char *cmd,
 		return 0;
 	}
 	if (strcmp(cmd, "rate") == 0) {
-		if (optind != argc || seen.iface || seen.refresh || seen.asn ||
-		    seen.asn_update)
+		if (optind != argc || seen->iface || seen->refresh ||
+		    seen->asn || seen->asn_update)
 			USAGE_FAIL();
-		if (seen.geoip) {
-			log_warnx("rate does not accept -g; "
-				  "use -s HOURS");
+		if (seen->geoip) {
+			log_warnx("rate does not accept -g; use -s HOURS");
 			FAIL();
 		}
 		o->command = COMMAND_RATE;
-		return 0;
-	}
-	if (strcmp(cmd, "status") == 0) {
-		if (optind != argc)
-			USAGE_FAIL();
-		o->command = COMMAND_STATUS;
-		return 0;
-	}
-	if (strcmp(cmd, "vacuum") == 0) {
-		if (optind != argc)
-			USAGE_FAIL();
-		o->command = COMMAND_VACUUM;
 		return 0;
 	}
 	USAGE_FAIL();
