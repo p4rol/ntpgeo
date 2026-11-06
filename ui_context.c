@@ -9,6 +9,7 @@
 #include "peeringdb.h"
 #include "ui_catalog.h"
 #include "ui_context.h"
+#include "ui_help.h"
 #include "ui_row.h"
 
 /*
@@ -605,6 +606,9 @@ ui_context_escape_begin(struct ui_context *c)
 		page = c->page;
 	c->escape_search = page;
 	c->escape_was_editing = c->search_editing != 0;
+	memcpy(c->escape_help_text, c->help_word,
+	    sizeof(c->escape_help_text));
+	c->escape_help_editing = c->help_search_editing;
 	if (page == 0)
 		return;
 	memcpy(c->escape_text, c->search[page], sizeof(c->escape_text));
@@ -620,8 +624,10 @@ ui_context_escape_sequence(struct ui_context *c)
 {
 	int page = c->escape_search;
 	c->escape_search = 0;
+	memcpy(c->help_word, c->escape_help_text, sizeof(c->help_word));
+	c->help_search_editing = c->escape_help_editing;
 	if (page == 0)
-		return 0;
+		return c->escape_help_editing;
 	memcpy(c->search[page], c->escape_text, sizeof(c->search[page]));
 	*search_offset(c, page) = c->escape_offset;
 	c->search_editing = c->escape_was_editing ? page : 0;
@@ -708,17 +714,13 @@ ui_context_scroll(struct ui_context *c, int direction, size_t page_rows)
 	return *offset != before ? UI_ACTION_REDRAW : 0;
 }
 
+/* A key typed in a search box; 0 when it did not change the word. */
 static int
-search_key(struct ui_context *c, unsigned char ch)
+search_edit(char *text, unsigned char ch)
 {
-	char *text = c->search[c->search_editing];
 	size_t length = strlen(text);
-	if (ch == '\r' || ch == '\n')
-		c->search_editing = 0;
-	else if (ch == 0x1b) {
-		text[0] = '\0';
-		c->search_editing = 0;
-	} else if (ch == 0x7f || ch == 0x08) {
+
+	if (ch == 0x7f || ch == 0x08) {
 		if (length)
 			text[length - 1] = '\0';
 	} else if (ch == 0x15)
@@ -727,6 +729,20 @@ search_key(struct ui_context *c, unsigned char ch)
 		text[length] = (char)ch;
 		text[length + 1] = '\0';
 	} else
+		return 0;
+	return 1;
+}
+
+static int
+search_key(struct ui_context *c, unsigned char ch)
+{
+	char *text = c->search[c->search_editing];
+	if (ch == '\r' || ch == '\n')
+		c->search_editing = 0;
+	else if (ch == 0x1b) {
+		text[0] = '\0';
+		c->search_editing = 0;
+	} else if (!search_edit(text, ch))
 		return UI_ACTION_REDRAW;
 	if (c->search_editing == UI_PAGE_NETWORKS)
 		c->asn_row_offset = c->asn_detail_scroll = 0;
@@ -739,6 +755,125 @@ search_key(struct ui_context *c, unsigned char ch)
 	c->cache_generation++;
 	return UI_ACTION_REDRAW | UI_ACTION_INVALIDATE;
 }
+/* Each page's matches in own, and the total with the shared sections. */
+static size_t
+help_search_counts(const char *word, size_t *own)
+{
+	size_t total;
+	int page;
+
+	own[0] = ui_help_matches(0, word);
+	total = own[0];
+	for (page = 1; page <= UI_PAGE_COUNT; page++) {
+		own[page] = ui_help_matches(page, word);
+		total += own[page];
+	}
+	return total;
+}
+
+/* The page help_match is on: a shared section's stays on the page shown. */
+static void
+help_search_show(struct ui_context *c, const size_t *own)
+{
+	size_t match = c->help_match;
+	int page;
+
+	for (page = 1; page <= UI_PAGE_COUNT; page++) {
+		if (match < own[page]) {
+			c->page = page;
+			break;
+		}
+		match -= own[page];
+	}
+	c->help_page = c->page;
+	c->help_jump = 1;
+	c->help_scroll = 0;
+}
+
+/* The first match on or after PAGE, round to the first of all. */
+static void
+help_search_place(struct ui_context *c, int page)
+{
+	size_t own[UI_PAGE_COUNT + 1], total, before = 0;
+	int p;
+
+	total = help_search_counts(c->help_word, own);
+	c->help_page = c->page;
+	if (total == 0)
+		return;
+	for (p = 1; p < page; p++)
+		before += own[p];
+	c->help_match = before < total ? before : 0;
+	help_search_show(c, own);
+}
+
+static void
+help_search_step(struct ui_context *c, int step)
+{
+	size_t own[UI_PAGE_COUNT + 1];
+	size_t total = help_search_counts(c->help_word, own);
+
+	if (total == 0)
+		return;
+	c->help_match = (c->help_match + (step > 0 ? 1 : total - 1)) % total;
+	help_search_show(c, own);
+}
+
+static void
+help_search_clear(struct ui_context *c)
+{
+	c->help_word[0] = '\0';
+	c->help_search_editing = 0;
+	c->help_match = 0;
+}
+
+void
+ui_context_help_search(struct ui_context *c, struct ui_help_search *search)
+{
+	size_t own[UI_PAGE_COUNT + 1], before = 0, shared_before = 0;
+	int page;
+
+	search->word = c->help_word;
+	search->editing = c->help_search_editing;
+	search->current = HELP_NO_MATCH;
+	search->total = search->number = 0;
+	search->jump = 0;
+	if (c->help_word[0] == '\0')
+		return;
+	/* The page was changed by hand: the search carries on from there. */
+	if (c->help_page != c->page && !c->help_search_editing) {
+		c->help_origin = c->page;
+		help_search_place(c, c->page);
+	}
+	search->total = help_search_counts(c->help_word, own);
+	search->number = search->total ? c->help_match + 1 : 0;
+	search->jump = c->help_jump;
+	c->help_jump = 0;
+	for (page = 1; page <= UI_PAGE_COUNT; page++) {
+		if (page < c->page)
+			before += own[page];
+		shared_before += own[page];
+	}
+	if (c->help_match >= shared_before)
+		search->current = own[c->page] + c->help_match - shared_before;
+	else if (c->help_match >= before &&
+	    c->help_match < before + own[c->page])
+		search->current = c->help_match - before;
+}
+
+/* A key typed in help's search box. */
+static int
+help_search_key(struct ui_context *c, unsigned char ch)
+{
+	if (ch == '\r' || ch == '\n')
+		c->help_search_editing = 0;
+	else if (ch == 0x1b)
+		help_search_clear(c);
+	else if (search_edit(c->help_word, ch))
+		help_search_place(c, c->help_origin);
+	return UI_ACTION_REDRAW;
+}
+
 void
 ui_context_destroy(struct ui_context *c)
 {
@@ -1144,9 +1279,10 @@ command_key(struct ui_context *cxt, unsigned char c, int *action)
 	if (c == 'q') {
 		*action = UI_ACTION_REDRAW;
 		/* On the help page q closes help, like Esc. */
-		if (cxt->help_visible)
+		if (cxt->help_visible) {
 			cxt->help_visible = 0;
-		else if (cxt->attached)
+			help_search_clear(cxt);
+		} else if (cxt->attached)
 			*action = UI_ACTION_STOP;
 		else
 			cxt->quit_confirm = 1;
@@ -1155,10 +1291,14 @@ command_key(struct ui_context *cxt, unsigned char c, int *action)
 	return 0;
 }
 
-/* Esc closes help, or clears the page's search. */
+/* Esc clears help's search, closes help, or clears the page's search. */
 static int
 escape_key(struct ui_context *cxt)
 {
+	if (cxt->help_visible && cxt->help_word[0] != '\0') {
+		help_search_clear(cxt);
+		return UI_ACTION_REDRAW;
+	}
 	if (cxt->help_visible) {
 		cxt->help_visible = 0;
 		return UI_ACTION_REDRAW;
@@ -1227,6 +1367,10 @@ ui_context_key(struct ui_context *cxt, unsigned char c)
 		cxt->search_editing = 0;
 	if (cxt->search_editing && c != 3)
 		return search_key(cxt, c);
+	if (cxt->help_search_editing && !cxt->help_visible)
+		cxt->help_search_editing = 0;
+	if (cxt->help_search_editing && c != 3)
+		return help_search_key(cxt, c);
 	/* ^C quits at once, even while a question is asked. */
 	if (c == 3)
 		return UI_ACTION_STOP;
@@ -1235,10 +1379,15 @@ ui_context_key(struct ui_context *cxt, unsigned char c)
 	if (c == '?') {
 		cxt->help_visible = !cxt->help_visible;
 		cxt->help_scroll = 0;
+		help_search_clear(cxt);
 		result |= UI_ACTION_REDRAW;
 	} else if (c == 0x1b)
 		result |= escape_key(cxt);
-	else if (c == '/' && !cxt->help_visible &&
+	else if (c == '/' && cxt->help_visible) {
+		cxt->help_search_editing = 1;
+		cxt->help_origin = cxt->help_page = cxt->page;
+		result |= UI_ACTION_REDRAW;
+	} else if (c == '/' && !cxt->help_visible &&
 	    ui_page_searchable(cxt->page)) {
 		search_open(cxt);
 		result |= UI_ACTION_REDRAW;
@@ -1253,6 +1402,12 @@ ui_context_key(struct ui_context *cxt, unsigned char c)
 		cxt->page = c - '0';
 		cxt->help_scroll = 0;
 		result |= UI_ACTION_REDRAW;
+	} else if (cxt->help_visible) {
+		/* Nothing else reaches the page behind help. */
+		if ((c == 'n' || c == 'N') && cxt->help_word[0] != '\0') {
+			help_search_step(cxt, c == 'n' ? 1 : -1);
+			result |= UI_ACTION_REDRAW;
+		}
 	} else if (c == 'v' &&
 	    (cxt->page == UI_PAGE_COUNTRY || cxt->page == UI_PAGE_NETWORKS ||
 		cxt->page == UI_PAGE_PROTOCOL))

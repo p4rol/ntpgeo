@@ -96,8 +96,19 @@ live_help_page(struct ui_render_context *ctx)
 	/*
 	 * The frame keeps height - 2 rows; the page header uses three of them.
 	 */
+	static const char *const places[UI_PAGE_COUNT + 1] = {
+	    [UI_PAGE_COUNTRY] = "1 Country",
+	    [UI_PAGE_NETWORKS] = "2 Networks",
+	    [UI_PAGE_SOURCES] = "3 Sources",
+	    [UI_PAGE_PROTOCOL] = "4 Protocol",
+	    [UI_PAGE_HEALTH] = "5 Health",
+	    [UI_PAGE_KINDS] = "6 Kinds"};
+	struct ui_help_search search;
+
+	ui_context_help_search(ctx->ui, &search);
+	search.place = places[ctx->ui->page];
 	ui_help_render(ctx->frame, ctx->ui->page, ctx->view->environment.width,
-	    height > 6 ? height - 5 : 1, &ctx->ui->help_scroll);
+	    height > 6 ? height - 5 : 1, &ctx->ui->help_scroll, &search);
 }
 
 void
@@ -283,6 +294,11 @@ footer_text(const struct ui_render_context *ctx, char *footer, size_t size,
 		strlcat(footer, "  / Search", size);
 	if (!ctx->ui->help_visible && strlen(footer) + 15 <= (size_t)width)
 		strlcat(footer, "  Arrows Scroll", size);
+	if (ctx->ui->help_visible && strlen(footer) + 10 <= (size_t)width)
+		strlcat(footer, "  / Search", size);
+	if (ctx->ui->help_visible && ctx->ui->help_word[0] != '\0' &&
+	    strlen(footer) + 11 <= (size_t)width)
+		strlcat(footer, "  n/N Match", size);
 	if (ctx->ui->help_visible && strlen(footer) + 11 <= (size_t)width)
 		strlcat(footer, "  Esc Close", size);
 	if (strlen(footer) + 8 <= (size_t)width)

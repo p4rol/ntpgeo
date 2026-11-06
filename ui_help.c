@@ -1,4 +1,6 @@
+#include <stdint.h>
 #include <string.h>
+#include <strings.h>
 
 #include "ui_context.h"
 #include "ui_help.h"
@@ -453,6 +455,13 @@ static const char *const searching_help[] = {
     "match. Upper and lower case do not matter. Press Enter to keep the filter "
     "while you look around, / again to change it, and Esc to remove it. "
     "Percentages still describe all traffic, not just the rows that match.",
+    "",
+    "# Searching the help",
+    "With help open, press / and type a word to find it in the help of all six "
+    "pages, starting on this one. Matches are highlighted as you type, and "
+    "help goes to the first. n goes to the next and N to the previous, moving "
+    "on to other pages. Enter keeps the search while you read, / changes it, "
+    "and Esc clears it; a second Esc closes help.",
     NULL};
 
 static const char *const words_help[] = {
@@ -493,23 +502,104 @@ static const char *const moving_help[] = {
     "- M: set the memory for addresses; lowering it asks first.",
     NULL};
 
+enum {
+	HELP_LINE = 512,
+	HELP_RANGES = 32 /* matches kept for one entry */
+};
+
 struct help_writer {
 	struct live_frame *frame;
 	size_t line, first, rows, row;
 	int width, heading;
+	/* The search: an entry's matches, and those of the entries before. */
+	const char *word;
+	size_t word_length, match, current, found_line;
+	struct {
+		size_t start, end;
+	} ranges[HELP_RANGES];
+	size_t nranges;
 };
 
+/* Where each match of the entry TEXT is. */
 static void
-help_line(struct help_writer *w, const char *text, size_t length)
+help_find(struct help_writer *w, const char *text)
+{
+	size_t length = strlen(text), at = 0;
+
+	w->nranges = 0;
+	while (w->word_length != 0 && at + w->word_length <= length)
+		if (strncasecmp(text + at, w->word, w->word_length) == 0) {
+			if (w->nranges < HELP_RANGES) {
+				w->ranges[w->nranges].start = at;
+				w->ranges[w->nranges++].end =
+				    at + w->word_length;
+			}
+			at += w->word_length;
+		} else
+			at++;
+}
+
+/*
+ * Each match on this row, from the entry offsets in ORIGIN, its gaps in the
+ * row's own style: a row may hold part of a match, or several.
+ */
+static void
+help_spans(struct help_writer *w, const size_t *origin, size_t length)
+{
+	int base = w->heading ? UI_STYLE_HEADING : UI_STYLE_NONE;
+	size_t at = 0, r;
+
+	for (r = 0; origin != NULL && r < w->nranges; r++) {
+		size_t col = 0, end;
+		int current = w->match + r == w->current;
+
+		while (col < length && (origin[col] == SIZE_MAX ||
+		    origin[col] < w->ranges[r].start ||
+		    origin[col] >= w->ranges[r].end))
+			col++;
+		if (col == length)
+			continue;
+		for (end = col; end < length && origin[end] != SIZE_MAX &&
+		    origin[end] >= w->ranges[r].start &&
+		    origin[end] < w->ranges[r].end;
+		    end++)
+			;
+		if (current && w->found_line == SIZE_MAX)
+			w->found_line = w->line;
+		if (w->frame == NULL)
+			continue;
+		if (base != UI_STYLE_NONE && col > at)
+			ui_frame_span(w->frame, w->row, at, col - at, base);
+		ui_frame_span(w->frame, w->row, col, end - col,
+		    current ? UI_STYLE_FOCUS : UI_STYLE_SELECTED);
+		at = end;
+	}
+	if (w->frame != NULL && base != UI_STYLE_NONE && length > at)
+		ui_frame_span(w->frame, w->row, at, length - at, base);
+}
+
+static void
+help_line(struct help_writer *w, const char *text, size_t length,
+    const size_t *origin)
 {
 	if (w->line >= w->first && w->line < w->first + w->rows) {
-		if (w->heading)
-			ui_frame_span(w->frame, w->row, 0, length,
-			    UI_STYLE_HEADING);
+		help_spans(w, origin, length);
 		ui_frame_printf(w->frame, "%.*s\n", (int)length, text);
 		w->row++;
-	}
+	} else if (w->frame == NULL)
+		help_spans(w, origin, length);
 	w->line++;
+}
+
+/* A new row's prefix, which comes from no offset in the entry. */
+static size_t
+help_next_row(char *line, size_t size, size_t *origin, const char *prefix)
+{
+	size_t length = strlcpy(line, prefix, size), i;
+
+	for (i = 0; i < length; i++)
+		origin[i] = SIZE_MAX;
+	return length;
 }
 
 /* Greedy word wrap with a hanging indent for list items. */
@@ -517,9 +607,13 @@ static void
 help_wrap(struct help_writer *w, const char *text, const char *first_prefix,
     const char *next_prefix)
 {
-	char line[512];
+	char line[HELP_LINE];
+	size_t origin[HELP_LINE], i;
 	size_t limit = w->width > 1 ? (size_t)w->width - 1 : 1, used, base;
 	const char *p = text;
+	help_find(w, text);
+	for (i = 0; i < sizeof(origin) / sizeof(origin[0]); i++)
+		origin[i] = SIZE_MAX;
 	if (limit < 12)
 		limit = 12; /* tiny terminals clip instead of looping */
 	if (limit >= sizeof(line))
@@ -533,27 +627,34 @@ help_wrap(struct help_writer *w, const char *text, const char *first_prefix,
 			break;
 		n = strcspn(p, " ");
 		if (used > base && used + 1 + n > limit) {
-			help_line(w, line, used);
-			used = base = strlcpy(line, next_prefix, sizeof(line));
+			help_line(w, line, used, origin);
+			used = base = help_next_row(line, sizeof(line), origin,
+			    next_prefix);
 		}
-		if (used > base)
+		if (used > base) {
+			origin[used] = (size_t)(p - text) - 1;
 			line[used++] = ' ';
+		}
 		while (n > 0) { /* split only words longer than a whole line */
 			size_t take;
 			if (used >= limit) {
-				help_line(w, line, used);
-				used = base =
-				    strlcpy(line, next_prefix, sizeof(line));
+				help_line(w, line, used, origin);
+				used = base = help_next_row(line, sizeof(line),
+				    origin, next_prefix);
 			}
 			take = n < limit - used ? n : limit - used;
 			memcpy(line + used, p, take);
+			for (i = 0; i < take; i++)
+				origin[used + i] = (size_t)(p - text) + i;
 			used += take;
 			p += take;
 			n -= take;
 		}
 	}
 	if (used > base)
-		help_line(w, line, used);
+		help_line(w, line, used, origin);
+	w->match += w->nranges;
+	w->nranges = 0;
 }
 
 static void
@@ -563,7 +664,7 @@ help_section(struct help_writer *w, const char *const *entries)
 	for (i = 0; entries[i] != NULL; i++) {
 		const char *entry = entries[i];
 		if (entry[0] == '\0')
-			help_line(w, "", 0);
+			help_line(w, "", 0, NULL);
 		else if (entry[0] == '#' && entry[1] == ' ') {
 			size_t c;
 			char heading[128];
@@ -582,37 +683,98 @@ help_section(struct help_writer *w, const char *const *entries)
 	}
 }
 
+static const char *const *const help_pages[UI_PAGE_COUNT + 1] = {
+    [UI_PAGE_COUNTRY] = country_help,
+    [UI_PAGE_NETWORKS] = networks_help,
+    [UI_PAGE_SOURCES] = sources_help,
+    [UI_PAGE_PROTOCOL] = protocol_help,
+    [UI_PAGE_HEALTH] = health_help,
+    [UI_PAGE_KINDS] = kinds_help};
+
 static void
-help_content(struct help_writer *w, int page)
+help_shared(struct help_writer *w)
 {
-	const char *const *pages[UI_PAGE_COUNT + 1] = {[UI_PAGE_COUNTRY] =
-							   country_help,
-	    [UI_PAGE_NETWORKS] = networks_help,
-	    [UI_PAGE_SOURCES] = sources_help,
-	    [UI_PAGE_PROTOCOL] = protocol_help,
-		    [UI_PAGE_HEALTH] = health_help,
-	    [UI_PAGE_KINDS] = kinds_help};
 	const char *const *const shared[] = {top_help, sorting_help,
 	    searching_help, words_help, moving_help};
 	size_t i;
 
-	help_section(w,
-	    pages[page >= 1 && page <= UI_PAGE_COUNT ? page : UI_PAGE_COUNTRY]);
 	for (i = 0; i < sizeof(shared) / sizeof(shared[0]); i++) {
-		help_line(w, "", 0);
+		help_line(w, "", 0, NULL);
 		help_section(w, shared[i]);
 	}
 }
 
+static void
+help_content(struct help_writer *w, int page)
+{
+	help_section(w, help_pages[page >= 1 && page <= UI_PAGE_COUNT ?
+		page :
+		UI_PAGE_COUNTRY]);
+	help_shared(w);
+}
+
+size_t
+ui_help_matches(int page, const char *word)
+{
+	struct help_writer w = {.width = 80,
+	    .word = word,
+	    .word_length = strlen(word),
+	    .current = SIZE_MAX,
+	    .found_line = SIZE_MAX};
+
+	if (page >= 1 && page <= UI_PAGE_COUNT)
+		help_section(&w, help_pages[page]);
+	else
+		help_shared(&w);
+	return w.match;
+}
+
+/* The line under help: where a search stands, or where the view is. */
+static void
+help_status(struct live_frame *frame, const struct ui_help_search *search,
+    size_t first, size_t body, size_t total)
+{
+	if (search->editing)
+		ui_frame_printf(frame,
+		    "Search help: %s_   (Enter keeps, Esc clears)\n",
+		    search->word);
+	else if (search->word[0] != '\0' && search->total != 0)
+		ui_frame_printf(frame,
+		    "\"%s\": %zu of %zu, %s   (n next, N previous, / change, "
+		    "Esc clear)\n",
+		    search->word, search->number, search->total,
+		    search->place);
+	else if (search->word[0] != '\0')
+		ui_frame_printf(frame,
+		    "No match for \"%s\"   (/ change, Esc clear)\n",
+		    search->word);
+	else if (total > body)
+		ui_frame_printf(frame,
+		    "-- lines %zu-%zu of %zu: Up/Down or Page Up/Down to "
+		    "scroll, Esc to close --\n",
+		    first + 1, first + body < total ? first + body : total,
+		    total);
+	else
+		ui_frame_printf(frame,
+		    "-- end of help: press ? or Esc to close --\n");
+}
+
 void
 ui_help_render(struct live_frame *frame, int page, int width, int rows,
-    size_t *scroll)
+    size_t *scroll, const struct ui_help_search *search)
 {
-	struct help_writer count = {.width = width > 0 ? width : 80};
+	struct help_writer count = {.width = width > 0 ? width : 80,
+	    .word = search->word,
+	    .word_length = strlen(search->word),
+	    .current = search->current,
+	    .found_line = SIZE_MAX};
 	size_t body = rows > 1 ? (size_t)rows - 1 : 1, total, first, i;
 	help_content(&count, page); /* measuring pass: nothing is written */
 	total = count.line;
 	first = scroll != NULL ? *scroll : 0;
+	/* Two lines above the match, to show what leads into it. */
+	if (search->jump && count.found_line != SIZE_MAX)
+		first = count.found_line > 2 ? count.found_line - 2 : 0;
 	if (total <= body)
 		first = 0;
 	else if (first > total - body)
@@ -622,19 +784,15 @@ ui_help_render(struct live_frame *frame, int page, int width, int rows,
 	struct help_writer out = {.frame = frame,
 	    .first = first,
 	    .rows = body,
-	    .width = count.width};
+	    .width = count.width,
+	    .word = count.word,
+	    .word_length = count.word_length,
+	    .current = search->current,
+	    .found_line = SIZE_MAX};
 	for (i = 0; i < frame->length; i++)
 		out.row += frame->data[i] == '\n';
 	/* Help is styled by what it is, never by the page behind it. */
 	frame->spans_only = 1;
 	help_content(&out, page);
-	if (total > body)
-		ui_frame_printf(frame,
-		    "-- lines %zu-%zu of %zu: Up/Down or Page Up/Down to "
-		    "scroll, Esc to close --\n",
-		    first + 1, first + body < total ? first + body : total,
-		    total);
-	else
-		ui_frame_printf(frame,
-		    "-- end of help: press ? or Esc to close --\n");
+	help_status(frame, search, first, body, total);
 }

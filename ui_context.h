@@ -144,6 +144,15 @@ struct ui_context {
 	char escape_text[UI_SEARCH_MAX];
 	size_t escape_offset;
 	size_t help_scroll;
+	/*
+	 * / in help: its own word, so that it never filters a table. MATCH
+	 * counts through every page's help, then the shared sections; ORIGIN
+	 * is the page a search starts from, and JUMP scrolls to the match.
+	 */
+	char help_word[UI_SEARCH_MAX], escape_help_text[UI_SEARCH_MAX];
+	int help_search_editing, escape_help_editing, help_page, help_origin;
+	int help_jump;
+	size_t help_match;
 };
 
 void ui_context_init(struct ui_context *);
@@ -192,6 +201,9 @@ int ui_context_order_sources(struct ui_context *, uint64_t stamp,
     const struct live_source *, int, const struct live_source *const **);
 void ui_context_escape_begin(struct ui_context *);
 int ui_context_escape_sequence(struct ui_context *);
+struct ui_help_search;
+/* Fills in the search for the page shown; PLACE stays the caller's. */
+void ui_context_help_search(struct ui_context *, struct ui_help_search *);
 void ui_context_scroll_help(struct ui_context *, int direction,
     size_t page_rows);
 /*

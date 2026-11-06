@@ -581,8 +581,14 @@ packets.
 On Protocol, cycle through the combination tables, one at a time and on
 any terminal.
 .It Ic /
-Search on Country, Networks and Sources: type a word, then Enter to keep
-the filter or Esc to clear it.
+With help open, search the help of every page: matches are highlighted as
+you type,
+.Ic n
+and
+.Ic N
+go to the next and previous one, across pages, and Esc clears the search.
+Otherwise, search on Country, Networks and Sources: type a word, then Enter
+to keep the filter or Esc to clear it.
 The search applies to every table on the page, including the NTP versions
 and validation tables.
 Shares still describe all traffic.
@@ -599,8 +605,11 @@ Each table remembers its own sort.
 On Country, Networks and Sources, reverse the order; the marker becomes
 .Sq ^ .
 On Health, show or hide request rates and address activity.
-.It Ic n
-On Networks and Sources, switch tidied network names (aliases and
+.It Ic n , N
+With a search of the help, the next or previous match.
+Otherwise
+.Ic n ,
+on Networks and Sources, switches tidied network names (aliases and
 PeeringDB) on or off.
 .It Ic g
 On Networks, group the networks by PeeringDB organisation, or back.

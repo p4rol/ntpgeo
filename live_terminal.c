@@ -177,7 +177,8 @@ terminal_byte(struct live_terminal *t, unsigned char byte, uint64_t now)
 		t->key_fragment_ns = now;
 	key = ui_presentation_key(&t->key_decoder, byte);
 	if (key >= UI_KEY_NEXT && key != UI_KEY_ESCAPE &&
-	    (ui_context_escape_sequence(t->ui) || t->ui->search_editing)) {
+	    (ui_context_escape_sequence(t->ui) || t->ui->search_editing ||
+		t->ui->help_search_editing)) {
 		/* An arrow sequence, not a lone Esc: keep typing the search. */
 		t->ui->escape_help = 0;
 		t->redraw_requested = 1;

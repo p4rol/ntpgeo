@@ -1,6 +1,9 @@
 #include <assert.h>
 
+#include <strings.h>
+
 #include "../peeringdb.h"
+#include "../ui_help.h"
 #include "../ui_render.h"
 
 static void
@@ -706,6 +709,213 @@ test_kinds_credit(struct ui_context *ui, struct ui_view_input *view)
 	view->environment = environment;
 }
 
+/* Every match of WORD, on every page, from the one help opened on. */
+static size_t
+help_total(const char *word)
+{
+	size_t total = ui_help_matches(0, word);
+	int page;
+
+	for (page = 1; page <= UI_PAGE_COUNT; page++)
+		total += ui_help_matches(page, word);
+	return total;
+}
+
+static void
+help_no_spaces(char *text)
+{
+	char *to = text;
+
+	for (; *text != '\0'; text++)
+		if (*text != ' ')
+			*to++ = *text;
+	*to = '\0';
+}
+
+/* The focused match, read back from what is drawn: it is the word. */
+static void
+help_check_focus(const struct live_frame *frame, const char *word)
+{
+	static const char focus[] = "\033[4;36m";
+	char got[UI_SEARCH_MAX * 2] = "", want[UI_SEARCH_MAX];
+	const char *p = frame->data;
+
+	while ((p = strstr(p, focus)) != NULL) {
+		const char *end = strstr(p, "\033[0m");
+
+		p += sizeof(focus) - 1;
+		strncat(got, p, (size_t)(end - p));
+	}
+	/* Spaces apart: a wrap drops the one at a row's end. */
+	strlcpy(want, word, sizeof(want));
+	help_no_spaces(got);
+	help_no_spaces(want);
+	assert(strcasecmp(got, want) == 0);
+}
+
+static void
+help_render_status(struct ui_context *ui, const struct ui_view_input *view,
+    const char *word, const char *status)
+{
+	struct live_frame frame = {0};
+
+	render(ui, view, &frame);
+	if (word != NULL)
+		help_check_focus(&frame, word);
+	if (status != NULL)
+		assert(strstr(frame.data, status) != NULL);
+	free(frame.data);
+}
+
+/* n visits every match once, and comes back, at any width. */
+static void
+test_help_search_visits(struct ui_context *ui, struct ui_view_input *view)
+{
+	static const int widths[] = {40, 60, 80, 120, 237};
+	static const char *const words[] = {"stratum", "time server", "SHARE"};
+	char status[64];
+	size_t w, i, total;
+	int width;
+
+	for (w = 0; w < 3; w++) {
+		total = help_total(words[w]);
+		assert(total > 1);
+		for (width = 0; width < 5; width++) {
+			view->environment.width = widths[width];
+			ui->page = UI_PAGE_COUNTRY;
+			ui->help_visible = 1;
+			type(ui, "/");
+			type(ui, words[w]);
+			type(ui, "\r");
+			assert(ui->help_match < total);
+			for (i = 0; i < total; i++) {
+				snprintf(status, sizeof(status), "%zu of %zu",
+				    (ui->help_match % total) + 1, total);
+				/* Long status lines are clipped at 40. */
+				help_render_status(ui, view, words[w],
+				    widths[width] >= 60 ? status : NULL);
+				assert(ui_context_key(ui, 'n'));
+			}
+			help_render_status(ui, view, words[w], NULL);
+			/* N undoes n, and goes round the other way. */
+			i = ui->help_match;
+			assert(ui_context_key(ui, 'n'));
+			assert(ui_context_key(ui, 'N') &&
+			    ui->help_match == i);
+			for (ui->help_match = 0, i = 0; i < 2; i++)
+				assert(ui_context_key(ui, 'N'));
+			assert(ui->help_match == total - 2);
+			help_render_status(ui, view, words[w], NULL);
+			assert(ui_context_key(ui, 0x1b) && ui->help_visible &&
+			    ui->help_word[0] == '\0');
+			assert(ui_context_key(ui, 0x1b) && !ui->help_visible);
+		}
+	}
+	view->environment.width = 80;
+}
+
+/* Typing is text, and a search leaves tables and pages alone. */
+static void
+test_help_search_keys(struct ui_context *ui, struct ui_view_input *view)
+{
+	char search[sizeof(ui->search)];
+	size_t i;
+
+	strlcpy(ui->search[UI_PAGE_COUNTRY], "us",
+	    sizeof(ui->search[UI_PAGE_COUNTRY]));
+	memcpy(search, ui->search, sizeof(search));
+	ui->page = UI_PAGE_COUNTRY;
+	ui->help_visible = 1;
+	ui->help_scroll = 0;
+	help_render_status(ui, view, NULL, "lines 1-");
+	type(ui, "/");
+	type(ui, "qiM1Cvd?");
+	assert(strcmp(ui->help_word, "qiM1Cvd?") == 0 && !ui->quit_confirm &&
+	    ui->help_visible && ui->page == UI_PAGE_COUNTRY && !ui->monochrome);
+	help_render_status(ui, view, NULL, "Search help: qiM1Cvd?_");
+	assert(memcmp(ui->search, search, sizeof(search)) == 0);
+	type(ui, "\r");
+	help_render_status(ui, view, NULL, "No match for \"qiM1Cvd?\"");
+	ui_context_key(ui, 0x1b);
+	/* A word that is nowhere leaves the reader's place alone. */
+	ui->help_scroll = 7;
+	type(ui, "/~\r");
+	help_render_status(ui, view, NULL, "No match for \"~\"");
+	assert(ui->help_scroll == 7);
+	ui_context_key(ui, 0x1b);
+	ui->help_scroll = 0;
+	type(ui, "/qiM1Cvd?\r");
+	/* An arrow while typing keeps the word; a lone Esc clears it. */
+	type(ui, "/");
+	ui_context_escape_begin(ui);
+	assert(ui_context_key(ui, 0x1b) && ui->help_word[0] == '\0');
+	assert(ui_context_escape_sequence(ui) == 1 &&
+	    strcmp(ui->help_word, "qiM1Cvd?") == 0 &&
+	    ui->help_search_editing);
+	assert(ui_context_key(ui, 0x1b) && ui->help_word[0] == '\0' &&
+	    !ui->help_search_editing && ui->help_visible);
+	/* The longest word, and % and \ taken as they are. */
+	type(ui, "/");
+	for (i = 0; i < UI_SEARCH_MAX + 4; i++)
+		ui_context_key(ui, i % 2 ? '%' : '\\');
+	assert(strlen(ui->help_word) == UI_SEARCH_MAX - 1);
+	type(ui, "\r");
+	help_render_status(ui, view, NULL, "No match for \"");
+	ui_context_key(ui, 0x1b);
+	/* The word stays over a page change, and closing help clears it. */
+	type(ui, "/");
+	type(ui, "stratum");
+	type(ui, "\r");
+	assert(ui->page == UI_PAGE_PROTOCOL);
+	ui_context_key(ui, '2');
+	help_render_status(ui, view, "stratum", "\"stratum\": ");
+	assert(ui_context_key(ui, '?') && !ui->help_visible &&
+	    ui->help_word[0] == '\0' && ui->page != UI_PAGE_COUNTRY);
+	ui->search[UI_PAGE_COUNTRY][0] = '\0';
+}
+
+/* Nothing typed in help reaches the page behind it. */
+static void
+test_help_keys_stay(struct ui_context *ui)
+{
+	static const int pages[] = {UI_PAGE_COUNTRY, UI_PAGE_NETWORKS,
+	    UI_PAGE_SOURCES, UI_PAGE_PROTOCOL, UI_PAGE_HEALTH, UI_PAGE_KINDS};
+	const char *key;
+	size_t i;
+
+	for (i = 0; i < 6; i++) {
+		struct ui_context before;
+
+		ui->page = pages[i];
+		ui->help_visible = 1;
+		memcpy(&before, ui, sizeof(before));
+		for (key = "sSrvdng[]{}"; *key != '\0'; key++)
+			ui_context_key(ui, (unsigned char)*key);
+		assert(memcmp(&before, ui, sizeof(before)) == 0);
+		ui->help_visible = 0;
+	}
+}
+
+static void
+test_help_search(void)
+{
+	struct ui_context ui;
+	struct ui_view_input view = {0};
+
+	ui_context_init(&ui);
+	view.environment = (struct ui_environment){.width = 80,
+	    .height = 24,
+	    .version = "test",
+	    .colors = 1,
+	    .monotonic_now = 1};
+	assert(help_total("STRATUM") == help_total("stratum") &&
+	    help_total("what this page") >= 6);
+	test_help_search_visits(&ui, &view);
+	test_help_search_keys(&ui, &view);
+	test_help_keys_stay(&ui);
+	ui_context_destroy(&ui);
+}
+
 static void
 test_kinds_page(void)
 {
@@ -1088,6 +1298,7 @@ main(void)
 	test_live_controls();
 	test_estimated_addresses();
 	test_kinds_page();
+	test_help_search();
 	test_sources_network();
 	test_registration();
 	test_hostile_names();

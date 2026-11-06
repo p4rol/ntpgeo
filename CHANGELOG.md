@@ -3,6 +3,15 @@
 What changed for people who run ntpgeo. Each release adds an entry here;
 `make test` checks that the current version has one.
 
+## 3.79.0
+
+- Help can be searched: with help open, `/` finds a word in the help of all
+  six pages, starting on the one you are reading. Matches are highlighted as
+  you type, `n` and `N` go to the next and previous one, across pages, and Esc
+  clears the search.
+- With help open, keys no longer act on the page behind it: `d`, `s`, `r`, `v`,
+  `n` and `g` used to change it unseen.
+
 ## 3.78.0
 
 - Every page's help now has the same six sections, explains every column and
