@@ -739,7 +739,7 @@ downloaded file, so `db_job.c` treats them as untrusted:
 | What | Where | Runs |
 |---|---|---|
 | Unit and end-to-end tests | `tests/test_*.c`, `tests/test_*.sh` | `make test` |
-| Deterministic fuzzers: packets, GeoIP with accounting, IPtoASN, PeeringDB, kinds, registration, configuration, view decoder, control socket, writer, history rows | `tests/fuzz_*.c` | `make test` (`test-fuzz`) |
+| Deterministic fuzzers: packets, GeoIP with accounting, a mutated DB-IP file through libmaxminddb, IPtoASN, PeeringDB, kinds, registration, configuration, view decoder, control socket, writer, history rows | `tests/fuzz_*.c` | `make test` (`test-fuzz`) |
 | libFuzzer entry points under a deterministic driver, from generated seeds and trimmed real files (`tests/fuzz/corpus/`, `tests/fuzz/update_corpus.sh`); the control socket's drives the real dispatch | `tests/fuzz/` | `make test` (`test-fuzz-drivers`) |
 | libFuzzer, coverage-guided, with AddressSanitizer: packet, IPtoASN, channel, kinds, registration, PeeringDB | `.github/workflows/fuzz.yml` | each push (5 min) and weekly (1 h) |
 | Helpers against parsers: every line a helper writes is one ntpgeo accepts | `tests/test_differential.sh` | `make test` |

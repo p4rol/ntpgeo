@@ -521,6 +521,9 @@ test-packet-parse: packet_parse.o
 	@echo 'packet parser links standalone (memcpy/memset only)'
 
 # The reference files, the configuration and the ntpgeoctl view decoder.
+tests/fuzz_mmdb: tests/fuzz_mmdb.c geoip.c geoip.h filecheck.c filecheck.h
+	${CC} ${CFLAGS} ${CPPFLAGS} ${FUZZ_CFLAGS} -o ${.TARGET} tests/fuzz_mmdb.c geoip.c filecheck.c -L/usr/local/lib -lmaxminddb
+
 tests/fuzz_cloud_table: tests/fuzz_cloud_table.c cloud_table.c cloud_table.h filecheck.c
 	${CC} ${CFLAGS} ${CPPFLAGS} ${FUZZ_CFLAGS} -o ${.TARGET} tests/fuzz_cloud_table.c cloud_table.c filecheck.c
 
@@ -541,10 +544,11 @@ tests/fuzz_control: tests/fuzz_control.c control.c control.h log.c
 tests/fuzz_db_proc: tests/fuzz_db_proc.c db_job.c db_job.h db_proc.h
 	${CC} ${CFLAGS} ${CPPFLAGS} ${FUZZ_CFLAGS} -o ${.TARGET} tests/fuzz_db_proc.c db_job.c -lutil
 
-test-fuzz: tests/fuzz_packet tests/fuzz_parsers tests/fuzz_asn tests/fuzz_peeringdb tests/fuzz_history_rows tests/fuzz_cloud_table tests/fuzz_registry_table tests/fuzz_conf tests/fuzz_control_view tests/fuzz_control tests/fuzz_db_proc test-packet-parse
+test-fuzz: tests/fuzz_packet tests/fuzz_parsers tests/fuzz_asn tests/fuzz_mmdb tests/fuzz_peeringdb tests/fuzz_history_rows tests/fuzz_cloud_table tests/fuzz_registry_table tests/fuzz_conf tests/fuzz_control_view tests/fuzz_control tests/fuzz_db_proc test-packet-parse
 	@MALLOC_OPTIONS=CFGJS timeout -s KILL 600 ./tests/fuzz_asn 4000
 	@MALLOC_OPTIONS=CFGJS timeout -s KILL 600 ./tests/fuzz_peeringdb 4000
 	@MALLOC_OPTIONS=CFGJS timeout -s KILL 600 ./tests/fuzz_cloud_table 4000
+	@MALLOC_OPTIONS=CFGJS timeout -s KILL 600 ./tests/fuzz_mmdb 2000
 	@MALLOC_OPTIONS=CFGJS timeout -s KILL 600 ./tests/fuzz_registry_table 4000
 	@MALLOC_OPTIONS=CFGJS timeout -s KILL 600 ./tests/fuzz_conf 4000
 	@MALLOC_OPTIONS=CFGJS timeout -s KILL 600 ./tests/fuzz_control_view 4000
@@ -554,7 +558,7 @@ test-fuzz: tests/fuzz_packet tests/fuzz_parsers tests/fuzz_asn tests/fuzz_peerin
 	@MALLOC_OPTIONS=CFGJS timeout -s KILL 600 ./tests/fuzz_parsers ${FUZZ_ITERATIONS}
 	@MALLOC_OPTIONS=CFGJS timeout -s KILL 600 ./tests/fuzz_history_rows ${FUZZ_ROW_ITERATIONS}
 
-CLEANFILES+= tests/fuzz_packet tests/fuzz_parsers tests/fuzz_asn tests/fuzz_history_rows
+CLEANFILES+= tests/fuzz_packet tests/fuzz_parsers tests/fuzz_asn tests/fuzz_mmdb tests/fuzz_history_rows
 CLEANFILES+= tests/fuzz_cloud_table tests/fuzz_registry_table tests/fuzz_conf tests/fuzz_control_view tests/fuzz_control tests/fuzz_db_proc
 test: test-fuzz
 .PHONY: test-fuzz test-packet-parse
