@@ -3,6 +3,23 @@
 What changed for people who run ntpgeo. Each release adds an entry here;
 `make test` checks that the current version has one.
 
+## 3.73.0
+
+- Downloaded data is checked harder.
+  - `ntpgeo-dbip` stops unpacking at its size limit, so a small hostile
+    file can no longer fill memory.
+  - A country code from the DB-IP or IPtoASN files must be two letters. In
+    the DB-IP file anything else reads as unknown; in the IPtoASN file the
+    line is malformed.
+  - `ntpgeo-networks` takes control and format characters out of network
+    names, and ntpgeo treats a raw control byte in a name as malformed.
+    Names in other scripts are unchanged.
+  - `ntpgeo top` and `ntpgeo countries` clean stored country codes before
+    printing them, as the live pages do, including rows already stored.
+  - `ntpgeo-dbip` and `ntpgeo-networks` report a corrupt gzip stream in
+    one line and keep the earlier file; they used to stop with a Python
+    traceback.
+
 ## 3.72.0
 
 - A detached capture now says in syslog when something goes wrong and when

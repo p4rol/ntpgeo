@@ -143,8 +143,11 @@ for _ in range(COUNT):
     candidates.append("%s\t%s\t%s\t%s\t%s" % (a, b, asn, country,
                                              text_field()))
 helper_ok = [networks.valid(line) for line in candidates]
-c_ok = judge("networks", candidates)
-bad = [line for line, h, c in zip(candidates, helper_ok, c_ok) if h and not c]
+# What ntpgeo reads of a kept line is the line as the helper writes it.
+written = [networks.clean(line) if h else line
+           for line, h in zip(candidates, helper_ok)]
+c_ok = judge("networks", written)
+bad = [line for line, h, c in zip(written, helper_ok, c_ok) if h and not c]
 for line in bad[:5]:
     failures.append("networks: helper keeps %r; ntpgeo rejects it" % line)
 stricter = sum(1 for h, c in zip(helper_ok, c_ok) if c and not h)

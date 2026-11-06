@@ -1,15 +1,24 @@
 #!/bin/sh
 # Every helper's downloads stay on HTTPS: its redirect handler refuses a
 # plain http:// target and follows an https:// one. The handler is called
-# directly; no network is used. Needs python3; skips without it.
+# directly; no network is used. Needs python3; skips without it. No helper
+# reads a download or unpacks one without a limit: they stand alone, so
+# copied code can drift apart.
 set -eu
+helpers="pkg/ntpgeo-dbip pkg/ntpgeo-kinds pkg/ntpgeo-networks pkg/ntpgeo-peeringdb pkg/ntpgeo-registry"
+for helper in $helpers; do
+	if grep -nE 'gzip\.decompress|zlib\.decompress|(response|source)\.read\(\)' "$helper" ||
+	    grep -A2 'GzipFile' "$helper" | grep -n '\.read()'; then
+		echo "$helper reads or unpacks without a limit" >&2
+		exit 1
+	fi
+done
 python=$(command -v python3 || true)
 if [ -z "$python" ]; then
 	echo "helper redirect test skipped: needs python3"
 	exit 0
 fi
-"$python" - pkg/ntpgeo-dbip pkg/ntpgeo-kinds pkg/ntpgeo-networks \
-    pkg/ntpgeo-peeringdb pkg/ntpgeo-registry <<'EOF'
+"$python" - $helpers <<'EOF'
 import importlib.machinery
 import importlib.util
 import sys
@@ -40,10 +49,10 @@ for path in sys.argv[1:]:
         failed = 1
 sys.exit(failed)
 EOF
-for helper in pkg/ntpgeo-dbip pkg/ntpgeo-kinds pkg/ntpgeo-networks pkg/ntpgeo-peeringdb pkg/ntpgeo-registry; do
+for helper in $helpers; do
 	if grep -q 'urllib.request.urlopen' "$helper"; then
 		echo "$helper calls urlopen directly" >&2
 		exit 1
 	fi
 done
-echo "helper redirect tests passed: http:// refused, https:// followed, every helper through its opener"
+echo "helper redirect tests passed: http:// refused, https:// followed, every helper through its opener, every read limited"

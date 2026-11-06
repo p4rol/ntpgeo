@@ -5,7 +5,8 @@ Downloads the IPtoASN combined file over HTTPS (one gzip file, never one
 request per address), checks every line as ntpgeo's parser will (five
 tab-separated fields: first and last address of one family in order, an
 AS number, a two-letter country or None, a name), keeps the lines that
-pass and writes them atomically. Nothing is replaced unless the result
+pass, takes control and format characters out of the names and writes
+them atomically. Nothing is replaced unless the result
 has at least 100,000 ranges; a failure keeps the previous file and exits
 non-zero with one line on stderr. Standard library only. Run daily as
 _ntpgeo (cron). Nothing about the traffic is sent.
@@ -19,12 +20,16 @@ import ipaddress
 import os
 import sys
 import tempfile
+import unicodedata
 import urllib.request
+import zlib
 
 URL = "https://iptoasn.com/data/ip2asn-combined.tsv.gz"
 MAX_DOWNLOAD = 64 * 1024 * 1024
 MAX_OUTPUT = 512 * 1024 * 1024
 MIN_RANGES = 100000
+# Control, format (bidi overrides among them) and line-separator characters.
+UNSAFE_CATEGORIES = ("Cc", "Cf", "Zl", "Zp")
 
 
 class Failure(Exception):
@@ -63,7 +68,7 @@ def inflate(body):
     try:
         with gzip.GzipFile(fileobj=io.BytesIO(body)) as f:
             data = f.read(MAX_OUTPUT + 1)
-    except (OSError, EOFError) as error:
+    except (OSError, EOFError, zlib.error) as error:
         raise Failure("not valid gzip data: %s" % error)
     if len(data) > MAX_OUTPUT:
         raise Failure("decompressed data larger than %d bytes" % MAX_OUTPUT)
@@ -98,11 +103,20 @@ def valid(line):
     return "\0" not in name and len(name.encode("utf-8")) < 128
 
 
+def clean(line):
+    """The line with its name made safe; letters of any script stay."""
+    fields, name = line.rsplit("\t", 1)
+    return fields + "\t" + "".join(
+        c for c in name if unicodedata.category(c) not in UNSAFE_CATEGORIES)
+
+
 def convert(text, minimum):
     kept, dropped = [], 0
-    for line in text.splitlines():
+    # Only newlines end a row: splitlines() would also break a name in two.
+    for line in text.split("\n"):
+        line = line.rstrip("\r")
         if valid(line):
-            kept.append(line)
+            kept.append(clean(line))
         elif line:
             dropped += 1
     if len(kept) < minimum:

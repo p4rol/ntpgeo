@@ -92,6 +92,34 @@ fi
 grep -q 'must start with https://' "$work/err" || problem "message: $(cat "$work/err")"
 cmp -s "$work/before.accepted" "$out" || problem "a failed run changed the file"
 [ -z "$(find "$work" -name '.networks.*')" ] || problem "a temporary file was left"
+printf '\037\213\010\000\000\000\000\000\000\003\377\377\377\377' >"$work/corrupt.gz"
+if "$python" "$helper" -o "$out" --input "$work/corrupt.gz" --minimum 1 >"$work/log" 2>&1; then
+	problem "a broken gzip stream accepted"
+fi
+grep -q '^ntpgeo-networks: not valid gzip data' "$work/log" ||
+    problem "a broken stream: $(tail -1 "$work/log")"
+
+# Names: an escape, a bidi override, C1 NEL and U+2028 go, and the row stays
+# whole; letters stay. Then ntpgeo refuses a raw control byte by itself.
+names=$work/names.tsv
+printf '1.0.15.0\t1.0.15.255\t64500\tFR\tSoci\303\251t\303\251 \033[31mE\342\200\256v\302\205i\342\200\250l\n' >"$names.source"
+gzip -c "$names.source" >"$names.gz"
+"$python" "$helper" -o "$names" --input "$names.gz" --minimum 1 2>"$work/err" ||
+    problem "a name to clean was refused: $(cat "$work/err")"
+printf '1.0.15.0\t1.0.15.255\t64500\tFR\tSoci\303\251t\303\251 [31mEvil\n' >"$names.want"
+sed 1,2d "$names" | cmp -s "$names.want" - || problem "name not cleaned: $(sed 1,2d "$names")"
+if [ -x ./tests/differential_parse ]; then
+	{
+		printf '1.0.0.0\t1.0.0.255\t64500\tUS\tGood\n'
+		printf '1.0.1.0\t1.0.1.255\t64500\tUS\tBad\033[31m\n'
+		printf '1.0.2.0\t1.0.2.255\t64500\tUS\tBad\177\n'
+		printf '1.0.3.0\t1.0.3.255\t64500\t\033[\tBad country\n'
+		printf '1.0.4.0\t1.0.4.255\t64500\t12\tBad country\n'
+		printf '1.0.5.0\t1.0.5.255\t0\t\303\251\tBad country\n'
+	} >"$names.raw"
+	./tests/differential_parse networks-file <"$names.raw" | grep -qx '1 5 - -' ||
+	    problem "ntpgeo reads raw names: $(./tests/differential_parse networks-file <"$names.raw")"
+fi
 
 [ "$fail" = 0 ] || exit 1
-echo "networks helper tests passed: rows kept and left out, failures keep the earlier file, https only"
+echo "networks helper tests passed: rows kept and left out, names cleaned, failures keep the earlier file, https only"

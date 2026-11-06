@@ -42,8 +42,13 @@ static struct geoip geoip;
 static int
 country(void *c, const struct sockaddr *sa, char code[CODELEN])
 {
+	int known;
 	(void)c;
-	return geoip_country(&geoip, sa, code);
+	known = geoip_country(&geoip, sa, code);
+	assert(known ? code[0] >= 'A' && code[0] <= 'Z' && code[1] >= 'A' &&
+		code[1] <= 'Z' && code[2] == '\0' :
+		       strcmp(code, "??") == 0);
+	return known;
 }
 static int
 asn_off(void *c)
@@ -143,8 +148,9 @@ __wrap_MMDB_lookup_sockaddr(const MMDB_s *database, const struct sockaddr *sa,
 int
 __wrap_MMDB_get_value(MMDB_entry_s *entry, MMDB_entry_data_s *data, ...)
 {
-	static const char *const codes[] = {"US", "GB", "D", "XYZ", ""};
-	const char *code = codes[next() % 5];
+	static const char *const codes[] = {"US", "GB", "gb", "D", "XYZ", "",
+	    "??", "12", "A\177", "\033[", "\342\200"};
+	const char *code = codes[next() % (sizeof(codes) / sizeof(codes[0]))];
 	(void)entry;
 	memset(data, 0, sizeof(*data));
 	data->has_data = (int)(next() % 4 != 0);

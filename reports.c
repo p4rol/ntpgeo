@@ -13,6 +13,7 @@
 
 #include "association_model.h"
 #include "cloud_table.h"
+#include "country_code.h"
 #include "database.h"
 #include "geoip.h"
 #include "history_query.h"
@@ -96,9 +97,12 @@ report_top(const struct report_context *ctx, int hours, int limit)
 
 	if (limit > n)
 		limit = n;
-	for (i = 0; i < limit; i++)
-		printf("%-4d %-8s %16llu %9.2f%%\n", i + 1, rows[i].country,
+	for (i = 0; i < limit; i++) {
+		char code[sizeof(rows[i].country)];
+		ui_format_sanitize(code, sizeof(code), rows[i].country);
+		printf("%-4d %-8s %16llu %9.2f%%\n", i + 1, code,
 		    (unsigned long long)rows[i].count, rows[i].pct);
+	}
 
 	printf("\nTotal packets: %llu (legacy rows untyped)\n",
 	    (unsigned long long)total);
@@ -279,6 +283,7 @@ countries_table(const struct history_countries_result *result,
 	uint64_t totals[6] = {0};
 	int j, have_other = 0, printed = 0;
 	size_t i;
+	char code[sizeof(result->rows[0].code)];
 
 	printf("Complete windows:");
 	for (j = 0; j < 6; j++)
@@ -296,7 +301,8 @@ countries_table(const struct history_countries_result *result,
 	for (i = 0; i < result->row_count && printed < 15; i++) {
 		if (result->rows[i].values[sort_period] == 0)
 			continue;
-		printf("%-8s", result->rows[i].code);
+		ui_format_sanitize(code, sizeof(code), result->rows[i].code);
+		printf("%-8s", code);
 		for (j = 0; j < 6; j++)
 			if (country_period_complete(result, j)) {
 				printf(" %14llu",
@@ -382,8 +388,7 @@ report_country(const struct report_context *ctx, const char *code)
 	struct history_country_result result;
 	char cc[CODELEN];
 	static const int hours[] = {1, 6, 12, 24, 48, 72};
-	if (strlen(code) != 2 || !isalpha((unsigned char)code[0]) ||
-	    !isalpha((unsigned char)code[1])) {
+	if (!country_code_valid(code, strlen(code))) {
 		log_warnx("country code must be ISO-3166 alpha-2");
 		return 1;
 	}

@@ -2,6 +2,7 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "country_code.h"
 #include "filecheck.h"
 #include "geoip.h"
 #include "log.h"
@@ -50,10 +51,10 @@ geoip_country(struct geoip *g, const struct sockaddr *sa, char country[3])
 	    MMDB_get_value(&result.entry, &data, "country", "iso_code", NULL) !=
 		MMDB_SUCCESS ||
 	    !data.has_data || data.type != MMDB_DATA_TYPE_UTF8_STRING ||
-	    data.data_size != 2)
+	    !country_code_valid(data.utf8_string, data.data_size))
 		return 0;
 	country[0] = (char)toupper((unsigned char)data.utf8_string[0]);
 	country[1] = (char)toupper((unsigned char)data.utf8_string[1]);
 	country[2] = '\0';
-	return strcmp(country, "??") != 0;
+	return 1;
 }

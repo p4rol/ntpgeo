@@ -13,6 +13,7 @@ DB-IP" (https://db-ip.com) wherever it is shown.
 import argparse
 import datetime
 import gzip
+import io
 import os
 import re
 import subprocess
@@ -20,6 +21,7 @@ import sys
 import tempfile
 import urllib.error
 import urllib.request
+import zlib
 
 URL = "https://download.db-ip.com/free/dbip-country-lite-%04d-%02d.mmdb.gz"
 MMDBLOOKUP = "/usr/local/bin/mmdblookup"
@@ -109,13 +111,22 @@ def write_info(path, epoch, size, previous_size):
     os.rename(temporary, path + ".info")
 
 
+def inflate(body):
+    """The decompressed database, at most MAX_BYTES bytes."""
+    try:
+        with gzip.GzipFile(fileobj=io.BytesIO(body)) as f:
+            data = f.read(MAX_BYTES + 1)
+    except (OSError, EOFError, zlib.error) as error:
+        raise Failure("not gzip: %s" % error)
+    if len(data) > MAX_BYTES:
+        raise Failure("decompressed data larger than %d bytes" % MAX_BYTES)
+    return data
+
+
 def install(body, path, force, accept=False):
     directory = os.path.dirname(os.path.abspath(path))
-    try:
-        data = gzip.decompress(body)
-    except (OSError, EOFError) as error:
-        raise Failure("not gzip: %s" % error)
-    if not MIN_BYTES <= len(data) <= MAX_BYTES:
+    data = inflate(body)
+    if len(data) < MIN_BYTES:
         raise Failure("database of %d bytes is implausible" % len(data))
     descriptor, temporary = tempfile.mkstemp(prefix=".dbip-", dir=directory)
     try:

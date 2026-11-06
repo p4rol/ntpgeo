@@ -176,6 +176,50 @@ registration(void)
 }
 
 /*
+ * Stored text from a file written by an older version or by hand: a country
+ * with an escape in it reaches no report raw.
+ */
+static void
+hostile_country(void)
+{
+	struct database database;
+	char file[PATH_MAX], sql[768], text[8192];
+	uint64_t minute = (uint64_t)time(NULL) / 60;
+	const char *report[] = {"top", "countries"};
+	int i;
+
+	assert(snprintf(file, sizeof(file), "%s/hostile.db", directory) > 0);
+	database_init(&database, file);
+	assert(database_open(&database) == 0);
+	assert(snprintf(sql, sizeof(sql),
+		   "WITH RECURSIVE m(x) AS (SELECT %llu UNION ALL SELECT x-1 "
+		   "FROM m WHERE x>%llu) "
+		   "INSERT INTO traffic SELECT x,char(27)||'[',4,10 FROM m;"
+		   "WITH RECURSIVE m(x) AS (SELECT %llu UNION ALL SELECT x-1 "
+		   "FROM m WHERE x>%llu) "
+		   "INSERT INTO minute_stats SELECT x,10 FROM m;",
+		   (unsigned long long)minute,
+		   (unsigned long long)minute - 70,
+		   (unsigned long long)minute,
+		   (unsigned long long)minute - 70) > 0);
+	assert(database_exec(&database, sql) == 0);
+	assert(database_close(&database) == 0);
+	for (i = 0; i < 2; i++) {
+		const char *c;
+		assert(run(i == 0 ? top : countries, NULL, file, text,
+			   sizeof(text)) == 0);
+		for (c = text; *c != '\0'; c++)
+			if ((unsigned char)*c < 0x20 && *c != '\n') {
+				fprintf(stderr, "%s report: raw byte %d\n",
+				    report[i], *c);
+				abort();
+			}
+		assert(strstr(text, "?[") != NULL);
+	}
+	assert(unlink(file) == 0);
+}
+
+/*
  * A crafted file: a view calling a built-in function SQLite marks neither
  * innocuous nor direct-only, so the view works only where the schema is
  * trusted. An ordinary connection can read it; a report's cannot, while
@@ -368,12 +412,13 @@ main(void)
 	assert(access(missing, F_OK) == -1);
 
 	registration();
+	hostile_country();
 	kinds_types();
 	defensive();
 	assert(unlink(path) == 0);
 	(void)rmdir(directory);
 	puts("report module tests passed: top, country, countries, status, "
-	     "rate, stats, population, kinds and network types, missing "
-	     "database");
+	     "rate, stats, population, kinds and network types, stored "
+	     "escapes, missing database");
 	return 0;
 }

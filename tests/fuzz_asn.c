@@ -29,6 +29,19 @@ next(void)
 	return state;
 }
 
+/* What may reach the tables, whatever the file said. */
+static void
+check_text(const struct asn_range *range)
+{
+	const char *s;
+	assert(strcmp(range->country, "??") == 0 ||
+	    (range->country[0] >= 'A' && range->country[0] <= 'Z' &&
+		range->country[1] >= 'A' && range->country[1] <= 'Z' &&
+		range->country[2] == '\0'));
+	for (s = range->org; *s != '\0'; s++)
+		assert((unsigned char)*s >= 0x20 && *s != 0x7f);
+}
+
 static void
 random_field(char *out, size_t size)
 {
@@ -36,7 +49,8 @@ random_field(char *out, size_t size)
 	static const char *const pieces[] = {"1.2.3.4", "255.255.255.255",
 	    "0.0.0.0", "::", "::1", "2001:db8::", "2001:db8::ffff",
 	    "fe80::1%em0", "1.2.3", "64512", "0", "4294967295", "4294967296",
-	    "-1", "US", "us", "None", "X", "Example Org", "", "\t", " "};
+	    "-1", "US", "us", "None", "X", "Example Org", "", "\t", " ",
+	    "\033[", "\177", "12", "\303\251"};
 	size_t used = 0;
 	unsigned int parts = 1 + (unsigned int)(next() % 3);
 	out[0] = '\0';
@@ -56,6 +70,31 @@ random_field(char *out, size_t size)
 		if (used >= size)
 			used = size - 1;
 	}
+}
+
+/*
+ * A well-formed row, so loaded tables and lookups are exercised; or one
+ * well formed but for hostile text, which must not load.
+ */
+static void
+good_row(FILE *f)
+{
+	unsigned int a = (unsigned int)(next() % 256),
+		     b = a + (unsigned int)(next() % (256 - a));
+	int hostile = (int)(next() % 2);
+	if (next() % 4 == 0)
+		fprintf(f, "203.0.113.0\t203.0.113.255\t%u\t%s\t%s\n",
+		    (unsigned int)(next() % 70000),
+		    hostile ? "\033[" : "US",
+		    hostile ? "Org" : next() % 2 ? "Org\033[2J" : "Org\177");
+	else if (next() % 2)
+		fprintf(f, "198.51.%u.0\t198.51.%u.255\t%u\t%s\tOrg %u\n", a, b,
+		    (unsigned int)(next() % 70000),
+		    next() % 4 ? "US" : "None", a);
+	else
+		fprintf(f,
+		    "2001:db8:%x::\t2001:db8:%x::ffff\t%u\tGB\tOrg6\n", a, b,
+		    (unsigned int)(1 + next() % 70000));
 }
 
 int
@@ -87,26 +126,7 @@ main(int argc, char **argv)
 			int n;
 			unsigned int fields = 3 + (unsigned int)(next() % 5);
 			if (next() % 3 == 0) {
-				/*
-				 * A well-formed row, so loaded tables and
-				 * lookups are exercised.
-				 */
-				unsigned int a = (unsigned int)(next() % 256),
-					     b = a +
-				    (unsigned int)(next() % (256 - a));
-				if (next() % 2)
-					fprintf(f,
-					    "198.51.%u.0\t198.51.%u.255\t%u\t%"
-					    "s\tOrg %u\n",
-					    a, b,
-					    (unsigned int)(next() % 70000),
-					    next() % 4 ? "US" : "None", a);
-				else
-					fprintf(f,
-					    "2001:db8:%x::\t2001:db8:%x::"
-					    "ffff\t%u\tGB\tOrg6\n",
-					    a, b,
-					    (unsigned int)(1 + next() % 70000));
+				good_row(f);
 				continue;
 			}
 			for (k = 0; k < fields; k++) {
@@ -142,6 +162,7 @@ main(int argc, char **argv)
 			    NULL);
 			assert(memchr(range->country, '\0',
 				   sizeof(range->country)) != NULL);
+			check_text(range);
 			if (r)
 				assert(asn_range_cmp(&table.ranges[r - 1],
 					   range) <= 0);

@@ -6,6 +6,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "country_code.h"
 #include "fetched.h"
 #include "asn_table.h"
 
@@ -47,6 +48,16 @@ append(struct asn_table *t, const struct asn_range *r)
 		t->capacity = capacity;
 	}
 	t->ranges[t->count++] = *r;
+	return 0;
+}
+
+/* ntpgeo-networks strips these, but the file may not have come through it. */
+static int
+has_control_byte(const char *s)
+{
+	for (; *s != '\0'; s++)
+		if ((unsigned char)*s < 0x20 || *s == 0x7f)
+			return 1;
 	return 0;
 }
 
@@ -108,9 +119,9 @@ asn_table_parse(struct asn_table *t, FILE *f)
 		}
 		number = (unsigned long)strtonum(n, 0, UINT32_MAX, &errstr);
 		if (errstr != NULL || strlen(org) >= ASN_ORG_LEN ||
-		    (number != 0 && strlen(cc) != 2) ||
-		    (number == 0 && strcmp(cc, "None") != 0 &&
-			strlen(cc) != 2)) {
+		    has_control_byte(org) ||
+		    !(country_code_valid(cc, strlen(cc)) ||
+			(number == 0 && strcmp(cc, "None") == 0))) {
 			t->malformed++;
 			continue;
 		}
