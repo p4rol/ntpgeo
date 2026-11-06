@@ -105,10 +105,10 @@ struct analysis_runtime_hooks {
 };
 
 /*
- * Single-worker object. init a fresh object once (or after destroy), not an
+ * One caller at a time. init a fresh object once (or after destroy), not an
  * active runtime. init does not allocate; scratch is lazily allocated
  * once and reused across iterations, including growth retries. destroy must
- * run only after the worker joins. It frees scratch, never published results.
+ * run only after the last iteration. It frees scratch, never published results.
  * Configuration/hooks/publication must remain valid until destroy; init copies
  * config and hooks, and borrows publication/context. No callback may reenter.
  */
@@ -127,7 +127,7 @@ int analysis_runtime_init(struct analysis_runtime *,
 void analysis_runtime_destroy(struct analysis_runtime *);
 
 /*
- * Worker-compatible: 0 continue (published, degraded, or growth retry),
+ * One pass: 0 continue (published, degraded, or growth retry),
  * 1 stopped, -1 terminal error (scratch/result/clock/callback/publication).
  * Source/ASN allocation failure is nonfatal, as in the original loop.
  * Runtime owns each result's initial reference until publish succeeds, then

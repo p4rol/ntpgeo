@@ -4,7 +4,7 @@ The database, and the memory behind it: what is kept, how it is written, how
 long it lasts, and what an upgrade does. Sizes and timings carry the release
 they were measured on.
 
-## Phase 6 Safe SQLite History
+## History
 
 Writer startup transactionally migrates legacy databases to `schema_version`
 **2**, preserving `traffic`, `minute_stats`, `source_minute`, version-1 summary
@@ -132,15 +132,8 @@ not legacy fallback. `stats` exposes source cardinalities only with complete
 source coverage; `population` can disclose partial observed counts but never
 fabricates a model from them. **Deferred:** source survival and ASN polling/churn
 reconstruction, historical per-bin means/fingerprints, and complete-population
-live concentration above the bounded snapshot. Five live pages are unchanged.
+live concentration above the bounded snapshot.
 
-Measured amd64 additions: history protocol **152 bytes**, dimension entry **168**,
-fixed dimension table **688,128**, period **416**, totals **168**, flush job
-**8,664** (excluding owned arrays), historical result **288**, source-history
-result **1,240**, and scalar snapshot **47,616** bytes. At most
-3,072 sparse dimension entries (**516,096 bytes**) are copied per queued flush;
-source rows now use **744-byte** records (+40 versus Phase 5), including queued
-copies. Hash spare capacity, TEMP report tables and allocator overhead are extra.
 DB write cost per accepted
 job is one atomic transaction, one session upsert, one minute upsert, N nonzero
 dimension upserts, up to eleven interval-bin upserts, plus legacy country/source
@@ -191,13 +184,13 @@ dispatch duration, and last/maximum packet delivery lag. An effective buffer of
 0 or wait timeout of -1 means unknown (including unsupported platforms). Delivery
 lag is the realtime callback time minus the packet timestamp, clamped to 0--60
 seconds; clock changes or timestamp differences can distort this diagnostic.
-It never controls scheduling or traffic accounting. Phase 3 uses a five-second
+It never controls scheduling or traffic accounting. Polling uses a five-second
 delivery-lag threshold to exclude late polling evidence and its stored intervals.
 
-## Address history storage, schema 3 (3.8.0)
+## Address history, schema 3 (3.8.0)
 
 This supersedes the `capture_source` description and the legacy dual write in
-the Phase 6 section above.
+the History section above.
 
 Measured on a production copy (723 captured minutes, 45.1M address rows,
 101M requests), address storage was 22.6 GB: `capture_source` 14.6 GB, of which
@@ -255,7 +248,7 @@ Afterwards `VACUUM INTO` a file on another file system took 391 s and wrote a
 ## Run tables, schema 4 (3.9.0)
 
 This supersedes the run-key description in the schema-3 section above
-(`capture_run`) and the session-keyed per-run tables of Phase 6.
+(`capture_run`) and the session-keyed per-run tables of the History section.
 
 - `capture_session(run INTEGER PRIMARY KEY, session_id UNIQUE, ...)` is the
   only run table. Upgraded files keep the run numbers `capture_run` gave, so
@@ -297,7 +290,7 @@ production database upgraded in 0.1 s, passed `PRAGMA quick_check`, and
 3.9.0 reader bug on finished schema-3 files (the compatibility view named its
 run column `session_id`); `test_schema3_read_and_upgrade` now covers it.
 
-## Address memory and storage (3.28.0)
+## Address memory
 
 - The address store (`source_store.h`) keeps records in recency order, an
   intrusive list moved on every packet. At the budget (`-M`, default half of
@@ -339,7 +332,7 @@ run column `session_id`); `test_schema3_read_and_upgrade` now covers it.
 - Health samples free space once a minute (`disk_trend.h`) and estimates
   when the file system is full from the last day, or the last hour.
 
-## Source Storage and Replay Validation
+## Source storage
 
 Source records stay in stable blocks of 32 records. Resizing migrates a
 dual-generation chained pointer index, not all source records. Lookups consult
@@ -352,8 +345,8 @@ callbacks. Collision-heavy migration and allocation-failure recovery are
 covered by `make test-source-growth`.
 
 (Measured before 3.28.0; since 3.31.0 a stored source is 576 bytes and its
-node 624: no address text or network name copy, see "Address memory and
-storage" below. The figures below are the older ones.) On OpenBSD amd64 the
+node 624: no address text or network name copy, see "Address memory"
+above. The figures below are the older ones.) On OpenBSD amd64 the
 stored source was 744 bytes, its cold index wrapper 24 bytes, and a 32-record
 block 24,592 bytes. Approximate steady-state block and pointer-index storage,
 excluding allocator overhead, was:
@@ -398,20 +391,13 @@ loss, storage capacity, or latency guarantees. Minute source snapshots still
 require a census and owned copy; high-cardinality disk persistence remains
 substantial even with the larger cache.
 
-## Source storage and replay results
+## Replay results, before 3.31.0
+
+These figures predate the smaller address records of 3.31.0 (576 bytes), and show
+the shape of the costs, not today's sizes.
 
 Source records remain at stable addresses in blocks of 32 records. A dual-generation pointer index migrates at most four work units per callback and 64 per servicing chunk. One work unit moves a record or scans an empty bucket. Retired indexes release at most 64 pages per chunk outside callbacks. Lookups use both generations until migration completes. Exact census, heap and minute persistence are independent of migration; no sources are evicted or sampled. On OpenBSD amd64, the stored source is 744 bytes, its cold wrapper is 24 bytes, and a 32-record block is 24592 bytes. Steady block and pointer-index storage is approximately 75.3 MiB for 100000 sources, 374.4 MiB for 500000, 748.9 MiB for one million, and 3728.5 MiB for five million. Allocator overhead, prior indexes during migration, writer jobs, SQLite caches, reference data and other statistics are additional. Live retention lasts for the process lifetime, not seven days. These arithmetic budgets are not RSS or deployment guarantees. The test suite includes real-callback replay reconciliation. The replay benchmark supports paced rates of 2500, 5000 and 10000 callbacks per second and larger source populations subject to memory guards. Replay throughput is not measured BPF capacity or proof of zero live loss. Paced offline targets of 2500, 5000 and 10000 achieved approximately 2491, 4985 and 9962 callbacks per second. The forced-growth callback took about 100 microseconds rather than 1.14 seconds. In the million-source seed, index creation took about 95-108 microseconds rather than 4.8 seconds; maximum observed allocation callback was 4.75ms. The replay retained 1.475 million sources and peaked near 1.45 GiB RSS, versus 2.23 GiB with the previous full-record table. The five-million-source case was rejected for insufficient memory headroom. The additional statistics still cost CPU: equal-instrumentation basic replay against b69c4c0 showed approximately 32 percent lower steady-state throughput. Smaller growth pauses and memory usage do not erase that regression. Source-minute persistence copies sources touched during the minute. If active-minute indexing allocation fails, it falls back to a retained-source census to preserve persistence semantics. Short replay tests do not establish sustained live capture or storage guarantees.
 
-## Memory sizes measured on OpenBSD amd64
+## Rings
 
 Fixed first-seen and last-seen tagged rings have 3601 and 7201 slots, respectively; last-seen retains two hours for departed comparisons. No slowly expiring 4096-source scan remains.
-
-On OpenBSD amd64 fixed rings use 201744 bytes, country metadata 4096 bytes, request bucket counters 168 bytes, and lifetime counters 72 bytes. The worker uses a private 201744-byte ring copy. Phase 2 source entries were 480 bytes, up from 464 in Phase 1. Phase 3 entries are 688 bytes. Phase 2/3 ASN entries were 176 bytes; Phase 4 uses 296 bytes, plus a 4816-byte ring each. Phase 2 scalar snapshots were 13160 bytes; Phase 3 uses 14096 bytes and Phase 4 uses 47520 bytes, plus copied rows. Hash spare capacity, copied rows, writer snapshots, and allocator overhead are additional memory.
-
-On OpenBSD amd64 source entries are 688 bytes, including a 256-byte cumulative profile. Minimal analysis input is 224 bytes, work record 264 bytes, and summary 976 bytes. The fixed queue uses 81920 bytes and polling worker scratch 67584 bytes, in addition to Phase 2's 201744-byte ring scratch. Those are prototype measurements before stable-block storage; spare pointer buckets no longer hold full source records. Current memory budgets are described under SOURCE STORAGE. No authoritative physical-device counts are provided.
-
-On OpenBSD amd64 the one-byte mask occupies padding: source size remains 688 bytes. Cross-tabs use 2088 bytes, version population 128 bytes, shared packet/source version arrays 80 bytes per group, and outcomes 40 bytes per group. The Phase 4 global/snapshot block is 2704 bytes. ASN scalar entries grow from 176 to 296 bytes; activity rings stay 4816 bytes, including for validation-only ASN aggregates. Country metadata grows from 16 to 136 bytes per slot, or 34816 bytes total. Scalar snapshots are 47520 bytes plus copied source/ASN rows. Spare capacity, writer snapshots, and allocator overhead are additional.
-
-On OpenBSD amd64 source entries are 704 bytes, client profile 272 bytes, summary 1056, and scalar snapshot 47600 bytes. The added per-source cache is two uint64_t scalars, 16 bytes, not an array. Two shared five-element uint64_t arrays total 80 bytes. The temporary result is 120 bytes; input/batch/dirty-queue sizes are unchanged. At one million retained sources the existing hash needs 2097152 slots, about 1.375 GiB raw source table and 32 MiB more than Phase 4. Spare capacity, copied rows, other buffers, and allocator overhead are extra.
-
-On OpenBSD amd64 dimension entries are 168 bytes, fixed 4096-slot table 688128 bytes, period 416 bytes, totals 168 bytes, flush job 8664 bytes plus owned arrays, historical result 288, source-history result 1240, and scalar snapshot 47616 bytes. At most 3072 nonzero dimension groups, 516096 bytes, are copied per job. Source records are 744 bytes, 40 more than Phase 5; queued copies grow too. Spare capacity, report TEMP tables and allocator overhead are additional. Each accepted job performs one transaction, session and minute upserts, nonzero dimension upserts and up to eleven interval-bin upserts, plus legacy country/source writes, one new source upsert per persisted source, and source-coverage reconciliation. Additional time/country/ASN indexes and legacy dual writes increase disk/I/O cost. A synthetic 147500-source OpenBSD fixture with the final schema measured 34.9s per commit with the approximately 2 MiB default cache and 19.3s with a 32 MiB cache. The writer uses the bounded 32 MiB pager cache; WAL/NORMAL behavior is unchanged. Spills fell from 513797 to 11293; measured peak RSS increased about 59 MiB. All stored rows reconciled. These are isolated benchmarks, not production performance certification. No WITHOUT ROWID speed or space benefit is claimed.

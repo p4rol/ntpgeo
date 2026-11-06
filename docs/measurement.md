@@ -4,7 +4,7 @@ What each number ntpgeo shows means, and what it cannot prove. For how to
 read the display, use the manual; this is for whoever has to trust the
 figures.
 
-## Phase 1 Admission Semantics
+## Admission
 
 The capture filter selects UDP destination port 123, not exclusively client
 requests. Capture uses a 512-byte snaplen and distinguishes captured bytes
@@ -49,7 +49,7 @@ diagnostic records every callback with `caplen < len`.
 
 `Requests (mode 3)` is a new session-only count of valid client headers before
 accounting, distinct from admitted data packets and their packet-rate display.
-Phase 1 did not change database schema or stored values. **Legacy SQLite rows are
+**Legacy SQLite rows are
 untyped**: older collectors could account invalid/truncated/control/private
 traffic. Historical packet counts and intervals cannot be reinterpreted as
 validated data, mode-3 requests, or verified polling; reports may mix old and new
@@ -69,7 +69,7 @@ The PPP_ETHER decoder expects the OpenBSD 7.9 layout observed on pppoe0:
 
 The kernel BPF filter is `udp dst port 123`.
 
-## Phase 2 Session Observability
+## Session statistics
 
 Live metrics use callback-delivery monotonic time, not packet timestamps or wall
 clock. The Health page rates view (`r`) shows separate lanes for valid mode-3 client requests (before
@@ -133,27 +133,16 @@ Page 5 (Health) reports IPv6 decoder availability, DLT, filter installation, and
 IPv6 data separately. Zero observed IPv6 packets does not mean IPv6 is disabled.
 The BPF filter remains `udp dst port 123`; IPv6 extension-header inclusion in the
 filter is not guaranteed even when the decoder supports those headers.
-Phase 2 statistics are session-only and did not change SQLite. Historical
-reports retain Phase 1's legacy-data caveat. Phase 3 client polling evidence is
-described below; no device estimator has been implemented. Experimental device
-scenarios are removed, including historical scenarios based on legacy intervals.
+These statistics are session-only and are not stored. Historical reports carry
+the legacy-data caveat above. No device estimator has been implemented.
 The legacy hourly first-seen column is labeled `preexisting`, not a returning
 cohort; its SQL calculation is unchanged.
 
-Fixed global rings consume 201,744 bytes, country metadata 4,096 bytes,
-request bucket counters 168 bytes, and lifetime counters 72 bytes. Analysis
-uses a 201,744-byte private ring copy; it scans fixed rings outside callbacks and
-sorts only immutable source/ASN/country copies. Phase 2 source entries were 480 bytes
-(Phase 1: 464; Phase 3/4: 688), ASN scalar entries were 176 bytes in Phase 2/3
-(296 in Phase 4), plus a 4,816-byte activity ring per
-tracked ASN on OpenBSD amd64. Hash-table spare capacity, copied source/ASN rows,
-writer queue snapshots and allocator overhead are extra. Each published scalar
-snapshot was 13,160 bytes in Phase 2 and 14,096 in Phase 3 (47,520 in Phase 4), plus copied rows.
 `make test-stats` runs pure ring and real callback/snapshot integration tests,
 including long idle gaps, tag reuse, bucket edges, 100,000 synthetic source
 histogram updates and a 20,003-source capture-free integration population.
 
-## Phase 3 Client Polling Evidence
+## Client polling evidence
 
 `ntpgeo population` reports **observed client intervals** and **inferred source
 polling cohorts**.
@@ -218,21 +207,7 @@ constraint rejects a legacy 16-bin writer overwriting a tagged row. The row's
 `packets` field still means accounted data, not mode-3 requests. Historical
 polling/quantiles/cohorts remain **N/A without compatible session-keyed client rows**; old or mixed histograms are
 never interpreted as the new format. No physical device counts are inferred;
-Phase 4 tables and Phase 5 experimental association scenarios are described below.
 
-OpenBSD amd64 measurements: source **688 bytes** (+208 versus Phase 2), including
-a **256-byte** cumulative client profile; analysis input **224 bytes**, work
-record **264 bytes**, summary **976 bytes**, and Phase 3 scalar snapshot **14,096 bytes**
-(Phase 4: **47,520 bytes**).
-The profile includes eleven `uint64_t` counts (88 bytes), eleven `double` bin
-sums (88 bytes), a `uint64_t` count/`double` sum, one previous-client `double`
-timestamp, monotonic `uint64_t` ticks/revisions, and compact confidence/vote flags.
-The fixed dirty queue consumes **81,920 bytes**; analysis polling scratch is
-**67,584 bytes**, in addition to Phase 2's **201,744-byte** ring scratch.
-Before the stable-block storage change, source-hash spare slots also held full
-records. The Phase 3 prototype needed about 1.344 GiB of raw table storage for
-one million sources, before queues, snapshots, ASN state or allocator cost.
-The current storage layout and its memory budget are documented below.
 `make test-polling` exercises the real callback/analysis/persistence/UI paths with
 explicit clock/country/capture-stat stubs, dead pcap, and in-memory SQLite.
 
@@ -240,7 +215,7 @@ explicit clock/country/capture-stat stubs, dead pcap, and in-memory SQLite.
 
 Median, cohort, and nominal matching run outside callbacks, on copies. The fixed dirty queue holds 4096 stable address keys. Each analysis pass processes up to eight batches of 256 minimal copied inputs. Revisions requeue sources that change during computation. Overflow triggers bounded 2048-slot recovery scans; votes are not silently lost. There is no full source-table copy per render. Snapshots include observed as-of time, latest analyzed-input age, pending work, overflows, scan state/passes, source eligibility, errors, and confidence counts. Inference is marked PARTIAL/stale while work remains; mixed copy ages are not claimed to be one complete as-of.
 
-## Phase 4 Version And Validation Tables
+## Versions and validation
 
 On the Protocol page (4), `v` cycles the original vertical version/mode/stratum summary,
 version x mode, stratum x mode, and stratum x version views. The cross-tabs are
@@ -299,18 +274,9 @@ Snapshot cross-tabs, version populations and country/ASN tables are immutable
 and share one as-of stamp. Reconciliation separately checks cross-tab totals,
 the source partition, tracked version packets and per-outcome attribution.
 ASN polling means/churn are explicitly **N/A**, not inferred from unavailable
-ASN polling cohorts. Phase 6 adds session-keyed source-history reconstruction;
-the live Phase 5 model below retains its cumulative session semantics.
+ASN polling cohorts. Stored source history allows reconstruction (see
+[storage.md](storage.md)); the live model below stays cumulative for the session.
 
-OpenBSD amd64 Phase 4 measurements: the one-byte mask occupies existing padding,
-leaving source size **688 bytes** (Phase 5: **704**). Cross-tabs use **2,088 bytes**, version population **128 bytes**,
-each shared version packet/source block **80 bytes**, and outcome block **40
-bytes**. The Phase 4 global/snapshot block is **2,704 bytes**. ASN scalar entries
-grow from 176 to **296 bytes**; their **4,816-byte** activity rings are unchanged,
-including rings for validation-only ASN aggregates. Country metadata grows from
-16 to **136 bytes per slot**, or **34,816 bytes** for 256 slots (+30,720).
-The Phase 4 scalar snapshot is **47,520 bytes** (Phase 5: **47,600**), plus copied source/ASN rows. Array spare
-capacity, writer snapshots and allocator overhead remain additional memory.
 `make test-versions` runs 1,059 production-callback fixtures with synthetic
 IPv4/IPv6 ASN ranges and explicit local country/clock stubs, including every
 cross-tab cell, mixed masks, validation-only countries/ASNs, accounting failure,
@@ -321,13 +287,13 @@ parser, activity and polling gates remain in normal `make test`.
 
 Source concentration uses the exact top-1024 heap at one immutable as-of stamp, with no source tracking allocation loss or capacity rejection. Top-10/100/1000 shares remain exact for large populations. A rank covering every source has 100 percent share. Top one percent is available when ceil(N/100) fits in the heap; bottom 90 percent is the exact complement of the top ceil(N/10) when that rank fits. Unavailable ranks are N/A, including top 10000 above 10000 sources. Percentile ranks use ceil(N/100) and floor(0.9*N). No sampled rank or missing tail is invented. Tracking allocation failures disclose incomplete source observation.
 
-## Phase 5 Experimental Association Scenarios
+## Experimental association scenarios
 
 `ntpgeo population` prints the model. The output is explicitly **EXPERIMENTAL traffic-association
 scenarios**, not confidence intervals or finite physical-device bounds.
 **Physical devices are not identifiable.** There is no central point device
 estimate. ASN polling/churn models remain unavailable. Historical scenarios use
-the separate Phase 6 same-window reconstruction described below.
+the separate same-window reconstruction in [storage.md](storage.md).
 
 The primary cohort is the existing >=15-minute observed client-span cohort:
 each retained source has >=5 structurally valid, successfully accounted mode-3
@@ -383,25 +349,16 @@ be excluded; even an available all-data concentration snapshot is not a
 qualified-mode-3 trimming population. No trimmed result is fabricated.
 
 Historical scenarios stay **N/A without same-window, version-aware client cohort
-reconstruction**. Phase 6 now stores that evidence for new capture runs; legacy
+reconstruction**. Stored history holds that evidence for new capture runs; legacy
 interval histograms are not reinterpreted and no physical device count is claimed.
 
-OpenBSD amd64 measurements: source **704 bytes** (+16 versus Phase 4), client
-profile **272 bytes** (+16), polling summary **1,056 bytes** (+80), and scalar
-snapshot **47,600 bytes** (+80). The two cached contributions are `uint64_t`
-scalars; shared requests/interval arrays contain five `uint64_t` values each
-(80 bytes total). The derived result is **120 bytes** of temporary rendering
-state. Analysis inputs (224 bytes), batch scratch (67,584), dirty queue (81,920),
-version mask, ASN and country arrays are unchanged. Before stable-block storage,
-the Phase 5 prototype needed about **1.375 GiB** of raw table storage for one
-million sources. Spare buckets now contain pointers, not full source records.
 `make test-model` runs pure policy/boundary/rounding tests and real callback,
 async-delta, snapshot, model-view and 80x24 fixtures through the existing C
 polling harness with explicit clock/country/capture-stat stubs and dead pcap.
 
 ## Capture scheduling and BPF diagnostics
 
-Capture uses libpcap and installs the filter "udp dst port 123". The PPPoE decoder supports the OpenBSD 7.9 packet layout used by "pppoe0". The account running capture must be permitted to access the BPF device. After activation, libpcap nonblocking mode is enabled and verified; startup fails if nonblocking capture is unavailable. Capture is serviced on descriptor readiness and every 50 milliseconds using monotonic time, even without a selectable descriptor. A full 512-packet dispatch continues without requiring another readiness event. Each event-loop iteration allows at most four batches and a cooperative 5-millisecond work budget checked between batches; a single batch may exceed the budget. Pending work survives either limit, while an empty or smaller batch clears continuation so idle capture waits without spinning. Poll waits for the earliest capture service, redraw, or rate sample deadline. On OpenBSD, before sandboxing, capture requests a 100-millisecond BPF partial-buffer wait timeout with BIOCSWTIMEOUT and reads the effective buffer size with BIOCGBLEN. Failed ioctls warn but do not stop capture. Capture health, verbose periodic diagnostics, and unconditional shutdown diagnostics report nonblocking poll/timer mode, requested/effective buffer, effective wait timeout, dispatch/full-batch counts, maximum dispatch-start gap, last/maximum dispatch duration, and last/maximum timestamp delivery lag. Effective buffer 0 or wait timeout -1 means unknown or unsupported. Delivery lag is realtime callback time minus the packet timestamp, clamped to 0--60 seconds; clock changes and differing timestamp sources can distort it. This diagnostic never controls scheduling or traffic accounting. Phase 3 excludes polling evidence with delivery lag above five seconds.
+Capture uses libpcap and installs the filter "udp dst port 123". The PPPoE decoder supports the OpenBSD 7.9 packet layout used by "pppoe0". The account running capture must be permitted to access the BPF device. After activation, libpcap nonblocking mode is enabled and verified; startup fails if nonblocking capture is unavailable. Capture is serviced on descriptor readiness and every 50 milliseconds using monotonic time, even without a selectable descriptor. A full 512-packet dispatch continues without requiring another readiness event. Each event-loop iteration allows at most four batches and a cooperative 5-millisecond work budget checked between batches; a single batch may exceed the budget. Pending work survives either limit, while an empty or smaller batch clears continuation so idle capture waits without spinning. Poll waits for the earliest capture service, redraw, or rate sample deadline. On OpenBSD, before sandboxing, capture requests a 100-millisecond BPF partial-buffer wait timeout with BIOCSWTIMEOUT and reads the effective buffer size with BIOCGBLEN. Failed ioctls warn but do not stop capture. Capture health, verbose periodic diagnostics, and unconditional shutdown diagnostics report nonblocking poll/timer mode, requested/effective buffer, effective wait timeout, dispatch/full-batch counts, maximum dispatch-start gap, last/maximum dispatch duration, and last/maximum timestamp delivery lag. Effective buffer 0 or wait timeout -1 means unknown or unsupported. Delivery lag is realtime callback time minus the packet timestamp, clamped to 0--60 seconds; clock changes and differing timestamp sources can distort it. This diagnostic never controls scheduling or traffic accounting. Polling excludes evidence with delivery lag above five seconds.
 
 ## Live refresh and terminal handling
 
@@ -411,7 +368,7 @@ Terminal size is read with TIOCGWINSZ and SIGWINCH is handled without performing
 
 ## Live display formatting and colour
 
-The footer includes context controls only when they fit. Foreground color is disabled for plain output, redirected stdout, TERM=dumb, or any present NO_COLOR value, including an empty value. Original stdin status flags are restored on exit. ASCII display aliases replace controls and non-ASCII bytes with ?; stored organization bytes are unchanged. Live formatting is centralized and locale-independent. Detailed integer values use thousands separators and remain exact. Existing percentages use one decimal at one percent and above, two below one percent, and less than 0.01 percent for a smaller positive value. Unknown denominators are N/A, not zero. Timings retain supplied precision with readable units; byte summaries use IEC units. Shortened fields have visible markers, with full addresses and original organization bytes available in detail views. Counts, sampling and model calculations are unchanged. Styles change foreground colors only, leaving the terminal background and palette in the user's control. Selected navigation and sort headings use cyan and bold; known healthy status is green, existing warning states amber, and existing capture failures red. No new loss threshold or health predicate is introduced. Monochrome retains literal statuses and the selected-sort marker. The standard ANSI subset also works on 256-color terminals. Plain and redirected output contain no color or cursor-control sequences. Presentation tests cover all six pages and their views at 80x24, 100x30, 120x40, 160x45 and 200x60, plus narrower detail-recovery cases. The UI benchmark uses immutable fixture values and a mock write sink, including existing ASN copy/sorting, but no packet acquisition, workers, database or external lookups. Sampled redesigned primary redraw means ranged from approximately 0.129ms to 2.490ms; presentation costs more than the prior renderer. Small samples do not establish live BPF loss or terminal/network tail latency. Capture and statistical calculations are unchanged.
+The footer includes context controls only when they fit. Foreground color is disabled for plain output, redirected stdout, TERM=dumb, or any present NO_COLOR value, including an empty value. Original stdin status flags are restored on exit. ASCII display aliases replace controls and non-ASCII bytes with ?; stored organization bytes are unchanged. Live formatting is centralized and locale-independent. Detailed integer values use thousands separators and remain exact. Existing percentages use one decimal at one percent and above, two below one percent, and less than 0.01 percent for a smaller positive value. Unknown denominators are N/A, not zero. Timings retain supplied precision with readable units; byte summaries use IEC units. Shortened fields have visible markers, with full addresses and original organization bytes available in detail views. Counts, sampling and model calculations are unchanged. Styles change foreground colors only, leaving the terminal background and palette in the user's control. Selected navigation and sort headings use cyan and bold; known healthy status is green, existing warning states amber, and existing capture failures red. No new loss threshold or health predicate is introduced. Monochrome retains literal statuses and the selected-sort marker. The standard ANSI subset also works on 256-color terminals. Plain and redirected output contain no color or cursor-control sequences. Presentation tests cover all six pages and their views at 80x24, 100x30, 120x40, 160x45 and 200x60, plus narrower detail-recovery cases. The UI benchmark uses immutable fixture values and a mock write sink, including existing ASN copy/sorting, but no packet acquisition, database or external lookups. Small samples do not establish live BPF loss or terminal/network tail latency. Capture and statistical calculations are unchanged.
 
 ## Startup and live data refresh
 

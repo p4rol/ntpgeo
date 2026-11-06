@@ -1,8 +1,14 @@
 # Testing
 
-What proves what. A fix ships with a test that fails without it.
+What proves what, and how to add to it.
 
-## Testing
+- `make test-quick`: build, guards and unit tests, well under a minute.
+- `make -j4 test`: the full suite, about a minute; it is parallel safe.
+- `make test-man`: the manual lints clean and matches options, commands, keys,
+  pages and defaults.
+- `make test-docs`: these documents match the code.
+
+## What runs
 
 | What | Where | Runs |
 |---|---|---|
@@ -26,19 +32,38 @@ instead keeps whichever mutated input reaches new code, and its
 AddressSanitizer finds overruns inside an allocation that OpenBSD's malloc
 cannot.
 
-## Live redraw benchmark (pre-3.1 five-page layout)
+`tests/test_bpf_lock` needs root and opens `lo0`; `make test` runs it as a skip.
+Run it with `doas ./tests/test_bpf_lock` during validation.
 
-In an isolated OpenBSD comparison against `ae2abd2`, sampled primary-page
-mean/p95/maximum redraw times were:
+## Guards
 
-| Page | Baseline (ms) | Redesigned (ms) |
-|---|---:|---:|
-| Traffic | 0.193 / 0.421 / 0.487 | 1.516 / 1.751 / 2.105 |
-| Networks | 0.928 / 1.090 / 1.491 | 2.490 / 2.738 / 2.969 |
-| Protocol | 0.114 / 0.157 / 0.168 | 0.305 / 0.468 / 0.523 |
-| Health | 0.116 / 0.169 / 0.171 | 0.143 / 0.153 / 0.274 |
-| Population | 0.094 / 0.121 / 0.150 | 0.129 / 0.179 / 0.212 |
+- `tests/test_ownership.sh`: each concern stays in its module, and `ntpgeo.c`
+  stays small.
+- `tests/test_style.sh`: style(9), with a ratchet on long lines per file and a
+  limit of 80 lines on a function outside `tests/`.
+- `tests/test_man.sh`: the manual matches the program.
+- `tests/test_docs.sh`: these documents match the program.
 
-The comparison used identical fixture values and harness files, including the
-real copy and sort of 1,000 ASNs. Small samples and a mock sink do not establish
-terminal or network tail latency or live BPF loss.
+## Adding a test
+
+Every bug fixed or found gets a test that fails without the fix. To check it, undo
+the fix in a full copy of the tree and run the test: it must fail, and for the
+right reason, since a test that fails on a wrong message proves nothing. The same
+goes for a new check: undo what it checks.
+
+- A parser gets a fuzzer in `tests/`, with an independent reference to check
+  what it accepts against.
+- A helper's output goes through `tests/test_differential.sh`.
+- A change to report output is declared to the golden replay: see
+  [releasing.md](releasing.md).
+- A test does not depend on the time it takes, except for the budgets in
+  `tests/test_ui_sort.c`, which assume full CPU speed.
+
+## What is not covered
+
+- No AddressSanitizer on OpenBSD; it runs on Linux in CI, on the libFuzzer
+  targets only.
+- No coverage figure.
+- One architecture: amd64.
+- A stress run is a synthetic load. It does not establish sustained live capture
+  or capacity.

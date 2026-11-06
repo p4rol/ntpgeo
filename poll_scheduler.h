@@ -48,7 +48,7 @@ struct poll_scheduler {
 /* One mode-3 request from src at the packet's tick and capture timestamp. */
 void poll_scheduler_record(struct poll_scheduler *, struct live_source *,
     uint64_t tick, double timestamp);
-/* Worker side: batches under the lock, inference outside it. */
+/* Analysis's side: the next batch to infer from. */
 size_t poll_scheduler_take(struct poll_scheduler *, struct accounting *,
     struct poll_work work[POLL_WORK_BATCH]);
 void poll_scheduler_apply(struct poll_scheduler *, struct accounting *,

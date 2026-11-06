@@ -8,8 +8,7 @@
 /*
  * PeeringDB network names, types and scopes, from the file the
  * ntpgeo-peeringdb helper writes (docs/reference-data.md). Loaded once at
- * startup, before any thread starts, and never changed afterwards, so
- * readers need no lock. Parsing is strict: any bad line rejects the file.
+ * startup and never changed afterwards. Parsing is strict: any bad line rejects the file.
  */
 
 /* Version 2 adds each network's organization; version 1 is still read. */

@@ -15,7 +15,7 @@
  * The main process's side of capture: opening the capture, handing it to the
  * unprivileged capture process, receiving its records over the channel, the
  * dispatch timing and kernel drop counters, the capture report, and dropping
- * root once the capture process holds BPF. Capture thread only.
+ * root once the capture process holds BPF.
  */
 struct capture_session {
 	struct capture_io io;

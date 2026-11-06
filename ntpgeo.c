@@ -758,7 +758,7 @@ loop_slow(const char *step, uint64_t start)
 /*
  * Analysis runs in this loop once a second, without a thread of its own:
  * a pass takes a few milliseconds (measured at 2,500 requests a second in
- * 3.38.0). As the worker thread did, it stops for good after a failure.
+ * 3.38.0). It stops for good after a failure.
  */
 static void
 analysis_step(uint64_t now)
