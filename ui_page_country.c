@@ -301,25 +301,12 @@ country_open_detail(struct ui_render_context *ctx, const struct row *rows,
 	country_detail(ctx, sorted, nrows, total, sources_complete);
 }
 
-/* The page's title, totals and notes above the table. */
+/* The page's title, and what the table above all needs saying. */
 static void
-country_summary(struct ui_render_context *ctx, int nrows, uint64_t total,
-    const uint64_t diagnostics[10], int sources_complete)
+country_summary(struct ui_render_context *ctx, int nrows, int sources_complete)
 {
-	char data[32], countries[32], unknown[32];
-
 	live_page_begin(ctx, "Country ranking");
 	country_search_status(ctx, nrows);
-	ui_format_count(data, sizeof(data), total);
-	ui_format_count(countries, sizeof(countries),
-	    (uint64_t)ctx->view->traffic.nrows);
-	ui_format_count(unknown, sizeof(unknown), diagnostics[2]);
-	ui_pair(ctx, "Packets", data, "Countries", countries);
-	ui_pair(ctx, "Unknown country", unknown, NULL, NULL);
-	live_text(ctx,
-	    "Share = part of all counted packets; Reqs/addr = requests per "
-	    "address.");
-	ui_sort_status(ctx, UI_TABLE_COUNTRY, country_headers);
 	if (!sources_complete)
 		live_text(ctx,
 		    "N/A: address tracking incomplete; Reqs/addr unavailable; "
@@ -463,7 +450,7 @@ render_country_page(struct ui_render_context *ctx, const struct row *rows,
 		ctx->ui->traffic_row_offset %= (size_t)nrows;
 	else
 		ctx->ui->traffic_row_offset = 0;
-	country_summary(ctx, nrows, total, diagnostics, sources_complete);
+	country_summary(ctx, nrows, sources_complete);
 	country_measure(ctx, rows, nrows, total, sources_complete, cw);
 	country_fit(ctx, cw, width);
 	country_table_rows(ctx, rows, nrows, total, sources_complete, cw,

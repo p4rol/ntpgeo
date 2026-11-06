@@ -620,13 +620,8 @@ test_country_page(void)
 							   "Country ranking") !=
 						    NULL);
 						assert(
-						    strstr(plain, "Packets ") !=
-							NULL &&
 						    strstr(plain,
-							"Countries ") != NULL);
-						assert(
-						    strstr(plain,
-							"Unknown country ") !=
+							"Unknown country ") ==
 							NULL &&
 						    strstr(plain,
 							"Countries not "
@@ -964,11 +959,8 @@ test_sources_page(void)
 							"Busiest source "
 							"addresses") != NULL);
 						assert(strstr(plain,
-							   "Addresses kept ") !=
-							NULL &&
-						    strstr(plain,
-							"Busiest shown ") !=
-							NULL);
+							   "Addresses kept ") ==
+						    NULL);
 						assert(strstr(plain,
 							   "Addresses not "
 							   "shown ") != NULL &&
@@ -1426,9 +1418,6 @@ test_page2(void)
 	for (extreme = 0; extreme < 2; extreme++) {
 		size_t sort;
 		snapshot.requests = extreme ? UINT64_MAX : 1000000000;
-		snapshot.asn_concentration[0] = 100000;
-		snapshot.asn_concentration[1] = snapshot.asn_concentration[2] =
-		    snapshot.requests;
 		for (i = 0; i < 8; i++) {
 			asns[i].sources = extreme ? UINT64_MAX - (uint64_t)i :
 						    (uint64_t)(i + 1) * 1000;
@@ -1524,7 +1513,7 @@ test_page2(void)
 							    NULL);
 							assert(
 							    strstr(frame.data,
-								"Sorted by ") !=
+								"Sorted by ") ==
 							    NULL);
 						}
 						live_frame_finish(&test_render,
@@ -2796,6 +2785,143 @@ test_narrow_review_regressions(void)
 		ui_context.ntp_row_offset = ui_context.ntp_col_offset = 0;
 }
 
+/* The row under the page header, past a note that columns were left out. */
+static const char *
+table_first_row(const char *plain)
+{
+	const char *line = plain, *found;
+	int i;
+
+	for (i = 0; i < 3; i++)
+		line = strchr(line, '\n') + 1;
+	found = strstr(line, "omitted");
+	if (found != NULL && found < strchr(line, '\n'))
+		line = strchr(line, '\n') + 1;
+	while (*line == ' ')
+		line++;
+	return line;
+}
+
+static void
+table_page_render(struct traffic_fixture *f, int page, char *plain, size_t size)
+{
+	struct live_frame frame = {0};
+	uint64_t total = f->snapshot.requests, networks;
+
+	test_render.frame = &frame;
+	test_sync();
+	if (page == UI_PAGE_COUNTRY)
+		test_country(&test_render, &f->snapshot, f->countries, 3, total,
+		    f->diagnostics);
+	else if (page == UI_PAGE_NETWORKS) {
+		ui_context_prepare_networks(&ui_context, &f->snapshot,
+		    &networks);
+		test_networks(&test_render, &f->snapshot, total, 0, 0);
+	} else
+		test_sources(&test_render, &f->snapshot, f->sources, 3, total,
+		    f->diagnostics);
+	check_frame(&frame, plain, size);
+	free(frame.data);
+}
+
+/*
+ * Each table comes straight after the header, and its marker is all that
+ * shows the sort: on every column s and r reach, and when reversed.
+ */
+static void
+test_tables_come_first(void)
+{
+	static const int pages[] = {UI_PAGE_COUNTRY, UI_PAGE_NETWORKS,
+	    UI_PAGE_SOURCES};
+	static const int sizes[][2] = {{80, 24}, {237, 62}};
+	static struct traffic_fixture f;
+	static char plain[65536];
+	size_t page, size;
+	const size_t npages = sizeof(pages) / sizeof(pages[0]);
+
+	traffic_fixture_init(&f);
+	traffic_fixture_state(&f, 1);
+	for (size = 0; size < sizeof(sizes) / sizeof(sizes[0]); size++)
+		for (page = 0; page < npages; page++) {
+			int saved[UI_TABLES], reverse[UI_TABLES], step;
+
+			memcpy(saved, ui_context.sort_column, sizeof(saved));
+			memcpy(reverse, ui_context.sort_reverse,
+			    sizeof(reverse));
+			test_view.environment.width = sizes[size][0];
+			test_view.environment.height = sizes[size][1];
+			ui_context.page = pages[page];
+			for (step = 0; step < 28; step++) {
+				const char *row, *c;
+				int marks = 0;
+
+				table_page_render(&f, pages[page], plain,
+				    sizeof(plain));
+				row = table_first_row(plain);
+				/*
+				 * Only a table's header has the mark; narrow
+				 * Sources gives up Rank, so it is not a name.
+				 */
+				for (c = row; *c != '\n'; c++)
+					marks += *c == '*' || *c == '^';
+				assert(marks == 1);
+				assert(strstr(plain, "Sorted by") == NULL);
+				ui_context_key(&ui_context,
+				    step % 2 == 0 ? 'r' : 's');
+			}
+			memcpy(ui_context.sort_column, saved, sizeof(saved));
+			memcpy(ui_context.sort_reverse, reverse,
+			    sizeof(reverse));
+		}
+	test_view.environment.width = 80;
+	test_view.environment.height = 24;
+	ui_context.page = UI_PAGE_COUNTRY;
+}
+
+/* What the pages still say above a table: only when it applies. */
+static void
+test_table_notes(void)
+{
+	static struct traffic_fixture f;
+	static char plain[65536];
+	struct live_frame frame = {0};
+	uint64_t networks;
+
+	traffic_fixture_init(&f);
+	traffic_fixture_state(&f, 1);
+	test_view.environment.width = 120;
+	test_view.environment.height = 40;
+	ui_context.page = UI_PAGE_COUNTRY;
+	table_page_render(&f, UI_PAGE_COUNTRY, plain, sizeof(plain));
+	assert(strstr(plain, "N/A: address tracking incomplete") == NULL);
+	ui_context.page = UI_PAGE_SOURCES;
+	table_page_render(&f, UI_PAGE_SOURCES, plain, sizeof(plain));
+	assert(strstr(plain, "N/A: address tracking incomplete") == NULL);
+	f.diagnostics[4] = 1;
+	ui_context.page = UI_PAGE_COUNTRY;
+	table_page_render(&f, UI_PAGE_COUNTRY, plain, sizeof(plain));
+	assert(strstr(plain, "N/A: address tracking incomplete; Reqs/addr "
+			     "unavailable") != NULL);
+	ui_context.page = UI_PAGE_SOURCES;
+	table_page_render(&f, UI_PAGE_SOURCES, plain, sizeof(plain));
+	assert(strstr(plain, "address tracking incomplete; rows ") != NULL);
+	f.diagnostics[4] = 0;
+	ui_context.page = UI_PAGE_NETWORKS;
+	ui_context.aliases_enabled = 0;
+	ui_context_prepare_networks(&ui_context, &f.snapshot, &networks);
+	test_render.frame = &frame;
+	test_sync();
+	test_networks(&test_render, &f.snapshot, f.snapshot.requests, 0, 1);
+	check_frame(&frame, plain, sizeof(plain));
+	free(frame.data);
+	assert(strstr(plain, "n: tidied names off") != NULL &&
+	    strstr(plain, "Network tracking ran out of memory") != NULL);
+	ui_context.aliases_enabled = 1;
+	test_view.environment.width = 80;
+	test_view.environment.height = 24;
+	ui_context.page = UI_PAGE_COUNTRY;
+}
+
 /* Exact, different counts in every cross cell; each table's totals agree. */
 static void
 all_tables_stats(struct phase4_stats *stats)
@@ -3057,6 +3183,8 @@ main(void)
 	test_page2();
 	test_page3();
 	test_protocol_all_tables();
+	test_tables_come_first();
+	test_table_notes();
 	test_page4();
 	test_page4_scroll_coverage();
 	test_narrow_review_regressions();

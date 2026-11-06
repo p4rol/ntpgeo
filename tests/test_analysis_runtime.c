@@ -390,9 +390,6 @@ test_golden_and_lifetime(void)
 	    held->source_concentration_mask == 63);
 	assert(held->asns[0].asn == 9 && held->asns[1].asn == 10);
 	assert(held->asns[0].active5 == 11 && held->asns[0].activity == NULL);
-	assert(held->asn_concentration[0] == 14 &&
-	    held->asn_concentration[1] == 15 &&
-	    held->asn_concentration[2] == 15);
 	f->mutate_after_copy = 0;
 	assert(analysis_runtime_iteration(&f->runtime) == 0);
 	assert(f->published != held && f->published->requests == 9999);
@@ -654,8 +651,6 @@ test_prefix_rules(void)
 	}
 	analysis_observability_finish(r, &f->observation,
 	    ANALYSIS_SOURCE_PREFIX_CAPACITY);
-	assert(r->asn_concentration[0] == 33 && r->asn_concentration[1] == 50 &&
-	    r->asn_concentration[2] == 75);
 	assert(r->asns[0].packets == 12 && r->asns[TEST_ROWS - 1].packets == 1);
 	free(r->asns);
 	fixture_destroy(f);

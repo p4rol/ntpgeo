@@ -481,8 +481,7 @@ check_summary_viewport(void)
 				    NULL);
 				if (capped)
 					assert(strstr(rendered_frame,
-						   "Listed (cache full) 1,024 "
-						   "| kept 1,025") != NULL);
+						   "Listed (") == NULL);
 				else
 					assert(strstr(rendered_frame,
 						   "192.0.2.1") != NULL);

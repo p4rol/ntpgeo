@@ -232,15 +232,6 @@ fixture_init(void)
 		for (size_t i = 0; i < ranks[r]; i++)
 			fixture.source_concentration[r] +=
 			    source_rows[i].packets;
-	/*
-	 * Presentation-only concentration metadata, derived from the same rows.
-	 */
-	struct live_asn ordered[BENCH_ASNS];
-	memcpy(ordered, asn_rows, sizeof(ordered));
-	qsort(ordered, BENCH_ASNS, sizeof(ordered[0]), cmp_asn_packets);
-	for (int r = 0; r < 3; r++)
-		for (int i = 0; i < (r == 0 ? 1 : r == 1 ? 5 : 10); i++)
-			fixture.asn_concentration[r] += ordered[i].packets;
 	struct mem_country countries[BENCH_COUNTRIES];
 	memcpy(countries, fixture.countries, sizeof(countries));
 	for (size_t i = 0; i < BENCH_COUNTRIES; i++)

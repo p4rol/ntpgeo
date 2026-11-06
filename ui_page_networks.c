@@ -507,13 +507,12 @@ struct networks_layout {
 	const char *header_values[13], *row_headers[14];
 };
 
-/* The page's title, totals and notes above the table. */
+/* The page's title, and what the table above all needs saying. */
 static void
 networks_summary(struct ui_render_context *ctx,
-    const struct analysis_result *snapshot, uint64_t total, uint64_t failures)
+    const struct analysis_result *snapshot, uint64_t failures)
 {
-	char count[32], listed[128], concentration[3][32];
-	int i;
+	char count[32], listed[128];
 
 	live_page_begin(ctx, ctx->ui->asn_groups_shown ?
 		"Network ranking by organization" :
@@ -522,33 +521,8 @@ networks_summary(struct ui_render_context *ctx,
 	networks_grouping_status(ctx);
 	ui_format_count(count, sizeof(count),
 	    snapshot != NULL ? snapshot->asn_total : 0);
-	int complete = snapshot != NULL &&
-	    analysis_sources_complete(snapshot) &&
-	    snapshot->asn_tracking_alloc_failures == 0 &&
-	    snapshot->asn_count == snapshot->asn_total && total != 0;
-	for (i = 0; i < 3; i++)
-		ui_format_percent(concentration[i], sizeof(concentration[i]),
-		    complete ? 100.0 * (double)snapshot->asn_concentration[i] /
-			    (double)total :
-			       0.0,
-		    complete);
-	ui_pair(ctx, "Networks (kept)", snapshot != NULL ? count : "N/A",
-	    "Top 3 share", concentration[0]);
-	if (complete)
-		ui_pair(ctx, "Top 5 share", concentration[1], "Top 10 share",
-		    concentration[2]);
-	else
-		live_text(ctx,
-		    "Network shares N/A (no packets yet, or the network list "
-		    "is incomplete)");
-	ui_sort_status(ctx, UI_TABLE_NETWORKS, network_labels);
 	if (!ctx->ui->aliases_enabled)
 		live_text(ctx, "n: tidied names off; stored text shown.");
-	live_text(ctx,
-	    "Share = part of all counted packets; Pkts/addr = tracked packets "
-	    "/ addresses.");
-	live_text(ctx,
-	    "Packets 5m = packets counted in the last five minutes.");
 	if (snapshot == NULL)
 		live_text(ctx, "N/A: waiting for the first analysis");
 	else if (ui_context_search(ctx->ui, UI_PAGE_NETWORKS) == NULL &&
@@ -782,7 +756,7 @@ networks_primary(struct ui_render_context *ctx,
 	    ctx->view->environment.height :
 	    24;
 
-	networks_summary(ctx, snapshot, total, failures);
+	networks_summary(ctx, snapshot, failures);
 	networks_measure(ctx, total, &layout);
 	if (networks_fit(ctx, &layout, width) == -1)
 		return;

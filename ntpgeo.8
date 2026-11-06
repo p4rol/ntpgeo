@@ -496,7 +496,7 @@ Spamhaus DROP, netblocks hijacked or leased by spam and crime operations;
 traffic from them is abuse or spoofed.
 DROP list \(co The Spamhaus Project SLU, used under its terms
 .Pq Lk https://www.spamhaus.org/drop/terms/ ;
-the credit shows wherever DROP figures do.
+the credit is on the Health page.
 .Sy scanner :
 internet-wide scanners, by their own AS numbers.
 .Sy hosting :
@@ -505,13 +505,12 @@ ranges in the network file; each of those networks calls itself Content
 (hosting) in PeeringDB, so no ISP's home customers are counted.
 Every kind and its source is listed under
 .Sx FILES ;
-another kinds file may declare other kinds and categories, and the page's
-Categories line names those in use.
-Two lines above the table: packets from unallocated addresses, which no
-regional registry has delegated and are almost certainly spoofed (with the
-registration ranges loaded), and each network type's share of the packets,
-the two busiest and the rest, as the networks declare their types in
-PeeringDB
+another kinds file may declare other kinds and categories.
+Packets from unallocated addresses, which no regional registry has delegated
+and are almost certainly spoofed, are counted on the Health page, and
+.Cm status
+gives each network type's share of the packets, as the networks declare
+their types in PeeringDB
 .Pq see Cm kinds .
 .Ic d
 shows a provider's busiest regions, in the provider's own names, and the
@@ -586,13 +585,15 @@ Search on Country, Networks and Sources: type a word, then Enter to keep
 the filter or Esc to clear it.
 The search applies to every table on the page, including the NTP versions
 and validation tables.
-Totals and shares still describe all traffic.
+Shares still describe all traffic.
 .It Ic s , S
 On Country, Networks and Sources, sort the table on the next column to
 the right, or the left.
 The sorted column is marked
 .Sq *
-in its natural order: largest numbers, A to Z, newest first.
+in its natural order: largest numbers, A to Z, newest first; and
+.Sq ^
+when reversed.
 Each table remembers its own sort.
 .It Ic r
 On Country, Networks and Sources, reverse the order; the marker becomes

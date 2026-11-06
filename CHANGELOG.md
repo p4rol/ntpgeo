@@ -3,6 +3,21 @@
 What changed for people who run ntpgeo. Each release adds an entry here;
 `make test` checks that the current version has one.
 
+## 3.77.0
+
+- The Country, Networks, Sources and Kinds pages start with their tables,
+  which gives each a few more rows. Gone from above the tables: the totals,
+  the legends and the `Sorted by` line. The `*` or `^` in the table's header
+  shows the sort, `?` explains the columns, and problems are still reported
+  there.
+- Network top 3, 5 and 10 shares are gone, and no longer computed.
+- `Listed (cache full)` is gone from Sources: on a busy server it was always
+  there, and said what the rest of the page does.
+- The kinds count, unallocated packets, network types and categories are gone
+  from Kinds. Health counts unallocated packets, and `ntpgeoctl status` gives
+  the rest but the categories, which the table's Kind column names.
+- The Spamhaus credit moves to Health's Lookups section.
+
 ## 3.76.0
 
 - On a big terminal the Protocol page shows version by mode, stratum by mode

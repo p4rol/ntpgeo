@@ -160,8 +160,8 @@ code singles out, DROP on the Protocol page, is found by key.
 
 ### Credits
 
-A credit a list's terms ask for is declared in the file and shown wherever that
-kind's figures are. Spamhaus's is taken from the list, falling back to
+A credit is declared in the file and shown in Health's Lookups section.
+Spamhaus's is taken from the list, falling back to
 "DROP list (c) The Spamhaus Project SLU".
 
 ## Registration: ntpgeo-registry

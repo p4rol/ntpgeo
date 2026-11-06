@@ -1008,6 +1008,24 @@ health_cloud_rows(struct ui_render_context *ctx,
 	return n;
 }
 
+/* Each loaded kind's credit, as the kinds file gives it. */
+static void
+health_cloud_credits(struct ui_render_context *ctx)
+{
+	const struct cloud_table *t = ctx->ui->clouds;
+	char credit[CLOUD_CREDIT_MAX + 1];
+	size_t p;
+
+	if (t == NULL)
+		return;
+	for (p = CLOUD_NONE + 1; p < cloud_kind_slots(t); p++)
+		if (t->providers[p] != 0 && cloud_kind_credit(t, (int)p)[0]) {
+			ui_format_sanitize(credit, sizeof(credit),
+			    cloud_kind_credit(t, (int)p));
+			health_note(ctx, credit);
+		}
+}
+
 /* The registration ranges: how many, from when, and the file's age. */
 static int
 health_registry_rows(struct ui_render_context *ctx,
@@ -1145,6 +1163,7 @@ health_section_lookups(struct ui_render_context *ctx,
 	n = health_cloud_rows(ctx, view, cells, n);
 	n = health_registry_rows(ctx, view, cells, n);
 	health_table(ctx, lookup_headers, cells, n, 3);
+	health_cloud_credits(ctx);
 }
 
 /* Technical view sections, in health_section_names order. */

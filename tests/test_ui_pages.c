@@ -651,9 +651,59 @@ kinds_colours(struct ui_context *ui, struct ui_view_input *view)
 	view->environment.colors = 1;
 	render(ui, view, &frame);
 	view->environment.colors = 0;
-	assert(strstr(frame.data, "\033[1mFrom address kinds ") != NULL);
+	assert(strstr(frame.data, "\033[1mRank") != NULL);
 	assert(strstr(frame.data, "\033[4;36m") != NULL);
 	free(frame.data);
+}
+
+/* The table comes straight after the header, with one sort marker. */
+static void
+test_kinds_table_first(struct ui_context *ui, struct ui_view_input *view)
+{
+	int step;
+
+	for (step = 0; step < 16; step++) {
+		struct live_frame frame = {0};
+		const char *row, *c;
+		int i, marks = 0;
+
+		render(ui, view, &frame);
+		row = frame.data;
+		for (i = 0; i < 3; i++)
+			row = strchr(row, '\n') + 1;
+		c = strstr(row, "omitted");
+		if (c != NULL && c < strchr(row, '\n'))
+			row = strchr(row, '\n') + 1;
+		while (*row == ' ')
+			row++;
+		assert(strncmp(row, "Rank", 4) == 0);
+		for (c = row; *c != '\n'; c++)
+			marks += *c == '*' || *c == '^';
+		assert(marks == 1);
+		free(frame.data);
+		ui_context_key(ui, step % 2 == 0 ? 'r' : 's');
+	}
+}
+
+/* A loaded kind's credit is in Health's Lookups section. */
+static void
+test_kinds_credit(struct ui_context *ui, struct ui_view_input *view)
+{
+	struct ui_environment environment = view->environment;
+	int page = ui->page;
+	struct live_frame frame = {0};
+
+	ui->page = UI_PAGE_HEALTH;
+	ui->health_view_auto = 0;
+	ui->health_detail_visible = 1;
+	view->environment.width = 237;
+	view->environment.height = 120;
+	render(ui, view, &frame);
+	assert(strstr(frame.data, "(c) The Spamhaus Project SLU") != NULL);
+	free(frame.data);
+	ui->health_detail_visible = 0;
+	ui->page = page;
+	view->environment = environment;
 }
 
 static void
@@ -701,15 +751,19 @@ test_kinds_page(void)
 	render(&ui, &view, &frame);
 	assert(strstr(frame.data, " | Address kinds\n") != NULL &&
 	    strstr(frame.data, "Google Cloud") != NULL);
-	assert(strstr(frame.data, "Unallocated: 40 packets (0.50%)") != NULL);
-	assert(strstr(frame.data, "Network types (PeeringDB): Cable/DSL/ISP "
-				  "60.0%, Content 25.0%, other 15.0%") != NULL);
-	/* DROP is loaded: its credit shows. */
-	assert(strstr(frame.data, "(c) The Spamhaus Project SLU") != NULL);
+	/* The table comes first; none of what used to sit above it is left. */
+	assert(strstr(frame.data, "Unallocated") == NULL &&
+	    strstr(frame.data, "Network types") == NULL &&
+	    strstr(frame.data, "Categories") == NULL &&
+	    strstr(frame.data, "From address kinds") == NULL &&
+	    strstr(frame.data, "Sorted by") == NULL &&
+	    strstr(frame.data, "Spamhaus Project") == NULL);
 	/* Busiest first: AWS's row comes before Google's. */
 	assert(strstr(frame.data, "AWS") < strstr(frame.data, "Google Cloud"));
 	assert(ui.kinds_row_count == 3);
 	free(frame.data);
+	test_kinds_table_first(&ui, &view);
+	test_kinds_credit(&ui, &view);
 	kinds_colours(&ui, &view);
 	/* d: the first provider's regions and countries. */
 	memset(&frame, 0, sizeof(frame));

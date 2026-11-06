@@ -15,10 +15,6 @@ The Country page, drawn from the test fixture rather than real traffic:
 ntpgeo sample | runtime 01:00:00 | Country ranking
 [1 Country] 2 Networks  3 Sources  4 Protocol  5 Health  6 Kinds
 Requests 2,777,655 | 2.5K/s
-Packets 3,703,150 | Countries 16
-Unknown country 228,281
-Share = part of all counted packets; Reqs/addr = requests per address.
-Sorted by Packets; s next column, S previous, r reverse
 Lower-priority columns omitted for width; d shows a country in full.
 Rank Country        CC Packets*   NTPv1   NTPv2   NTPv3   NTPv4 Addresses Share
 1    Canada         CA  250,121       0       0 250,121       0        64  6.8%
@@ -33,7 +29,11 @@ Rank Country        CC Packets*   NTPv1   NTPv2   NTPv3   NTPv4 Addresses Share
 10   Sweden         SE  228,292       0 228,292       0       0        64  6.2%
 11   Unknown        ??  228,281       0       0       0 228,281        64  6.2%
 12   Germany        DE  228,281       0 228,281       0       0        64  6.2%
-Countries not shown 4
+13   Netherlands    NL  228,281 228,281       0       0       0        64  6.2%
+14   Australia      AU  228,277       0       0       0 228,277        64  6.2%
+15   Singapore      SG  228,277       0       0 228,277       0        64  6.2%
+16   United States  US  228,277 228,277       0       0       0        64  6.2%
+Countries not shown 0
 1-6 Pages  Tab Next  ? Help  q Quit  s/S/r Sort v Views d Detail  / Search
 ```
 <!-- screen:end -->

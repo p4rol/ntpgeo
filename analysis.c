@@ -94,7 +94,6 @@ analysis_observability_finish(struct analysis_result *r,
 	uint64_t tick = r->asof_ns / 1000000000ULL;
 	struct analysis_country_row countries[NCOUNTRY];
 	int ncountry = 0, j;
-	size_t a;
 
 	for (j = 0; j < 2; j++)
 		r->rates[j] = obs_rate_read(&observation->rates[j], tick);
@@ -129,16 +128,8 @@ analysis_observability_finish(struct analysis_result *r,
 		    source_desc);
 	source_concentration(r, source_prefix_capacity);
 	r->source_concentration_ready = r->source_concentration_mask == 63U;
-	memset(r->asn_concentration, 0, sizeof(r->asn_concentration));
 	if (r->asn_count > 1)
 		qsort(r->asns, r->asn_count, sizeof(*r->asns), asn_packets);
-	for (a = 0; a < r->asn_count && a < 10; a++) {
-		if (a < 3)
-			r->asn_concentration[0] += r->asns[a].packets;
-		if (a < 5)
-			r->asn_concentration[1] += r->asns[a].packets;
-		r->asn_concentration[2] += r->asns[a].packets;
-	}
 }
 
 static void *

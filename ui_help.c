@@ -25,11 +25,6 @@ static const char *const country_help[] = {"# What this page shows",
     "second.",
     "- If ntpgeo is losing packets, the line also says so and points to page "
     "6.",
-    "", "# The numbers above the table",
-    "- Packets: every well-formed NTP packet that was counted, not only "
-    "requests. It also includes replies and other kinds of NTP message.",
-    "- Countries: how many countries have sent at least one packet.",
-    "- Unknown country: packets whose sender could not be placed in a country.",
     "", "# The country table",
     "Each row is a country. ntpgeo works out the country by looking up each "
     "sender's address in a location (GeoIP) database.",
@@ -85,12 +80,6 @@ static const char *const sources_help[] = {"# What this page shows",
     "The individual addresses sending the most traffic, busiest first. Use it "
     "to spot one machine, or one small group, causing a large share of the "
     "load.",
-    "", "# The numbers above the table",
-    "- Addresses kept: how many different sending addresses ntpgeo is keeping "
-    "a record of.",
-    "- Busiest shown: how many of them the table can list. Only the busiest "
-    "are kept for display, so on a busy server this is smaller than the number "
-    "kept.",
     "", "# The address table", "Each row is one sending address.",
     "- Network: the name of the network the address belongs to, such as an "
     "internet provider or a cloud company.",
@@ -111,7 +100,10 @@ static const char *const sources_help[] = {"# What this page shows",
     "", "# Good to know",
     "- An address is not the same as a device. A whole household or office can "
     "share one address, and one phone can use many addresses in a day.",
-    "- Organisation details come from a database and can be out of date.", "",
+    "- Organisation details come from a database and can be out of date.",
+    "- Only the busiest addresses are kept for display, so on a busy server "
+    "the table lists fewer than ntpgeo holds. Page 5 gives the number held.",
+    "",
     "# Keys on this page",
     "- d: show one address at a time in full, including its original "
     "organisation text. [ and ] choose the previous or next address.",
@@ -130,11 +122,6 @@ static const char *const networks_help[] = {"# What this page shows",
     "companies. Each one has a number called an Autonomous System Number, or "
     "ASN. ntpgeo looks up which network each address belongs to and adds up "
     "the traffic for each one.",
-    "", "# The summary lines",
-    "- Networks: how many different networks have sent traffic.",
-    "- Top 3, Top 5 and Top 10 share: how much of all traffic comes from the "
-    "busiest few networks. A high number means a handful of providers send "
-    "most of the traffic.",
     "", "# The columns",
     "- Rank: position in the current sort order. The column marked with * (or "
     "^ when reversed) is the one being sorted on.",
@@ -305,7 +292,7 @@ static const char *const health_help[] = {"# What this page shows",
 
 static const char *const kinds_help[] = {"# What this page shows",
     "Traffic from addresses of known kinds, as the kinds file declares "
-    "them; the Categories line names the categories in use. cloud: the "
+    "them. cloud: the "
     "ranges cloud providers publish for their machines; a client there is a "
     "server, not someone's computer or phone. cdn: content delivery "
     "networks. relay: privacy relays; the region is roughly where the user "
@@ -314,12 +301,9 @@ static const char *const kinds_help[] = {"# What this page shows",
     "own lists. abuse: the Spamhaus DROP list. scanner: internet-wide "
     "scanners. hosting: hosting companies that publish no list, by their "
     "AS numbers. ntpgeo(8) lists every kind and its source.",
-    "- Unallocated: packets from addresses no regional registry has "
-    "delegated (with the registration ranges loaded). Nobody can answer "
-    "there, so they are almost certainly spoofed.",
-    "- Hosting networks: the share of packets from networks that call "
-    "themselves Content in PeeringDB: hosting, CDNs and clouds that publish "
-    "no ranges. Their own word, so approximate.",
+    "Packets from addresses no regional registry has delegated are almost "
+    "certainly spoofed: page 5 counts them. ntpgeoctl status gives each "
+    "network type's share. A list's credit, where it has one, is on page 5.",
     "", "# The table",
     "- One row per provider: its packets, requests, addresses in the last 24 "
     "hours, requests per address and share of all packets.",

@@ -244,129 +244,6 @@ done:
 	    "; arrows scroll");
 }
 
-/*
- * The legend: the categories the kinds file declares, each with how many
- * of its kinds are loaded; the table names each kind.
- */
-static void
-kinds_legend(struct ui_render_context *ctx)
-{
-	const struct cloud_table *t = ctx->ui->clouds;
-	char line[512], part[48], category[CLOUD_CATEGORY_MAX + 1];
-	size_t p, q, slots = cloud_kind_slots(t), n;
-
-	strlcpy(line, "Categories:", sizeof(line));
-	for (p = CLOUD_NONE + 1; p < slots; p++) {
-		/* Each category once, at its first loaded kind. */
-		if (t->providers[p] == 0)
-			continue;
-		for (q = CLOUD_NONE + 1; q < p; q++)
-			if (t->providers[q] != 0 &&
-			    strcmp(cloud_kind_category(t, (int)q),
-				cloud_kind_category(t, (int)p)) == 0)
-				break;
-		if (q < p)
-			continue;
-		for (n = 0, q = p; q < slots; q++)
-			n += t->providers[q] != 0 &&
-			    strcmp(cloud_kind_category(t, (int)q),
-				cloud_kind_category(t, (int)p)) == 0;
-		ui_format_sanitize(category, sizeof(category),
-		    cloud_kind_category(t, (int)p));
-		snprintf(part, sizeof(part), "%s %s %zu",
-		    strcmp(line, "Categories:") == 0 ? "" : ",", category, n);
-		strlcat(line, part, sizeof(line));
-	}
-	strlcat(line, ". d: detail.", sizeof(line));
-	live_text(ctx, line);
-}
-
-/* Each loaded kind's credit, where its list's terms ask for one. */
-static void
-kinds_credits(struct ui_render_context *ctx)
-{
-	const struct cloud_table *t = ctx->ui->clouds;
-	char credit[CLOUD_CREDIT_MAX + 1];
-	size_t p;
-
-	for (p = CLOUD_NONE + 1; p < cloud_kind_slots(t); p++)
-		if (t->providers[p] != 0 && cloud_kind_credit(t, (int)p)[0]) {
-			ui_format_sanitize(credit, sizeof(credit),
-			    cloud_kind_credit(t, (int)p));
-			live_text(ctx, credit);
-		}
-}
-
-/*
- * Packets from global addresses no registry has delegated: they cannot
- * answer, so their senders are almost certainly spoofed.
- */
-static void
-kinds_unallocated(struct ui_render_context *ctx,
-    const struct analysis_result *snapshot)
-{
-	char packets[32], share[32], line[160];
-
-	if (!snapshot->registry_loaded)
-		return;
-	ui_format_count(packets, sizeof(packets),
-	    snapshot->registry_unallocated);
-	ui_format_percent(share, sizeof(share),
-	    snapshot->registry_checked ?
-		100.0 * (double)snapshot->registry_unallocated /
-		    (double)snapshot->registry_checked :
-		0.0,
-	    snapshot->registry_checked != 0);
-	snprintf(line, sizeof(line),
-	    "Unallocated: %s packets (%s) from addresses no registry has "
-	    "delegated; almost certainly spoofed.",
-	    packets, share);
-	live_text(ctx, line);
-}
-
-/*
- * Network types: the packets of each type PeeringDB's networks declare
- * for themselves (nobody checks it), the busiest two and the rest; the
- * report and ntpgeoctl status give more.
- */
-static void
-kinds_network_types(struct ui_render_context *ctx,
-    const struct analysis_result *snapshot, uint64_t total)
-{
-	uint64_t by[PEERINGDB_TYPE_ROWS] = {0}, shown = 0;
-	char line[192], part[64];
-	int order[PEERINGDB_TYPE_ROWS], i, j, n = 0;
-	size_t a;
-
-	if (ctx->ui->peeringdb == NULL || total == 0)
-		return;
-	for (a = 0; a < snapshot->asn_count; a++)
-		by[peeringdb_type_of(ctx->ui->peeringdb,
-		    snapshot->asns[a].asn)] += snapshot->asns[a].packets;
-	for (i = 0; i < PEERINGDB_TYPE_ROWS; i++) {
-		if (by[i] == 0)
-			continue;
-		for (j = n; j > 0 && by[order[j - 1]] < by[i]; j--)
-			order[j] = order[j - 1];
-		order[j] = i;
-		n++;
-	}
-	strlcpy(line, "Network types (PeeringDB):", sizeof(line));
-	for (i = 0; i < n && i < 2; i++) {
-		snprintf(part, sizeof(part), "%s %s %.1f%%", i ? "," : "",
-		    peeringdb_type_label(order[i]),
-		    100.0 * (double)by[order[i]] / (double)total);
-		strlcat(line, part, sizeof(line));
-		shown += by[order[i]];
-	}
-	if (shown < total) {
-		snprintf(part, sizeof(part), "%s other %.1f%%", n ? "," : "",
-		    100.0 * (double)(total - shown) / (double)total);
-		strlcat(line, part, sizeof(line));
-	}
-	live_text(ctx, line);
-}
-
 int
 ui_page_kinds_render(struct ui_render_context *ctx)
 {
@@ -376,9 +253,6 @@ ui_page_kinds_render(struct ui_render_context *ctx)
 	static const int drop[] = {4, 1, 6};
 	const struct analysis_result *snapshot = ctx->view->analysis;
 	struct kinds_table t;
-	char share[32], packets[32];
-	uint64_t kinds = 0;
-	size_t i;
 
 	memset(&t, 0, sizeof(t));
 	if (ctx->ui->clouds == NULL || snapshot == NULL) {
@@ -399,18 +273,6 @@ ui_page_kinds_render(struct ui_render_context *ctx)
 		return ctx->frame->failed ? -1 : 0;
 	}
 	live_page_begin(ctx, "Address kinds");
-	for (i = 0; i < t.count; i++)
-		kinds += t.rows[i].stats->packets;
-	ui_format_count(packets, sizeof(packets), kinds);
-	ui_format_percent(share, sizeof(share),
-	    t.total ? 100.0 * (double)kinds / (double)t.total : 0.0,
-	    t.total != 0);
-	ui_pair(ctx, "From address kinds", packets, "Share", share);
-	kinds_unallocated(ctx, snapshot);
-	kinds_network_types(ctx, snapshot, t.total);
-	kinds_legend(ctx);
-	kinds_credits(ctx);
-	ui_sort_status(ctx, UI_TABLE_KINDS, headers);
 	const struct ui_ranked_layout layout = {.table = UI_TABLE_KINDS,
 	    .headers = headers,
 	    .columns = KINDS_COLUMNS,

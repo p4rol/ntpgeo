@@ -291,9 +291,6 @@ test_capacity_quality(int limited)
 			assert((strstr(frame.data,
 				    "address tracking incomplete") != NULL) ==
 			    limited);
-			if (limited && page == 2)
-				assert(strstr(frame.data, "Top 3 share N/A") !=
-				    NULL);
 			if (limited && page == 4)
 				assert(strstr(frame.data,
 					   "Status    LOSS/FAILURE") != NULL);
@@ -454,11 +451,12 @@ main(void)
 	assert(r->departed_windows[4] == n - 1);
 	assert(r->rates[0].counts[0] == 1 && r->rates[1].counts[0] == 2);
 	assert(r->lifetime[5] == 1);
-	uint64_t active = 0;
-	for (size_t i = 0; i < r->asn_count; i++)
+	uint64_t active = 0, packets = 0;
+	for (size_t i = 0; i < r->asn_count; i++) {
 		active += r->asns[i].active5;
-	assert(active == 2 &&
-	    r->asn_concentration[2] == accounting.packets_accounted);
+		packets += r->asns[i].packets;
+	}
+	assert(active == 2 && packets == accounting.packets_accounted);
 	analysis_result_free(r);
 	r = snapshot(4002);
 	/* entire population expires, not a 4096-source slice */

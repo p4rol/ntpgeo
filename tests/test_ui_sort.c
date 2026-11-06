@@ -151,15 +151,13 @@ test_marker_status_and_order(void)
 	ui_context_init(&ui);
 	fixture(rows, &view, 120);
 	draw(&ui, &view, out, sizeof(out));
-	assert(strstr(out,
-		   "Sorted by Packets; s next column, S previous, r reverse") !=
-	    NULL);
+	assert(strstr(out, "Sorted by") == NULL);
 	assert(strstr(out, "Packets*") != NULL &&
 	    strcmp(first_row(out, code), "US") == 0);
 	/* Reversed: fewest packets first, marker ^. */
 	assert(ui_context_key(&ui, 'r'));
 	draw(&ui, &view, out, sizeof(out));
-	assert(strstr(out, "Sorted by Packets, reversed;") != NULL &&
+	assert(strstr(out, "Sorted by") == NULL &&
 	    strstr(out, "Packets^") != NULL);
 	assert(strcmp(first_row(out, code), "CN") == 0);
 	/* Country names sort A to Z: Brazil first. */
@@ -180,6 +178,15 @@ test_marker_status_and_order(void)
 	    strstr(out, "Germany") == NULL);
 	assert(strcmp(first_row(out, code), "CN") == 0);
 	ui.search[UI_PAGE_COUNTRY][0] = '\0';
+	/* A version table's packet ranking has no column to mark: it says. */
+	ui.country_view = 1;
+	draw(&ui, &view, out, sizeof(out));
+	assert(strstr(out, "Sorted by packets (the ranking); s next column, "
+			   "S previous, r reverse") != NULL);
+	ui.sort_reverse[UI_TABLE_COUNTRY_VERSIONS] = 1;
+	draw(&ui, &view, out, sizeof(out));
+	assert(strstr(out, "Sorted by packets (the ranking), reversed;") !=
+	    NULL);
 	ui_context_destroy(&ui);
 }
 

@@ -194,7 +194,7 @@ kill -TERM "$attached"
 wait "$attached" || fail "ntpgeoctl live exited with an error: $(cat "$work/live.err")"
 [ "$(grep -c 'q Detach' "$work/live.out")" -ge 2 ] || fail "attached display not redrawn"
 grep -qF 'Country ranking' "$work/live.out" || fail "attached display has no Country page"
-grep -q '^Packets 1,0[0-9][0-9] ' "$work/live.out" || fail "attached display lacks the capture's packets"
+grep -Eq '^1 .* 1,0[0-9][0-9] ' "$work/live.out" || fail "attached display lacks the capture's packets"
 for args in "-r 0" "-r 6" "-o bogus" "extra"; do
 	# shellcheck disable=SC2086
 	if "$ctl" -S "$sock" live $args >/dev/null 2>&1; then fail "ntpgeoctl live $args accepted"; fi

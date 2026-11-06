@@ -158,7 +158,7 @@ sources_summary(struct ui_render_context *ctx,
     const struct analysis_result *snapshot, int nsources,
     const uint64_t diagnostics[10], int sources_complete)
 {
-	char retained[32], rows_text[32], count[32];
+	char retained[32], count[32];
 
 	live_page_begin(ctx, "Busiest source addresses");
 	if (ctx->ui->search_editing == UI_PAGE_SOURCES ||
@@ -173,24 +173,15 @@ sources_summary(struct ui_render_context *ctx,
 		ui_search_status(ctx, summary);
 	}
 	ui_format_count(retained, sizeof(retained), diagnostics[3]);
-	ui_format_count(rows_text, sizeof(rows_text),
-	    (uint64_t)ctx->view->traffic.nsources);
-	ui_pair(ctx, "Addresses kept", retained, "Busiest shown", rows_text);
-	live_text(ctx,
-	    "Share = part of all counted packets; Requests = client time "
-	    "requests.");
-	ui_sort_status(ctx, UI_TABLE_SOURCES, source_headers);
 	if (snapshot == NULL)
 		live_text(ctx,
 		    "Addresses N/A: waiting for the first analysis.");
-	else if ((uint64_t)ctx->view->traffic.nsources < diagnostics[3]) {
+	else if ((uint64_t)ctx->view->traffic.nsources < diagnostics[3] &&
+	    ctx->view->traffic.nsources != UI_SOURCE_CACHE_MAX) {
+		/* A full cache is the normal state of a busy server. */
 		ui_format_count(count, sizeof(count),
 		    (uint64_t)ctx->view->traffic.nsources);
-		ui_pair(ctx,
-		    ctx->view->traffic.nsources == UI_SOURCE_CACHE_MAX ?
-			"Listed (cache full)" :
-			"Listed (partial)",
-		    count, "kept", retained);
+		ui_pair(ctx, "Listed (partial)", count, "kept", retained);
 	}
 	if (diagnostics[4] != 0)
 		live_text(ctx,

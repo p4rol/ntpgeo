@@ -1,5 +1,5 @@
 c99for	tests/bench_replay.c	14
-c99for	tests/bench_ui.c	14
+c99for	tests/bench_ui.c	12
 c99for	tests/test_db_slow_writer.c	3
 c99for	tests/test_health_layout.c	3
 c99for	tests/test_history_legacy.c	5

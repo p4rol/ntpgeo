@@ -45,7 +45,7 @@ struct analysis_result {
 	uint64_t active_windows[OBS_WINDOWS], new_windows[OBS_WINDOWS],
 	    departed_windows[OBS_WINDOWS];
 	uint64_t asof_ns, start_ns, mode3_requests;
-	uint64_t source_concentration[6], asn_concentration[3];
+	uint64_t source_concentration[6];
 	uint64_t country_top2, country_top5, country_count;
 	int source_concentration_ready;
 	uint32_t source_concentration_mask;
