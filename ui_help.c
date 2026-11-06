@@ -232,7 +232,9 @@ static const char *const protocol_help[] = {"# What this page shows",
     "nothing of that kind arrived.",
     "", "# Keys on this page",
     "- v: cycle through combination tables: version by mode, stratum by mode, "
-    "and stratum by version.",
+    "and stratum by version. On a big terminal they are also on the page "
+    "itself, without the rows and columns that are always zero. A cell counts "
+    "the data packets with both values, so a table's rows add up.",
     "- d: show diagnostic detail.",
     "- [ and ]: scroll the columns of the combination tables.", NULL};
 

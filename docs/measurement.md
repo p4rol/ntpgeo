@@ -223,7 +223,9 @@ fixed `uint64_t` arrays of 5x8, 17x8 and 17x5 cells. They count **structurally
 admitted data modes 1-5 before accounting**. Reserved version 0 and mode 0, and
 control/private columns, stay zero; control/private traffic has no data stratum.
 All 17 stratum rows fit the alternate views at 80x24. The main view retains
-the three vertical tables, compacting them when height requires it.
+the three vertical tables, compacting them when height requires it. On a
+terminal of 49 rows or more, where every table fits whole, it shows the three
+cross-tabs as well, without v0, m0, m6 and m7, which data cannot reach.
 
 Version rows explicitly separate header counts (including valid control/private),
 admitted data, tracked data, distinct retained sources and tracked packets/source.

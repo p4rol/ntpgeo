@@ -77,13 +77,14 @@ ui_presentation_row_style(int page, const char *row)
 	if (page == UI_PAGE_PROTOCOL &&
 	    (strcmp(row, "VERSION") == 0 || strcmp(row, "MODE") == 0 ||
 		strcmp(row, "STRATUM") == 0 ||
+		strncmp(row, "VERSION ", 8) == 0 ||
+		strncmp(row, "STRATUM ", 8) == 0 ||
 		strncmp(row, "CAPTURE callbacks ", 18) == 0 ||
 		strncmp(row, "STRUCTURAL valid ", 17) == 0 ||
 		strncmp(row, "Version ", 8) == 0 ||
 		strncmp(row, "Mode ", 5) == 0 ||
 		strncmp(row, "Stratum ", 8) == 0 ||
-		strncmp(row, "v0 ", 3) == 0 || strncmp(row, "m0 ", 3) == 0 ||
-		strncmp(row, "s0 ", 3) == 0))
+		strncmp(row, "Ver ", 4) == 0 || strncmp(row, "Str ", 4) == 0))
 		return UI_STYLE_HEADING;
 	if (page == UI_PAGE_HEALTH && strncmp(row, "Status ", 7) == 0) {
 		if (strstr(row, "LOSS/FAILURE") != NULL ||

@@ -1,5 +1,10 @@
 #include "ui_render.h"
 
+/* Rows a page with every table needs: see protocol_all_tables(). */
+#define PROTOCOL_ALL_HEIGHT 49
+/* The spare columns a panel takes, so that tables stay close together. */
+#define PROTOCOL_PANEL_SPARE 20
+
 static const char *const ntp_mode_labels[NTP_MODE_MAX] = {"reserved",
     "symmetric-active", "symmetric-passive", "client", "server", "broadcast",
     "control", "private"};
@@ -125,7 +130,8 @@ protocol_table_render(struct ui_render_context *ctx,
 				widths[version_drop[i]] = 0;
 				omitted = 1;
 			}
-		} else if (ui_columns_width(ctx, widths, 3) > width) {
+		} else if (table->columns == 3 &&
+		    ui_columns_width(ctx, widths, 3) > width) {
 			widths[2] = 0;
 			omitted = 1;
 		}
@@ -219,13 +225,53 @@ protocol_window(struct ui_render_context *ctx, struct live_frame *parent,
 	free(body->data);
 }
 
+static uint64_t
+protocol_cross_value(const struct phase4_stats *stats, int view, int row,
+    int col)
+{
+	return view == 1 ? stats->cross.version_mode[row][col] :
+	    view == 2	 ? stats->cross.stratum_mode[row][col] :
+			   stats->cross.stratum_version[row][col];
+}
+
 uint64_t
 protocol_matrix_value(struct ui_render_context *ctx,
     const struct phase4_stats *stats, int row, int col)
 {
-	return ctx->ui->ntp_view == 1 ? stats->cross.version_mode[row][col] :
-	    ctx->ui->ntp_view == 2    ? stats->cross.stratum_mode[row][col] :
-					stats->cross.stratum_version[row][col];
+	return protocol_cross_value(stats, ctx->ui->ntp_view, row, col);
+}
+
+/*
+ * A combination table as a panel: VIEW as in ntp_view, without the rows and
+ * columns data cannot reach (v0, m0, m6, m7); the v tables keep those.
+ */
+static void
+protocol_cross_table(struct ui_render_context *ctx,
+    const struct phase4_stats *stats, int view, struct protocol_table *table)
+{
+	static const char *const titles[] = {"VERSION x MODE",
+	    "STRATUM x MODE", "STRATUM x VERSION"};
+	static const char *const by_mode[] = {"m1", "m2", "m3", "m4", "m5"};
+	static const char *const by_version[] = {"v1", "v2", "v3", "v4"};
+	const char *const *headers = view == 3 ? by_version : by_mode;
+	int first_row = view == 1 ? 1 : 0, c, r;
+
+	table->title = titles[view - 1];
+	table->legend = "DATA only";
+	table->rows = view == 1 ? NTP_VERSION_MAX - 1 : 17;
+	table->columns = view == 3 ? 5 : 6;
+	table->headers[0] = view == 1 ? "Ver" : "Str";
+	for (c = 1; c < table->columns; c++)
+		table->headers[c] = headers[c - 1];
+	for (r = 0; r < table->rows; r++) {
+		snprintf(table->cells[r][0], 64, "%c%d", view == 1 ? 'v' : 's',
+		    r + first_row);
+		for (c = 1; c < table->columns; c++)
+			ui_format_count(table->cells[r][c], 64,
+			    protocol_cross_value(stats, view, r + first_row,
+				c));
+	}
+	protocol_measure(ctx, table);
 }
 
 /* Each column's width: [0] is the row label, the rest its widest cell. */
@@ -393,22 +439,18 @@ protocol_counts(struct ui_render_context *ctx,
 	ui_pair(ctx, "PACKETS counted", value, "PACKETS admitted", second);
 }
 
-/* The three tables side by side, the spare width shared out. */
+/* Three tables side by side, each in its panel's width. */
 static void
-protocol_panels(struct ui_render_context *ctx, struct live_frame *body,
-    const struct protocol_table *tables, const int *minimum, int width)
+protocol_panel_row(struct ui_render_context *ctx, struct live_frame *body,
+    const struct protocol_table *const tables[3], const int *panel_widths)
 {
 	struct live_frame panels[3] = {{0}};
 	char line[1024], field[512];
-	int panel_widths[3], extra, i;
+	int i;
 
-	extra = width - minimum[0] - minimum[1] - minimum[2] - 6;
-	panel_widths[0] = minimum[0] + extra * 42 / 100;
-	panel_widths[1] = minimum[1] + (extra - extra * 42 / 100) / 2;
-	panel_widths[2] = width - 6 - panel_widths[0] - panel_widths[1];
 	for (i = 0; i < 3; i++) {
 		ctx->frame = &panels[i];
-		protocol_table_render(ctx, &tables[i], panel_widths[i], 0);
+		protocol_table_render(ctx, tables[i], panel_widths[i], 0);
 		if (panels[i].failed)
 			body->failed = 1;
 	}
@@ -435,6 +477,88 @@ protocol_panels(struct ui_render_context *ctx, struct live_frame *body,
 	}
 	for (i = 0; i < 3; i++)
 		free(panels[i].data);
+}
+
+/* The three summary tables side by side, the spare width shared out. */
+static void
+protocol_panels(struct ui_render_context *ctx, struct live_frame *body,
+    const struct protocol_table *tables, const int *minimum, int width)
+{
+	const struct protocol_table *const row[3] = {&tables[0], &tables[1],
+	    &tables[2]};
+	int panel_widths[3], extra;
+
+	extra = width - minimum[0] - minimum[1] - minimum[2] - 6;
+	panel_widths[0] = minimum[0] + extra * 42 / 100;
+	panel_widths[1] = minimum[1] + (extra - extra * 42 / 100) / 2;
+	panel_widths[2] = width - 6 - panel_widths[0] - panel_widths[1];
+	protocol_panel_row(ctx, body, row, panel_widths);
+}
+
+/* The columns TABLE needs to show its title, legend and every column whole. */
+static int
+protocol_table_need(struct ui_render_context *ctx,
+    const struct protocol_table *table)
+{
+	int need = ui_columns_width(ctx, table->widths, table->columns);
+
+	if ((int)strlen(table->title) > need)
+		need = (int)strlen(table->title);
+	if ((int)strlen(table->legend) > need)
+		need = (int)strlen(table->legend);
+	return need;
+}
+
+/* The panels' widths, or 0 when the three tables do not all fit whole. */
+static int
+protocol_row_widths(struct ui_render_context *ctx,
+    const struct protocol_table *const tables[3], int width, int *panel_widths)
+{
+	int extra = width - 6, i, share;
+
+	for (i = 0; i < 3; i++) {
+		panel_widths[i] = protocol_table_need(ctx, tables[i]);
+		extra -= panel_widths[i];
+	}
+	if (extra < 0)
+		return 0;
+	share = extra / 3 < PROTOCOL_PANEL_SPARE ? extra / 3 :
+						   PROTOCOL_PANEL_SPARE;
+	for (i = 0; i < 3; i++)
+		panel_widths[i] += share;
+	return 1;
+}
+
+/*
+ * Every table at once: versions and modes above, stratum below, so that one
+ * stratum reads straight across. Only when each fits whole, so that this
+ * never hides a column the smaller layouts show, and in a height that holds
+ * the longest page: the note, 5 counts, 11 and 20 table rows, 3 notes and 3
+ * blanks, in the 6 rows short of the terminal the page has. Returns 1 if drawn.
+ */
+static int
+protocol_all_tables(struct ui_render_context *ctx, struct live_frame *body,
+    const struct phase4_stats *stats, const struct protocol_table *tables,
+    int width, int height)
+{
+	struct protocol_table cross[3] = {{0}};
+	const struct protocol_table *const top[3] = {&tables[0], &tables[1],
+	    &cross[0]};
+	const struct protocol_table *const bottom[3] = {&tables[2], &cross[1],
+	    &cross[2]};
+	int top_widths[3], bottom_widths[3], view;
+
+	if (ctx->ui->ntp_detail_visible || height < PROTOCOL_ALL_HEIGHT)
+		return 0;
+	for (view = 1; view <= 3; view++)
+		protocol_cross_table(ctx, stats, view, &cross[view - 1]);
+	if (!protocol_row_widths(ctx, top, width, top_widths) ||
+	    !protocol_row_widths(ctx, bottom, width, bottom_widths))
+		return 0;
+	protocol_panel_row(ctx, body, top, top_widths);
+	live_text(ctx, "");
+	protocol_panel_row(ctx, body, bottom, bottom_widths);
+	return 1;
 }
 
 /* d: outcomes, the version population and attribution. */
@@ -522,9 +646,10 @@ render_page3(struct ui_render_context *ctx, const struct phase4_stats *stats,
 	int wide = !ctx->ui->ntp_detail_visible && width >= 160 &&
 	    height >= 45 && minimum[0] + minimum[1] + minimum[2] + 6 <= width;
 	live_text(ctx, "");
-	if (wide)
+	int all = protocol_all_tables(ctx, &body, stats, tables, width, height);
+	if (!all && wide)
 		protocol_panels(ctx, &body, tables, minimum, width);
-	else {
+	else if (!all) {
 		for (i = 0; i < 3; i++) {
 			protocol_table_render(ctx, &tables[i], width,
 			    ctx->ui->ntp_detail_visible);

@@ -3,6 +3,15 @@
 What changed for people who run ntpgeo. Each release adds an entry here;
 `make test` checks that the current version has one.
 
+## 3.76.0
+
+- On a big terminal the Protocol page shows version by mode, stratum by mode
+  and stratum by version beside the summary tables, with no key to press. It
+  needs 49 rows and enough columns for every table whole, typically about
+  180. The `v` views are unchanged, and smaller terminals see no difference.
+- Protocol's table titles are now bold in the side-by-side layout, and the
+  first row of a table is no longer bold by accident.
+
 ## 3.75.0
 
 - The page header is shorter. The page title now follows the runtime on the

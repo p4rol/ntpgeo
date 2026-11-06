@@ -301,6 +301,21 @@ test_capabilities_help(void)
 	    UI_STYLE_HEADING);
 	assert(ui_presentation_row_style(UI_PAGE_PROTOCOL, "Mode Seen Seen%") ==
 	    UI_STYLE_HEADING);
+	/* Panel rows: titles and headers are headings, a data row is not. */
+	assert(ui_presentation_row_style(UI_PAGE_PROTOCOL,
+		   "VERSION | MODE | VERSION x MODE") == UI_STYLE_HEADING);
+	assert(ui_presentation_row_style(UI_PAGE_PROTOCOL,
+		   "STRATUM | STRATUM x MODE | STRATUM x VERSION") ==
+	    UI_STYLE_HEADING);
+	assert(ui_presentation_row_style(UI_PAGE_PROTOCOL, "Ver m1 m2 m3") ==
+	    UI_STYLE_HEADING);
+	assert(ui_presentation_row_style(UI_PAGE_PROTOCOL, "Str m1 m2 m3") ==
+	    UI_STYLE_HEADING);
+	assert(ui_presentation_row_style(UI_PAGE_PROTOCOL,
+		   "s0 unspecified/KoD 1 5% | s0 1 2 | s0 3 4") ==
+	    UI_STYLE_NONE);
+	assert(ui_presentation_row_style(UI_PAGE_PROTOCOL,
+		   "m0 reserved 0 0%") == UI_STYLE_NONE);
 	assert(ui_presentation_row_style(UI_PAGE_HEALTH,
 		   "Metric Current Peak") == UI_STYLE_HEADING);
 	assert(ui_presentation_row_style(UI_PAGE_KINDS,
@@ -2781,6 +2796,250 @@ test_narrow_review_regressions(void)
 		ui_context.ntp_row_offset = ui_context.ntp_col_offset = 0;
 }
 
+/* Exact, different counts in every cross cell; each table's totals agree. */
+static void
+all_tables_stats(struct phase4_stats *stats)
+{
+	int m, s, v;
+
+	memset(stats, 0, sizeof(*stats));
+	for (v = 1; v < NTP_VERSION_MAX; v++)
+		for (m = 1; m <= 5; m++) {
+			stats->cross.version_mode[v][m] =
+			    (uint64_t)(1000000 + 1000 * v + m);
+			stats->data += stats->cross.version_mode[v][m];
+		}
+	for (s = 0; s < 17; s++) {
+		for (m = 1; m <= 5; m++) {
+			stats->cross.stratum_mode[s][m] =
+			    (uint64_t)(2000000 + 1000 * s + m);
+			stats->data_strata[s] +=
+			    stats->cross.stratum_mode[s][m];
+		}
+		for (v = 1; v < NTP_VERSION_MAX; v++)
+			stats->cross.stratum_version[s][v] =
+			    (uint64_t)(3000000 + 1000 * s + v);
+	}
+}
+
+static void
+all_tables_render(const struct phase4_stats *stats, int width, int height,
+    int complete, char *plain, size_t size)
+{
+	struct live_frame frame = {0};
+
+	test_view.environment.width = width;
+	test_view.environment.height = height;
+	test_render.frame = &frame;
+	test_sync();
+	render_live_ntp_page(&test_render, stats, 0, 0, complete);
+	check_frame(&frame, plain, size);
+	free(frame.data);
+}
+
+/* The Nth " | " panel of LINE, its fields split in FIELDS. */
+static int
+all_tables_panel(const char *line, int panel, char fields[8][32])
+{
+	char copy[1024], *p = copy, *end, *token, *save;
+	int n = 0;
+
+	strlcpy(copy, line, sizeof(copy));
+	copy[strcspn(copy, "\n")] = '\0';
+	while (panel-- > 0) {
+		assert((p = strstr(p, " | ")) != NULL);
+		p += 3;
+	}
+	if ((end = strstr(p, " | ")) != NULL)
+		*end = '\0';
+	for (token = strtok_r(p, " ", &save); token != NULL && n < 8;
+	    token = strtok_r(NULL, " ", &save))
+		strlcpy(fields[n++], token, sizeof(fields[0]));
+	return n;
+}
+
+static const char *
+all_tables_row(const char *plain, const char *start)
+{
+	const char *p = plain;
+
+	for (; p != NULL && *p != '\0'; p = strchr(p, '\n'), p = p ? p + 1 : p)
+		if (strncmp(p, start, strlen(start)) == 0)
+			return p;
+	assert(0);
+	return NULL;
+}
+
+/* One cell of a row, parsed from the screen, against the snapshot. */
+static void
+all_tables_check_row(const char *line, int panel, const char *label,
+    const uint64_t *values, int columns, uint64_t *sum)
+{
+	char fields[8][32];
+	int c;
+
+	assert(all_tables_panel(line, panel, fields) == columns + 1);
+	assert(strcmp(fields[0], label) == 0);
+	for (c = 0; c < columns; c++) {
+		assert(ui_test_grouped_integer(fields[c + 1]) == values[c]);
+		*sum += values[c];
+	}
+}
+
+/* One combination table's header, which leaves out what data cannot reach. */
+static void
+all_tables_check_header(const char *line, int panel, const char *want)
+{
+	char fields[8][32], got[64] = "";
+	int c, n = all_tables_panel(line, panel, fields);
+
+	for (c = 0; c < n; c++) {
+		strlcat(got, c ? " " : "", sizeof(got));
+		strlcat(got, fields[c], sizeof(got));
+	}
+	assert(strcmp(got, want) == 0);
+}
+
+static void
+all_tables_check_headers(const char *plain)
+{
+	const char *top = all_tables_row(plain, "Version ");
+	const char *bottom = all_tables_row(plain, "Stratum ");
+
+	all_tables_check_header(top, 2, "Ver m1 m2 m3 m4 m5");
+	all_tables_check_header(bottom, 1, "Str m1 m2 m3 m4 m5");
+	all_tables_check_header(bottom, 2, "Str v1 v2 v3 v4");
+}
+
+/* Every cell of every table, in the right panel, row and column. */
+static void
+all_tables_check_cells(const struct phase4_stats *stats, const char *plain)
+{
+	const char *line = all_tables_row(plain, "Version ");
+	char label[8], fields[8][32];
+	const char *stratum;
+	int v, s;
+
+	for (v = 1; v < NTP_VERSION_MAX; v++) {
+		uint64_t sum = 0;
+		line = strchr(line, '\n') + 1;
+		snprintf(label, sizeof(label), "v%d", v);
+		all_tables_check_row(line, 2, label,
+		    &stats->cross.version_mode[v][1], 5, &sum);
+		all_tables_panel(line, 0, fields);
+		assert(ui_test_grouped_integer(fields[2]) == sum);
+	}
+	stratum = all_tables_row(plain, "Stratum ");
+	for (s = 0; s < 17; s++) {
+		uint64_t sum = 0, other = 0;
+		stratum = strchr(stratum, '\n') + 1;
+		snprintf(label, sizeof(label), "s%d", s);
+		all_tables_check_row(stratum, 1, label,
+		    &stats->cross.stratum_mode[s][1], 5, &sum);
+		all_tables_check_row(stratum, 2, label,
+		    &stats->cross.stratum_version[s][1], 4, &other);
+		assert(strncmp(stratum, label, strlen(label)) == 0);
+		assert(sum == stats->data_strata[s]);
+	}
+}
+
+/* The smallest width that shows every table, at this height. */
+static int
+all_tables_first_width(const struct phase4_stats *stats, int height,
+    char *plain, size_t size)
+{
+	int width;
+
+	for (width = 100; width < 400; width++) {
+		all_tables_render(stats, width, height, 1, plain, size);
+		if (strstr(plain, "STRATUM x VERSION") != NULL)
+			return width;
+	}
+	assert(0);
+	return 0;
+}
+
+/* The longest page, at the smallest size: nothing scrolls or is hidden. */
+static void
+test_protocol_all_boundary(struct phase4_stats *stats, char *plain, size_t size)
+{
+	int width = all_tables_first_width(stats, 49, plain, size);
+
+	assert(strstr(plain, "omitted") == NULL);
+	/* Legends count: none is cut at the smallest width. */
+	assert(strstr(plain, "mode 0 is reserved") != NULL &&
+	    strstr(plain, "packets with stratum 0-16") != NULL &&
+	    strstr(plain, "Share = part of counted packets") != NULL);
+	all_tables_render(stats, width, 49, 0, plain, size);
+	assert(strstr(plain, "N/A: address tracking incomplete") != NULL &&
+	    strstr(plain, "STRATUM x VERSION") != NULL);
+	assert(strstr(plain, "; arrows scroll") == NULL);
+	all_tables_render(stats, width - 1, 49, 1, plain, size);
+	assert(strstr(plain, "x MODE") == NULL);
+	all_tables_render(stats, width, 48, 1, plain, size);
+	assert(strstr(plain, "x MODE") == NULL);
+	/* The widest terminal cuts nothing, and keeps the tables together. */
+	all_tables_render(stats, 900, 49, 1, plain, size);
+	all_tables_check_cells(stats, plain);
+	assert(strcspn(all_tables_row(plain, "VERSION "), "\n") < 400);
+}
+
+/* Today's layouts below the limit; v and d take over above it. */
+static void
+test_protocol_all_keys(const struct phase4_stats *stats, char *plain,
+    size_t size)
+{
+	all_tables_render(stats, 160, 45, 1, plain, size);
+	assert(strstr(plain, "x MODE") == NULL &&
+	    strstr(plain, " | MODE") != NULL);
+	all_tables_render(stats, 80, 24, 1, plain, size);
+	assert(strstr(plain, "x MODE") == NULL);
+	ui_context.ntp_view = 2;
+	all_tables_render(stats, 237, 62, 1, plain, size);
+	assert(strstr(plain, "STRATUM x VERSION") == NULL &&
+	    strstr(plain, "DATA only: stratum x mode") != NULL &&
+	    strstr(plain, "m0") != NULL);
+	ui_context.ntp_view = 0;
+	ui_context.ntp_detail_visible = 1;
+	all_tables_render(stats, 237, 62, 1, plain, size);
+	assert(strstr(plain, "x MODE") == NULL &&
+	    strstr(plain, "Protocol detail") != NULL);
+	ui_context.ntp_detail_visible = 0;
+	ui_context.ntp_row_offset = 0;
+}
+
+static void
+test_protocol_all_tables(void)
+{
+	static char plain[65536];
+	static struct phase4_stats stats, huge;
+	int c, s;
+
+	ui_context.page = UI_PAGE_PROTOCOL;
+	all_tables_stats(&stats);
+	all_tables_render(&stats, 237, 62, 1, plain, sizeof(plain));
+	assert(strstr(plain, "VERSION x MODE") != NULL &&
+	    strstr(plain, "STRATUM x MODE") != NULL &&
+	    strstr(plain, "STRATUM x VERSION") != NULL &&
+	    strstr(plain, "| MODE") != NULL);
+	assert(strstr(plain, "Columns omitted") == NULL);
+	all_tables_check_headers(plain);
+	all_tables_check_cells(&stats, plain);
+	test_protocol_all_boundary(&stats, plain, sizeof(plain));
+	test_protocol_all_keys(&stats, plain, sizeof(plain));
+	/* Counts too long to fit: the layouts before it, still exact. */
+	huge = stats;
+	for (s = 0; s < 17; s++)
+		for (c = 1; c < NTP_VERSION_MAX; c++)
+			huge.cross.stratum_mode[s][c] =
+			    huge.cross.stratum_version[s][c] = UINT64_MAX;
+	all_tables_render(&huge, 237, 62, 1, plain, sizeof(plain));
+	assert(strstr(plain, "x MODE") == NULL);
+	test_view.environment.width = 80;
+	test_view.environment.height = 24;
+	ui_context.page = UI_PAGE_COUNTRY;
+}
+
 int
 main(void)
 {
@@ -2797,6 +3056,7 @@ main(void)
 	test_country_display_names();
 	test_page2();
 	test_page3();
+	test_protocol_all_tables();
 	test_page4();
 	test_page4_scroll_coverage();
 	test_narrow_review_regressions();
