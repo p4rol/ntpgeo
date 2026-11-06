@@ -12,7 +12,7 @@ download, never one request per address or network.
 
 | Data | Helper | Runs | File | Parser | Terms |
 |---|---|---|---|---|---|
-| Country | `ntpgeo-dbip` | 05:23 on the 3rd | `/var/db/ntpgeo-dbip/dbip-country-lite.mmdb` | `geoip.c`, libmaxminddb | CC BY 4.0: credit "IP geolocation by DB-IP" wherever it is shown |
+| Country | `ntpgeo-dbip` | 05:23 on the 3rd | `/var/db/ntpgeo-dbip/dbip-country-lite.mmdb` | `geoip.c`, libmaxminddb | CC BY 4.0: credit "IP geolocation by DB-IP" (https://db-ip.com) wherever it is shown |
 | Network ranges | `ntpgeo-networks` | 03:47 daily | `/var/db/ntpgeo-networks/ip2asn-combined.tsv` | `asn_table.c` | IPtoASN's public data |
 | Address kinds | `ntpgeo-kinds` | 05:41 daily | `/var/db/ntpgeo-kinds/kinds.tsv` | `cloud_table.c` | Each list's own; a credit a list's terms ask for is in the file |
 | Registration | `ntpgeo-registry` | 06:13 daily | `/var/db/ntpgeo-registry/registry.tsv` | `registry_table.c` | The registries' public statistics |

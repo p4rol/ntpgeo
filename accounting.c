@@ -587,8 +587,8 @@ accounting_estimate_add(struct accounting *a, const struct sockaddr *sa,
 
 /*
  * A slice of countries' estimates into their address counts; after the
- * last, the total. A round starts at most once a minute, so the lock is
- * held for a few countries' merges at a time.
+ * last, the total. A round starts at most once a minute, and takes a few
+ * countries' merges at a time, so the loop is not held up.
  */
 static void
 accounting_estimate_service(struct accounting *a)
@@ -998,7 +998,7 @@ track_source_version(struct accounting *a, struct live_source *src,
 		asn->versions.sources[version]++;
 }
 
-/* Every Phase 4 view receives one immutable epoch. */
+/* Every view receives one immutable epoch. */
 void
 accounting_phase4_copy(struct accounting *a, struct phase4_stats *copy)
 {

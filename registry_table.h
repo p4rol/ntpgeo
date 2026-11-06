@@ -12,7 +12,7 @@
  * Where each address block is registered, from the five regional
  * registries' delegation files merged by the ntpgeo-registry helper: one
  * line per range, "first<TAB>last<TAB>CC". Loaded once at startup, before
- * the sandbox, and never changed afterwards, so readers need no lock.
+ * the sandbox, and never changed afterwards.
  * Parsing is strict: any bad line rejects the file.
  */
 

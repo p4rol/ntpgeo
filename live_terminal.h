@@ -14,7 +14,8 @@
 
 /*
  * The live display's terminal: raw-mode setup and restore, keyboard input,
- * terminal size, and non-blocking frame output. Keys act on the UI context it is given.
+ * terminal size, and non-blocking frame output. Keys act on the UI context
+ * it is given.
  */
 struct live_terminal {
 	struct ui_context *ui;

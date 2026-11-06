@@ -241,7 +241,7 @@ struct live_asn *accounting_asn(struct accounting *, uint32_t asn);
  */
 int accounting_live_country_slot(struct accounting *, const char *code);
 void accounting_reset_minute_sources(struct accounting *);
-/* Index migration and retirement in short locked steps; takes the lock. */
+/* Index migration and retirement in short steps. */
 void accounting_service_sources(struct accounting *);
 /* Memory one address record costs, store and index; for the budget. */
 size_t accounting_source_record_bytes(void);
@@ -274,7 +274,7 @@ void accounting_reset(struct accounting *);
 
 /* Views */
 void accounting_phase4_copy(struct accounting *, struct phase4_stats *);
-/* Counter reconciliation gaps (all zero when consistent); take the lock. */
+/* Counter reconciliation gaps (all zero when consistent). */
 void accounting_discrepancies(struct accounting *, uint64_t gaps[8]);
 void accounting_phase4_discrepancies(struct accounting *, uint64_t gaps[5]);
 

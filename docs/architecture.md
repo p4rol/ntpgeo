@@ -204,7 +204,7 @@ test includes a `.c` file.
 
 ## Rules of the code
 
-- **One process, one thread.** `tests/test_ownership.sh` fails if `pthread_`
+- **One process, one thread.** `tests/test_ownership.sh` fails if thread
   calls return.
 - **One owner for each concern.** `tests/test_ownership.sh` keeps SQL, packet
   decoding, option parsing, pledges and reports out of `ntpgeo.c`, and each in

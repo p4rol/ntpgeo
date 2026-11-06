@@ -258,10 +258,6 @@ poll_scheduler_analyze(struct poll_scheduler *p, struct accounting *a,
 	for (round = 0; round < POLL_WORK_ROUNDS; round++) {
 		size_t i;
 		size_t count = poll_scheduler_take(p, a, work);
-		/*
-		 * No source median, cohort selection, or nominal matching under
-		 * lock.
-		 */
 		for (i = 0; i < count; i++)
 			work[i].vote = poll_infer(&work[i].input);
 		poll_scheduler_apply(p, a, work, count);

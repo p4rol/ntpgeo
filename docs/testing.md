@@ -42,7 +42,8 @@ Run it with `doas ./tests/test_bpf_lock` during validation.
 - `tests/test_style.sh`: style(9), with a ratchet on long lines per file and a
   limit of 80 lines on a function outside `tests/`.
 - `tests/test_man.sh`: the manual matches the program.
-- `tests/test_docs.sh`: these documents match the program.
+- `tests/test_docs.sh`: these documents match the program, and
+  `tests/test_docs_broken.sh` proves each of its checks on a broken copy.
 
 ## Adding a test
 

@@ -54,7 +54,7 @@ clock_adapter(void *context, enum analysis_clock clock, struct timespec *value)
 
 /*
  * Each provider's busiest regions, CLOUD_REGION_TOP at most, by packets:
- * an insertion into a short sorted list per region, under the lock.
+ * an insertion into a short sorted list per region.
  */
 static void
 copy_cloud_regions(struct analysis_bridge *b, struct analysis_result *r)

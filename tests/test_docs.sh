@@ -8,9 +8,8 @@ docs="README.md docs/*.md"
 fail=0
 problem() { printf 'documentation check failed: %s\n' "$*" >&2; fail=1; }
 
-# Named files exist. validate-version.sh lives on the build host for now.
+# Named files exist.
 for name in $(grep -ohE '`[A-Za-z0-9_./-]+\.(c|h|sh|py|md|y)`' $docs | tr -d '`' | sort -u); do
-	[ "$name" = validate-version.sh ] && continue
 	[ -e "$name" ] || [ -e "tests/$name" ] || [ -e "pkg/$name" ] ||
 	    [ -e "docs/$name" ] || problem "$name is named but does not exist"
 done
@@ -72,10 +71,25 @@ for helper in pkg/ntpgeo-*; do
 	done
 done
 
+# Every host a helper fetches from.
+for host in $(grep -ohE 'https://[a-z0-9-]+(\.[a-z0-9-]+)+' pkg/ntpgeo-* | sort -u); do
+	grep -qF "$host" docs/reference-data.md || problem "$host is not in reference-data.md"
+done
+
+# The credits the sources' terms ask for.
+for credit in "IP geolocation by DB-IP" "The Spamhaus Project SLU"; do
+	cat pkg/ntpgeo-dbip pkg/ntpgeo-kinds | tr -s ' \n' ' ' | grep -qF "$credit" ||
+	    problem "no helper gives \"$credit\""
+	grep -qF "$credit" docs/reference-data.md || problem "\"$credit\" is not in reference-data.md"
+done
+
 # Things that are gone.
-if grep -nE 'lock map|thread-safety|asn_fetch|libcurl|Three threads|analysis worker|writer thread|on a thread|ip2asn\.lock' $docs >&2; then
+if grep -nE 'lock map|thread-safety|asn_fetch|libcurl|Three threads|analysis worker|writer thread|on a thread|ip2asn\.lock|pthread|mutex|Phase [0-9]|\bworkers?\b' $docs >&2; then
 	problem "the documents describe something that is gone"
+fi
+if grep -nE 'worker thread|[Cc]apture thread|any thread|under (the )?lock|take[s]? the lock|Phase [0-9]' ./*.c ./*.h >&2; then
+	problem "comments describe something that is gone"
 fi
 
 [ "$fail" = 0 ] || exit 1
-echo "documentation checks passed: files, links, modules, schema $schema, promises, $word processes, pages, helpers"
+echo "documentation checks passed: files, links, modules, schema $schema, promises, $word processes, pages, helpers, sources, credits, retired words"

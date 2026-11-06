@@ -67,13 +67,13 @@ struct analysis_runtime_hooks {
 	int (*probe_capacity)(void *, size_t *source_capacity,
 	    size_t *asn_capacity);
 	/*
-	 * The adapter locks live state, rechecks BOTH capacities, then copies
+	 * The adapter rechecks BOTH capacities, then copies
 	 * one same-as-of cut into these owned objects. Growth returns
 	 * COPY_RETRY before copying. A clock failure at the cut returns
 	 * COPY_CLOCK_ERROR. Set asof_ns/start_ns and every input scalar/array,
 	 * retain source and ASN totals even if a buffer is NULL, and set copied
 	 * counts to zero for NULL buffers. Non-NULL buffers have the probed
-	 * capacities, allocated outside the lock. Do not replace/free them or
+	 * capacities. Do not replace/free them or
 	 * retain result/observation. Compute ASN active5 at that cut, and clear
 	 * every copied activity pointer before returning: no live pointers may
 	 * escape this callback.
@@ -88,8 +88,7 @@ struct analysis_runtime_hooks {
 	 */
 	int (*time)(void *, enum analysis_clock, struct timespec *);
 	/*
-	 * Required. Called without runtime-owned locks; the adapter
-	 * synchronizes status globals. Clear updating on every non-STARTED
+	 * Required. Clear updating on every non-STARTED
 	 * phase. Only PUBLISHED advances last-completed/highwater/cache-time.
 	 * Do not retain the pointer.
 	 */
@@ -132,9 +131,7 @@ void analysis_runtime_destroy(struct analysis_runtime *);
  * Source/ASN allocation failure is nonfatal, as in the original loop.
  * Runtime owns each result's initial reference until publish succeeds, then
  * publication owns it. Publish failure releases it. Readers use snapshot_store.
- * The last stop check is immediately before publish, but is NOT atomic with
- * publication: the coordinator must serialize its shutdown/publication policy
- * with analysis_publication.lock if it requires a stronger stop boundary.
+ * The last stop check is immediately before publish.
  */
 int analysis_runtime_iteration(void *);
 

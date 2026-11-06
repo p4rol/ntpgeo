@@ -1,0 +1,54 @@
+#!/bin/sh
+# tests/test_docs.sh against a copy of the tree with one thing wrong at a time:
+# each of its checks must fail, and for its own reason.
+set -eu
+work=$(mktemp -d "${TMPDIR:-/tmp}/ntpgeo-docs.XXXXXXXX")
+trap 'rm -rf "$work"' EXIT HUP INT TERM
+fail() { printf 'documentation test failed: %s\n' "$*" >&2; exit 1; }
+
+mkdir "$work/tree" "$work/tree/tests" "$work/tree/tests/fuzz"
+cp ./*.c ./*.h ./*.y ./*.md ntpgeo.8 "$work/tree/"
+cp tests/*.c tests/*.h tests/*.sh "$work/tree/tests/"
+cp tests/fuzz/*.sh "$work/tree/tests/fuzz/"
+cp -R docs pkg "$work/tree/"
+cd "$work/tree"
+sh tests/test_docs.sh >/dev/null || fail "the unbroken copy does not pass"
+
+# broken LABEL WANT FILE COMMAND: COMMAND changes FILE, which is put back.
+broken()
+{
+	label=$1 want=$2 file=$3 change=$4
+	if [ -e "$file" ]; then cp "$file" "$work/saved"; else rm -f "$work/saved"; fi
+	eval "$change"
+	if sh tests/test_docs.sh >"$work/out" 2>&1; then fail "$label was not noticed"; fi
+	grep -qF "$want" "$work/out" || fail "$label: wrong reason: $(tail -1 "$work/out")"
+	if [ -e "$work/saved" ]; then cp "$work/saved" "$file"; else rm -f "$file"; fi
+}
+
+broken "a file that is not there" "gone.c is named" docs/testing.md \
+    'echo "\`gone.c\`" >>docs/testing.md'
+broken "a dead link" "links to nowhere.md" docs/testing.md \
+    'echo "[x](nowhere.md)" >>docs/testing.md'
+broken "a module off the map" "new_module.c is not in architecture.md" new_module.c \
+    'touch new_module.c'
+broken "the wrong schema" "does not give schema" docs/releasing.md \
+    'sed "s/It is currently 5/It is currently 4/" "$work/saved" >docs/releasing.md'
+broken "a new promise" 'does not list pledge "stdio rpath dns flock"' sandbox.c \
+    'sed "s/\"stdio rpath flock\"/\"stdio rpath dns flock\"/" "$work/saved" >sandbox.c'
+broken "another process" "processes: update this test" vacuum.c \
+    'echo "x = fork();" >>vacuum.c'
+broken "a page moved" "documents say page 2 is Health" docs/testing.md \
+    'echo "Page 2 (Health)" >>docs/testing.md'
+broken "a new helper" "ntpgeo-new is not in reference-data.md" pkg/ntpgeo-new \
+    'touch pkg/ntpgeo-new'
+broken "a new source" "https://example.org is not in reference-data.md" pkg/ntpgeo-kinds \
+    'echo "# https://example.org/list" >>pkg/ntpgeo-kinds'
+broken "a credit dropped" "is not in reference-data.md" docs/reference-data.md \
+    'sed "s/IP geolocation by DB-IP/DB-IP/" "$work/saved" >docs/reference-data.md'
+broken "something gone, in a document" "describe something that is gone" docs/testing.md \
+    'echo "linked with libcurl" >>docs/testing.md'
+broken "a development phase" "describe something that is gone" docs/storage.md \
+    'echo "Added in Phase 3." >>docs/storage.md'
+broken "something gone, in a comment" "comments describe something that is gone" log.c \
+    'echo "/* the worker thread */" >>log.c'
+echo "documentation test passed: 13 kinds of wrong statement noticed"

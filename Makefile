@@ -563,12 +563,18 @@ CLEANFILES+= tests/fuzz_cloud_table tests/fuzz_registry_table tests/fuzz_conf te
 test: test-fuzz
 .PHONY: test-fuzz test-packet-parse
 
-# Release workflow fixtures: synthetic sources and binaries only, never a real release.
-test-release: tests/test_release.sh tests/test_release_fixture.c release.sh
-	@sh tests/test_release.sh
+# The release script, against a stand-in tree: never a real release.
+test-validate-version: tests/test_validate_version.sh tests/validate_version.sh
+	@sh tests/test_validate_version.sh
 
-test: test-release
-.PHONY: test-release
+test: test-validate-version
+.PHONY: test-validate-version
+
+test-docs-broken: tests/test_docs_broken.sh tests/test_docs.sh
+	@sh tests/test_docs_broken.sh
+
+test: test-docs-broken
+.PHONY: test-docs-broken
 
 capture_record.o: capture_record.c capture_record.h packet_parse.h
 capture_channel.o: capture_channel.c capture_channel.h capture_record.h packet_parse.h

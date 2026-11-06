@@ -18,7 +18,7 @@ struct db_writer_sql_losses {
 struct db_writer_sql_runtime {
 	const atomic_int *cancel_requested;
 	const atomic_int *history_tainted;
-	/* The callback snapshots all counters while holding the queue lock. */
+	/* The callback snapshots all counters. */
 	void (*snapshot_losses)(void *, struct db_writer_sql_losses *);
 	void *loss_context;
 	/* Required only for legacy jobs with sources but no persist_rows. */
