@@ -3,7 +3,8 @@
 # plain http:// target and follows an https:// one. The handler is called
 # directly; no network is used. Needs python3; skips without it. No helper
 # reads a download or unpacks one without a limit: they stand alone, so
-# copied code can drift apart.
+# copied code can drift apart. Each opener states that it checks
+# certificates and host names, over TLS 1.2 or later.
 set -eu
 helpers="pkg/ntpgeo-dbip pkg/ntpgeo-kinds pkg/ntpgeo-networks pkg/ntpgeo-peeringdb pkg/ntpgeo-registry"
 for helper in $helpers; do
@@ -21,6 +22,7 @@ fi
 "$python" - $helpers <<'EOF'
 import importlib.machinery
 import importlib.util
+import ssl
 import sys
 import urllib.request
 
@@ -47,6 +49,14 @@ for path in sys.argv[1:]:
     if not any(isinstance(h, helper.HttpsOnly) for h in helper.OPENER.handlers):
         print("%s does not download through its opener" % path, file=sys.stderr)
         failed = 1
+    https = [h for h in helper.OPENER.handlers
+             if isinstance(h, urllib.request.HTTPSHandler)]
+    context = https[0]._context if len(https) == 1 else None
+    if context is not helper.CONTEXT or context.verify_mode != ssl.CERT_REQUIRED or \
+            not context.check_hostname or \
+            context.minimum_version < ssl.TLSVersion.TLSv1_2:
+        print("%s does not insist on checked TLS" % path, file=sys.stderr)
+        failed = 1
 sys.exit(failed)
 EOF
 for helper in $helpers; do
@@ -55,4 +65,4 @@ for helper in $helpers; do
 		exit 1
 	fi
 done
-echo "helper redirect tests passed: http:// refused, https:// followed, every helper through its opener, every read limited"
+echo "helper redirect tests passed: http:// refused, https:// followed, every helper through its opener, every read limited, TLS checks stated"

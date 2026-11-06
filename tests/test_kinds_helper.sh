@@ -288,6 +288,66 @@ grep -q 'prefixes in all, more than ntpgeo reads (10); the earlier file is kept'
     problem "MAX_TOTAL: $(cat "$work/log")"
 cmp -s "$out" "$work/total.tsv" || problem "a run over MAX_TOTAL changed the file"
 
+# Growth in IPv4 addresses: one list taking in a /8 installs for now, with
+# what would have been refused on stderr and a line in PATH.growth.
+cp "$out" "$work/grown.tsv"
+printf '{"regions": [{"region": "eu-frankfurt-1", "cidrs": [{"cidr": "130.0.0.0/8"}]}]}\n' >"$in/oracle.json"
+"$python" "$helper" --networks "$nets" -o "$work/grown.tsv" --input "$in" >"$work/log" 2>&1 ||
+    problem "growth stopped the update: $(cat "$work/log")"
+rm "$in/oracle.json"
+grep -q '^ntpgeo-kinds: would be refused: oracle grew from 65536 to 16777216 addresses$' "$work/log" ||
+    problem "growth of a kind: $(cat "$work/log")"
+grep -q '^ntpgeo-kinds: would be refused: all kinds grew from [0-9]* to [0-9]* addresses$' "$work/log" ||
+    problem "growth of all kinds: $(cat "$work/log")"
+grep -qxF "130.0.0.0/8	oracle	eu-frankfurt-1" "$work/grown.tsv" || problem "the grown list was not installed"
+grep -q '^20[0-9T:-]*Z addresses [0-9]* all [0-9.]* largest oracle 256.000$' "$work/grown.tsv.growth" ||
+    problem "growth line: $(cat "$work/grown.tsv.growth" 2>/dev/null)"
+"$python" - "$helper" <<'PY'
+import importlib.machinery
+import importlib.util
+import ipaddress
+import sys
+
+loader = importlib.machinery.SourceFileLoader("helper", sys.argv[1])
+spec = importlib.util.spec_from_loader("helper", loader)
+helper = importlib.util.module_from_spec(spec)
+loader.exec_module(helper)
+net = ipaddress.ip_network
+# Overlaps count once, adjacent ranges both, IPv6 not at all.
+assert helper.covered([net("10.0.0.0/24"), net("10.0.0.0/25"),
+                       net("10.0.1.0/24"), net("2001:db8::/32")]) == 512
+floor, limit = helper.GROWTH_FLOOR, helper.GROWTH_NEW_KIND
+assert (floor, limit) == (65536, 85899345)  # a /16; 2% of IPv4
+other = {"big": 10 ** 9}
+g = lambda old, new: helper.growth(dict(other, **old), dict(other, **new))
+assert g({"a": 100}, {"a": 500}) == []                 # small
+assert g({"a": 100}, {"a": floor}) != []               # small, to a /16
+assert g({"a": floor}, {"a": 2 * floor}) == []         # doubled exactly
+assert g({"a": floor}, {"a": 2 * floor + 1}) != []
+assert g({}, {"a": limit}) == []                       # new, at its limit
+assert g({}, {"a": limit + 1}) != []
+assert helper.growth({"a": 800, "b": 800}, {"a": 1000, "b": 1000}) == []
+assert helper.growth({"a": 800, "b": 800}, {"a": 1001, "b": 1000}) != []
+PY
+rm -f "$work/grown.tsv.growth"
+for i in 1 2 3; do printf 'old %s\n' "$i" >>"$work/grown.tsv.growth"; done
+"$python" - "$helper" "$work/grown.tsv" <<'PY'
+import datetime
+import importlib.machinery
+import importlib.util
+import sys
+
+loader = importlib.machinery.SourceFileLoader("helper", sys.argv[1])
+spec = importlib.util.spec_from_loader("helper", loader)
+helper = importlib.util.module_from_spec(spec)
+loader.exec_module(helper)
+helper.GROWTH_LINES = 2
+helper.record_growth(sys.argv[2], {"a": 1}, {"a": 2},
+                     datetime.datetime(2026, 11, 6))
+PY
+[ "$(wc -l <"$work/grown.tsv.growth")" -eq 2 ] && grep -q '^old 3$' "$work/grown.tsv.growth" ||
+    problem "the growth file is not kept to its last lines"
+
 # Without an earlier list, nothing is written.
 cp "$out" "$work/before"
 if "$python" "$helper" --networks "$nets" -o "$work/fresh.tsv" --input "$in" >"$work/log" 2>&1; then
@@ -297,4 +357,4 @@ fi
 [ -z "$(find "$work" -name '.kinds.*')" ] || problem "a temporary file was left"
 
 [ "$fail" = 0 ] || exit 1
-echo "kinds helper tests passed: every provider's format, duplicates, a failed provider kept, broad prefixes and private networks, DROP's checks and copyright, kinds by AS number and the network file's checks, Tor relays and their checks, an optional provider, the total cap, no partial file"
+echo "kinds helper tests passed: every provider's format, duplicates, a failed provider kept, broad prefixes and private networks, DROP's checks and copyright, kinds by AS number and the network file's checks, Tor relays and their checks, an optional provider, the total cap, growth reported, no partial file"

@@ -24,7 +24,10 @@ address, no prefix may be broader than /8 (IPv4) or /16 (IPv6), and a
 list larger than MAX_PREFIXES (or a file over MAX_TOTAL) is refused, so a
 broken or tampered source cannot label the whole Internet; addresses that
 are not globally routed (private, loopback, documentation, multicast) are
-left out. Standard library only. Run daily as _ntpgeo (cron). Nothing
+left out. Growth is measured in IPv4 addresses, against the previous file:
+what the limits below would refuse is reported on stderr, and each run
+leaves one line in PATH.growth, so the limits can be judged on real figures
+before they refuse anything. Standard library only. Run daily as _ntpgeo (cron). Nothing
 about the traffic is sent: each list is one plain download.
 """
 
@@ -35,6 +38,7 @@ import ipaddress
 import json
 import os
 import re
+import ssl
 import stat
 import sys
 import tempfile
@@ -107,6 +111,14 @@ OPTIONAL = frozenset(("drop", "tor-relay", "applebot", "perplexitybot",
 MIN_PREFIXLEN = {4: 8, 6: 16}
 MAX_PREFIXES = 600000
 MAX_TOTAL = 1000000
+# In IPv4 addresses: a kind more than doubling once it covers a /16, all
+# kinds growing a quarter, and a new kind over 2% of IPv4. Today's largest
+# kind holds 2.4% and the newest ones at most 0.35% (2026-11-06).
+GROWTH_FLOOR = 2 ** 16
+GROWTH_KIND = 2.0
+GROWTH_ALL = 1.25
+GROWTH_NEW_KIND = 2 ** 32 // 50
+GROWTH_LINES = 60
 DROP_URLS = ("https://www.spamhaus.org/drop/drop_v4.json",
              "https://www.spamhaus.org/drop/drop_v6.json")
 # A DROP list older than this is refused: it is meant to be fresh daily.
@@ -183,7 +195,11 @@ class HttpsOnly(urllib.request.HTTPRedirectHandler):
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
-OPENER = urllib.request.build_opener(HttpsOnly)
+# Certificates and host names are checked: stated here, not assumed.
+CONTEXT = ssl.create_default_context()
+CONTEXT.minimum_version = ssl.TLSVersion.TLSv1_2
+OPENER = urllib.request.build_opener(
+    HttpsOnly, urllib.request.HTTPSHandler(context=CONTEXT))
 
 
 def fetch(url, timeout):
@@ -547,6 +563,77 @@ def plausible(kept, rows, accept):
     return 100.0 * len(before ^ after) / max(len(before), 1)
 
 
+def covered(networks):
+    """The IPv4 addresses in these networks, each counted once."""
+    total, reached = 0, -1
+    for first, last in sorted((int(network.network_address),
+                               int(network.broadcast_address))
+                              for network in networks
+                              if network.version == 4):
+        if last > reached:
+            total += last - max(first, reached + 1) + 1
+            reached = last
+    return total
+
+
+def coverage(kept, rows):
+    """Each kind's IPv4 addresses in the previous file and in this one."""
+    new = collections.defaultdict(list)
+    for network, provider, _ in rows:
+        new[provider].append(network)
+    return ({provider: covered(network for network, _ in found)
+             for provider, found in kept.items()},
+            {provider: covered(found) for provider, found in new.items()})
+
+
+def growth(old, new):
+    """What the growth limits have to say about these two coverages."""
+    reasons = []
+    for provider, after in sorted(new.items()):
+        before = old.get(provider, 0)
+        if not before and after > GROWTH_NEW_KIND:
+            reasons.append("%s is new with %d addresses" % (provider, after))
+        elif before and after >= GROWTH_FLOOR and \
+                after > before * GROWTH_KIND:
+            reasons.append("%s grew from %d to %d addresses" %
+                           (provider, before, after))
+    total_before, total_after = sum(old.values()), sum(new.values())
+    if total_after > total_before * GROWTH_ALL:
+        reasons.append("all kinds grew from %d to %d addresses" %
+                       (total_before, total_after))
+    return reasons
+
+
+def record_growth(path, old, new, now):
+    """One line a run in PATH.growth, the last GROWTH_LINES kept: the
+    addresses covered and the largest growth, to judge the limits by."""
+    largest, ratio = "-", 0.0
+    for provider, after in sorted(new.items()):
+        if old.get(provider) and after >= GROWTH_FLOOR and \
+                after / old[provider] > ratio:
+            largest, ratio = provider, after / old[provider]
+    total_before, total_after = sum(old.values()), sum(new.values())
+    line = "%s addresses %d all %.3f largest %s %.3f\n" % (
+        now.strftime("%Y-%m-%dT%H:%M:%SZ"), total_after,
+        total_after / max(total_before, 1), largest, ratio)
+    name = path + ".growth"
+    try:
+        with open(name, encoding="ascii") as f:
+            lines = f.readlines(1024 * 1024)
+    except (OSError, ValueError):
+        lines = []
+    fd, temp = tempfile.mkstemp(prefix=".kinds.",
+                                dir=os.path.dirname(os.path.abspath(path)))
+    try:
+        with os.fdopen(fd, "w", encoding="ascii") as f:
+            f.writelines((lines + [line])[-GROWTH_LINES:])
+        os.chmod(temp, 0o644)
+        os.rename(temp, name)
+    except BaseException:
+        os.unlink(temp)
+        raise
+
+
 def declarations():
     """The "# kind" lines: key, name, category and any credit."""
     for key, name, category in KINDS:
@@ -626,8 +713,14 @@ def main():
     except Failure as error:
         print("ntpgeo-kinds: %s" % error, file=sys.stderr)
         return 1
-    write(args.output, unique, len(PROVIDERS),
-          datetime.datetime.now(datetime.timezone.utc), changed)
+    now = datetime.datetime.now(datetime.timezone.utc)
+    write(args.output, unique, len(PROVIDERS), now, changed)
+    if kept:
+        old, new = coverage(kept, unique)
+        for reason in growth(old, new):
+            print("ntpgeo-kinds: would be refused: %s" % reason,
+                  file=sys.stderr)
+        record_growth(args.output, old, new, now)
     if failed:
         print("ntpgeo-kinds: kept the earlier list for %s" %
               ", ".join(failed), file=sys.stderr)

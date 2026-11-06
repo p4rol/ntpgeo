@@ -18,6 +18,7 @@ import gzip
 import io
 import ipaddress
 import os
+import ssl
 import sys
 import tempfile
 import unicodedata
@@ -46,7 +47,11 @@ class HttpsOnly(urllib.request.HTTPRedirectHandler):
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
-OPENER = urllib.request.build_opener(HttpsOnly)
+# Certificates and host names are checked: stated here, not assumed.
+CONTEXT = ssl.create_default_context()
+CONTEXT.minimum_version = ssl.TLSVersion.TLSv1_2
+OPENER = urllib.request.build_opener(
+    HttpsOnly, urllib.request.HTTPSHandler(context=CONTEXT))
 
 
 def fetch(url, timeout):

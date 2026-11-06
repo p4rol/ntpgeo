@@ -3,6 +3,19 @@
 What changed for people who run ntpgeo. Each release adds an entry here;
 `make test` checks that the current version has one.
 
+## 3.74.0
+
+- Every helper now states that it checks certificates and host names and
+  uses TLS 1.2 or later, and a test holds it to that.
+- `ntpgeo-dbip` looks up 35 addresses from large networks in the old and
+  new files, and refuses the new one if more than a quarter changed
+  country. `--accept-change` installs it anyway.
+- `ntpgeo-kinds` measures growth in IPv4 addresses: a kind more than
+  doubling once it covers a /16, all kinds growing more than a quarter, or
+  a new kind over 2% of IPv4. For now it only says on stderr what it would
+  have refused, and leaves one line a run in `kinds.tsv.growth`. Refusing
+  follows once two weeks of real figures show the limits fit.
+
 ## 3.73.0
 
 - Downloaded data is checked harder.

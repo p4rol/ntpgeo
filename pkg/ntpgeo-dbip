@@ -3,8 +3,8 @@
 
 Downloads this month's file (last month's while this month's is not out
 yet) over HTTPS, checks that it is a DB-IP country database that answers
-lookups and is newer than the one in place, and replaces it atomically. A
-failure leaves the previous file in place and exits non-zero with one line
+lookups, is newer than the one in place and places large networks where
+that one does, and replaces it atomically. A failure leaves the previous file in place and exits non-zero with one line
 on stderr. Standard library and mmdblookup(1) only. Run monthly as _ntpgeo
 (cron). The data is DB-IP's, licensed CC BY 4.0: credit "IP geolocation by
 DB-IP" (https://db-ip.com) wherever it is shown.
@@ -16,6 +16,7 @@ import gzip
 import io
 import os
 import re
+import ssl
 import subprocess
 import sys
 import tempfile
@@ -27,6 +28,20 @@ URL = "https://download.db-ip.com/free/dbip-country-lite-%04d-%02d.mmdb.gz"
 MMDBLOOKUP = "/usr/local/bin/mmdblookup"
 MAX_BYTES = 100 * 1024 * 1024
 MIN_BYTES = 1024 * 1024
+# The start of a large national network's largest range, per country, then
+# three IPv6 ones: they answered alike in DB-IP's file and GeoLite2's
+# (2026-11-06), so a file disagreeing about many of them is the wrong file.
+SAMPLE = ("99.22.226.1", "73.0.0.1", "63.0.0.1", "99.224.0.1", "70.48.0.1",
+          "189.171.237.1", "179.98.0.1", "79.192.0.1", "90.0.0.1",
+          "82.224.0.1", "86.128.0.1", "81.96.0.1", "79.1.246.1", "83.32.0.1",
+          "77.160.0.1", "37.20.0.1", "78.184.128.1", "115.200.224.1",
+          "39.64.0.1", "175.214.184.1", "106.153.244.1", "153.128.0.1",
+          "152.52.49.1", "36.86.61.1", "14.232.200.1", "1.120.0.1",
+          "5.192.32.1", "156.200.12.1", "102.249.96.1", "110.54.248.1",
+          "171.102.251.1", "1.160.0.1", "2003::1", "2603:2a80::1",
+          "240e:c64::1")
+# The share of those that may change country; a real month changes few.
+MAX_MOVED = 0.25
 
 
 class Failure(Exception):
@@ -43,7 +58,11 @@ class HttpsOnly(urllib.request.HTTPRedirectHandler):
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
-OPENER = urllib.request.build_opener(HttpsOnly)
+# Certificates and host names are checked: stated here, not assumed.
+CONTEXT = ssl.create_default_context()
+CONTEXT.minimum_version = ssl.TLSVersion.TLSv1_2
+OPENER = urllib.request.build_opener(
+    HttpsOnly, urllib.request.HTTPSHandler(context=CONTEXT))
 
 
 def fetch(url, timeout):
@@ -92,6 +111,27 @@ def metadata(path):
     if code is None:
         raise Failure("the database answers no country for 1.1.1.1")
     return kind.group(1), int(epoch.group(1))
+
+
+def country(path, address):
+    """The file's country for an address, or None."""
+    result = subprocess.run([MMDBLOOKUP, "--file", path, "--ip", address,
+                             "country", "iso_code"], capture_output=True,
+                            text=True, timeout=60)
+    code = re.search(r'"([A-Z]{2})"', result.stdout)
+    return code.group(1) if result.returncode == 0 and code else None
+
+
+def compare(current, new):
+    """Failure when the new file moves too many of the sample; a file in
+    place that answers nothing has nothing to say."""
+    before = {address: country(current, address) for address in SAMPLE}
+    known = [address for address in SAMPLE if before[address] is not None]
+    moved = sum(1 for address in known
+                if country(new, address) != before[address])
+    if moved > len(known) * MAX_MOVED:
+        raise Failure("%d of %d sample addresses changed country: refused "
+                      "(--accept-change installs it)" % (moved, len(known)))
 
 
 def write_info(path, epoch, size, previous_size):
@@ -152,6 +192,8 @@ def install(body, path, force, accept=False):
             if epoch <= current:
                 os.unlink(temporary)
                 return kind, epoch, False
+        if not accept and os.path.exists(path):
+            compare(path, temporary)
         previous_size = os.path.getsize(path) if os.path.exists(path) else 0
         os.rename(temporary, path)
         write_info(path, epoch, len(data), previous_size)
@@ -171,7 +213,8 @@ def main():
     parser.add_argument("--force", action="store_true", help="replace even when not newer")
     parser.add_argument("--timeout", type=float, default=120.0)
     parser.add_argument("--accept-change", action="store_true",
-                        help="install even a database much smaller than the one in place")
+                        help="install even a database much smaller than the one in "
+                        "place, or placing many addresses elsewhere")
     args = parser.parse_args()
     try:
         if args.input:
