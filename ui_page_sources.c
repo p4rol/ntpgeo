@@ -141,9 +141,9 @@ source_detail(struct ui_render_context *ctx,
 	    "Share = part of all counted packets; ASN unknown means no network "
 	    "matched.");
 	if (source->asn_org != NULL && source->asn_org[0] != '\0')
-		source_original(ctx, "Organization", source->asn_org);
+		source_original(ctx, "Organisation", source->asn_org);
 	else
-		live_text(ctx, "Organization unavailable: empty stored text.");
+		live_text(ctx, "Organisation unavailable: empty stored text.");
 done:
 	ui_window_at(ctx, parent, &body, &ctx->ui->source_detail_scroll,
 	    "; arrows scroll");

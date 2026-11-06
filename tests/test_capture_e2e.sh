@@ -67,7 +67,7 @@ fi
 "$prog" stats 1h -D "$work/capture.db" >"$work/stats.stdout" 2>"$work/stats.stderr"
 grep -F "Observed mode3 requests: $requests" "$work/stats.stdout" >/dev/null || {
 	echo "stats did not report $requests mode3 requests" >&2; cat "$work/stats.stdout" >&2; exit 1; }
-grep -F "Recognized UDP123: data=$((requests + 1)) control=1 private=0 invalid=1 truncated=0" "$work/stats.stdout" >/dev/null || {
+grep -F "Recognised UDP123: data=$((requests + 1)) control=1 private=0 invalid=1 truncated=0" "$work/stats.stdout" >/dev/null || {
 	echo "stats outcome counts differ" >&2; cat "$work/stats.stdout" >&2; exit 1; }
 expect()
 {

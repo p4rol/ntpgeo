@@ -68,7 +68,7 @@ real library.
 ## Network ranges: ntpgeo-networks
 
 Fetches `https://iptoasn.com/data/ip2asn-combined.tsv.gz`: range start, range
-end, AS number, country and organization.
+end, AS number, country and organisation.
 
 | Check | Limit |
 |---|---|
@@ -80,7 +80,7 @@ end, AS number, country and organization.
 
 `asn_table.c` skips and counts a malformed row: a name with a control byte, a
 country that is not two letters (or `None` with AS 0). Rows with AS 0, country
-`None` and organization "Not routed" are valid unrouted ranges: their stored
+`None` and organisation "Not routed" are valid unrouted ranges: their stored
 country is `??`, and they are counted separately. Daily change on the host is
 0.0% (2026-11-06).
 
@@ -205,7 +205,7 @@ type and scope only in network detail.
 cron, 04:17 daily, as _ntpgeo
   /usr/local/libexec/ntpgeo/ntpgeo-peeringdb -o /var/db/ntpgeo-peeringdb/networks.tsv
     one HTTPS request: https://www.peeringdb.com/api/net?fields=id,asn,name,aka,info_type,info_scope,org_id,status
-    organization names from organizations.tsv beside it
+    organisation names from organizations.tsv beside it
 
 cron, 05:47 daily, as _ntpgeo
   /usr/local/libexec/ntpgeo/ntpgeo-peeringdb --organizations -o /var/db/ntpgeo-peeringdb/networks.tsv
@@ -217,7 +217,7 @@ ntpgeo capture / live, at startup, before the sandbox
 ```
 
 - The helper downloads the whole network list and, in a separate run, the
-  whole organization list, never one request per network, so PeeringDB does
+  whole organisation list, never one request per network, so PeeringDB does
   not learn which networks your clients use. PeeringDB gives an anonymous
   client about one large answer an hour (a second one gets HTTP 429 with
   Retry-After near an hour), hence the two runs 90 minutes apart. With an
@@ -239,17 +239,17 @@ ntpgeo capture / live, at startup, before the sandbox
 
 - Lines are sorted by AS number. The fields are AS number, name, aka, type,
   scope, the PeeringDB id (for `peeringdb.com/net/ID`), and the
-  organization's id and name. Before the first organizations run the name
-  is empty; once names are saved, an organization not among them (not
+  organisation's id and name. Before the first organisations run the name
+  is empty; once names are saved, an organisation not among them (not
   `ok`) leaves both empty. Version 1 files, without the last two fields,
-  are still read; they have no organizations.
+  are still read; they have no organisations.
 - The helper keeps only records with status `ok`. It writes text as printable
   ASCII:
   - tabs and line breaks become spaces;
   - a name with other characters is replaced by an ASCII aka, or left empty;
   - names are cut at 100 characters.
 - The helper refuses responses over 50 MB, fewer than 1,000 networks or
-  organizations, and a list that fell by more than 10%.
+  organisations, and a list that fell by more than 10%.
   It writes atomically, so a failed run keeps the previous file.
 - `peeringdb.c` rejects the whole file on any error and reports the line
   number. Errors include:
@@ -277,19 +277,19 @@ With tidied names on (`n`, the default), ntpgeo uses the first of these:
 3. the IPtoASN text.
 
 With tidied names off, it always shows the IPtoASN text. Search on Networks
-and Sources also matches the PeeringDB name, aka and organization. Network
-and address detail show the PeeringDB name, aka, type, scope, organization
+and Sources also matches the PeeringDB name, aka and organisation. Network
+and address detail show the PeeringDB name, aka, type, scope, organisation
 and page, or "not listed", or "off".
 
-### Organizations
+### Organisations
 
-`g` on Networks groups the networks by organization: one row per
-organization, named by it with the number of its networks, its figures
+`g` on Networks groups the networks by organisation: one row per
+organisation, named by it with the number of its networks, its figures
 summed (each address is in one network, so the sums are exact) and its
-busiest network's ASN. Networks not in PeeringDB, or whose organization is
+busiest network's ASN. Networks not in PeeringDB, or whose organisation is
 not listed, stay alone. The grouping is done in the display from the
 snapshot after the search, so a search narrows the networks before they
-are summed; no counters change. Detail lists the organization's networks,
+are summed; no counters change. Detail lists the organisation's networks,
 busiest first.
 
 ### PeeringDB's acceptable use policy

@@ -576,6 +576,12 @@ test-docs-broken: tests/test_docs_broken.sh tests/test_docs.sh
 test: test-docs-broken
 .PHONY: test-docs-broken
 
+test-help: tests/test_help.sh ui_help.c
+	@sh tests/test_help.sh
+
+test: test-help
+.PHONY: test-help
+
 capture_record.o: capture_record.c capture_record.h packet_parse.h
 capture_channel.o: capture_channel.c capture_channel.h capture_record.h packet_parse.h
 capture_child.o: capture_child.c capture_child.h capture_channel.h capture_record.h capture_io.h packet_parse.h

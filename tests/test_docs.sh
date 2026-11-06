@@ -83,6 +83,12 @@ for credit in "IP geolocation by DB-IP" "The Spamhaus Project SLU"; do
 	grep -qF "$credit" docs/reference-data.md || problem "\"$credit\" is not in reference-data.md"
 done
 
+# UK spelling, but for names that cannot change.
+if grep -nE 'rganiz|ecogniz|ynchroniz|ehavior' $docs ntpgeo.8 |
+    grep -vE 'organizations\.tsv|--organizations|peeringdb-organizations' >&2; then
+	problem "the documents use an American spelling"
+fi
+
 # Things that are gone.
 if grep -nE 'lock map|thread-safety|asn_fetch|libcurl|Three threads|analysis worker|writer thread|on a thread|ip2asn\.lock|pthread|mutex|Phase [0-9]|\bworkers?\b' $docs >&2; then
 	problem "the documents describe something that is gone"

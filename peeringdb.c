@@ -212,7 +212,7 @@ add_entry(struct peeringdb_table *t, char *line, char *error, size_t size,
 	e.type = (uint8_t)type;
 	e.scope = (uint8_t)scope;
 	if (t->columns == 8 && organization(fields + 6, &e.org) == -1) {
-		snprintf(error, size, "line %zu: bad organization",
+		snprintf(error, size, "line %zu: bad organisation",
 		    number_of_line);
 		return -1;
 	}

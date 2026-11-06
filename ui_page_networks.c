@@ -80,9 +80,9 @@ networks_original(struct ui_render_context *ctx, const char *original)
 	    (size_t)ctx->view->environment.width - 2 :
 	    1;
 	live_text(ctx,
-	    "Original organization (escaped bytes, not the cosmetic alias):");
+	    "Original organisation (escaped bytes, not the cosmetic alias):");
 	if (original[0] == '\0') {
-		live_text(ctx, "Unavailable: empty stored organization field.");
+		live_text(ctx, "Unavailable: empty stored organisation field.");
 		return;
 	}
 	ui_format_original(escaped, sizeof(escaped), original);
@@ -179,7 +179,7 @@ networks_members(struct ui_render_context *ctx,
 		return;
 	members = calloc(snapshot->asn_count, sizeof(*members));
 	if (members == NULL) {
-		live_text(ctx, "The organization's networks: out of memory.");
+		live_text(ctx, "The organisation's networks: out of memory.");
 		return;
 	}
 	for (i = 0; i < snapshot->asn_count; i++)
@@ -188,7 +188,7 @@ networks_members(struct ui_render_context *ctx,
 		    ui_context_network_shown(ctx->ui, &snapshot->asns[i]))
 			members[n++] = &snapshot->asns[i];
 	qsort(members, n, sizeof(*members), member_order);
-	live_text(ctx, "Networks in this organization:");
+	live_text(ctx, "Networks in this organisation:");
 	for (i = 0; i < n; i++) {
 		ui_format_sanitize(name, sizeof(name),
 		    ui_context_network_name(ctx->ui, members[i]->asn,
@@ -229,7 +229,7 @@ networks_detail(struct ui_render_context *ctx,
 	uint32_t networks =
 	    ui_context_group_size(ctx->ui, ctx->ui->asn_row_offset);
 	if (networks > 1) {
-		ui_pair(ctx, "Organization", cells[3], "Rank", cells[0]);
+		ui_pair(ctx, "Organisation", cells[3], "Rank", cells[0]);
 		ui_pair(ctx, "Busiest ASN", cells[1], NULL, NULL);
 	} else
 		ui_pair(ctx, "ASN", cells[1], "Rank", cells[0]);
@@ -491,11 +491,11 @@ networks_grouping_status(struct ui_render_context *ctx)
 		live_text(ctx, "g: grouping needs the PeeringDB names (-p).");
 	else if (names->columns < 8)
 		live_text(ctx,
-		    "g: this PeeringDB file has no organizations; its next "
+		    "g: this PeeringDB file has no organisations; its next "
 		    "daily refresh adds them.");
 	else
 		live_text(ctx,
-		    "g: one row per PeeringDB organization (networks not in "
+		    "g: one row per PeeringDB organisation (networks not in "
 		    "PeeringDB alone); g again for networks.");
 }
 
@@ -515,7 +515,7 @@ networks_summary(struct ui_render_context *ctx,
 	char count[32], listed[128];
 
 	live_page_begin(ctx, ctx->ui->asn_groups_shown ?
-		"Network ranking by organization" :
+		"Network ranking by organisation" :
 		"Network ranking");
 	networks_search_status(ctx, snapshot);
 	networks_grouping_status(ctx);
@@ -655,7 +655,7 @@ networks_fit(struct ui_render_context *ctx, struct networks_layout *l,
 	if (l->omitted)
 		live_text(ctx,
 		    "Optional columns omitted for width; d complete "
-		    "values/original organization.");
+		    "values/original organisation.");
 	return 0;
 }
 

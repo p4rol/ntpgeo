@@ -19,7 +19,7 @@ and inter-arrival accounting. Versions 1-4 and data strata 0-16 are supported.
 Shared mode labels are 0 reserved, 1 symmetric-active, 2 symmetric-passive,
 3 client, 4 server, 5 broadcast, 6 control, and 7 private. Data stratum 0 means
 unspecified (or KoD in an appropriate server response), 1 primary, 2-15 secondary,
-and 16 unsynchronized. Stratum 16 is a structurally supported header, not a
+and 16 unsynchronised. Stratum 16 is a structurally supported header, not a
 claim of a usable time source.
 
 Mode 6 needs its own 12-byte control header and a count that fits the UDP wire
@@ -31,8 +31,8 @@ classified separately and never enter source/inter-arrival inference. Admission
 is structural only: checksums, authentication, extensions, opcode semantics,
 and full protocol validity are not verified.
 
-Page 5 (Health) prioritizes monotonic capture uptime, exclusive outcome counts, valid/
-invalid/truncated percentages (denominator: recognized UDP123), and absolute
+Page 5 (Health) prioritises monotonic capture uptime, exclusive outcome counts, valid/
+invalid/truncated percentages (denominator: recognised UDP123), and absolute
 reconciliation gaps. Its equations are:
 
 - `seen = pre-NTP reject + pre-NTP capture truncated + ignored + UDP123`
@@ -135,7 +135,7 @@ The BPF filter remains `udp dst port 123`; IPv6 extension-header inclusion in th
 filter is not guaranteed even when the decoder supports those headers.
 These statistics are session-only and are not stored. Historical reports carry
 the legacy-data caveat above. No device estimator has been implemented.
-The legacy hourly first-seen column is labeled `preexisting`, not a returning
+The legacy hourly first-seen column is labelled `preexisting`, not a returning
 cohort; its SQL calculation is unchanged.
 
 `make test-stats` runs pure ring and real callback/snapshot integration tests,
@@ -154,7 +154,7 @@ monotonic first/last client ticks define cohort observation span.
 
 The eleven explicit second bins are <8, 8-16, 16-32, 32-64, 64-128, 128-256,
 256-512, 512-1024, 1024-2048, 2048-3600, and >=3600. Interior ranges include their
-lower bound and exclude their upper bound. The last bin is labeled overflow
+lower bound and exclude their upper bound. The last bin is labelled overflow
 and accepts long SNTP intervals through **24h inclusive**; intervals over 24h
 are explicitly excluded and rebase the next comparison. Session count/sum/hist
 and each source's cumulative count/sum/11-bin histogram never reset or subtract
@@ -195,9 +195,9 @@ analysis pass. Minimal inputs are copied first; inference runs on the
 copies. Address keys survive source-table rehashing, and revisions requeue
 sources that change during computation. Queue overflow triggers bounded
 2,048-slot recovery scans, never a silent dropped vote or full-table copy per
-render. Backlog, overflow events, recovery scan state/passes, analyzed sources,
+render. Backlog, overflow events, recovery scan state/passes, analysed sources,
 latest copied-input age, observed as-of time, exclusion counters and confidence
-counts are in immutable snapshots. Inference is labeled **PARTIAL/stale** while
+counts are in immutable snapshots. Inference is labelled **PARTIAL/stale** while
 work remains; mixed source-copy ages are not claimed to be one complete as-of.
 
 SQLite adds `source_minute.interval_format` transactionally. Existing rows remain
@@ -213,7 +213,7 @@ explicit clock/country/capture-stat stubs, dead pcap, and in-memory SQLite.
 
 ## Polling queue
 
-Median, cohort, and nominal matching run outside callbacks, on copies. The fixed dirty queue holds 4096 stable address keys. Each analysis pass processes up to eight batches of 256 minimal copied inputs. Revisions requeue sources that change during computation. Overflow triggers bounded 2048-slot recovery scans; votes are not silently lost. There is no full source-table copy per render. Snapshots include observed as-of time, latest analyzed-input age, pending work, overflows, scan state/passes, source eligibility, errors, and confidence counts. Inference is marked PARTIAL/stale while work remains; mixed copy ages are not claimed to be one complete as-of.
+Median, cohort, and nominal matching run outside callbacks, on copies. The fixed dirty queue holds 4096 stable address keys. Each analysis pass processes up to eight batches of 256 minimal copied inputs. Revisions requeue sources that change during computation. Overflow triggers bounded 2048-slot recovery scans; votes are not silently lost. There is no full source-table copy per render. Snapshots include observed as-of time, latest analysed-input age, pending work, overflows, scan state/passes, source eligibility, errors, and confidence counts. Inference is marked PARTIAL/stale while work remains; mixed copy ages are not claimed to be one complete as-of.
 
 ## Versions and validation
 
@@ -249,8 +249,8 @@ accounted data, while country version uniques belong to the source's insertion
 country. ASN version packets/uniques count assigned tracked data. Uniques across
 versions overlap; they are not a partition or a device count.
 
-Validation rows contain exclusive recognized-UDP123 data/control/private/
-invalid/truncated outcomes. `Invalid%` uses **all recognized UDP destination 123
+Validation rows contain exclusive recognised-UDP123 data/control/private/
+invalid/truncated outcomes. `Invalid%` uses **all recognised UDP destination 123
 traffic** as denominator, not accounted data. Data validation outcomes include
 admitted headers whose subsequent accounting failed, so they need not equal
 version-distribution packet totals. Attribution occurs only after a safely parsed
@@ -305,8 +305,8 @@ operational minimum, **not statistical proof**. The optional >=30m/10-request
 comparison is not rendered; only one consistently defined cohort is modeled.
 
 Analysis caches two scalar contributions per source, requests and
-accepted intervals, alongside its analyzed cohort membership. Shared totals for
-all five existing cohorts are updated by subtracting the previous analyzed
+accepted intervals, alongside its analysed cohort membership. Shared totals for
+all five existing cohorts are updated by subtracting the previous analysed
 contribution and adding the copied input's contribution in the same update
 as the source's median vote. A newly qualified source contributes its **whole
 session request total**, including requests before qualification, not just the
@@ -370,7 +370,7 @@ Terminal size is read with TIOCGWINSZ and SIGWINCH is handled without performing
 
 ## Live display formatting and colour
 
-The footer includes context controls only when they fit. Foreground color is disabled for plain output, redirected stdout, TERM=dumb, or any present NO_COLOR value, including an empty value. Original stdin status flags are restored on exit. ASCII display aliases replace controls and non-ASCII bytes with ?; stored organization bytes are unchanged. Live formatting is centralized and locale-independent. Detailed integer values use thousands separators and remain exact. Existing percentages use one decimal at one percent and above, two below one percent, and less than 0.01 percent for a smaller positive value. Unknown denominators are N/A, not zero. Timings retain supplied precision with readable units; byte summaries use IEC units. Shortened fields have visible markers, with full addresses and original organization bytes available in detail views. Counts, sampling and model calculations are unchanged. Styles change foreground colors only, leaving the terminal background and palette in the user's control. Selected navigation and sort headings use cyan and bold; known healthy status is green, existing warning states amber, and existing capture failures red. No new loss threshold or health predicate is introduced. Monochrome retains literal statuses and the selected-sort marker. The standard ANSI subset also works on 256-color terminals. Plain and redirected output contain no color or cursor-control sequences. Presentation tests cover all six pages and their views at 80x24, 100x30, 120x40, 160x45 and 200x60, plus narrower detail-recovery cases. The UI benchmark uses immutable fixture values and a mock write sink, including existing ASN copy/sorting, but no packet acquisition, database or external lookups. Small samples do not establish live BPF loss or terminal/network tail latency. Capture and statistical calculations are unchanged.
+The footer includes context controls only when they fit. Foreground colour is disabled for plain output, redirected stdout, TERM=dumb, or any present NO_COLOR value, including an empty value. Original stdin status flags are restored on exit. ASCII display aliases replace controls and non-ASCII bytes with ?; stored organisation bytes are unchanged. Live formatting is centralized and locale-independent. Detailed integer values use thousands separators and remain exact. Existing percentages use one decimal at one percent and above, two below one percent, and less than 0.01 percent for a smaller positive value. Unknown denominators are N/A, not zero. Timings retain supplied precision with readable units; byte summaries use IEC units. Shortened fields have visible markers, with full addresses and original organisation bytes available in detail views. Counts, sampling and model calculations are unchanged. Styles change foreground colours only, leaving the terminal background and palette in the user's control. Selected navigation and sort headings use cyan and bold; known healthy status is green, existing warning states amber, and existing capture failures red. No new loss threshold or health predicate is introduced. Monochrome retains literal statuses and the selected-sort marker. The standard ANSI subset also works on 256-colour terminals. Plain and redirected output contain no colour or cursor-control sequences. Presentation tests cover all six pages and their views at 80x24, 100x30, 120x40, 160x45 and 200x60, plus narrower detail-recovery cases. The UI benchmark uses immutable fixture values and a mock write sink, including existing ASN copy/sorting, but no packet acquisition, database or external lookups. Small samples do not establish live BPF loss or terminal/network tail latency. Capture and statistical calculations are unchanged.
 
 ## Startup and live data refresh
 

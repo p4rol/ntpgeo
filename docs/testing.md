@@ -44,6 +44,8 @@ Run it with `doas ./tests/test_bpf_lock` during validation.
 - `tests/test_man.sh`: the manual matches the program.
 - `tests/test_docs.sh`: these documents match the program, and
   `tests/test_docs_broken.sh` proves each of its checks on a broken copy.
+- `tests/test_help.sh`: every help page has the same sections, and explains
+  every column, count and key on it; it proves each check on a broken copy.
 
 ## Adding a test
 

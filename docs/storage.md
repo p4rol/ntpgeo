@@ -20,9 +20,9 @@ random session IDs, observation start/end, closed state and loss diagnostics.
 `capture_minute` is keyed by `(session_id, UTC minute)`, with actual start/end,
 duration, open/closed state, completeness, errors and scalar outcome/interval
 deltas. `capture_dimension` uses the same session/minute key plus
-country/ASN/family and records requests, exclusive recognized-UDP123 outcomes,
+country/ASN/family and records requests, exclusive recognised-UDP123 outcomes,
 and valid-header version/mode counts. `capture_interval` stores independently
-tagged normalized eleven-bin **count deltas**, without raw packets. Restarting
+tagged normalised eleven-bin **count deltas**, without raw packets. Restarting
 in the same UTC minute creates distinct new rows, not replacement aggregates.
 Legacy `source_minute` retains its prior same-minute replacement semantics;
 new reports do not derive source uniques or cohorts from that unsafe mixed-run
@@ -66,7 +66,7 @@ window, newest summary minute + 1)`, independent of filters. These are bucket
 windows, not sub-minute reconstructions. Observation duration, missing,
 partial/overlapping and incompatible minutes are printed; the newest current
 minute stays partial. Totals show compatible observed mode-3 requests,
-recognized outcomes, valid structural version/mode counts and known country/ASN
+recognised outcomes, valid structural version/mode counts and known country/ASN
 counts. `-c`, `-A`, `-f` apply to **every protocol/count section**; coverage remains
 collector-wide so missing minutes are not mistaken for zero filtered traffic.
 QPS is available only with one complete compatible session row per requested
@@ -81,8 +81,8 @@ WAL/shared-memory state; `immutable=1` is not used to hide concurrent changes.
 Legacy `-s` commands retain their numeric reporting semantics and legacy labels.
 Population filtering uses one filtered in-memory source selection for all
 sections; legacy fallback also filters its lifetime, concentration and hourly
-sections. No section silently reads unfiltered sources. Empty/uninitialized report databases now fail
-instead of being implicitly initialized. Capture startup initializes/migrates.
+sections. No section silently reads unfiltered sources. Empty/uninitialised report databases now fail
+instead of being implicitly initialised. Capture startup initialises/migrates.
 
 Normal shutdown enqueues the final partial minute and drains the DB separately
 from analysis stopping. Queue-space retry and drain each allow up to **5s**;
@@ -118,7 +118,7 @@ Historical interval decoding requires tagged eleven-bin format 1. The first
 interval crossing the lower window boundary is removed. Rows whose client
 timestamps disagree with the window lose interval evidence and suppress models;
 no raw timeline or sub-minute placement is invented. Packet-weighted P50 and
-source-weighted cohort medians are separately labeled. Historical models require
+source-weighted cohort medians are separately labelled. Historical models require
 complete compatible source coverage, one run, no incompatible/ambiguous rows,
 and the same >=15m client-span/5-request/4-interval cohort with >=30 sources.
 Qualified QPS uses that cohort's selected-window requests divided by the full
@@ -149,7 +149,7 @@ and every stored source row reconciled. This is an isolated benchmark, not a
 production performance guarantee. The earlier rowid case was faster than the
 later default-cache case; no `WITHOUT ROWID` speed or space benefit is claimed.
 `make test-history` validates migrations, version rejection, rollback, restart,
-partial/full coverage, read-only behavior, all windows/filters, retention, live
+partial/full coverage, read-only behaviour, all windows/filters, retention, live
 deltas, failed queue/commit coverage and normal/cancelled final writer jobs.
 `make test-source-history` additionally verifies source migration/replacement,
 run isolation, filters, packet/source weighting, boundary/format ambiguity,

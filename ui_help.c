@@ -2,135 +2,108 @@
 
 #include "ui_context.h"
 #include "ui_help.h"
+#include "ui_presentation.h"
 
 /*
  * Help is written for a reader new to NTP and network measurement. Entries:
  * "# Title" is a heading, "- text" a list item, "" a blank line, anything
  * else a paragraph. Text is wrapped to the terminal width when drawn.
+ *
+ * Each page has these sections, in this order: What this page shows, A little
+ * background, What's on screen (every column and count, by the name on
+ * screen), Other views, Good to know, Keys on this page (each "- key: what it
+ * does"). What every page shares is written once, after them.
+ * tests/test_help.sh holds the pages to this.
  */
-static const char *const country_help[] = {"# What this page shows",
+static const char *const country_help[] = {
+    "# What this page shows",
     "This page answers a simple question: which countries are asking this "
-    "machine for the time, and how much?",
-    "", "# A little background",
+    "machine for the time, and how much? Start here to see where your traffic "
+    "comes from.",
+    "",
+    "# A little background",
     "Computers keep their clocks correct using NTP, the Network Time Protocol. "
     "A computer that wants the time sends a small request to a time server on "
     "network port 123, and the server sends the time back. ntpgeo quietly "
     "watches the network and counts these packets. It never answers, changes "
     "or blocks anything.",
-    "", "# The line at the top of every page",
-    "- Requests: how many time requests clients have sent since ntpgeo "
-    "started. In NTP terms these are \"mode 3\" packets, the kind a client "
-    "sends when it asks for the time.",
-    "- The rate after it is the number of requests in the most recent full "
-    "second.",
-    "- If ntpgeo is losing packets, the line also says so and points to page "
-    "6.",
-    "", "# The country table",
-    "Each row is a country. ntpgeo works out the country by looking up each "
-    "sender's address in a location (GeoIP) database.",
-    "- Rank: position in the current order: most packets first, until you sort "
-    "on another column with s.",
+    "It works out each sender's country by looking up the address in a "
+    "location (GeoIP) database.",
+    "",
+    "# What's on screen",
+    "One row per country, busiest first. Packets that could not be placed in a "
+    "country are on the Unknown row, shown as ??.",
+    "- Rank: position in the current order.",
+    "- Country: the country's name.",
     "- CC: the two-letter country code, for example CN for China or US for the "
     "United States.",
-    "- Packets: how many counted packets came from that country.",
+    "- Packets: how many counted packets came from that country, including "
+    "replies and other kinds of NTP message as well as requests.",
     "- NTPv1 to NTPv4: how many of those packets used each NTP version, oldest "
     "first. Modern clients use version 4; large version 1 to 3 counts point to "
     "old devices or software.",
-    "- Addresses: how many different addresses in that country sent them "
-    "in the last 24 hours.",
+    "- Addresses: how many different addresses in that country sent them in "
+    "the last 24 hours.",
     "- Reqs/addr: the average number of time requests per address. A high "
     "number means each address asks very often.",
-    "- Share: that country's percentage of all counted packets.", "",
-    "# Finding something: the / key",
-    "Press / and type a word to show only the countries that match. Type a "
-    "two-letter code such as US, or a name such as china. Upper and lower case "
-    "do not matter.",
-    "Press Enter to keep the filter while you look around, / again to change "
-    "it, and Esc to remove it. Percentages still describe all traffic, not "
-    "just the rows that match.",
-    "The search works the same way in the NTP versions and validation tables: "
-    "they show only the countries that match.",
-    "", "# Good to know",
+    "- Share: that country's percentage of all counted packets.",
+    "- Countries not shown: how many more countries there are below the rows "
+    "on screen.",
+    "",
+    "# Other views",
+    "- NTP versions table (v): for each country, how many addresses used NTPv1 "
+    "to NTPv4 (- means none), and Old ver%: the share of its packets sent with "
+    "versions 1 to 3. On a wide terminal it also shows packets per address for "
+    "each version.",
+    "- Validation table (v again): every packet each country sent to port 123, "
+    "split into data, control, private, invalid and truncated packets, with "
+    "Invalid%: the share that was invalid. It starts with the countries "
+    "sending the most invalid packets. Sorting on Invalid% puts countries with "
+    "at least 100 packets first, so one bad packet from a tiny sender does not "
+    "top the list.",
+    "- Detail (d): one country at a time in full.",
+    "",
+    "# Good to know",
     "- Country details come from a database and are a best guess. They are "
     "often wrong for mobile, VPN and cloud addresses.",
     "- N/A means there is not enough information yet. This is common for the "
     "first seconds or minutes after starting.",
+    "- The total of all counted packets is on page 4, and how many lookups "
+    "found no country is on page 5.",
     "- Request rates over 1, 5 and 15 minutes are on page 5: press 5, then r.",
-    "", "# Keys on this page",
-    "- v: switch to the NTP versions table, then the validation table, then "
-    "back. The versions table lists, for each country, how many addresses used "
-    "NTPv1 to NTPv4 (- means none), and Old ver%: the share of its packets "
-    "sent with versions 1 to 3. On a wide terminal it also shows packets per "
-    "address for each version.",
-    "- The validation table lists every packet each country sent to port 123 "
-    "(UDP 123), split into data, control, private, invalid and truncated "
-    "packets, with Invalid%: the share that was invalid. It starts with the "
-    "countries sending the most invalid packets. Sorting on Invalid% puts "
-    "countries with at least 100 packets first, so one bad packet from a tiny "
-    "sender does not top the list.",
-    "- s, S and r: sort the table on the next column to the right (s) or to "
-    "the left (S), or reverse the order (r). The sorted column is marked * in "
-    "its natural order (largest numbers, A to Z, newest first) and ^ when "
-    "reversed. Each table remembers its own sort.",
-    "- d: show one country at a time in full. [ and ] choose the previous or "
-    "next country.",
-    NULL};
-
-static const char *const sources_help[] = {"# What this page shows",
-    "The individual addresses sending the most traffic, busiest first. Use it "
-    "to spot one machine, or one small group, causing a large share of the "
-    "load.",
-    "", "# The address table", "Each row is one sending address.",
-    "- Network: the name of the network the address belongs to, such as an "
-    "internet provider or a cloud company.",
-    "- ASN: that network's identifying number. Page 2 explains these.",
-    "- CC: the two-letter country code of the address.",
-    "- Packets and Share: packets from this address, and its percentage of "
-    "everything counted.",
-    "- Requests: how many time requests (mode 3) the address sent.",
-    "- Last seen: how long ago its most recent packet arrived.",
-    "Narrow terminals hide Last seen and Requests first; press d to see every "
-    "field for one address.",
-    "", "# Finding something: the / key",
-    "Press / and type a word to show only the addresses that match. Part of an "
-    "address such as 192.0.2, a company name, an ASN or a country all work. "
-    "Upper and lower case do not matter.",
-    "Press Enter to keep the filter, / again to change it, and Esc to remove "
-    "it.",
-    "", "# Good to know",
-    "- An address is not the same as a device. A whole household or office can "
-    "share one address, and one phone can use many addresses in a day.",
-    "- Organisation details come from a database and can be out of date.",
-    "- Only the busiest addresses are kept for display, so on a busy server "
-    "the table lists fewer than ntpgeo holds. Page 5 gives the number held.",
     "",
     "# Keys on this page",
-    "- d: show one address at a time in full, including its original "
-    "organisation text. [ and ] choose the previous or next address.",
-    "- s, S and r: sort the table on the next column to the right (s) or to "
-    "the left (S), or reverse the order (r). The sorted column is marked * in "
-    "its natural order (largest numbers, A to Z, newest first) and ^ when "
-    "reversed. Each table remembers its own sort.",
+    "- s, S and r: sort the table; see Sorting a table below.",
+    "- v: switch to the NTP versions table, then the validation table, then "
+    "back.",
+    "- d: show one country in full; d again goes back.",
+    "- [ and ]: the previous or next country in detail.",
+    "- /: search for a two-letter code such as US, or a name such as china. "
+    "The NTP versions and validation tables follow the same search.",
     NULL};
 
-static const char *const networks_help[] = {"# What this page shows",
+static const char *const networks_help[] = {
+    "# What this page shows",
     "The same time requests, grouped by the network they came from. Page 1 "
-    "groups them by country and page 3 lists single addresses.",
-    "", "# A little background",
+    "groups them by country and page 3 lists single addresses. Use it to see "
+    "which providers send your traffic.",
+    "",
+    "# A little background",
     "The internet is made of tens of thousands of separately run networks: "
     "internet providers, mobile carriers, universities, businesses and cloud "
     "companies. Each one has a number called an Autonomous System Number, or "
     "ASN. ntpgeo looks up which network each address belongs to and adds up "
     "the traffic for each one.",
-    "", "# The columns",
-    "- Rank: position in the current sort order. The column marked with * (or "
-    "^ when reversed) is the one being sorted on.",
+    "",
+    "# What's on screen",
+    "One row per network, busiest first.",
+    "- Rank: position in the current order.",
     "- ASN: the network's number, for example 4134.",
-    "- CC or Country: where the network is registered. This is not necessarily "
-    "where its users or devices are.",
+    "- CC: where the network is registered. This is not necessarily where its "
+    "users or devices are.",
     "- Network: the name of the organisation that runs the network.",
-    "- Addresses: how many different addresses from this network sent "
-    "packets in the last 24 hours.",
+    "- Addresses: how many different addresses from this network sent packets "
+    "in the last 24 hours.",
     "- Packets 5m: packets in the last five minutes, which shows who is active "
     "right now.",
     "- Packets: all counted packets from this network since ntpgeo started.",
@@ -138,62 +111,139 @@ static const char *const networks_help[] = {"# What this page shows",
     "first.",
     "- Pkts/addr: the average number of packets per address. It is high when a "
     "few addresses send a lot.",
-    "- Share: this network's percentage of all counted packets.", "",
-    "# Finding something: the / key",
-    "Press / and type a word to show only matching networks. For example, "
-    "china matches networks with China in their name and networks registered "
-    "in China (CN). A number such as 4134 matches that ASN. Press Enter to "
-    "keep the filter, / to change it and Esc to remove it. The NTP versions "
-    "and validation tables follow the same search.",
-    "", "# Good to know",
+    "- Share: this network's percentage of all counted packets.",
+    "- Registry name: on a wide terminal, the IPtoASN name gets its own column "
+    "next to the name shown, where the two differ. It appears only when every "
+    "column and both names fit in full.",
+    "- Networks not shown: how many more networks there are below the rows on "
+    "screen.",
+    "",
+    "# Other views",
+    "- NTP versions table (v): the addresses using each version, and Old ver%, "
+    "for each network.",
+    "- Validation table (v again): each network's packets to port 123 by "
+    "outcome, with Invalid%.",
+    "- Organisations (g): one row per organisation, as PeeringDB records it, "
+    "with its figures summed (each address is in one network, so the sums are "
+    "exact), named by the organisation with how many networks it has; ASN is "
+    "its busiest network. Networks not in PeeringDB stay alone.",
+    "- Detail (d): every detail for the selected network, including its full "
+    "original name and what PeeringDB says about it: its name, also-known-as, "
+    "type, scope and page, or that it is not listed. For an organisation, its "
+    "networks with their packets.",
+    "",
+    "# Good to know",
     "- A network is an organisation, not a person or a device. One cloud "
     "provider's network can carry traffic from thousands of unrelated "
     "customers.",
     "- Names come from a few built-in aliases, then PeeringDB (names chosen by "
     "the network operators, when its file is installed), then the IPtoASN "
     "registry. They are shown as plain text: unusual or unsafe characters are "
-    "replaced by ?, and n shows the IPtoASN name instead.",
-    "- Detail (d) shows what PeeringDB says about the network: its name, "
-    "also-known-as, type, scope and page, or that it is not listed.",
-    "- Registry name: on a wide terminal, the IPtoASN name gets its own column "
-    "next to the name shown, where the two differ. It appears only when every "
-    "column and both names fit in full.",
-    "", "# Keys on this page",
-    "- s, S and r: sort the table on the next column to the right (s) or to "
-    "the left (S), or reverse the order (r). The sorted column is marked * in "
-    "its natural order (largest numbers, A to Z, newest first) and ^ when "
-    "reversed. Each table remembers its own sort.",
-    "- v: switch to the NTP versions table (addresses using each version and "
-    "Old ver% for each network), then the validation table (each network's UDP "
-    "123 packets by outcome, with Invalid%), then back.",
+    "replaced by ?.",
+    "- ntpgeoctl status gives each network type's share of the packets, as the "
+    "networks declare their types in PeeringDB.",
+    "",
+    "# Keys on this page",
+    "- s, S and r: sort the table; see Sorting a table below.",
+    "- v: switch to the NTP versions table, then the validation table, then "
+    "back.",
+    "- d: show the selected network in full; d again goes back.",
+    "- [ and ]: the previous or next network in detail.",
+    "- /: search for part of a name, a country such as china or CN, or an ASN "
+    "such as 4134. The NTP versions and validation tables follow the same "
+    "search.",
     "- n: switch tidied names (aliases and PeeringDB) on or off.",
-    "- g: group the networks by organization, as PeeringDB records it: one "
-    "row per organization with its figures summed (each address is in one "
-    "network, so the sums are exact), named by the organization with how "
-    "many networks it has; ASN is its busiest network. Networks not in "
-    "PeeringDB stay alone. g again shows the networks.",
-    "- d: show every detail for the selected network, including its full "
-    "original name; for an organization, its networks with their packets. "
-    "[ and ] choose the previous or next row.",
+    "- g: group the networks by organisation; g again shows the networks.",
     NULL};
 
-static const char *const protocol_help[] = {"# What this page shows",
-    "What kind of NTP packets are arriving. It covers which version of the "
-    "protocol they use, what role the sender is playing, and how close to an "
-    "accurate clock the sender says it is.",
-    "", "# Versions",
-    "NTP has been revised several times over the years. Versions 3 and 4 are "
-    "normal today, while versions 1 and 2 are very old. Every packet carries "
-    "its version number.",
+static const char *const sources_help[] = {
+    "# What this page shows",
+    "The individual addresses sending the most traffic, busiest first. Use it "
+    "to spot one machine, or one small group, causing a large share of the "
+    "load.",
+    "",
+    "# A little background",
+    "Every packet carries the address of its sender. An address is usually a "
+    "router or a shared gateway rather than one computer, so a single line "
+    "here can stand for a whole household or office. Addresses can also be "
+    "forged, so a line here shows what the packets claim.",
+    "",
+    "# What's on screen",
+    "One row per address. Narrow terminals hide Last seen, Requests and Rank "
+    "first; press d to see every field for one address.",
+    "- Rank: position in the current order.",
+    "- Address: the sender's IPv4 or IPv6 address.",
+    "- Network: the name of the network the address belongs to, such as an "
+    "internet provider or a cloud company.",
+    "- ASN: that network's identifying number. Page 2 explains these.",
+    "- CC: the two-letter country code of the address.",
+    "- Packets: packets from this address.",
+    "- Share: its percentage of everything counted.",
+    "- Requests: how many time requests (mode 3) the address sent.",
+    "- Last seen: how long ago its most recent packet arrived.",
+    "- Addresses not shown: how many more addresses there are below the rows "
+    "on screen.",
+    "",
+    "# Other views",
+    "- Detail (d): one address at a time in full, including its original "
+    "organisation text and, when one holds the address, the cloud provider and "
+    "region.",
+    "",
+    "# Good to know",
+    "- An address is not the same as a device. A whole household or office can "
+    "share one address, and one phone can use many addresses in a day.",
+    "- Organisation details come from a database and can be out of date.",
+    "- Only the busiest addresses are kept for display, so on a busy server "
+    "the table lists fewer than ntpgeo holds. Page 5 gives the number held.",
+    "",
+    "# Keys on this page",
+    "- s, S and r: sort the table; see Sorting a table below.",
+    "- d: show the selected address in full; d again goes back.",
+    "- [ and ]: the previous or next address in detail.",
+    "- /: search for part of an address such as 192.0.2, a company name, an "
+    "ASN or a country.",
+    NULL};
+
+static const char *const protocol_help[] = {
+    "# What this page shows",
+    "What kind of NTP packets are arriving: which version of the protocol they "
+    "use, what role the sender is playing, and how close to an accurate clock "
+    "the sender says it is. Use it to see whether your traffic is what a time "
+    "server should expect.",
+    "",
+    "# A little background",
+    "Every NTP packet starts with a short header holding three small numbers. "
+    "The version says which revision of the protocol it follows. The mode says "
+    "what the sender is doing. The stratum says how many steps the sender is "
+    "from a reference clock.",
+    "",
+    "# What's on screen",
+    "The counts at the top follow each packet through ntpgeo:",
+    "- CAPTURE callbacks: every packet the packet filter handed over.",
+    "- UDP 123 recognised: of those, the ones sent to the NTP port.",
+    "- STRUCTURAL valid: of those, the ones with a well-formed NTP header.",
+    "- Requests: time requests from clients (mode 3).",
+    "- INVALID: packets to port 123 with a header that is not valid NTP.",
+    "- TRUNCATED: packets too short to hold a whole header.",
+    "- DROP control+private and DROP data: with the address kinds loaded, the "
+    "packets from networks on the Spamhaus DROP list, a list of hijacked and "
+    "criminal networks, with the management packets first.",
+    "- PACKETS counted: packets added to the totals on the other pages.",
+    "- PACKETS admitted: data packets that passed validation.",
+    "Three tables follow. VERSION lists each NTP revision. Versions 3 and 4 "
+    "are normal today, while versions 1 and 2 are very old.",
     "- Seen: every packet carrying that version number, including management "
     "messages.",
     "- Packets: of those, the packets that were valid enough to be counted.",
-    "- Addresses: addresses that used that version in the last 24 hours. "
-    "One address can use several versions, so these can add up to more "
-    "than the total.",
-    "- Pkts/addr and Share: packets per address, and the version's share of "
-    "all counted packets.",
-    "", "# Modes: what the sender is doing",
+    "- Tracked: of those, the packets from addresses ntpgeo is keeping a "
+    "record of.",
+    "- Addresses: addresses that used that version in the last 24 hours. One "
+    "address can use several versions, so these can add up to more than the "
+    "total.",
+    "- Pkts/addr: tracked packets per address.",
+    "- Share: the version's share of all counted packets.",
+    "MODE lists what the sender is doing. Seen counts every packet in that "
+    "mode, and Seen% is its share of the valid modes 1 to 7.",
     "- Mode 3, client: asking for the time. On a public time server most "
     "packets are this kind.",
     "- Mode 4, server: a reply that carries the time.",
@@ -203,7 +253,8 @@ static const char *const protocol_help[] = {"# What this page shows",
     "tool.",
     "- Mode 7, private: an old management interface that has been misused in "
     "network attacks. Seeing a lot of it can be a warning sign.",
-    "", "# Stratum: distance from a reference clock",
+    "STRATUM lists how far the sender says it is from a reference clock, with "
+    "its Packets and Share.",
     "- Stratum 1: a primary server directly connected to an accurate source "
     "such as GPS or an atomic clock.",
     "- Stratum 2 to 15: secondary servers. The number is how many steps away "
@@ -211,25 +262,45 @@ static const char *const protocol_help[] = {"# What this page shows",
     "- Stratum 0: unspecified. This is normal for clients, because they make "
     "no claim about accuracy. From a server it can be a \"kiss-o'-death\" "
     "message asking a client to slow down.",
-    "- Stratum 16: the sender's clock is not synchronised.", "",
+    "- Stratum 16: the sender's clock is not synchronised.",
+    "",
+    "# Other views",
+    "- Combination tables: version by mode, stratum by mode and stratum by "
+    "version. On a big terminal they are on the page itself, without the rows "
+    "and columns that are always zero; v shows them one at a time on any "
+    "terminal. A cell counts the data packets with both values, so a table's "
+    "rows add up.",
+    "- Detail (d): what happened to each packet, the addresses using only one "
+    "version, and how many packets could be placed in a country and a network.",
+    "",
     "# Good to know",
-    "ntpgeo only checks that packets are well formed. It does not check that "
+    "- ntpgeo only checks that packets are well formed. It does not check that "
     "the values inside them are true, so a sender can claim any version, mode "
-    "or stratum. Rows with a zero are kept on purpose, so you can see that "
-    "nothing of that kind arrived.",
-    "", "# Keys on this page",
-    "- v: cycle through combination tables: version by mode, stratum by mode, "
-    "and stratum by version. On a big terminal they are also on the page "
-    "itself, without the rows and columns that are always zero. A cell counts "
-    "the data packets with both values, so a table's rows add up.",
-    "- d: show diagnostic detail.",
-    "- [ and ]: scroll the columns of the combination tables.", NULL};
+    "or stratum.",
+    "- Rows with a zero are kept on purpose, so you can see that nothing of "
+    "that kind arrived.",
+    "- Control and private packets carry no stratum, so they are not in the "
+    "STRATUM table or the combination tables.",
+    "",
+    "# Keys on this page",
+    "- v: cycle through the combination tables, one at a time.",
+    "- d: show diagnostic detail; d again goes back.",
+    "- [ and ]: scroll the columns of a combination table.",
+    NULL};
 
-static const char *const health_help[] = {"# What this page shows",
+static const char *const health_help[] = {
+    "# What this page shows",
     "Whether ntpgeo itself is working properly: whether it sees every packet, "
     "keeps up, saves its results and has room to keep saving them. Use it when "
     "the other pages look surprising.",
-    "", "# The summary",
+    "",
+    "# A little background",
+    "Each packet passes through three stages. The operating system's packet "
+    "filter hands it to ntpgeo, ntpgeo counts it in memory, and once a minute "
+    "the counts are saved to a database. Each stage can fall behind or fail, "
+    "and this page reports on each.",
+    "",
+    "# What's on screen",
     "- Status: OK, WAITING/UNKNOWN (not enough information yet), LOSS/FAILURE "
     "(something below is not zero) or DISK LOW. LOSS/FAILURE and DISK LOW also "
     "appear at the top of every other page.",
@@ -248,74 +319,144 @@ static const char *const health_help[] = {"# What this page shows",
     "memory that takes. This is the address storage only, not all the memory "
     "ntpgeo uses.",
     "- Lookups: the data ntpgeo looks addresses up in, as loaded at start: the "
-    "MaxMind country database and when it was built, the IPtoASN network "
-    "ranges and their file date, and the PeeringDB names and their file date. "
-    "Stale means older than expected: 45 days for the country database "
-    "(MaxMind updates weekly, DB-IP monthly), 3 days for the two that refresh "
-    "daily. Run geoipupdate for the country database; restart ntpgeo to load "
-    "newer files.",
+    "country database and when it was built, the IPtoASN network ranges and "
+    "their file date, and the PeeringDB names and their file date. Stale means "
+    "older than expected: 45 days for the country database, 3 days for those "
+    "that refresh daily. Restart ntpgeo to load newer files.",
+    "- Registration: the registration ranges, which show where an address was "
+    "handed out.",
     "- Checks: ntpgeo checks that its own totals agree with each other. All "
     "clear means every check is zero. Anything listed is an internal mismatch "
     "worth reporting. The checks cannot see packets the system dropped before "
     "ntpgeo saw them.",
-    "", "# Performance",
-    "Dispatch time and processing lag show how quickly packets are handled. DB "
-    "commit is how long saving a minute takes. Analysis duration is how long "
-    "one pass over the counts takes, and completion age is how old the numbers "
-    "on screen are; if the age keeps growing, the other pages are out of date. "
-    "Peak is the worst value seen so far. Times measured in whole milliseconds "
-    "show 0ms when shorter.",
-    "", "# The technical view: the d key",
-    "Every counter, in nine sections: packets, checks, performance, database, "
-    "capture, memory, validation reasons, parser stages and lookups. A wide "
-    "terminal shows sections side by side, in rows; at 237 by 62 all nine fit. "
-    "[ and ] jump to the previous or next row of sections; the arrows scroll.",
+    "- Dispatch and lag: how quickly packets are handled. Peak is the worst "
+    "value seen so far.",
+    "- DB commit: how long saving a minute takes.",
+    "- Analysis duration and completion age: how long one pass over the counts "
+    "takes, and how old the numbers on screen are; if the age keeps growing, "
+    "the other pages are out of date.",
+    "Times measured in whole milliseconds show 0ms when shorter.",
+    "",
+    "# Other views",
+    "- Technical view (d): every counter, in nine sections: packets, checks, "
+    "performance, database, capture, memory, validation reasons, parser stages "
+    "and lookups. A wide terminal shows sections side by side, in rows; at 237 "
+    "by 62 all nine fit.",
     "- Packets: every packet seen is put in exactly one group. The first table "
     "shares are of packets seen (callbacks from the packet filter, not raw BPF "
     "receive); the second table shares are of UDP 123 packets.",
+    "- Checks also counts unallocated packets: those from addresses no "
+    "regional registry has delegated. Nobody can answer there, so they are "
+    "almost certainly spoofed.",
     "- Validation reasons and parser stages can overlap, because one packet "
     "can have several problems. Each packet is still counted in only one group "
     "above.",
+    "- Lookups ends with the credits the data's sources ask for.",
+    "- Traffic rates (r): request rates over the last second, 1, 5 and 15 "
+    "minutes and the whole session, with the busiest minute so far. Below "
+    "them, a table shows how many addresses were active, new and returning in "
+    "each window.",
+    "",
+    "# Good to know",
     "- Accounted means counted in memory for the other pages; it does not mean "
     "saved to the database.",
-    "- Unknown country counts lookups, not addresses.", "",
-    "# Traffic rates: the r key",
-    "Press r for request rates over the last second, 1, 5 and 15 minutes and "
-    "the whole session, with the busiest minute so far. Below them, a table "
-    "shows how many addresses were active, new and returning in each window. "
-    "Press r again to come back.",
-    "", "# Keys on this page", "- r: show or hide the traffic rates.",
-    "- d: show or hide the technical view; [ and ] move between its sections. "
-    "On a terminal at least 126 columns wide Health opens in the technical "
+    "- Unknown country counts lookups, not addresses.",
+    "- On a terminal at least 126 columns wide Health opens in the technical "
     "view; once you press d, your choice stays.",
+    "",
+    "# Keys on this page",
+    "- d: show or hide the technical view.",
+    "- [ and ]: the previous or next row of sections in the technical view.",
+    "- r: show or hide the traffic rates.",
     NULL};
 
-static const char *const kinds_help[] = {"# What this page shows",
-    "Traffic from addresses of known kinds, as the kinds file declares "
-    "them. cloud: the "
-    "ranges cloud providers publish for their machines; a client there is a "
-    "server, not someone's computer or phone. cdn: content delivery "
-    "networks. relay: privacy relays; the region is roughly where the user "
-    "is. tor: Tor exits and relays. satellite: satellite internet, by the "
-    "city its users are near. crawler: search and AI crawlers, from their "
-    "own lists. abuse: the Spamhaus DROP list. scanner: internet-wide "
-    "scanners. hosting: hosting companies that publish no list, by their "
-    "AS numbers. ntpgeo(8) lists every kind and its source.",
-    "Packets from addresses no regional registry has delegated are almost "
-    "certainly spoofed: page 5 counts them. ntpgeoctl status gives each "
-    "network type's share. A list's credit, where it has one, is on page 5.",
-    "", "# The table",
-    "- One row per provider: its packets, requests, addresses in the last 24 "
-    "hours, requests per address and share of all packets.",
-    "- The ranges come from the providers themselves, fetched daily by "
-    "ntpgeo-kinds; a provider's own region names are used as they are. Tor's "
-    "lists change hourly, so its figures are approximate.",
-    "", "# Keys on this page",
-    "- d: one provider in detail: its busiest regions, and the countries its "
-    "addresses are located in. [ and ] step through providers.",
-    "- s, S and r sort the table as on the other pages.", NULL};
+static const char *const kinds_help[] = {
+    "# What this page shows",
+    "Traffic from addresses of known kinds, such as machines in a cloud rather "
+    "than someone's computer or phone. Use it to see how much of your traffic "
+    "is not from ordinary clients.",
+    "",
+    "# A little background",
+    "A kinds file lists address ranges and what each one is. ntpgeo-kinds "
+    "fetches it daily from what the providers themselves publish. Each kind "
+    "belongs to a category:",
+    "- cloud: the ranges cloud providers publish for their machines; a client "
+    "there is a server, not someone's computer or phone.",
+    "- cdn: content delivery networks.",
+    "- relay: privacy relays; the region is roughly where the user is.",
+    "- tor: Tor exits and relays.",
+    "- satellite: satellite internet, by the city its users are near.",
+    "- crawler: search and AI crawlers, from their own lists.",
+    "- abuse: the Spamhaus DROP list.",
+    "- scanner: internet-wide scanners.",
+    "- hosting: hosting companies that publish no list, by their AS numbers.",
+    "ntpgeo(8) lists every kind and its source.",
+    "",
+    "# What's on screen",
+    "One row per provider, busiest first.",
+    "- Rank: position in the current order.",
+    "- Kind: the category the provider belongs to.",
+    "- Provider: the company or list the addresses come from.",
+    "- Packets: counted packets from the provider's addresses.",
+    "- Requests: how many of those were time requests (mode 3).",
+    "- Addresses: how many of its addresses sent packets in the last 24 hours.",
+    "- Reqs/addr: the average number of time requests per address.",
+    "- Share: the provider's percentage of all counted packets.",
+    "- Kinds not shown: how many more providers there are below the rows on "
+    "screen.",
+    "",
+    "# Other views",
+    "- Detail (d): one provider at a time: its busiest regions, and the "
+    "countries its addresses are located in.",
+    "",
+    "# Good to know",
+    "- A provider's own region names are used as they are.",
+    "- Tor's lists change hourly, so its figures are approximate.",
+    "- Packets from addresses no regional registry has delegated are counted "
+    "on page 5, in the technical view's checks.",
+    "- ntpgeoctl status gives each network type's share of the packets.",
+    "- A list's credit, where it has one, is on page 5, under Lookups in the "
+    "technical view.",
+    "",
+    "# Keys on this page",
+    "- s, S and r: sort the table; see Sorting a table below.",
+    "- d: show the selected provider in full; d again goes back.",
+    "- [ and ]: the previous or next provider in detail.",
+    NULL};
 
-static const char *const words_help[] = {"# Words used on these pages",
+static const char *const top_help[] = {
+    "# The top of every page",
+    "- First line: ntpgeo's version, how long it has been running and the "
+    "page's title.",
+    "- Second line: the pages. The one in brackets is shown.",
+    "- Requests: how many time requests clients have sent since ntpgeo "
+    "started. In NTP terms these are \"mode 3\" packets, the kind a client "
+    "sends when it asks for the time.",
+    "- The rate after it is the number of requests in the most recent full "
+    "second.",
+    "- If ntpgeo is losing packets or the disk is nearly full, the line also "
+    "says so and points to page 5.",
+    "- addresses off: tracking is off, so address counts are estimates.",
+    NULL};
+
+static const char *const sorting_help[] = {
+    "# Sorting a table",
+    "On pages 1, 2, 3 and 6, s sorts the table on the next column to the "
+    "right, S on the next to the left, and r reverses the order. The sorted "
+    "column is marked * in its natural order (largest numbers, A to Z, newest "
+    "first) and ^ when reversed. Each table remembers its own sort.",
+    NULL};
+
+static const char *const searching_help[] = {
+    "# Searching a table",
+    "On pages 1, 2 and 3, press / and type a word to show only the rows that "
+    "match. Upper and lower case do not matter. Press Enter to keep the filter "
+    "while you look around, / again to change it, and Esc to remove it. "
+    "Percentages still describe all traffic, not just the rows that match.",
+    NULL};
+
+static const char *const words_help[] = {
+    "# Words used on these pages",
     "- Packets: NTP packets ntpgeo counted. Seen also includes packets it "
     "recognised but did not count, such as management messages.",
     "- Addresses: different source IP addresses. An address is not a device.",
@@ -329,9 +470,11 @@ static const char *const words_help[] = {"# Words used on these pages",
     "the share of those that were invalid.",
     "- Network: an independently run part of the internet, identified by its "
     "number, the ASN.",
-    "- N/A: not enough information yet. It never means zero.", NULL};
+    "- N/A: not enough information yet. It never means zero.",
+    NULL};
 
-static const char *const moving_help[] = {"# Moving around",
+static const char *const moving_help[] = {
+    "# Moving around",
     "- 1 to 6: jump straight to a page: 1 Country, 2 Networks, 3 Sources, 4 "
     "Protocol, 5 Health, 6 Kinds. Tab or the Right arrow goes to the next "
     "page, and Shift-Tab or the Left arrow goes back. With help open, these "
@@ -339,6 +482,7 @@ static const char *const moving_help[] = {"# Moving around",
     "- Up/Down: move one row or line. Page Up/Page Down: move one screen. "
     "These scroll every table, detail view and text view, on every page. The "
     "line under a long view says which rows are shown.",
+    "- { and }: in a detail view, the same as Up and Down.",
     "- ?: show or hide this help. Esc also closes it.",
     "- C: switch colour on or off.",
     "- q: quit ntpgeo (y confirms); here q closes help.",
@@ -346,19 +490,25 @@ static const char *const moving_help[] = {"# Moving around",
     "- Attached with ntpgeoctl live, q and Ctrl-C detach at once; capture "
     "keeps running.",
     "- i: turn address tracking off (asks first) or on again.",
-    "- M: set the memory for addresses; lowering it asks first.", NULL};
+    "- M: set the memory for addresses; lowering it asks first.",
+    NULL};
 
 struct help_writer {
 	struct live_frame *frame;
-	size_t line, first, rows;
-	int width;
+	size_t line, first, rows, row;
+	int width, heading;
 };
 
 static void
 help_line(struct help_writer *w, const char *text, size_t length)
 {
-	if (w->line >= w->first && w->line < w->first + w->rows)
+	if (w->line >= w->first && w->line < w->first + w->rows) {
+		if (w->heading)
+			ui_frame_span(w->frame, w->row, 0, length,
+			    UI_STYLE_HEADING);
 		ui_frame_printf(w->frame, "%.*s\n", (int)length, text);
+		w->row++;
+	}
 	w->line++;
 }
 
@@ -422,7 +572,9 @@ help_section(struct help_writer *w, const char *const *entries)
 				if (heading[c] >= 'a' && heading[c] <= 'z')
 					heading[c] =
 					    (char)(heading[c] - 'a' + 'A');
+			w->heading = 1;
 			help_wrap(w, heading, "", "");
+			w->heading = 0;
 		} else if (entry[0] == '-' && entry[1] == ' ')
 			help_wrap(w, entry + 2, "  - ", "    ");
 		else
@@ -440,20 +592,24 @@ help_content(struct help_writer *w, int page)
 	    [UI_PAGE_PROTOCOL] = protocol_help,
 		    [UI_PAGE_HEALTH] = health_help,
 	    [UI_PAGE_KINDS] = kinds_help};
+	const char *const *const shared[] = {top_help, sorting_help,
+	    searching_help, words_help, moving_help};
+	size_t i;
+
 	help_section(w,
 	    pages[page >= 1 && page <= UI_PAGE_COUNT ? page : UI_PAGE_COUNTRY]);
-	help_line(w, "", 0);
-	help_section(w, words_help);
-	help_line(w, "", 0);
-	help_section(w, moving_help);
+	for (i = 0; i < sizeof(shared) / sizeof(shared[0]); i++) {
+		help_line(w, "", 0);
+		help_section(w, shared[i]);
+	}
 }
 
 void
 ui_help_render(struct live_frame *frame, int page, int width, int rows,
     size_t *scroll)
 {
-	struct help_writer count = {NULL, 0, 0, 0, width > 0 ? width : 80};
-	size_t body = rows > 1 ? (size_t)rows - 1 : 1, total, first;
+	struct help_writer count = {.width = width > 0 ? width : 80};
+	size_t body = rows > 1 ? (size_t)rows - 1 : 1, total, first, i;
 	help_content(&count, page); /* measuring pass: nothing is written */
 	total = count.line;
 	first = scroll != NULL ? *scroll : 0;
@@ -463,7 +619,14 @@ ui_help_render(struct live_frame *frame, int page, int width, int rows,
 		first = total - body;
 	if (scroll != NULL)
 		*scroll = first;
-	struct help_writer out = {frame, 0, first, body, count.width};
+	struct help_writer out = {.frame = frame,
+	    .first = first,
+	    .rows = body,
+	    .width = count.width};
+	for (i = 0; i < frame->length; i++)
+		out.row += frame->data[i] == '\n';
+	/* Help is styled by what it is, never by the page behind it. */
+	frame->spans_only = 1;
 	help_content(&out, page);
 	if (total > body)
 		ui_frame_printf(frame,

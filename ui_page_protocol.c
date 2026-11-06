@@ -21,7 +21,7 @@ ui_protocol_stratum_label(int stratum)
 {
 	return stratum == 0 ? "unspecified/KoD" :
 	    stratum == 1    ? "primary" :
-	    stratum == 16   ? "unsynchronized" :
+	    stratum == 16   ? "unsynchronised" :
 			      "secondary";
 }
 
@@ -426,7 +426,7 @@ protocol_counts(struct ui_render_context *ctx,
 		    "version describe the addresses kept.");
 	ui_format_count(value, sizeof(value), stats->seen);
 	ui_format_count(second, sizeof(second), stats->recognized);
-	ui_pair(ctx, "CAPTURE callbacks", value, "UDP 123 recognized", second);
+	ui_pair(ctx, "CAPTURE callbacks", value, "UDP 123 recognised", second);
 	ui_format_count(value, sizeof(value), valid);
 	ui_format_count(second, sizeof(second), stats->mode3);
 	ui_pair(ctx, "STRUCTURAL valid", value, "Requests", second);
@@ -589,7 +589,7 @@ protocol_detail(struct ui_render_context *ctx,
 	    "overlap.");
 	live_text(ctx,
 	    "Reason counters are not in this protocol snapshot; see "
-	    "Page 4. No sums.");
+	    "Page 5. No sums.");
 	live_text(ctx, "");
 	live_text(ctx, "VERSION POPULATION (retained addresses, not devices)");
 	for (v = 1; v < NTP_VERSION_MAX; v++) {
@@ -662,7 +662,7 @@ render_page3(struct ui_render_context *ctx, const struct phase4_stats *stats,
 	    "s0: unspecified client / possible server KoD, not itself an "
 	    "error.");
 	live_text(ctx,
-	    "s1: primary context; s16: unsynchronized. Modes 6/7 have no data "
+	    "s1: primary context; s16: unsynchronised. Modes 6/7 have no data "
 	    "stratum.");
 	live_text(ctx,
 	    "Pkts/addr = tracked packets / addresses using that version; an "

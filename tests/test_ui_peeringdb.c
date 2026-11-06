@@ -238,7 +238,7 @@ check_grouped_table(void)
 	    !top->multi_country);
 	assert(ui_context_group_size(&ui_context, 0) == 2 &&
 	    ui_context_group_size(&ui_context, 1) == 1);
-	assert(strstr(data, "Network ranking by organization") != NULL &&
+	assert(strstr(data, "Network ranking by organisation") != NULL &&
 	    strstr(data, "China Telecom Group (2 networks)") != NULL &&
 	    strstr(data, "China Mobile") != NULL &&
 	    strstr(data, "CMNET") == NULL &&
@@ -273,8 +273,8 @@ check_group_detail(void)
 	ui_context.asn_detail_scroll = 0;
 	ui_context.asn_row_offset = 0;
 	data = render(&org_snapshot, UI_PAGE_NETWORKS);
-	list = strstr(data, "Networks in this organization:");
-	assert(strstr(data, "Organization China Telecom Group (2 networks)") !=
+	list = strstr(data, "Networks in this organisation:");
+	assert(strstr(data, "Organisation China Telecom Group (2 networks)") !=
 	    NULL);
 	assert(list != NULL && strstr(list, "AS4134") != NULL &&
 	    strstr(list, "AS4809") != NULL &&
@@ -283,14 +283,14 @@ check_group_detail(void)
 	ui_context.asn_detail_visible = 0;
 	ui_context.peeringdb = &table;
 	data = render(&org_snapshot, UI_PAGE_NETWORKS);
-	assert(strstr(data, "has no organizations") != NULL &&
+	assert(strstr(data, "has no organisations") != NULL &&
 	    ui_context.sort_cache_count == 4);
 	free(data);
 	assert(ui_context_key(&ui_context, 'g') != 0 &&
 	    !ui_context.asn_grouped);
 	data = render(&org_snapshot, UI_PAGE_NETWORKS);
 	assert(!ui_context.asn_groups_shown &&
-	    strstr(data, "has no organizations") == NULL);
+	    strstr(data, "has no organisations") == NULL);
 	free(data);
 	peeringdb_clear(&orgs);
 }
@@ -351,6 +351,6 @@ main(void)
 	peeringdb_clear(&table);
 	puts("PeeringDB UI tests passed: names, n, search by name and aka, "
 	     "name sort, detail listed/not listed/off, Sources, Health, "
-	     "grouping by organization");
+	     "grouping by organisation");
 	return 0;
 }

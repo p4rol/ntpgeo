@@ -887,7 +887,7 @@ print_legacy_population(int hours,
 		    (unsigned long long)h->absent_now,
 		    (unsigned long long)h->cumulative);
 	}
-	printf(". Short-lived/NAT behavior can inflate or merge clients.\n");
+	printf(". Short-lived/NAT behaviour can inflate or merge clients.\n");
 }
 
 /*
@@ -1046,7 +1046,7 @@ stats_protocol(const struct historical_result *result)
 {
 	const struct history_protocol *p = &result->protocol;
 
-	printf("Recognized UDP123: data=%llu control=%llu private=%llu "
+	printf("Recognised UDP123: data=%llu control=%llu private=%llu "
 	       "invalid=%llu truncated=%llu\n",
 	    (unsigned long long)p->outcomes[0],
 	    (unsigned long long)p->outcomes[1],

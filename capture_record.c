@@ -99,7 +99,7 @@ validate_record(const struct capture_record *r, char *error, size_t size)
 		r->outcome == PACKET_TRUNCATED) &&
 	    !r->recognized)
 		return set_error(error, size,
-			   "record NTP outcome without a recognized source"),
+			   "record NTP outcome without a recognised source"),
 		       -1;
 	if (header && (r->version < 1 || r->version > 4))
 		return set_error(error, size, "record version %u invalid",

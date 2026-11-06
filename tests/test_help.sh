@@ -1,0 +1,163 @@
+#!/bin/sh
+# The help against the program: the same sections on every page, everything
+# on screen and every key explained, page numbers right, and nothing that is
+# gone. Then each check against a copy with one thing wrong: it must fail,
+# and for its own reason.
+set -eu
+work=$(mktemp -d "${TMPDIR:-/tmp}/ntpgeo-help.XXXXXXXX")
+trap 'rm -rf "$work"' EXIT HUP INT TERM
+fail() { printf 'help test failed: %s\n' "$*" >&2; exit 1; }
+
+# The entries of one array in ui_help.c, one to a line.
+entries()
+{
+	awk -v name="$1" '
+		$0 ~ "^static const char \\*const " name "\\[\\]" { on = 1; next }
+		on && /NULL};/ { exit }
+		on {
+			sub(/^ */, ""); ended = /",$/
+			sub(/,$/, ""); sub(/^"/, ""); sub(/"$/, "")
+			printf "%s%s", $0, ended ? "\n" : ""
+		}' ui_help.c
+}
+
+# The strings of a C array of column names.
+headers()
+{
+	awk -v name="$2" '
+		index($0, name) { on = 1 }
+		on { print }
+		on && /};/ { exit }' "$1" | grep -oE '"[^"]+"' | tr -d '"'
+}
+
+# Lines of FILE's section NAME.
+section()
+{
+	awk -v want="# $2" '/^# / { on = $0 == want } on && !/^# /' "$1"
+}
+
+# The characters a page's key function tests for.
+page_keys()
+{
+	awk -v name="$1" '
+		$0 ~ "^" name "\\(" { on = 1 }
+		on { print }
+		on && /^}/ { exit }' ui_context.c |
+	    grep -oE "c == '[^']+'" | sed "s/c == '//; s/'\$//" | sort -u
+}
+
+check()
+{
+	for page in country networks sources protocol health kinds; do
+		entries "${page}_help" >"$work/$page"
+		[ -s "$work/$page" ] || echo "no ${page}_help"
+		sections=$(grep '^# ' "$work/$page" | tr '\n' ';')
+		want="# What this page shows;# A little background;# What's on screen;# Other views;# Good to know;# Keys on this page;"
+		[ "$sections" = "$want" ] || echo "$page has other sections: $sections"
+		section "$work/$page" "Keys on this page" | grep '^- ' |
+		    grep -vE '^- [^:]+: ' | sed "s/^/$page key without a colon: /"
+		section "$work/$page" "What's on screen" >"$work/screen"
+		section "$work/$page" "Keys on this page" >"$work/keys"
+		case $page in
+		country) names=$(headers ui_page_country.c 'country_headers[') ;;
+		networks) names=$(headers ui_page_networks.c 'network_labels[') ;;
+		sources) names=$(headers ui_page_sources.c 'source_headers[') ;;
+		kinds) names=$(headers ui_page_kinds.c 'headers[KINDS_COLUMNS]') ;;
+		protocol) names=$({
+			headers ui_page_protocol.c 'version_headers['
+			sed -n '/^protocol_counts(/,/^}/p; /^protocol_drop(/,/^}/p' ui_page_protocol.c |
+			    grep -oE '"[A-Z][A-Za-z0-9 +]+"'; } | tr -d '"') ;;
+		health) names=$(grep -oE 'health_line\(ctx, "[A-Z][a-z]+"' ui_page_health.c |
+			    sed 's/.*"\(.*\)"/\1/' | sort -u) ;;
+		esac
+		printf '%s\n' "$names" | while read -r name; do
+			case $name in NTPv2 | NTPv3 | "") continue ;; esac
+			grep -qF -- "$name" "$work/screen" || echo "$page does not explain $name"
+		done
+		printf '%s\n' "$(page_keys "${page}_key")" | while read -r key; do
+			# { and } are in Moving around, for every page.
+			case $key in "" | "{" | "}") continue ;; esac
+			grep -qE "^- (.*[ ,])?$(printf '%s' "$key" | sed 's/[][]/\\&/g')[:, ]" "$work/keys" ||
+			    echo "$page does not list its $key key"
+		done
+	done
+
+	# Each "page N" names something that is on that page.
+	for pair in 1:country 2:ASN 3:address 4:total 5:. 6:kinds; do
+		number=${pair%%:*}
+		word=${pair#*:}
+		cat "$work"/country "$work"/networks "$work"/sources "$work"/protocol \
+		    "$work"/health "$work"/kinds | grep -iE "page $number([^0-9]|$)" |
+		    grep -viE "$word|pages" | sed "s/^/page $number named for something else: /"
+	done
+	grep -qE 'page 6' "$work/country" "$work/networks" "$work/sources" \
+	    "$work/protocol" "$work/health" &&
+	    echo "page 6 named where page 5 is meant"
+	grep -qF 'see Page 4' ui_page_protocol.c && echo "Protocol sends you to itself"
+
+	# Said once, in the shared sections.
+	[ "$(grep -c 'on the next column to the' ui_help.c)" -le 1 ] ||
+	    echo "the sort is explained more than once"
+	for name in top sorting searching words moving; do
+		grep -qE "^(.*[ {])?${name}_help[,}]" ui_help.c ||
+		    echo "$name is not on every page"
+	done
+	entries moving_help | grep -qF '{ and }:' || echo "Moving around has no { and }"
+
+	# Things that are gone, and UK spelling.
+	if grep -nE 'Hosting networks|geoipupdate|MaxMind|Categories line|Top 3|Busiest shown|organiz|ynchroniz|ecogniz|[^a-z_]color|ehavior' ui_help.c >&2; then
+		echo "help names something gone, or spells it the American way"
+	fi
+	if grep -nE '"[^"]*(rganiz|ynchroniz|ecogniz|ehavior)[^"]*"' ui_*.c reports.c >&2; then
+		echo "a string on screen is spelt the American way"
+	fi
+	return 0
+}
+
+problems=$(check)
+[ -z "$problems" ] || fail "$problems"
+
+mkdir "$work/tree" "$work/tree/tests"
+cp ./*.c ./*.h "$work/tree/"
+cp tests/test_help.sh "$work/tree/tests/"
+cd "$work/tree"
+
+broken()
+{
+	label=$1 want=$2 file=$3 change=$4
+	cp "$file" "$work/saved"
+	eval "$change"
+	if cmp -s "$file" "$work/saved"; then fail "$label: nothing was changed"; fi
+	problems=$(check)
+	case $problems in *"$want"*) ;; *) fail "$label: not noticed, or for another reason: $problems" ;; esac
+	cp "$work/saved" "$file"
+}
+
+# shellcheck disable=SC2016
+broken "a section gone" "kinds has other sections" ui_help.c \
+    'sed "/kinds_help/,/NULL};/s/# Other views/# Elsewhere/" "$work/saved" >ui_help.c'
+broken "a new column" "sources does not explain Port" ui_page_sources.c \
+    'sed "s/\"Rank\", \"Address\"/\"Rank\", \"Port\", \"Address\"/" "$work/saved" >ui_page_sources.c'
+broken "a new count" "protocol does not explain LOST" ui_page_protocol.c \
+    'sed "s/ui_pair(ctx, \"INVALID\"/ui_pair(ctx, \"LOST packets\"/" "$work/saved" >ui_page_protocol.c'
+broken "a new Health line" "health does not explain Fans" ui_page_health.c \
+    'sed "s/health_line(ctx, \"Memory\"/health_line(ctx, \"Fans\"/" "$work/saved" >ui_page_health.c'
+broken "a new key" "networks does not list its x key" ui_context.c \
+    "sed \"/^networks_key/,/^}/s/c == 'g'/c == 'x'/\" \"\$work/saved\" >ui_context.c"
+broken "a key without a colon" "key without a colon" ui_help.c \
+    'sed "/kinds_help/,/NULL};/s/- d: show the selected/- d shows the selected/" "$work/saved" >ui_help.c'
+broken "the wrong page" "page 6 named where page 5" ui_help.c \
+    'sed "s/asking a client/asking a client on page 6/" "$work/saved" >ui_help.c'
+broken "Protocol to itself" "Protocol sends you to itself" ui_page_protocol.c \
+    'echo "/* see Page 4 */" >>ui_page_protocol.c'
+broken "a shared section dropped" "searching is not on every page" ui_help.c \
+    'sed "s/searching_help, words_help/words_help/" "$work/saved" >ui_help.c'
+broken "the sort twice" "explained more than once" ui_help.c \
+    'echo "/* on the next column to the */" >>ui_help.c'
+broken "something gone" "something gone" ui_help.c \
+    'echo "/* Run geoipupdate */" >>ui_help.c'
+broken "American spelling" "American way" ui_help.c \
+    'echo "/* organization */" >>ui_help.c'
+broken "American on screen" "American way" ui_page_protocol.c \
+    'sed "s/unsynchronised/unsynchronized/" "$work/saved" >ui_page_protocol.c'
+echo "help checks passed: sections, columns, counts, keys, pages, shared text, retired words; 13 kinds of wrong help noticed"

@@ -136,11 +136,11 @@ test_rejections(void)
 	rejects(PEERINGDB_HEADER_ORGS "\n1\tA\t\tNSP\tGlobal\t1\n",
 	    "8 tab-separated fields");
 	rejects(PEERINGDB_HEADER_ORGS "\n1\tA\t\tNSP\tGlobal\t1\t0\tOrg\n",
-	    "bad organization");
+	    "bad organisation");
 	rejects(PEERINGDB_HEADER_ORGS "\n1\tA\t\tNSP\tGlobal\t1\t\tOrg\n",
-	    "bad organization");
+	    "bad organisation");
 	rejects(PEERINGDB_HEADER_ORGS "\n1\tA\t\tNSP\tGlobal\t1\t5\tO\x01\n",
-	    "bad organization");
+	    "bad organisation");
 	rejects("1\tA\t\tNSP\tGlobal\t1\n", "line 1");
 	rejects(HEADER, "no networks");
 	rejects(HEADER "# only comments\n", "no networks");

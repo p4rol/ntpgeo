@@ -82,7 +82,7 @@ with AddressSanitizer on Linux).
 ## 7. Deploy
 
 Deployment on a host that captures real traffic needs that host's operator's
-authorization. `tests/validate_version.sh`, `make test` and the rehearsal are safe
+authorisation. `tests/validate_version.sh`, `make test` and the rehearsal are safe
 anywhere: they use temporary directories and disposable databases only.
 
 1. Stop ntpgeo: quit the live display, or `rcctl stop ntpgeo`.

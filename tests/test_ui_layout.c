@@ -95,7 +95,7 @@ test_header_widths(void)
 {
 	static const char *const titles[] = {
 	    "Traffic rates and address activity",
-	    "Network ranking by organization", "Country validation outcomes"};
+	    "Network ranking by organisation", "Country validation outcomes"};
 	char plain[65536], heading[80];
 	size_t i;
 	assert(setenv("TERM", "xterm-256color", 1) == 0);
@@ -170,7 +170,7 @@ test_chrome(void)
 			test_sync();
 			live_page_header(&test_render, names[page - 1], 90061,
 			    1);
-			live_frame_printf(&test_render, "Organization: %s\n",
+			live_frame_printf(&test_render, "Organisation: %s\n",
 			    asn.org);
 			live_frame_printf(&test_render,
 			    "Embedded\nnewline\r\t\233 and \033[31m style\n");
@@ -191,7 +191,7 @@ test_chrome(void)
 			assert(strstr(plain, "| local ") == NULL &&
 			    strstr(plain, "Page ") == NULL &&
 			    strstr(plain, "attached") == NULL);
-			assert(strstr(plain, "Organization: Org?]0;bad???\n") !=
+			assert(strstr(plain, "Organisation: Org?]0;bad???\n") !=
 			    NULL);
 			assert(strstr(plain,
 				   "Embedded?newline??? and ?[31m style\n") !=
@@ -291,7 +291,7 @@ test_capabilities_help(void)
 	assert(ui_presentation_row_style(UI_PAGE_NETWORKS, "Status    OK") ==
 	    UI_STYLE_NONE);
 	assert(ui_presentation_row_style(UI_PAGE_HEALTH,
-		   "Organization: health=OK;") == UI_STYLE_NONE);
+		   "Organisation: health=OK;") == UI_STYLE_NONE);
 	assert(ui_presentation_row_style(UI_PAGE_NETWORKS,
 		   "Rank ASN Country Network") == UI_STYLE_HEADING);
 	assert(ui_presentation_row_style(UI_PAGE_NETWORKS,
@@ -1059,7 +1059,7 @@ test_sources_page(void)
 			index == 1 ? "ASN 4294967295" : "ASN unknown") != NULL);
 		if (index == 2)
 			assert(strstr(plain,
-				   "Organization unavailable: empty stored "
+				   "Organisation unavailable: empty stored "
 				   "text.") != NULL);
 		if (index == 2)
 			assert(strstr(plain, "Last seen N/A") != NULL);
@@ -1353,7 +1353,7 @@ test_page2(void)
 		strlcpy(asns[i].country, i == 7 ? "DE" : "NO",
 		    sizeof(asns[i].country));
 		snprintf(asns[i].org, sizeof(asns[i].org),
-		    "Stored organization %u", ids[i]);
+		    "Stored organisation %u", ids[i]);
 	}
 	for (i = 0; i < 120; i += 2) {
 		asns[0].org[i] = (char)0xc3;
@@ -1612,7 +1612,7 @@ test_page2(void)
 							1);
 						assert(strstr(plain,
 							   "Original "
-							   "organization") !=
+							   "organisation") !=
 							NULL &&
 						    strstr(plain,
 							"By NTP version:") !=
@@ -1794,7 +1794,7 @@ test_page3(void)
 	assert(strcmp(ui_protocol_stratum_label(0), "unspecified/KoD") == 0 &&
 	    strcmp(ui_protocol_stratum_label(1), "primary") == 0);
 	assert(strcmp(ui_protocol_stratum_label(2), "secondary") == 0 &&
-	    strcmp(ui_protocol_stratum_label(16), "unsynchronized") == 0);
+	    strcmp(ui_protocol_stratum_label(16), "unsynchronised") == 0);
 	ui_context.page = UI_PAGE_PROTOCOL;
 	live_stdout_tty = 1;
 	output_mode = OUTPUT_AUTO;
@@ -2024,7 +2024,7 @@ test_page3(void)
 		assert(strcmp(tables[1].cells[7][0], "m0 reserved") == 0);
 		assert(
 		    strstr(tables[2].cells[0][0], "unspecified/KoD") != NULL &&
-		    strstr(tables[2].cells[16][0], "unsynchronized") != NULL);
+		    strstr(tables[2].cells[16][0], "unsynchronised") != NULL);
 		if (state == 0)
 			assert(strcmp(tables[0].cells[0][5], "N/A") == 0 &&
 			    strcmp(tables[2].cells[0][2], "N/A") == 0);
@@ -2543,7 +2543,7 @@ test_narrow_review_regressions(void)
 			int organization = 0;
 			for (row = 0; row < count; row++) {
 				if (strcmp(body_rows[row],
-					"Organization (escaped original):") ==
+					"Organisation (escaped original):") ==
 				    0)
 					organization = 1;
 				else if (organization &&
@@ -2878,6 +2878,78 @@ test_tables_come_first(void)
 	ui_context.page = UI_PAGE_COUNTRY;
 }
 
+/*
+ * Help's rows, as drawn: every style is a whole heading in bold, whatever the
+ * text, at any width, and without colour there is none at all.
+ */
+static int
+help_rows_checked(const char *data, int colour)
+{
+	const char *line = data, *end, *p;
+	int i, headings = 0;
+
+	for (i = 0; i < 3; i++)
+		line = strchr(line, '\n') + 1;
+	for (; (end = strchr(line, '\n')) != NULL; line = end + 1) {
+		if (strncmp(line, "-- ", 3) == 0)
+			break;
+		if (memchr(line, '\033', (size_t)(end - line)) == NULL)
+			continue;
+		assert(colour && strncmp(line, "\033[1m", 4) == 0 &&
+		    strncmp(end - 4, "\033[0m", 4) == 0);
+		for (p = line + 4; p < end - 4; p++)
+			assert(*p != '\033' && !(*p >= 'a' && *p <= 'z'));
+		headings++;
+	}
+	return headings;
+}
+
+static void
+test_help_styling(void)
+{
+	static const int widths[] = {40, 60, 80, 120, 237};
+	size_t w;
+	int page, colour;
+
+	assert(setenv("TERM", "xterm", 1) == 0 && unsetenv("NO_COLOR") == 0);
+	output_mode = OUTPUT_AUTO;
+	live_stdout_tty = 1;
+	ui_context.help_visible = 1;
+	test_view.environment.height = 24;
+	for (colour = 0; colour < 2; colour++)
+		for (page = 1; page <= UI_PAGE_COUNT; page++)
+			for (w = 0; w < 5; w++) {
+				size_t scroll, last = SIZE_MAX;
+				int headings = 0;
+
+				ui_context.monochrome = !colour;
+				ui_context.page = page;
+				test_view.environment.width = widths[w];
+				for (scroll = 0;; scroll += 8) {
+					struct live_frame frame = {0};
+
+					ui_context.help_scroll = scroll;
+					test_render.frame = &frame;
+					test_sync();
+					live_help_page(&test_render);
+					live_frame_finish(&test_render, &frame);
+					test_render.frame = NULL;
+					assert(!frame.failed);
+					headings += help_rows_checked(
+					    frame.data, colour);
+					free(frame.data);
+					if (ui_context.help_scroll == last)
+						break;
+					last = ui_context.help_scroll;
+				}
+				assert(colour ? headings >= 11 : headings == 0);
+			}
+	ui_context.help_visible = ui_context.monochrome = 0;
+	ui_context.help_scroll = 0;
+	ui_context.page = UI_PAGE_COUNTRY;
+	test_view.environment.width = 80;
+}
+
 /* What the pages still say above a table: only when it applies. */
 static void
 test_table_notes(void)
@@ -3185,6 +3257,7 @@ main(void)
 	test_protocol_all_tables();
 	test_tables_come_first();
 	test_table_notes();
+	test_help_styling();
 	test_page4();
 	test_page4_scroll_coverage();
 	test_narrow_review_regressions();

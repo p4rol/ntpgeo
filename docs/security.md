@@ -123,7 +123,7 @@ so a longer message is rejected whole and never truncated into a valid one.
   silence. The main process's pledge gains `unix` only when there is a socket.
 
 A message that fails its checks is fatal to that channel: it is never
-resynchronized. On the control socket, only that connection closes.
+resynchronised. On the control socket, only that connection closes.
 
 ### The writer's input
 

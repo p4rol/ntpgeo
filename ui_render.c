@@ -159,7 +159,7 @@ live_span_row(struct ui_render_context *ctx, struct live_frame *out,
 		live_frame_append(ctx, out, "\033[0m", 4);
 		at = end;
 	}
-	if (!found)
+	if (!found && !frame->spans_only)
 		return 0;
 	live_frame_append(ctx, out, row + at, length - at);
 	live_frame_append(ctx, out, "\n", 1);
@@ -609,7 +609,7 @@ ui_peeringdb_rows(struct ui_render_context *ctx, uint32_t asn)
 	if (aka[0] != '\0')
 		ui_pair(ctx, "Also known as", aka, NULL, NULL);
 	if (entry->org != 0 && peeringdb_org_name(table, entry)[0] != '\0')
-		ui_pair(ctx, "Organization", peeringdb_org_name(table, entry),
+		ui_pair(ctx, "Organisation", peeringdb_org_name(table, entry),
 		    NULL, NULL);
 	snprintf(page, sizeof(page), "peeringdb.com/net/%u",
 	    (unsigned int)entry->id);

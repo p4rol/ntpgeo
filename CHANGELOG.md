@@ -3,6 +3,22 @@
 What changed for people who run ntpgeo. Each release adds an entry here;
 `make test` checks that the current version has one.
 
+## 3.78.0
+
+- Every page's help now has the same six sections, explains every column and
+  count on the page, and lists its keys the same way. Protocol's counts and
+  all of Kinds' columns are explained for the first time. What the pages
+  share, the top of the page, sorting and searching, is written once.
+- Help's headings are bold on every page. Its other lines no longer pick up
+  bold or colour by accident from the page behind it.
+- Corrected: a loss warning points to page 5 in help, and Protocol's detail
+  view sends reason counters to page 5, not to itself. Help no longer calls
+  MaxMind the country database, or describes a Hosting networks line.
+- UK spelling on screen, in reports, in the manual and in the documents.
+  `recognised`, `unsynchronised` and `organisation` replace the American
+  forms; in the reports, `Recognised UDP123` and `behaviour`. File names,
+  options such as `--organizations` and `NO_COLOR` do not change.
+
 ## 3.77.0
 
 - The Country, Networks, Sources and Kinds pages start with their tables,

@@ -431,9 +431,9 @@ Registry name column shows the IPtoASN text next to the name shown, where
 they differ.
 Network detail shows what PeeringDB says about the network: its name, the
 type it declares for itself (nobody checks it), its scope, its
-organization, and its page, where its contacts are listed.
+organisation, and its page, where its contacts are listed.
 .Ic g
-groups the networks by PeeringDB organization: one row per organization,
+groups the networks by PeeringDB organisation: one row per organisation,
 its figures summed over its networks, which its detail lists; networks
 not in PeeringDB stay alone.
 With the address kinds loaded
@@ -603,7 +603,7 @@ On Health, show or hide request rates and address activity.
 On Networks and Sources, switch tidied network names (aliases and
 PeeringDB) on or off.
 .It Ic g
-On Networks, group the networks by PeeringDB organization, or back.
+On Networks, group the networks by PeeringDB organisation, or back.
 .El
 .Ss Colour and plain output
 The display uses colour on a terminal and leaves the background alone.
@@ -1056,7 +1056,7 @@ which
 itself downloaded before 3.52.0, is read instead.
 .It Pa /var/db/ntpgeo-peeringdb/networks.tsv
 The default PeeringDB names file: one line per network with its name,
-other name, type, scope, PeeringDB id and organization.
+other name, type, scope, PeeringDB id and organisation.
 Written daily at 04:17 by
 .Pa /usr/local/libexec/ntpgeo/ntpgeo-peeringdb
 running as
@@ -1064,7 +1064,7 @@ running as
 set up once with
 .Ql doas sh /usr/local/share/ntpgeo/setup-peeringdb.sh .
 It downloads the whole PeeringDB network list in one request, and at 05:47
-the whole organization list, kept in
+the whole organisation list, kept in
 .Pa organizations.tsv
 beside it; nothing about your traffic is sent.
 PeeringDB's acceptable use policy allows this kind of operational use but
@@ -1387,7 +1387,7 @@ Each compares its result with the file it would replace and keeps the
 earlier one when the new one shrank implausibly: a kinds provider losing
 half its prefixes or the whole list 30%, the registration or network
 ranges falling 20% or one in ten changing country or AS number, the
-PeeringDB networks or organizations falling 10%, or the country database
+PeeringDB networks or organisations falling 10%, or the country database
 shrinking 30%.
 The failed run exits non-zero, so cron mails root; run the helper with
 .Fl -accept-change

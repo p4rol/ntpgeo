@@ -524,7 +524,7 @@ main(void)
 	assert(strcmp(ui_protocol_stratum_label(0), "unspecified/KoD") == 0);
 	assert(strcmp(ui_protocol_stratum_label(1), "primary") == 0);
 	assert(strcmp(ui_protocol_stratum_label(2), "secondary") == 0);
-	assert(strcmp(ui_protocol_stratum_label(16), "unsynchronized") == 0);
+	assert(strcmp(ui_protocol_stratum_label(16), "unsynchronised") == 0);
 	assert(accounting_counter_gap(7, 10) == 3 &&
 	    accounting_counter_gap(10, 7) == 3);
 	capture_start_ns = monotonic_ns() - 2000000000ULL;
