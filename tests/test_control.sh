@@ -192,7 +192,7 @@ attached=$!
 sleep 3
 kill -TERM "$attached"
 wait "$attached" || fail "ntpgeoctl live exited with an error: $(cat "$work/live.err")"
-[ "$(grep -c '| attached$' "$work/live.out")" -ge 2 ] || fail "attached display not redrawn"
+[ "$(grep -c 'q Detach' "$work/live.out")" -ge 2 ] || fail "attached display not redrawn"
 grep -qF 'Country ranking' "$work/live.out" || fail "attached display has no Country page"
 grep -q '^Packets 1,0[0-9][0-9] ' "$work/live.out" || fail "attached display lacks the capture's packets"
 for args in "-r 0" "-r 6" "-o bogus" "extra"; do
@@ -227,7 +227,7 @@ read(2)
 sys.stdout.write(out.decode("utf-8", "replace"))
 EOF
 	python3 "$work/drive.py" "$ctl" -f "$conf" -S "$sock" live -r 1 >"$work/kinds.out" 2>&1
-	grep -qF 'Page 6/6' "$work/kinds.out" || fail "6 did not show the Kinds page attached"
+	grep -qF '| Address kinds' "$work/kinds.out" || fail "6 did not show the Kinds page attached"
 	grep -qF 'AWS' "$work/kinds.out" || fail "the attached Kinds page lacks the configured kinds"
 	if grep -qF 'setup-kinds' "$work/kinds.out"; then fail "the attached Kinds page asks for setup"; fi
 fi

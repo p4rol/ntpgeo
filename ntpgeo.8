@@ -108,7 +108,7 @@ There are two ways to use it:
 .Bl -bullet
 .It
 .Cm live
-shows the traffic as it arrives, in a full-screen display with seven pages.
+shows the traffic as it arrives, in a full-screen display with six pages.
 .It
 .Cm capture
 collects quietly, for example as a service started at boot.
@@ -400,10 +400,10 @@ The name of
 in 3.41.0; it still works.
 .El
 .Sh LIVE DISPLAY
-The display has seven pages.
-Every page has the same three-line header: the version, the local clock and
-the running time; the page tabs; and the page name with the number of
-requests so far and the latest one-second rate.
+The display has six pages.
+Every page has the same three-line header: the version, the running time and
+the page name; the page tabs; and the number of requests so far with the
+latest one-second rate.
 If capture is losing packets, or the disk holding the database is nearly
 full, the header says so on every page except Health.
 The bottom line lists the keys that work on the current page.

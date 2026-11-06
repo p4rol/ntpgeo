@@ -26,7 +26,7 @@ live_frame_printf(struct ui_render_context *ctx, const char *fmt, ...)
 }
 
 void
-live_page_header(struct ui_render_context *ctx, const char *name, time_t now,
+live_page_header(struct ui_render_context *ctx, const char *name,
     uint64_t uptime, int available)
 {
 	int page;
@@ -37,21 +37,14 @@ live_page_header(struct ui_render_context *ctx, const char *name, time_t now,
 	    [UI_PAGE_PROTOCOL] = "Protocol",
 	    [UI_PAGE_KINDS] = "Kinds",
 	    [UI_PAGE_HEALTH] = "Health"};
-	char clock[16] = "N/A", elapsed[40] = "N/A", line[256], tab[32],
-	     requests[32], rate[32];
+	char elapsed[40] = "N/A", line[256], tab[32], requests[32], rate[32];
 	const struct analysis_result *snapshot = ctx->view->analysis;
 	const char *health = ctx->view->health.health;
-	struct tm local;
-	if (localtime_r(&now, &local) != NULL)
-		snprintf(clock, sizeof(clock), "%02d:%02d:%02d", local.tm_hour,
-		    local.tm_min, local.tm_sec);
 	if (available)
 		ui_format_uptime(elapsed, sizeof(elapsed), uptime);
 	ctx->frame->chrome = 1;
-	live_frame_printf(ctx, "ntpgeo %s | local %s | runtime %s%s%s\n",
-	    ctx->view->environment.version, clock, elapsed,
-	    ctx->ui->tracking_off ? " | addresses off" : "",
-	    ctx->ui->attached ? " | attached" : "");
+	live_frame_printf(ctx, "ntpgeo %s | runtime %s | %s\n",
+	    ctx->view->environment.version, elapsed, name);
 	line[0] = '\0';
 	/* Every tab keeps room for the brackets, so that no name moves. */
 	for (page = 1; page <= UI_PAGE_COUNT; page++) {
@@ -64,6 +57,7 @@ live_page_header(struct ui_render_context *ctx, const char *name, time_t now,
 	/*
 	 * Every page carries the request summary, and a loss warning when the
 	 * Health page would report one, so neither depends on the page shown.
+	 * Addresses off comes last: at 80 columns it must not cost the warning.
 	 */
 	ui_format_count(requests, sizeof(requests),
 	    ctx->view->traffic.requests);
@@ -72,22 +66,22 @@ live_page_header(struct ui_render_context *ctx, const char *name, time_t now,
 	    snapshot != NULL && snapshot->start_ns != 0 &&
 		snapshot->asof_ns / 1000000000ULL >
 		    (snapshot->start_ns + 999999999ULL) / 1000000000ULL);
-	snprintf(line, sizeof(line), "Page %d/%d | %s | Requests %s | %s",
-	    ctx->ui->page, UI_PAGE_COUNT, name, requests, rate);
+	snprintf(line, sizeof(line), "Requests %s | %s", requests, rate);
 	if (ctx->ui->page != UI_PAGE_HEALTH && health != NULL &&
 	    strcmp(health, "LOSS/FAILURE") == 0)
 		strlcat(line, " | ! capture loss: see 5 Health", sizeof(line));
 	else if (ctx->ui->page != UI_PAGE_HEALTH && ctx->view->health.disk_low)
 		strlcat(line, " | ! disk nearly full: see 5 Health",
 		    sizeof(line));
+	if (ctx->ui->tracking_off)
+		strlcat(line, " | addresses off", sizeof(line));
 	live_frame_printf(ctx, "%s\n", line);
 }
 
 void
 live_page_begin(struct ui_render_context *ctx, const char *name)
 {
-	live_page_header(ctx, name, ctx->view->environment.wall_now,
-	    ctx->view->environment.uptime,
+	live_page_header(ctx, name, ctx->view->environment.uptime,
 	    ctx->view->environment.capture_started);
 }
 

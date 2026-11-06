@@ -85,9 +85,9 @@ test_isolation(void)
 			render(&a, &va, &repeated);
 			assert(fa.length == repeated.length &&
 			    memcmp(fa.data, repeated.data, fa.length) == 0);
-			assert(strstr(fa.data, "ntpgeo first | local ") ==
+			assert(strstr(fa.data, "ntpgeo first | runtime ") ==
 			    fa.data);
-			assert(strstr(fb.data, "ntpgeo second | local ") ==
+			assert(strstr(fb.data, "ntpgeo second | runtime ") ==
 			    fb.data);
 			free(fa.data);
 			free(fb.data);
@@ -546,9 +546,9 @@ test_estimated_addresses(void)
 	render(&ui, &view, &frame);
 	assert(strstr(frame.data, "~1,234") == NULL &&
 	    strstr(frame.data, "1,234") != NULL);
-	/* Attached: the header says so, q detaches. */
-	assert(strstr(frame.data, "| attached") != NULL &&
-	    strstr(frame.data, "q Detach") != NULL);
+	/* Attached: q detaches rather than quits. */
+	assert(strstr(frame.data, "q Detach") != NULL &&
+	    strstr(frame.data, "q Quit") == NULL);
 	free(frame.data);
 	ui_context_destroy(&ui);
 }
@@ -699,7 +699,7 @@ test_kinds_page(void)
 	    .wait_mode = "timer"};
 	view.analysis = &snapshot;
 	render(&ui, &view, &frame);
-	assert(strstr(frame.data, "Page 6/6 | Address kinds") != NULL &&
+	assert(strstr(frame.data, " | Address kinds\n") != NULL &&
 	    strstr(frame.data, "Google Cloud") != NULL);
 	assert(strstr(frame.data, "Unallocated: 40 packets (0.50%)") != NULL);
 	assert(strstr(frame.data, "Network types (PeeringDB): Cable/DSL/ISP "

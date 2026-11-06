@@ -14,7 +14,7 @@ db=$(mktemp "${TMPDIR:-/tmp}/ntpgeo-test.XXXXXX")
 asn=$(mktemp "${TMPDIR:-/tmp}/ntpgeo-asn.XXXXXX")
 trap 'rm -f "$db" "$db-wal" "$db-shm" "$asn"' EXIT HUP INT TERM
 
-test "$("$prog" -V 2>/dev/null)" = "ntpgeo 3.74.0"
+test "$("$prog" -V 2>/dev/null)" = "ntpgeo 3.75.0"
 # Usage names every command once, in the man page's order, with no tabs, and
 # lists the capture-only options on the capture lines.
 usage=$("$prog" -h 2>&1 || true)
@@ -195,7 +195,7 @@ source_has()
 {
 	tr -s ' \t\n' '   ' <"$1" | sed 's/"[[:space:]]*"//g' | grep -F -- "$2" >/dev/null
 }
-source_has ui_render.c "Page %d/%d"
+source_has ui_render.c "ntpgeo %s | runtime %s | %s\n"
 source_has ui_help.c "Tab or the Right arrow goes to the next"
 source_has ui_help.c "s, S and r: sort the table on the next column"
 source_has ui_help.c "Finding something: the / key"

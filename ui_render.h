@@ -24,7 +24,7 @@ struct protocol_table {
 
 int live_frame_printf(struct ui_render_context *ctx, const char *fmt, ...);
 void live_page_header(struct ui_render_context *ctx, const char *name,
-    time_t now, uint64_t uptime, int available);
+    uint64_t uptime, int available);
 void live_page_begin(struct ui_render_context *ctx, const char *name);
 void live_help_page(struct ui_render_context *ctx);
 void live_frame_append(struct ui_render_context *ctx, struct live_frame *frame,

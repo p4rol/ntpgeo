@@ -43,8 +43,9 @@ check_layout(int height, int width)
 	test_render.frame = NULL;
 
 	assert(!frame.failed && frame.data != NULL);
-	assert(strstr(frame.data, "ntpgeo " VERSION " | local ") == frame.data);
-	assert(strstr(frame.data, "Page 5/6 | Capture health") != NULL);
+	assert(strstr(frame.data, "ntpgeo " VERSION " | runtime ") ==
+	    frame.data);
+	assert(strstr(frame.data, " | Capture health\n") != NULL);
 	assert(
 	    strstr(frame.data, "1-6 Pages  Tab Next  ? Help  q Quit") != NULL);
 	assert(strstr(frame.data, "Status    WAITING/UNKNOWN") != NULL);

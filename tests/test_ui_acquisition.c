@@ -367,7 +367,7 @@ check_terminal_access(void)
 	terminal.height = 60;
 	rendered_length = 0;
 	live_redraw();
-	assert(strstr(rendered_frame, "| Country ranking |") != NULL);
+	assert(strstr(rendered_frame, "| Country ranking\n") != NULL);
 
 	/*
 	 * A terminal stdout still sizes and clears frames with redirected
@@ -467,19 +467,18 @@ check_summary_viewport(void)
 			    rendered_frame);
 			decode_rendered_frame();
 			char header[64];
-			snprintf(header, sizeof(header), "ntpgeo %s | local ",
+			snprintf(header, sizeof(header), "ntpgeo %s | runtime ",
 			    coordinator_version);
 			assert(
 			    strstr(rendered_frame, header) == rendered_frame);
 			if (page == UI_PAGE_COUNTRY) {
 				assert(strstr(rendered_frame,
-					   "Page 1/6 | Country ranking | "
-					   "Requests ") != NULL);
+					   " | Country ranking\n") != NULL);
 				assert(strstr(rendered_frame, "AA") != NULL);
 			} else {
 				assert(strstr(rendered_frame,
-					   "Page 3/6 | Busiest source "
-					   "addresses | Requests ") != NULL);
+					   " | Busiest source addresses\n") !=
+				    NULL);
 				if (capped)
 					assert(strstr(rendered_frame,
 						   "Listed (cache full) 1,024 "

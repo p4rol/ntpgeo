@@ -105,6 +105,15 @@ undocumented=$(printf '%s\n' "$events" | while IFS= read -r message; do
 done)
 [ -z "$undocumented" ] || problem "syslog messages not in the page: $(printf '%s' "$undocumented" | tr '\n' ';')"
 
+# Pages: the count in words, the list and the enum agree.
+pages=$(section "LIVE DISPLAY" | grep -c '^\.It Sy [0-9]')
+code_pages=$(awk '/UI_PAGE_COUNTRY = 1/ { on = 1 } on && /UI_PAGE_COUNT =/ { exit } on { n++ } END { print n }' ui_context.h)
+[ "$pages" = "$code_pages" ] || problem "pages: LIVE DISPLAY lists $pages, ui_context.h has $code_pages"
+word=$(echo one two three four five six seven eight nine | cut -d' ' -f"$pages")
+if grep -E '(display with|display has) [a-z]+ pages' "$man" | grep -v " $word pages"; then
+	problem "the page count in words is not $word"
+fi
+
 # Vocabulary: retired labels stay out of the page.
 if grep -nE 'DataPkts|Data pkts|Pkt/src|Pkts/src|M3/src|Data%|Src%|ACTIVE5|SOURCES \(retained\)|Phase [0-9]' "$man"; then
 	problem "retired labels or development phases in the page"
@@ -126,4 +135,4 @@ printf '%s\n' "$examples" | while read -r example; do
 done || fail=1
 
 [ "$fail" -eq 0 ] || exit 1
-printf 'man page checks passed: lint, options, commands, synopsis, keys, defaults, vocabulary, examples\n'
+printf 'man page checks passed: lint, options, commands, synopsis, keys, pages, defaults, vocabulary, examples\n'

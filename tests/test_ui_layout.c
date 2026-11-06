@@ -67,7 +67,7 @@ test_tabs_stay(void)
 		ui_context.page = page;
 		test_render.frame = &frame;
 		test_sync();
-		live_page_header(&test_render, "Title", 0, 0, 0);
+		live_page_header(&test_render, "Title", 0, 0);
 		test_render.frame = NULL;
 		row = strchr(frame.data, '\n') + 1;
 		for (n = 0; n < UI_PAGE_COUNT; n++) {
@@ -86,6 +86,46 @@ test_tabs_stay(void)
 	ui_context.page = UI_PAGE_COUNTRY;
 }
 
+/*
+ * The longest titles fit at 80 columns, so nothing after the title is lost, and
+ * the address note is last on its row so it cannot cost a warning.
+ */
+static void
+test_header_widths(void)
+{
+	static const char *const titles[] = {
+	    "Traffic rates and address activity",
+	    "Network ranking by organization", "Country validation outcomes"};
+	char plain[65536], heading[80];
+	size_t i;
+	assert(setenv("TERM", "xterm-256color", 1) == 0);
+	live_stdout_tty = 1;
+	output_mode = OUTPUT_AUTO;
+	test_view.environment.width = 80;
+	test_view.environment.height = 24;
+	ui_context.page = UI_PAGE_COUNTRY;
+	ui_context.tracking_off = 1;
+	test_view.health.disk_low = 1;
+	for (i = 0; i < sizeof(titles) / sizeof(titles[0]); i++) {
+		struct live_frame frame = {0};
+		test_render.frame = &frame;
+		test_sync();
+		live_page_header(&test_render, titles[i], 90061, 1);
+		live_frame_finish(&test_render, &frame);
+		test_render.frame = NULL;
+		assert(!frame.failed && frame.data != NULL);
+		assert(decode_frame(plain, sizeof(plain), frame.data, 80) > 0);
+		snprintf(heading, sizeof(heading),
+		    "ntpgeo " VERSION " | runtime 25:01:01 | %s\n", titles[i]);
+		assert(strstr(plain, heading) == plain);
+		assert(strstr(plain, "! disk nearly full: see 5 Health | "
+				     "addresses off\n") != NULL);
+		free(frame.data);
+	}
+	ui_context.tracking_off = 0;
+	test_view.health.disk_low = 0;
+}
+
 static void
 test_chrome(void)
 {
@@ -98,7 +138,7 @@ test_chrome(void)
 	struct live_source source = {0}, source_before;
 	struct live_asn asn = {0}, asn_before;
 	struct capture_schedule schedule_before;
-	char plain[65536], selected[32];
+	char plain[65536], selected[32], heading[64];
 	snapshot.sources = &source;
 	snapshot.source_count = 1;
 	snapshot.asns = &asn;
@@ -128,8 +168,8 @@ test_chrome(void)
 			ui_context.page = page;
 			test_render.frame = &frame;
 			test_sync();
-			live_page_header(&test_render, names[page - 1], 0,
-			    90061, 1);
+			live_page_header(&test_render, names[page - 1], 90061,
+			    1);
 			live_frame_printf(&test_render, "Organization: %s\n",
 			    asn.org);
 			live_frame_printf(&test_render,
@@ -143,9 +183,14 @@ test_chrome(void)
 			assert(decode_frame(plain, sizeof(plain), frame.data,
 				   test_view.environment.width) ==
 			    test_view.environment.height - 1);
-			assert(strstr(plain, "ntpgeo " VERSION " | local ") ==
-			    plain);
-			assert(strstr(plain, "runtime 25:01:01\n") != NULL);
+			snprintf(heading, sizeof(heading),
+			    "ntpgeo " VERSION " | runtime 25:01:01 | %s\n",
+			    names[page - 1]);
+			assert(strstr(plain, heading) == plain);
+			assert(strstr(plain, "\nRequests ") != NULL);
+			assert(strstr(plain, "| local ") == NULL &&
+			    strstr(plain, "Page ") == NULL &&
+			    strstr(plain, "attached") == NULL);
 			assert(strstr(plain, "Organization: Org?]0;bad???\n") !=
 			    NULL);
 			assert(strstr(plain,
@@ -200,8 +245,8 @@ test_capabilities_help(void)
 			assert(!frame.failed);
 			assert(decode_frame(plain, sizeof(plain), frame.data,
 				   80) == 23);
-			assert(strstr(plain, "Page ") != NULL &&
-			    strstr(plain, "/6 | Help | Requests ") != NULL);
+			assert(strstr(plain, " | Help\n") != NULL &&
+			    strstr(plain, "\nRequests ") != NULL);
 			assert(strstr(plain, "WHAT THIS PAGE SHOWS\n") != NULL);
 			assert(strstr(plain, "-- lines 1-18 of ") != NULL);
 			assert(
@@ -273,7 +318,7 @@ test_capabilities_help(void)
 		ui_context.page = UI_PAGE_HEALTH;
 		test_render.frame = &frame;
 		test_sync();
-		live_page_header(&test_render, "Capture health", 0, 0, 0);
+		live_page_header(&test_render, "Capture health", 0, 0);
 		live_frame_printf(&test_render, "Status    %s\n",
 		    labels[state]);
 		live_frame_finish(&test_render, &frame);
@@ -545,9 +590,9 @@ test_country_page(void)
 					    f.snapshot.requests, f.diagnostics);
 					check_frame(&frame, plain,
 					    sizeof(plain));
-					assert(strstr(plain, "Page 1/6 | ") !=
+					assert(strstr(plain, "[1 Country]") !=
 						NULL &&
-					    strstr(plain, " | Requests ") !=
+					    strstr(plain, "\nRequests ") !=
 						NULL);
 					assert(strstr(plain,
 						   state == 0 ?
@@ -894,9 +939,9 @@ test_sources_page(void)
 					    f.snapshot.requests, f.diagnostics);
 					check_frame(&frame, plain,
 					    sizeof(plain));
-					assert(strstr(plain, "Page 3/6 | ") !=
+					assert(strstr(plain, "[3 Sources]") !=
 						NULL &&
-					    strstr(plain, " | Requests ") !=
+					    strstr(plain, "\nRequests ") !=
 						NULL);
 					if (detail == 0) {
 						assert(
@@ -1094,7 +1139,7 @@ test_rates_view(void)
 		test_sync();
 		render_live_rates_page(&test_render, &f.snapshot);
 		check_frame(&frame, plain, sizeof(plain));
-		assert(strstr(plain, "Page 5/6 | ") != NULL &&
+		assert(strstr(plain, "[5 Health]") != NULL &&
 		    strstr(plain, "r Health") != NULL);
 		assert(strstr(plain, "Rows ") != NULL);
 		free(frame.data);
@@ -1169,7 +1214,7 @@ test_loss_marker(void)
 			ui_context.page = page;
 			test_render.frame = &frame;
 			test_sync();
-			live_page_header(&test_render, "Fixture", 0, 0, 0);
+			live_page_header(&test_render, "Fixture", 0, 0);
 			live_frame_finish(&test_render, &frame);
 			test_render.frame = NULL;
 			assert(decode_frame(plain, sizeof(plain), frame.data,
@@ -2742,6 +2787,7 @@ main(void)
 	test_fixture_init();
 	test_tabs_stay();
 	test_chrome();
+	test_header_widths();
 	test_capabilities_help();
 	test_original_and_cells();
 	test_country_page();

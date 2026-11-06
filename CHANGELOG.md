@@ -3,6 +3,15 @@
 What changed for people who run ntpgeo. Each release adds an entry here;
 `make test` checks that the current version has one.
 
+## 3.75.0
+
+- The page header is shorter. The page title now follows the runtime on the
+  first row, and the requests row starts with the requests. `Page N/6`, the
+  local time and `attached` are gone: the tabs show the page, and the key
+  line says `q Detach` when attached.
+- `addresses off` moves to the end of the requests row, where it fits at 80
+  columns beside the longest titles.
+
 ## 3.74.0
 
 - Every helper now states that it checks certificates and host names and
