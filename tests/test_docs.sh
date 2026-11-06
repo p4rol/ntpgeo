@@ -22,24 +22,24 @@ for file in $docs; do
 	done
 done
 
-# Every program module is in the module map; ui_*.c go by the wildcard.
+# Every program module is in the module map; parse.c is built from parse.y.
 for file in *.c; do
-	case $file in parse.c|ui_*) continue ;; esac
-	grep -qF "\`$file\`" docs/design.md || problem "$file is not in design.md"
+	[ "$file" = parse.c ] && continue
+	grep -qF "\`$file\`" docs/architecture.md || problem "$file is not in architecture.md"
 done
 
 # The schema version.
 schema=$(sed -n 's/.*VALUES(1,\([0-9]*\)).*/\1/p' database.c)
 [ -n "$schema" ] || problem "no schema version in database.c"
-grep -q "It is currently $schema\." docs/release-and-rollback.md ||
-    problem "release-and-rollback.md does not give schema $schema"
+grep -q "It is currently $schema\." docs/releasing.md ||
+    problem "releasing.md does not give schema $schema"
 
 # Every pledge string in the code, in the document about them.
 for promises in $(grep -ohE '"stdio[a-z ]*"' sandbox.c capture_child.c attach.c ntpgeoctl.c |
     tr -d '"' | tr ' ' '_' | sort -u); do
 	words=$(printf '%s' "$promises" | tr '_' ' ')
-	grep -qF "\`$words\`" docs/privilege-separation.md ||
-	    problem "privilege-separation.md does not list pledge \"$words\""
+	grep -qF "\`$words\`" docs/security.md ||
+	    problem "security.md does not list pledge \"$words\""
 done
 
 # One process for each fork, and the one that forks.
@@ -49,8 +49,8 @@ case $processes in
 *) word=$processes; problem "$processes processes: update this test and the documents" ;;
 esac
 grep -q "All $word processes" ntpgeo.8 || problem "ntpgeo.8 does not say $word processes"
-grep -q "runs as $word processes" docs/privilege-separation.md ||
-    problem "privilege-separation.md does not say $word processes"
+grep -q "runs as $word processes" docs/security.md ||
+    problem "security.md does not say $word processes"
 
 # Page numbers: the enum's order, by the names on the tabs.
 pages=$(awk '/UI_PAGE_COUNTRY = 1/ { on = 1; n = 0 }
@@ -64,10 +64,12 @@ for named in $(grep -ohE 'Page [0-9] \([A-Z][a-z]+\)' $docs | sed 's/Page \([0-9
 	    problem "documents say page $number is ${named#*:}"
 done
 
-# Every helper in the package's description.
+# Every helper, in its document and in the package's description.
 for helper in pkg/ntpgeo-*; do
-	grep -qF "$(basename "$helper")" docs/packaging.md ||
-	    problem "$(basename "$helper") is not in packaging.md"
+	for document in reference-data releasing; do
+		grep -qF "$(basename "$helper")" "docs/$document.md" ||
+		    problem "$(basename "$helper") is not in $document.md"
+	done
 done
 
 # Things that are gone.

@@ -237,7 +237,7 @@ CLEANFILES+= tests/test_bpf_lock
 test: test-bpf-lock
 .PHONY: test-bpf-lock
 
-# The OpenBSD package (pkg/build.sh, docs/packaging.md): signed when the
+# The OpenBSD package (pkg/build.sh, docs/releasing.md): signed when the
 # secret key exists, checked against the public key when that exists.
 PKG_KEY?=	${HOME}/.ntpgeo-signing/ntpgeo-local-pkg.sec
 PKG_PUB?=	/etc/signify/ntpgeo-local-pkg.pub

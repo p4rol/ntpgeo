@@ -5,10 +5,12 @@ the manual: `man ntpgeo` (source: `ntpgeo.8`).
 
 | Document | What it is for |
 |---|---|
-| [design.md](design.md) | How packets are admitted, counted, analysed and stored, the module map, and reference details and measurements moved out of the manual and README. |
-| [privilege-separation.md](privilege-separation.md) | The capture, main and database writer processes, their sandboxes, and the channels between them. |
-| [release-and-rollback.md](release-and-rollback.md) | Verifying a release candidate, promoting it and rolling back. |
-| [peeringdb.md](peeringdb.md) | PeeringDB network names: the helper, the file, how names are chosen, and the acceptable use policy. |
-| [packaging.md](packaging.md) | Building the OpenBSD package, the signing key, deploying a release with `pkg_delete` and `pkg_add`. |
+| [architecture.md](architecture.md) | Start here: how the pieces fit, the life of a packet and of a screen, and the module map. |
+| [measurement.md](measurement.md) | What each number means, and what it cannot prove. |
+| [storage.md](storage.md) | The database and address memory: schema, writing, retention, upgrades. |
+| [security.md](security.md) | Threats, boundaries, promises, failure, and what is not defended. |
+| [reference-data.md](reference-data.md) | Each source, its helper, its checks and its terms. |
+| [testing.md](testing.md) | What proves what, and how to add a test. |
+| [releasing.md](releasing.md) | One procedure, from a version number to a deployed package and back. |
 
 The user-facing record of changes is [../CHANGELOG.md](../CHANGELOG.md).

@@ -39,7 +39,7 @@ Countries not shown 4
 <!-- screen:end -->
 
 The other pages show networks, the busiest addresses, the NTP protocol mix,
-how the client population changes, and whether ntpgeo itself is keeping up.
+whether ntpgeo itself is keeping up, and address kinds such as clouds and Tor.
 Press `?` on any page for a plain-English guide to it.
 
 ## Install
@@ -68,7 +68,7 @@ script, and creates the users `_ntpgeo` and `_ntpgeodb` and the database
 directory `/var/db/ntpgeo`. To upgrade, stop ntpgeo, `pkg_delete ntpgeo`,
 then `pkg_add` the new package; the database and users stay. Signing the
 package, so that `-D unsigned` is not needed, is described in
-[docs/packaging.md](docs/packaging.md). `man ntpgeo` has the full setup
+[docs/releasing.md](docs/releasing.md). `man ntpgeo` has the full setup
 under GETTING STARTED.
 
 ## Quick start
@@ -108,13 +108,11 @@ ntpgeo kinds -s 24                 # traffic from clouds, relays, crawlers and T
 
 ## Architecture
 
-`ntpgeo.c` is a small coordinator: it owns one instance of each subsystem
-(options, capture session, accounting, poll scheduler, session history and
-database writer, analysis bridge, live terminal and view, reports), wires them
-together and runs the capture loop. Packets are parsed in a separate,
-unprivileged capture process, and only a separate writer process writes the
-database. Every process is single-threaded, so there are no locks.
-[docs/design.md](docs/design.md) has the module map.
+Packets are parsed in a separate, unprivileged capture process, and only a
+separate writer process writes the database; a coordinator in the main process
+does everything else. Every process is single-threaded, so there are no locks.
+[docs/architecture.md](docs/architecture.md) explains how it fits together, and
+[docs/README.md](docs/README.md) lists the other documents.
 
 ## Development
 
@@ -125,5 +123,5 @@ database. Every process is single-threaded, so there are no locks.
 - `make readme-screen`: regenerate the sample screen above after UI changes.
 - `./tests/bench_ui --preview PAGE COLS ROWS`: draw one page from fixture data.
 - `make ci-status`: recent GitHub Actions runs (needs `gh auth login`).
-- `sh release.sh`: build a clean release candidate and run every gate; see
-  [docs/release-and-rollback.md](docs/release-and-rollback.md).
+- [docs/testing.md](docs/testing.md) says what proves what, and
+  [docs/releasing.md](docs/releasing.md) how a release is made.
