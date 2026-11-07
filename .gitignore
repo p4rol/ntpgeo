@@ -48,3 +48,4 @@ ntpgeo.c.before-*
 /tests/test_session_flush
 /tests/lock_map.generated
 /tests/lock_map.documented
+__pycache__/
