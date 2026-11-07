@@ -3,6 +3,13 @@
 What changed for people who run ntpgeo. Each release adds an entry here;
 `make test` checks that the current version has one.
 
+## 3.81.0
+
+- Kind detail shows regions and countries side by side when both fit, beside the
+  table and in the view `d` opens.
+- Help and the manual explain how regions and countries differ: a region is the
+  provider's own label, and a country is where the country database puts the address.
+
 ## 3.80.0
 
 - Kinds is now page 4, after Sources; Protocol is page 5 and Health page 6.

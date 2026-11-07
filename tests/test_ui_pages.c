@@ -751,6 +751,41 @@ test_kinds_beside_colours(struct ui_context *ui, struct ui_view_input *view)
 	ui->sort_column[UI_TABLE_KINDS] = -1;
 }
 
+/* Whether the region and country headers share a row of the frame. */
+static int
+kinds_places_beside(struct ui_context *ui, struct ui_view_input *view,
+    int width)
+{
+	struct live_frame frame = {0};
+	const char *row, *end, *country;
+	int beside;
+
+	view->environment.width = width;
+	render(ui, view, &frame);
+	row = strstr(frame.data, "Region ");
+	assert(row != NULL && (end = strchr(row, '\n')) != NULL);
+	country = strstr(row, "Country ");
+	assert(country != NULL && strstr(frame.data, "eu-west-1") != NULL &&
+	    strstr(frame.data, "Germany") != NULL);
+	beside = country < end;
+	for (row = frame.data; (end = strchr(row, '\n')) != NULL; row = end + 1)
+		assert(end - row <= width);
+	free(frame.data);
+	return beside;
+}
+
+/* Regions and countries side by side where both fit, in either view. */
+static void
+test_kinds_places(struct ui_context *ui, struct ui_view_input *view)
+{
+	assert(kinds_places_beside(ui, view, 180));
+	assert(!kinds_places_beside(ui, view, 140));
+	ui->kinds_detail_visible = 1;
+	assert(kinds_places_beside(ui, view, 110));
+	assert(!kinds_places_beside(ui, view, 80));
+	ui->kinds_detail_visible = 0;
+}
+
 /* On a wide terminal the top row's detail is beside the table. */
 static void
 test_kinds_beside(struct ui_context *ui, struct ui_view_input *view)
@@ -786,6 +821,8 @@ test_kinds_beside(struct ui_context *ui, struct ui_view_input *view)
 	free(frame.data);
 	ui->kinds_row_offset = 0;
 	test_kinds_beside_colours(ui, view);
+	test_kinds_places(ui, view);
+	view->environment.width = 160;
 	/* Too few rows: the panel says there is more. */
 	view->environment.height = 14;
 	memset(&frame, 0, sizeof(frame));

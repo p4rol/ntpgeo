@@ -416,7 +416,10 @@ static const char *const kinds_help[] = {
     "countries its addresses are located in.",
     "",
     "# Good to know",
-    "- A provider's own region names are used as they are.",
+    "- Regions and countries come from different places. A region is the "
+    "provider's own label, taken as it is from its list, so it may be a city, "
+    "a data centre or a code. A country is where the country database puts "
+    "each address, so the two can disagree. Each table keeps its busiest 20.",
     "- Tor's lists change hourly, so its figures are approximate.",
     "- Packets from addresses no regional registry has delegated are counted "
     "on page 6, in the technical view's checks.",
