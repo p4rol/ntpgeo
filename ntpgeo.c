@@ -11,7 +11,7 @@
 #include "log.h"
 #include "log_events.h"
 
-#define VERSION "3.79.0"
+#define VERSION "3.79.1"
 
 struct coordinator_clock coordinator_clock = {clock_gettime, time};
 const char coordinator_version[] = VERSION;

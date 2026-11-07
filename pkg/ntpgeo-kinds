@@ -123,10 +123,9 @@ DROP_URLS = ("https://www.spamhaus.org/drop/drop_v4.json",
              "https://www.spamhaus.org/drop/drop_v6.json")
 # A DROP list older than this is refused: it is meant to be fresh daily.
 DROP_MAX_AGE = 14 * 24 * 3600
-# The credit a list's terms ask to be shown with its figures, by kind;
-# DROP's, with the date, from its own metadata.
-CREDITS = {"drop": "DROP list (c) The Spamhaus Project SLU, "
-                   "https://www.spamhaus.org/drop/terms/"}
+# The credit a list's terms ask to be shown with its figures, by kind.
+# None does today; DROP's terms ask for none.
+CREDITS = {}
 RELAY_URL = "https://mask-api.icloud.com/egress-ip-ranges.csv"
 TOR_URL = "https://check.torproject.org/torbulkexitlist"
 VULTR_URL = "https://geofeed.constant.com/"
@@ -339,7 +338,6 @@ def drop(timeout):
     """Spamhaus DROP: one JSON object per line ({"cidr", "sblid", "rir"}),
     then a metadata line whose record count must match and whose
     timestamp must be recent; the region is the SBL id."""
-    copyright = None
     for url in DROP_URLS:
         records, metadata = [], None
         for line in fetch(url, timeout).decode("ascii").splitlines():
@@ -370,11 +368,7 @@ def drop(timeout):
         if not isinstance(stamp, int) or now - stamp > DROP_MAX_AGE or \
                 stamp - now > 3600:
             raise Failure("timestamp %r is not recent" % stamp)
-        copyright = region_text(metadata.get("copyright"))
         yield from records
-    if copyright != "-":
-        CREDITS["drop"] = ("DROP list %s, https://www.spamhaus.org/drop/"
-                           "terms/" % copyright)
 
 
 def tor_relays(timeout):

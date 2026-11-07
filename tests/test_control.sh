@@ -260,6 +260,17 @@ grep -q '^ADDRESS KINDS - LAST 1h (ranges fetched 2026-10-30)' "$work/clouds.out
 # last hour depends on them, so either test range will do.
 grep -qE '^(AWS +us-test-1|Google Cloud +test-2) +1 ' "$work/clouds.out" ||
     fail "clouds report region row: $(cat "$work/clouds.out")"
+# A credit a file declares is printed under the figures; a kind built in has none.
+printf '# ntpgeo-kinds 2\n# fetched 2026-10-30T05:41:00Z providers 1\n# kind aws\tAWS\tcloud\tAn invented credit\n192.0.2.0/24\taws\tus-test-1\n' >"$work/credit.tsv"
+printf '# ntpgeo-clouds 1\n# fetched 2026-10-30T05:41:00Z providers 1\n192.0.2.0/24\tdrop\tSBL1\n' >"$work/drop.tsv"
+for file in credit drop; do
+	sed "s|$work/clouds.tsv|$work/$file.tsv|" "$conf" >"$work/$file.conf"
+	"$prog" kinds -s 1 -f "$work/$file.conf" >"$work/$file.out" 2>&1 ||
+	    fail "$file report: $(cat "$work/$file.out")"
+done
+grep -qx 'An invented credit' "$work/credit.out" || fail "declared credit not printed: $(cat "$work/credit.out")"
+grep -qE '^abuse +Spamhaus DROP ' "$work/drop.out" || fail "no DROP row: $(cat "$work/drop.out")"
+if grep -q 'Spamhaus Project' "$work/drop.out"; then fail "DROP has a credit in the report"; fi
 if "$prog" clouds -s 1 -f "$conf" -C off >/dev/null 2>&1; then fail "clouds report ran with the ranges off"; fi
 # More hours than are kept: a note.
 "$prog" rate -s 72 -f "$conf" >/dev/null 2>"$work/rate.err" || :

@@ -45,6 +45,8 @@ broken "a new source" "https://example.org is not in reference-data.md" pkg/ntpg
     'echo "# https://example.org/list" >>pkg/ntpgeo-kinds'
 broken "a credit dropped" "is not in reference-data.md" docs/reference-data.md \
     'sed "s/IP geolocation by DB-IP/DB-IP/" "$work/saved" >docs/reference-data.md'
+broken "the DROP notice dropped" "no notice for DROP" ntpgeo.8 \
+    'sed "s/The Spamhaus Project SLU/Spamhaus/" "$work/saved" >ntpgeo.8'
 broken "something gone, in a document" "describe something that is gone" docs/testing.md \
     'echo "linked with libcurl" >>docs/testing.md'
 broken "a development phase" "describe something that is gone" docs/storage.md \

@@ -3,6 +3,16 @@
 What changed for people who run ntpgeo. Each release adds an entry here;
 `make test` checks that the current version has one.
 
+## 3.79.1
+
+- The Spamhaus credit is no longer shown on Health or printed by the kinds report.
+  DROP's terms, read in full on 2026-11-07, ask for no credit; we had said they did.
+  The man page keeps the copyright notice, and `docs/reference-data.md` records what
+  the terms do ask. The credit disappears once `kinds.tsv` has been refreshed by the
+  daily run and the capture restarted, because the capture reads the file at start-up.
+- A credit a list's terms ask for still works: the kinds file can declare one, and the
+  kinds report's printing of it now has a test. DB-IP's credit is unchanged.
+
 ## 3.79.0
 
 - Help can be searched: with help open, `/` finds a word in the help of all

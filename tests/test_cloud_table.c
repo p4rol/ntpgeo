@@ -197,7 +197,7 @@ builtin_names(const struct cloud_table *t)
 	    cloud_kind_name(t, CLOUD_BUILTIN_KINDS)[0] == '\0');
 	assert(cloud_table_find_kind(t, "drop") == CLOUD_DROP &&
 	    cloud_table_find_kind(t, "ibm") == CLOUD_NONE &&
-	    strstr(cloud_kind_credit(t, CLOUD_DROP), "Spamhaus") != NULL &&
+	    cloud_kind_credit(t, CLOUD_DROP)[0] == '\0' &&
 	    cloud_kind_credit(t, CLOUD_AWS)[0] == '\0');
 }
 

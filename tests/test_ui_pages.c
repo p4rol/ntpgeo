@@ -688,22 +688,43 @@ test_kinds_table_first(struct ui_context *ui, struct ui_view_input *view)
 	}
 }
 
-/* A loaded kind's credit is in Health's Lookups section. */
+/*
+ * A credit a file declares is in Health's Lookups section; DROP, which
+ * declares none, has no line there.
+ */
 static void
 test_kinds_credit(struct ui_context *ui, struct ui_view_input *view)
 {
+	static const char ranges[] =
+	    "# ntpgeo-kinds 2\n"
+	    "# kind aws\tAWS\tcloud\tAn invented credit\n"
+	    "# kind drop\tSpamhaus DROP\tabuse\n"
+	    "3.0.0.0/8\taws\t-\n1.10.16.0/20\tdrop\t-\n";
 	struct ui_environment environment = view->environment;
+	const struct cloud_table *clouds = ui->clouds;
+	struct cloud_table declared;
 	int page = ui->page;
 	struct live_frame frame = {0};
+	char error[128];
+	FILE *f;
 
+	memset(&declared, 0, sizeof(declared));
+	assert((f = fmemopen((void *)(uintptr_t)ranges, strlen(ranges),
+		    "r")) != NULL);
+	assert(cloud_table_parse(&declared, f, error, sizeof(error)) == 0);
+	fclose(f);
+	ui->clouds = &declared;
 	ui->page = UI_PAGE_HEALTH;
 	ui->health_view_auto = 0;
 	ui->health_detail_visible = 1;
 	view->environment.width = 237;
 	view->environment.height = 120;
 	render(ui, view, &frame);
-	assert(strstr(frame.data, "(c) The Spamhaus Project SLU") != NULL);
+	assert(strstr(frame.data, "An invented credit") != NULL &&
+	    strstr(frame.data, "Spamhaus") == NULL);
 	free(frame.data);
+	ui->clouds = clouds;
+	cloud_table_clear(&declared);
 	ui->health_detail_visible = 0;
 	ui->page = page;
 	view->environment = environment;

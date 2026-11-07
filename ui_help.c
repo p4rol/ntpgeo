@@ -417,8 +417,6 @@ static const char *const kinds_help[] = {
     "- Packets from addresses no regional registry has delegated are counted "
     "on page 5, in the technical view's checks.",
     "- ntpgeoctl status gives each network type's share of the packets.",
-    "- A list's credit, where it has one, is on page 5, under Lookups in the "
-    "technical view.",
     "",
     "# Keys on this page",
     "- s, S and r: sort the table; see Sorting a table below.",

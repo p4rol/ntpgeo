@@ -285,7 +285,7 @@ cloud_table_declare(struct cloud_table *t, const char *key, const char *name,
 	return index_kinds(t);
 }
 
-/* A version 1 file: the kinds built in; DROP with its credit. */
+/* A version 1 file: the kinds built in. */
 static int
 builtin_kinds(struct cloud_table *t)
 {
@@ -293,11 +293,7 @@ builtin_kinds(struct cloud_table *t)
 
 	for (p = CLOUD_NONE + 1; p < CLOUD_BUILTIN_KINDS; p++)
 		if (add_kind(t, builtin_keys[p], builtin_names[p],
-			builtin_categories[p],
-			p == CLOUD_DROP ? "DROP list (c) The Spamhaus Project "
-					  "SLU, https://www.spamhaus.org/drop/"
-					  "terms/" :
-					  "") == -1)
+			builtin_categories[p], "") == -1)
 			return -1;
 	return index_kinds(t);
 }

@@ -5,7 +5,7 @@
 # its earlier ranges, and no file without every provider. Every list is
 # checked: a prefix broader than /8 or /16 fails its provider, addresses
 # not globally routed are left out, and Spamhaus DROP's record count,
-# timestamp and copyright line are checked. The kinds by AS number come
+# and timestamp are checked. The kinds by AS number come
 # from a network file read with ntpgeo's file checks.
 # Needs python3; skips without it.
 set -eu
@@ -124,11 +124,11 @@ drop_meta() # records timestamp
     problem "good lists refused: $(cat "$work/log")"
 head -1 "$out" | grep -qx '# ntpgeo-kinds 2' || problem "no header"
 sed -n 2p "$out" | grep -q '^# fetched 20[0-9-]*T[0-9:]*Z providers 31$' || problem "no fetched line"
-# Every kind declared, in display order, DROP's with the credit from its
-# metadata (the year kept); 23 declarations.
+# Every kind declared, in display order; DROP's terms ask for no credit, and
+# its metadata's copyright stays out of the file.
 sed -n 3p "$out" | grep -qx '# kind aws	AWS	cloud' || problem "first declaration: $(sed -n 3p "$out")"
-grep -qxF '# kind drop	Spamhaus DROP	abuse	DROP list (c) 2026 The Spamhaus Project SLU, https://www.spamhaus.org/drop/terms/' "$out" ||
-    problem "no DROP declaration with its credit: $(grep '^# kind drop' "$out")"
+grep -qxF '# kind drop	Spamhaus DROP	abuse' "$out" ||
+    problem "DROP's declaration: $(grep '^# kind drop' "$out")"
 [ "$(grep -c '^# kind ' "$out")" = 31 ] || problem "declarations: $(grep -c '^# kind ' "$out")"
 for line in "3.5.140.0/22	aws	ap-northeast-2" "2600:1f00::/24	aws	us-east-1" \
     "34.1.208.0/20	google	africa-south1" "13.69.0.0/17	azure	westeurope" \
@@ -357,4 +357,4 @@ fi
 [ -z "$(find "$work" -name '.kinds.*')" ] || problem "a temporary file was left"
 
 [ "$fail" = 0 ] || exit 1
-echo "kinds helper tests passed: every provider's format, duplicates, a failed provider kept, broad prefixes and private networks, DROP's checks and copyright, kinds by AS number and the network file's checks, Tor relays and their checks, an optional provider, the total cap, growth reported, no partial file"
+echo "kinds helper tests passed: every provider's format, duplicates, a failed provider kept, broad prefixes and private networks, DROP's checks, no credit, kinds by AS number and the network file's checks, Tor relays and their checks, an optional provider, the total cap, growth reported, no partial file"

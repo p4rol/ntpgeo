@@ -160,9 +160,19 @@ code singles out, DROP on the Protocol page, is found by key.
 
 ### Credits
 
-A credit is declared in the file and shown in Health's Lookups section.
-Spamhaus's is taken from the list, falling back to
-"DROP list (c) The Spamhaus Project SLU".
+A kind gets a credit only when its list's terms ask for one. It is declared in
+the file, and shown in Health's Lookups section and the kinds report. No list
+needs one today.
+
+DROP's terms (https://www.spamhaus.org/drop/terms/), read in full on 2026-11-07,
+ask for none; the man page carries "DROP list (c) The Spamhaus Project SLU" as a
+courtesy. What they do ask:
+
+- 2.3: they can change on the website, and checking is the user's job.
+- 3.1: no licence is granted, so a copy of the list is never committed or shipped.
+- 3.2: no use of the name, or of any reference to the data, in marketing,
+  promotional or other commercial material. The README's plain mention would have
+  to go if ntpgeo stopped being a free project.
 
 ## Registration: ntpgeo-registry
 

@@ -76,12 +76,14 @@ for host in $(grep -ohE 'https://[a-z0-9-]+(\.[a-z0-9-]+)+' pkg/ntpgeo-* | sort 
 	grep -qF "$host" docs/reference-data.md || problem "$host is not in reference-data.md"
 done
 
-# The credits the sources' terms ask for.
-for credit in "IP geolocation by DB-IP" "The Spamhaus Project SLU"; do
-	cat pkg/ntpgeo-dbip pkg/ntpgeo-kinds | tr -s ' \n' ' ' | grep -qF "$credit" ||
-	    problem "no helper gives \"$credit\""
-	grep -qF "$credit" docs/reference-data.md || problem "\"$credit\" is not in reference-data.md"
-done
+# The credit DB-IP's licence asks for; Spamhaus asks for none, and has a notice.
+credit="IP geolocation by DB-IP"
+tr -s ' \n' ' ' <pkg/ntpgeo-dbip | grep -qF "$credit" ||
+    problem "no helper gives \"$credit\""
+grep -qF "$credit" docs/reference-data.md || problem "\"$credit\" is not in reference-data.md"
+grep -qF "The Spamhaus Project SLU" ntpgeo.8 || problem "the man page has no notice for DROP"
+grep -qF "The Spamhaus Project SLU" docs/reference-data.md ||
+    problem "reference-data.md has no notice for DROP"
 
 # UK spelling, but for names that cannot change.
 if grep -nE 'rganiz|ecogniz|ynchroniz|ehavior' $docs ntpgeo.8 |
