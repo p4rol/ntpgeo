@@ -971,14 +971,22 @@ country_key(struct ui_context *cxt, unsigned char c)
 
 /* Keys of the Networks page. */
 static int
+names_key(struct ui_context *cxt)
+{
+	cxt->aliases_enabled = !cxt->aliases_enabled;
+	/* A table sorted or searched by name has a new order. */
+	cxt->cache_generation++;
+	return UI_ACTION_REDRAW | UI_ACTION_INVALIDATE;
+}
+
+static int
 networks_key(struct ui_context *cxt, unsigned char c)
 {
 	int result = 0;
 
-	if (c == 'n') {
-		cxt->aliases_enabled = !cxt->aliases_enabled;
-		result |= UI_ACTION_REDRAW;
-	} else if (c == 'g') {
+	if (c == 'n')
+		result |= names_key(cxt);
+	else if (c == 'g') {
 		cxt->asn_grouped = !cxt->asn_grouped;
 		cxt->asn_row_offset = cxt->asn_detail_scroll = 0;
 		cxt->cache_generation++;
@@ -1042,7 +1050,9 @@ sources_key(struct ui_context *cxt, unsigned char c)
 {
 	int result = 0;
 
-	if (c == 'd') {
+	if (c == 'n' && !cxt->source_detail_visible)
+		result |= names_key(cxt);
+	else if (c == 'd') {
 		cxt->source_detail_visible = !cxt->source_detail_visible;
 		cxt->source_detail_offset = cxt->source_row_offset;
 		cxt->source_detail_scroll = 0;

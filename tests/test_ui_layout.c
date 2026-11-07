@@ -56,7 +56,7 @@ static void
 test_tabs_stay(void)
 {
 	static const char *const names[] = {"Country", "Networks", "Sources",
-	    "Protocol", "Health", "Kinds"};
+	    "Kinds", "Protocol", "Health"};
 	long first[UI_PAGE_COUNT];
 	int page, n;
 
@@ -133,7 +133,7 @@ test_chrome(void)
 	static const int dimensions[][2] = {{80, 24}, {100, 30}, {120, 40},
 	    {160, 45}, {200, 60}, {237, 62}};
 	static const char *const names[] = {"Country", "Networks", "Sources",
-	    "Protocol", "Health", "Kinds"};
+	    "Kinds", "Protocol", "Health"};
 	struct analysis_result snapshot = {0}, before;
 	struct live_source source = {0}, source_before;
 	struct live_asn asn = {0}, asn_before;
@@ -965,8 +965,8 @@ test_sources_page(void)
 							   "Addresses not "
 							   "shown ") != NULL &&
 						    strstr(plain,
-							"  s/S/r Sort d "
-							"Detail") != NULL);
+							"  s/S/r Sort n Names "
+							"d Detail") != NULL);
 						if (state != 0)
 							assert(
 							    strstr(plain,
@@ -1146,7 +1146,7 @@ test_rates_view(void)
 		test_sync();
 		render_live_rates_page(&test_render, &f.snapshot);
 		check_frame(&frame, plain, sizeof(plain));
-		assert(strstr(plain, "[5 Health]") != NULL &&
+		assert(strstr(plain, "[6 Health]") != NULL &&
 		    strstr(plain, "r Health") != NULL);
 		assert(strstr(plain, "Rows ") != NULL);
 		free(frame.data);
@@ -2986,7 +2986,8 @@ test_table_notes(void)
 	test_networks(&test_render, &f.snapshot, f.snapshot.requests, 0, 1);
 	check_frame(&frame, plain, sizeof(plain));
 	free(frame.data);
-	assert(strstr(plain, "n: tidied names off") != NULL &&
+	assert(strstr(plain, "n: tidied names off") == NULL &&
+	    strstr(plain, "Registry name") != NULL &&
 	    strstr(plain, "Network tracking ran out of memory") != NULL);
 	ui_context.aliases_enabled = 1;
 	test_view.environment.width = 80;

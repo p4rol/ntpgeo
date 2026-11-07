@@ -47,6 +47,57 @@ render(struct analysis_result *snapshot, int page)
 	return frame.data;
 }
 
+/* The table's header row, and not just the page, says whose names they are. */
+static void
+check_name_header(const char *data, const char *shown, const char *gone)
+{
+	const char *row = strstr(data, "Rank"), *end = strchr(row, '\n');
+	const char *name = strstr(row, shown), *other = strstr(row, gone);
+
+	assert(name != NULL && name < end);
+	assert(other == NULL || other > end);
+}
+
+/* A long name takes the room there is, in every view, and no more. */
+static void
+check_long_names(struct analysis_result *snapshot, struct live_asn *asns)
+{
+	char saved[sizeof(asns[3].org)], name[121];
+	const char *p, *e;
+	char *data;
+	int view;
+
+	memset(name, 'x', sizeof(name) - 1);
+	name[sizeof(name) - 1] = '\0';
+	memcpy(name + 110, " the end.", 9);
+	assert(strlen(name) == 120 && strlen(name) < sizeof(asns[3].org));
+	strlcpy(saved, asns[3].org, sizeof(saved));
+	strlcpy(asns[3].org, name, sizeof(asns[3].org));
+	test_view.environment.width = 300;
+	for (view = 0; view < 3; view++) {
+		ui_context.asn_view = view;
+		ui_context.aliases_enabled = 1;
+		data = render(snapshot, UI_PAGE_NETWORKS);
+		assert(strstr(data, name) != NULL);
+		free(data);
+		ui_context.aliases_enabled = 0;
+		data = render(snapshot, UI_PAGE_NETWORKS);
+		assert(strstr(data, name) != NULL);
+		free(data);
+	}
+	ui_context.asn_view = 0;
+	ui_context.aliases_enabled = 1;
+	/* Cut where the terminal ends, with the row inside it. */
+	test_view.environment.width = 130;
+	data = render(snapshot, UI_PAGE_NETWORKS);
+	assert(strstr(data, " the end.") == NULL);
+	for (p = data; (e = strchr(p, '\n')) != NULL; p = e + 1)
+		assert(e - p <= 130);
+	free(data);
+	test_view.environment.width = 160;
+	strlcpy(asns[3].org, saved, sizeof(asns[3].org));
+}
+
 static void
 check_networks(void)
 {
@@ -121,9 +172,20 @@ check_networks(void)
 	assert(strstr(data, "ZETA-EX") != NULL &&
 	    strstr(data, "CHINANET-BACKBONE") != NULL &&
 	    strstr(data, "China Telecom") == NULL);
-	assert(strstr(data, "Registry name") == NULL);
+	check_name_header(data, "Registry name", "Network");
 	free(data);
+	for (i = 1; i <= 2; i++) {
+		ui_context.asn_view = i;
+		data = render(&snapshot, UI_PAGE_NETWORKS);
+		check_name_header(data, "Registry name", "Network");
+		free(data);
+	}
+	ui_context.asn_view = 0;
 	ui_context.aliases_enabled = 1;
+	data = render(&snapshot, UI_PAGE_NETWORKS);
+	check_name_header(data, "Network", "Registry name");
+	free(data);
+	check_long_names(&snapshot, asns);
 	/* Search finds the PeeringDB name and aka. */
 	strlcpy(ui_context.search[UI_PAGE_NETWORKS], "chinanet",
 	    sizeof(ui_context.search[UI_PAGE_NETWORKS]));
@@ -153,6 +215,13 @@ check_networks(void)
 	    cmnet != NULL && china != NULL && private != NULL && zeta != NULL);
 	assert(china < cmnet && cmnet < private && private < zeta);
 	free(data);
+	/* n changes the names, so the rows are put in order again. */
+	uint64_t generation = ui_context.cache_generation;
+	assert(ui_context_key(&ui_context, 'n') ==
+	    (UI_ACTION_REDRAW | UI_ACTION_INVALIDATE));
+	assert(!ui_context.aliases_enabled &&
+	    ui_context.cache_generation == generation + 1);
+	ui_context_key(&ui_context, 'n');
 	ui_context.sort_column[UI_TABLE_NETWORKS] = -1;
 	/* Detail: listed with aka, type, scope and page; not listed; off. */
 	ui_context.asn_detail_visible = 1;

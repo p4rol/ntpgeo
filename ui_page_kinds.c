@@ -2,14 +2,18 @@
 #include "ui_render.h"
 
 /*
- * Page 6, Kinds: traffic from addresses of known kinds (the ranges clouds,
- * CDNs, relays, Starlink and crawlers publish), one row per provider, and
- * one provider's regions and countries in detail (d).
+ * Page 4, Kinds: traffic from addresses of known kinds (the ranges clouds,
+ * CDNs, relays, Starlink and crawlers publish), one row per provider with
+ * traffic, and one provider's regions and countries in detail: on its own
+ * (d), or beside the table when there is room.
  */
 
 enum {
 	KINDS_COLUMNS = 8,
-	KINDS_DETAIL_ROWS = 20
+	KINDS_DETAIL_ROWS = 20,
+	/* What the detail needs to keep its tables whole. */
+	KINDS_PANEL_MIN = 60,
+	KINDS_PANEL_GAP = 3
 };
 
 struct kinds_row {
@@ -74,7 +78,7 @@ kinds_key(const struct ui_context *ui, const struct kinds_row *row,
 		e->count = row->stats->packets;
 }
 
-/* Every provider the ranges hold, in the table's sort order. */
+/* Every provider with traffic, in the table's sort order. */
 static void
 kinds_rows(struct ui_render_context *ctx,
     const struct analysis_result *snapshot, struct kinds_table *t)
@@ -90,6 +94,8 @@ kinds_rows(struct ui_render_context *ctx,
 			continue;
 		rows[n].provider = p;
 		rows[n].stats = kinds_stats(snapshot, p);
+		if (rows[n].stats->packets == 0)
+			continue;
 		kinds_key(ctx->ui, &rows[n], n, &entries[n]);
 		n++;
 	}
@@ -212,13 +218,28 @@ kinds_countries(struct ui_render_context *ctx,
 		ui_table(ctx, headers, cells, n, 4, 0x0c);
 }
 
+/* A provider's figures, regions and countries. */
+static void
+kinds_detail_rows(struct ui_render_context *ctx,
+    const struct analysis_result *snapshot, const struct kinds_table *t,
+    const struct kinds_row *row)
+{
+	char cells[UI_RANKED_MAX][128];
+
+	kinds_cells(ctx->ui, row, t->total, cells);
+	ui_pair(ctx, "Provider", cells[2], "Kind", cells[1]);
+	ui_pair(ctx, "Packets", cells[3], "Share", cells[7]);
+	ui_pair(ctx, "Requests", cells[4], "Addresses", cells[5]);
+	kinds_regions(ctx, snapshot, row->provider, t->total);
+	kinds_countries(ctx, snapshot, row->provider);
+}
+
 static void
 kinds_detail(struct ui_render_context *ctx,
     const struct analysis_result *snapshot, const struct kinds_table *t)
 {
 	struct live_frame *parent = ctx->frame, body = {0};
-	char cells[UI_RANKED_MAX][128], index[32], count[32];
-	const struct kinds_row *row;
+	char index[32], count[32];
 
 	live_page_begin(ctx, "Kind detail");
 	ctx->frame = &body;
@@ -227,21 +248,147 @@ kinds_detail(struct ui_render_context *ctx,
 		goto done;
 	}
 	ctx->ui->kinds_detail_offset %= t->count;
-	row = &t->rows[ctx->ui->kinds_detail_offset];
 	ui_format_count(index, sizeof(index), ctx->ui->kinds_detail_offset + 1);
 	ui_format_count(count, sizeof(count), (uint64_t)t->count);
 	live_frame_printf(ctx,
 	    "Kind %s of %s; [/] previous/next; d back to the table\n", index,
 	    count);
-	kinds_cells(ctx->ui, row, t->total, cells);
-	ui_pair(ctx, "Provider", cells[2], "Kind", cells[1]);
-	ui_pair(ctx, "Packets", cells[3], "Share", cells[7]);
-	ui_pair(ctx, "Requests", cells[4], "Addresses", cells[5]);
-	kinds_regions(ctx, snapshot, row->provider, t->total);
-	kinds_countries(ctx, snapshot, row->provider);
+	kinds_detail_rows(ctx, snapshot, t,
+	    &t->rows[ctx->ui->kinds_detail_offset]);
 done:
 	ui_window_at(ctx, parent, &body, &ctx->ui->kinds_detail_scroll,
 	    "; arrows scroll");
+}
+
+/* The longest line of a frame's text. */
+static int
+kinds_frame_width(const struct live_frame *frame)
+{
+	const char *p = frame->data, *end;
+	int widest = 0;
+
+	while (p != NULL && *p != '\0') {
+		end = strchr(p, '\n');
+		if (end == NULL)
+			end = p + strlen(p);
+		if ((int)(end - p) > widest)
+			widest = (int)(end - p);
+		p = *end != '\0' ? end + 1 : end;
+	}
+	return widest;
+}
+
+/* The next line of text in OUT; returns the one after, NULL at the end. */
+static const char *
+kinds_next_line(const char *line, char *out, size_t size)
+{
+	const char *end;
+	size_t length;
+
+	out[0] = '\0';
+	if (line == NULL || *line == '\0')
+		return NULL;
+	end = strchr(line, '\n');
+	length = end != NULL ? (size_t)(end - line) : strlen(line);
+	snprintf(out, size, "%.*s", (int)length, line);
+	return end != NULL ? end + 1 : NULL;
+}
+
+/* The table's part of a row, styled as it would be alone. */
+static void
+kinds_table_spans(struct ui_render_context *ctx, const struct live_frame *table,
+    size_t index, size_t row, const char *text)
+{
+	size_t length = strlen(text), start = table->sort_start,
+	       after = table->sort_start + table->sort_length;
+	int style = (int)ui_presentation_row_style(UI_PAGE_KINDS, text);
+
+	if (table->focus_row_set && index == table->focus_row)
+		style = UI_STYLE_FOCUS;
+	else if (table->sort_length != 0 && index == table->sort_row &&
+	    after <= length) {
+		ui_frame_span(ctx->frame, row, 0, start, UI_STYLE_HEADING);
+		ui_frame_span(ctx->frame, row, start, table->sort_length,
+		    UI_STYLE_SELECTED);
+		start = after;
+		ui_frame_span(ctx->frame, row, start, length - start,
+		    UI_STYLE_HEADING);
+		return;
+	}
+	if (style != UI_STYLE_NONE)
+		ui_frame_span(ctx->frame, row, 0, length, style);
+}
+
+/*
+ * The table and the panel side by side, in the ROWS there are; a panel too
+ * long for them says so on its last one.
+ */
+static void
+kinds_merge(struct ui_render_context *ctx, const struct live_frame *table,
+    const struct live_frame *panel, int left, int rows)
+{
+	const char *a = table->data, *b = panel->data;
+	char first[512], second[512], line[1024];
+	int i;
+
+	for (i = 0; i < rows && (a != NULL || b != NULL); i++) {
+		size_t row = (size_t)ui_rows(ctx, ctx->frame);
+		int style;
+
+		a = kinds_next_line(a, first, sizeof(first));
+		b = kinds_next_line(b, second, sizeof(second));
+		if (i + 1 == rows && b != NULL && *b != '\0')
+			strlcpy(second, "More: d shows it all.",
+			    sizeof(second));
+		snprintf(line, sizeof(line), "%-*s%*s%s", left, first,
+		    KINDS_PANEL_GAP, "", second);
+		/* Styled by parts, whatever the row would be alone. */
+		ui_frame_span(ctx->frame, row, 0, 0, UI_STYLE_NONE);
+		kinds_table_spans(ctx, table, (size_t)i, row, first);
+		style = (int)ui_presentation_row_style(UI_PAGE_KINDS, second);
+		if (style != UI_STYLE_NONE)
+			ui_frame_span(ctx->frame, row,
+			    (size_t)left + KINDS_PANEL_GAP, strlen(second),
+			    style);
+		live_text(ctx, line);
+	}
+}
+
+/*
+ * The table with the top row's detail beside it, when both fit whole. The
+ * rest of the page's frame is shared, so each part is drawn alone first.
+ * 0, with nothing drawn, when they do not.
+ */
+static int
+kinds_beside(struct ui_render_context *ctx,
+    const struct analysis_result *snapshot, const struct kinds_table *t,
+    const struct ui_ranked_layout *layout)
+{
+	struct ui_view_input view = *ctx->view;
+	struct ui_render_context part = {NULL, ctx->ui, &view};
+	struct live_frame table = {0}, panel = {0};
+	int width = view.environment.width > 0 ? view.environment.width : 80;
+	int height = view.environment.height > 0 ? view.environment.height : 24;
+	int rows = height - ui_rows(ctx, ctx->frame), left, shown = 0;
+
+	view.environment.height = rows;
+	part.frame = &table;
+	ui_ranked_table(&part, layout, t->count, &ctx->ui->kinds_row_offset);
+	left = kinds_frame_width(&table);
+	if (width - left - KINDS_PANEL_GAP >= KINDS_PANEL_MIN) {
+		view.environment.width = width - left - KINDS_PANEL_GAP;
+		part.frame = &panel;
+		live_text(&part, "Kind detail");
+		kinds_detail_rows(&part, snapshot, t,
+		    &t->rows[ctx->ui->kinds_row_offset]);
+		kinds_merge(ctx, &table, &panel, left, rows - 2);
+		shown = 1;
+	}
+	if (table.failed || panel.failed)
+		ctx->frame->failed = 1;
+	free(table.data);
+	free(panel.data);
+	return shown;
 }
 
 int
@@ -283,11 +430,13 @@ ui_page_kinds_render(struct ui_render_context *ctx)
 	    .group_last = -1,
 	    .drop = drop,
 	    .drops = 3,
-	    .empty = "No address ranges loaded.",
+	    .empty = "No traffic from known kinds yet.",
 	    .not_shown = "Kinds not shown",
 	    .omitted = "Some columns omitted for width; d shows them all.",
 	    .data = &t,
 	    .row = kinds_row_cells};
-	ui_ranked_table(ctx, &layout, t.count, &ctx->ui->kinds_row_offset);
+	if (t.count == 0 || !kinds_beside(ctx, snapshot, &t, &layout))
+		ui_ranked_table(ctx, &layout, t.count,
+		    &ctx->ui->kinds_row_offset);
 	return ctx->frame->failed ? -1 : 0;
 }

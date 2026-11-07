@@ -8,7 +8,7 @@
 #include "../capture_schedule.h"
 #include "../ui_render.h"
 
-#define VERSION "3.79.1"
+#define VERSION "3.80.0"
 enum output_mode {
 	OUTPUT_AUTO,
 	OUTPUT_FULL,

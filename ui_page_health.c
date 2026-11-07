@@ -2,7 +2,7 @@
 #include "ui_render.h"
 
 /*
- * Page 5, Health: a one-screen summary (status, capture, database, memory,
+ * Page 6, Health: a one-screen summary (status, capture, database, memory,
  * checks, performance) and a technical view of sections, one value a line.
  * Method notes live in ? help, not on the screen.
  */

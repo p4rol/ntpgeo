@@ -34,8 +34,8 @@ done <<'EOF'
 2 vv network-validation
 2 d network-detail
 3 - sources
-4 - protocol
-4 d protocol-detail
-5 d health-detail
+5 - protocol
+5 d protocol-detail
+6 d health-detail
 EOF
 echo "scroll checks passed: $checked views move and return"

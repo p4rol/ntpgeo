@@ -644,7 +644,7 @@ kinds_ranges(struct cloud_table *clouds)
 	fclose(f);
 }
 
-/* Page 7: the providers ranked, one in detail, and no ranges loaded. */
+/* Page 4: the providers ranked, one in detail, and no ranges loaded. */
 /* Coloured as the other pages: a bold summary, the row underlined. */
 static void
 kinds_colours(struct ui_context *ui, struct ui_view_input *view)
@@ -686,6 +686,118 @@ test_kinds_table_first(struct ui_context *ui, struct ui_view_input *view)
 		free(frame.data);
 		ui_context_key(ui, step % 2 == 0 ? 'r' : 's');
 	}
+}
+
+/* Only kinds with traffic have a row; with none, the page says so. */
+static void
+test_kinds_quiet(struct ui_context *ui, struct ui_view_input *view,
+    struct analysis_result *snapshot)
+{
+	struct cloud_stats aws = snapshot->clouds[CLOUD_AWS],
+			   google = snapshot->clouds[CLOUD_GOOGLE];
+	struct live_frame frame = {0};
+
+	render(ui, view, &frame);
+	assert(ui->kinds_row_count == 2 &&
+	    strstr(frame.data, "Spamhaus DROP") == NULL);
+	free(frame.data);
+	memset(&snapshot->clouds[CLOUD_GOOGLE], 0, sizeof(aws));
+	memset(&frame, 0, sizeof(frame));
+	render(ui, view, &frame);
+	assert(ui->kinds_row_count == 1 &&
+	    strstr(frame.data, "Google Cloud") == NULL);
+	free(frame.data);
+	memset(&snapshot->clouds[CLOUD_AWS], 0, sizeof(aws));
+	memset(&frame, 0, sizeof(frame));
+	view->environment.width = 200;
+	render(ui, view, &frame);
+	assert(ui->kinds_row_count == 0 &&
+	    strstr(frame.data, "No traffic from known kinds yet.") != NULL &&
+	    strstr(frame.data, "Kind detail") == NULL);
+	free(frame.data);
+	view->environment.width = 100;
+	snapshot->clouds[CLOUD_AWS] = aws;
+	snapshot->clouds[CLOUD_GOOGLE] = google;
+}
+
+/* Coloured part by part: the selected row stops where the table does. */
+static void
+test_kinds_beside_colours(struct ui_context *ui, struct ui_view_input *view)
+{
+	struct live_frame frame = {0};
+	const char *row, *end;
+	char sorted[32];
+
+	view->environment.colors = 1;
+	render(ui, view, &frame);
+	view->environment.colors = 0;
+	assert(strstr(frame.data, "\033[1mRank") != NULL &&
+	    strstr(frame.data, "\033[1mKind detail") != NULL);
+	row = strstr(frame.data, "\033[4;36m");
+	assert(row != NULL);
+	end = strstr(row, "\033[0m");
+	assert(strstr(row, "AWS") < end && strstr(row, "Provider AWS") > end);
+	free(frame.data);
+	/* The sorted column's header is marked here as anywhere. */
+	ui->sort_column[UI_TABLE_KINDS] = 4;
+	view->environment.colors = 1;
+	memset(&frame, 0, sizeof(frame));
+	render(ui, view, &frame);
+	view->environment.colors = 0;
+	snprintf(sorted, sizeof(sorted), "%sRequests*",
+	    ui_presentation_style(UI_STYLE_SELECTED));
+	assert(strstr(frame.data, sorted) != NULL);
+	free(frame.data);
+	ui->sort_column[UI_TABLE_KINDS] = -1;
+}
+
+/* On a wide terminal the top row's detail is beside the table. */
+static void
+test_kinds_beside(struct ui_context *ui, struct ui_view_input *view)
+{
+	struct ui_environment environment = view->environment;
+	struct live_frame frame = {0};
+	const char *row, *end, *c;
+
+	assert(ui->kinds_row_offset == 0);
+	view->environment.width = 160;
+	render(ui, view, &frame);
+	row = strstr(frame.data, "Rank");
+	end = strchr(row, '\n');
+	assert(strstr(row, "Kind detail") != NULL &&
+	    strstr(row, "Kind detail") < end);
+	row = end + 1;
+	end = strchr(row, '\n');
+	c = strstr(row, "Provider AWS | Kind cloud");
+	assert(c != NULL && c < end && strstr(row, " AWS ") < c);
+	assert(strstr(frame.data, "eu-west-1") != NULL &&
+	    strstr(frame.data, "europe-west1") == NULL &&
+	    strstr(frame.data, "Germany") != NULL);
+	assert(strstr(frame.data, "d Detail") != NULL);
+	for (row = frame.data; (end = strchr(row, '\n')) != NULL; row = end + 1)
+		assert(end - row <= 160);
+	free(frame.data);
+	/* It follows the table. */
+	assert(ui_context_scroll(ui, 1, 1));
+	memset(&frame, 0, sizeof(frame));
+	render(ui, view, &frame);
+	assert(strstr(frame.data, "europe-west1") != NULL &&
+	    strstr(frame.data, "eu-west-1") == NULL);
+	free(frame.data);
+	ui->kinds_row_offset = 0;
+	test_kinds_beside_colours(ui, view);
+	/* Too few rows: the panel says there is more. */
+	view->environment.height = 14;
+	memset(&frame, 0, sizeof(frame));
+	render(ui, view, &frame);
+	assert(strstr(frame.data, "More: d shows it all.") != NULL);
+	free(frame.data);
+	/* Too narrow: the table alone. */
+	view->environment = environment;
+	memset(&frame, 0, sizeof(frame));
+	render(ui, view, &frame);
+	assert(strstr(frame.data, "Kind detail") == NULL);
+	free(frame.data);
 }
 
 /*
@@ -937,6 +1049,28 @@ test_help_search(void)
 	ui_context_destroy(&ui);
 }
 
+/* AWS's and Google's traffic; every other kind has none. */
+static void
+kinds_traffic(struct analysis_result *snapshot)
+{
+	kinds_arrays(snapshot);
+	snapshot->requests = 10000;
+	snapshot->clouds[CLOUD_AWS] = (struct cloud_stats){300, 200, 12};
+	snapshot->clouds[CLOUD_GOOGLE] = (struct cloud_stats){100, 50, 4};
+	snapshot->cloud_region_rows = 2;
+	snapshot->cloud_regions[0] = (struct cloud_region_row){CLOUD_AWS,
+	    "eu-west-1", {300, 200, 12}};
+	snapshot->cloud_regions[1] = (struct cloud_region_row){CLOUD_GOOGLE,
+	    "europe-west1", {100, 50, 4}};
+	strlcpy(snapshot->countries[0].code, "DE", CODELEN);
+	snapshot->countries[0].total = 5000;
+	snapshot->cloud_countries[CLOUD_AWS][0] =
+	    (struct cloud_country_stats){250, 10};
+	snapshot->registry_loaded = 1;
+	snapshot->registry_checked = 8000;
+	snapshot->registry_unallocated = 40;
+}
+
 static void
 test_kinds_page(void)
 {
@@ -949,23 +1083,8 @@ test_kinds_page(void)
 
 	kinds_ranges(&clouds);
 	memset(&snapshot, 0, sizeof(snapshot));
-	kinds_arrays(&snapshot);
-	snapshot.requests = 10000;
 	kinds_networks(&snapshot, &peeringdb);
-	snapshot.clouds[CLOUD_AWS] = (struct cloud_stats){300, 200, 12};
-	snapshot.clouds[CLOUD_GOOGLE] = (struct cloud_stats){100, 50, 4};
-	snapshot.cloud_region_rows = 2;
-	snapshot.cloud_regions[0] = (struct cloud_region_row){CLOUD_AWS,
-	    "eu-west-1", {300, 200, 12}};
-	snapshot.cloud_regions[1] = (struct cloud_region_row){CLOUD_GOOGLE,
-	    "europe-west1", {100, 50, 4}};
-	strlcpy(snapshot.countries[0].code, "DE", CODELEN);
-	snapshot.countries[0].total = 5000;
-	snapshot.cloud_countries[CLOUD_AWS][0] =
-	    (struct cloud_country_stats){250, 10};
-	snapshot.registry_loaded = 1;
-	snapshot.registry_checked = 8000;
-	snapshot.registry_unallocated = 40;
+	kinds_traffic(&snapshot);
 	ui_context_init(&ui);
 	ui.page = UI_PAGE_KINDS;
 	ui.clouds = &clouds;
@@ -991,9 +1110,13 @@ test_kinds_page(void)
 	    strstr(frame.data, "Spamhaus Project") == NULL);
 	/* Busiest first: AWS's row comes before Google's. */
 	assert(strstr(frame.data, "AWS") < strstr(frame.data, "Google Cloud"));
-	assert(ui.kinds_row_count == 3);
+	assert(ui.kinds_row_count == 2);
 	free(frame.data);
 	test_kinds_table_first(&ui, &view);
+	test_kinds_quiet(&ui, &view, &snapshot);
+	ui.sort_column[UI_TABLE_KINDS] = -1;
+	ui.sort_reverse[UI_TABLE_KINDS] = 0;
+	test_kinds_beside(&ui, &view);
 	test_kinds_credit(&ui, &view);
 	kinds_colours(&ui, &view);
 	/* d: the first provider's regions and countries. */
@@ -1020,6 +1143,29 @@ test_kinds_page(void)
 	peeringdb_clear(&peeringdb);
 }
 
+/* n, as on page 2: the column says it, and sorted rows are redone. */
+static void
+test_sources_names(struct ui_context *ui, struct ui_view_input *view)
+{
+	struct live_frame frame = {0};
+	uint64_t generation;
+	const char *row;
+
+	generation = ui->cache_generation;
+	assert(ui_context_key(ui, 'n') ==
+	    (UI_ACTION_REDRAW | UI_ACTION_INVALIDATE));
+	assert(!ui->aliases_enabled && ui->cache_generation == generation + 1);
+	render(ui, view, &frame);
+	row = strstr(frame.data, "Rank");
+	assert(strstr(row, "Registry name") < strchr(row, '\n'));
+	assert(strstr(row, " Network") == NULL ||
+	    strstr(row, " Network") > strchr(row, '\n'));
+	free(frame.data);
+	/* Detail shows no such column, so n leaves it alone. */
+	ui->source_detail_visible = 1;
+	assert(ui_context_key(ui, 'n') == 0 && !ui->aliases_enabled);
+}
+
 /*
  * Page 3 calls the column what page 2 does, and a long name fits when the
  * terminal has the room: the column grows past 40 as page 2's does.
@@ -1027,15 +1173,16 @@ test_kinds_page(void)
 static void
 test_sources_network(void)
 {
-	static const char name[] = "A Network Name of Sixty Characters or So, "
-				   "Holdings and Partners";
+	static const char name[] = "A Network Name of a Hundred Characters or "
+				   "So, Holdings and Partners, of Somewhere "
+				   "Far Away Limited";
 	static struct analysis_result snapshot;
 	static struct live_source source;
 	struct ui_context ui;
 	struct ui_view_input view;
 	struct live_frame frame = {0};
 
-	assert(sizeof(name) - 1 > 60);
+	assert(sizeof(name) - 1 > 80);
 	memset(&snapshot, 0, sizeof(snapshot));
 	memset(&source, 0, sizeof(source));
 	memset(&view, 0, sizeof(view));
@@ -1065,8 +1212,11 @@ test_sources_network(void)
 	render(&ui, &view, &frame);
 	assert(strstr(frame.data, name) != NULL);
 	assert(strstr(frame.data, " Network") != NULL &&
-	    strstr(frame.data, " Org ") == NULL);
+	    strstr(frame.data, " Org ") == NULL &&
+	    strstr(frame.data, "Registry name") == NULL &&
+	    strstr(frame.data, "n Names") != NULL);
 	free(frame.data);
+	test_sources_names(&ui, &view);
 	ui_context_destroy(&ui);
 }
 

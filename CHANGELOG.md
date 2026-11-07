@@ -3,6 +3,20 @@
 What changed for people who run ntpgeo. Each release adds an entry here;
 `make test` checks that the current version has one.
 
+## 3.80.0
+
+- Kinds is now page 4, after Sources; Protocol is page 5 and Health page 6.
+- Kinds lists only the kinds with traffic, and says so when there are none.
+- On a wide terminal, Kinds shows the top row's detail beside the table. It follows
+  the table as you scroll, and `d` still opens it on its own, with all of it.
+- `n` works on Sources as well as Networks. The manual said it did, but it did not.
+- `n` now names what it does: the Network column becomes Registry name, on every
+  Networks view and on Sources. The line it added above the table has gone.
+- `n` puts a table sorted or searched by name back in order straight away.
+- Network names use the width there is, on Networks, its other views and Sources,
+  instead of stopping at 80 columns. A table is only as wide as its longest name.
+- Kinds' footer lists its sort and detail keys, which it left out.
+
 ## 3.79.1
 
 - The Spamhaus credit is no longer shown on Health or printed by the kinds report.

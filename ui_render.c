@@ -263,6 +263,10 @@ footer_keys(const struct ui_render_context *ctx)
 	    ctx->ui->page == UI_PAGE_SOURCES && ctx->ui->source_detail_visible ?
 	    "  d Back [/] Source" :
 	    ctx->ui->page == UI_PAGE_SOURCES ?
+	    "  s/S/r Sort n Names d Detail" :
+	    ctx->ui->page == UI_PAGE_KINDS && ctx->ui->kinds_detail_visible ?
+	    "  d Back [/] Kind" :
+	    ctx->ui->page == UI_PAGE_KINDS ?
 	    "  s/S/r Sort d Detail" :
 	    ctx->ui->page == UI_PAGE_PROTOCOL && ctx->ui->ntp_detail_visible ?
 	    "  d Back v Views" :
@@ -819,6 +823,7 @@ ranked_fit(struct ui_render_context *ctx,
     const struct ui_ranked_layout *layout, int *widths, int columns, int width)
 {
 	int sort = ctx->ui->sort_column[layout->table], omitted = 0, c, i;
+	int natural = widths[layout->name], space;
 
 	if (widths[layout->name] > 40)
 		widths[layout->name] = 40;
@@ -846,6 +851,12 @@ ranked_fit(struct ui_render_context *ctx,
 		if (widths[layout->name] < 2)
 			widths[layout->name] = 2;
 	}
+	/* Room left over goes to a name that was cut. */
+	space = width - ui_columns_width(ctx, widths, columns);
+	if (space > natural - widths[layout->name])
+		space = natural - widths[layout->name];
+	if (space > 0)
+		widths[layout->name] += space;
 	return omitted;
 }
 

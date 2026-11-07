@@ -11,6 +11,15 @@ static const char *const network_labels[] = {"Rank", "ASN", "CC", "Network",
     "Addresses", "Packets 5m", "Packets", "NTPv1", "NTPv2", "NTPv3", "NTPv4",
     "Pkts/addr", "Share"};
 
+/* The name column says whose name it is showing: n, the registry's. */
+static const char *
+networks_column(const struct ui_render_context *ctx)
+{
+	return ctx->ui->aliases_enabled || ctx->ui->asn_groups_shown ?
+	    "Network" :
+	    "Registry name";
+}
+
 /* A row's name; an organization's says how many networks it holds. */
 static void
 networks_name(struct ui_render_context *ctx, const struct live_asn *asn,
@@ -307,10 +316,12 @@ static void
 networks_versions(struct ui_render_context *ctx,
     const struct analysis_result *snapshot)
 {
-	static const char *const headers[] = {"Rank", "ASN", "CC", "Network"};
-	static const char *const all_headers[] = {"Rank", "ASN", "CC",
-	    "Network", "NTPv1", "NTPv2", "NTPv3", "NTPv4", "Old ver%",
-	    "v1 Pkts/addr", "v2 Pkts/addr", "v3 Pkts/addr", "v4 Pkts/addr"};
+	const char *const headers[] = {"Rank", "ASN", "CC",
+	    networks_column(ctx)};
+	const char *const all_headers[] = {"Rank", "ASN", "CC",
+	    networks_column(ctx), "NTPv1", "NTPv2", "NTPv3", "NTPv4",
+	    "Old ver%", "v1 Pkts/addr", "v2 Pkts/addr", "v3 Pkts/addr",
+	    "v4 Pkts/addr"};
 	int complete = snapshot != NULL && analysis_sources_complete(snapshot);
 	const struct ui_version_layout layout = {.table =
 						     UI_TABLE_NETWORK_VERSIONS,
@@ -368,10 +379,11 @@ void
 networks_alternate(struct ui_render_context *ctx,
     const struct analysis_result *snapshot)
 {
-	static const char *const headers[] = {"Rank", "ASN", "CC", "Network"};
-	static const char *const all_headers[] = {"Rank", "ASN", "CC",
-	    "Network", "UDP 123", "Data", "Control", "Private", "Invalid",
-	    "Truncated", "Invalid%", "Valid%"};
+	const char *const headers[] = {"Rank", "ASN", "CC",
+	    networks_column(ctx)};
+	const char *const all_headers[] = {"Rank", "ASN", "CC",
+	    networks_column(ctx), "UDP 123", "Data", "Control", "Private",
+	    "Invalid", "Truncated", "Invalid%", "Valid%"};
 	char line[256], total_text[32], invalid_text[32], percent[32],
 	    truncated_text[32], unattributed[32];
 	if (ctx->ui->asn_view == 1) {
@@ -521,8 +533,6 @@ networks_summary(struct ui_render_context *ctx,
 	networks_grouping_status(ctx);
 	ui_format_count(count, sizeof(count),
 	    snapshot != NULL ? snapshot->asn_total : 0);
-	if (!ctx->ui->aliases_enabled)
-		live_text(ctx, "n: tidied names off; stored text shown.");
 	if (snapshot == NULL)
 		live_text(ctx, "N/A: waiting for the first analysis");
 	else if (ui_context_search(ctx->ui, UI_PAGE_NETWORKS) == NULL &&
@@ -562,7 +572,8 @@ networks_measure(struct ui_render_context *ctx, uint64_t total,
 	l->name_natural = l->registry_natural = 0;
 	l->registry = l->omitted = 0;
 	for (c = 0; c < 13; c++) {
-		ui_sort_header(ctx, UI_TABLE_NETWORKS, c, network_labels[c],
+		ui_sort_header(ctx, UI_TABLE_NETWORKS, c,
+		    c == 3 ? networks_column(ctx) : network_labels[c],
 		    l->headers[c], sizeof(l->headers[c]));
 		l->header_values[c] = l->headers[c];
 		if ((int)strlen(l->headers[c]) > l->widths[c])
@@ -582,10 +593,22 @@ networks_measure(struct ui_render_context *ctx, uint64_t total,
 		if ((int)strlen(registry_cell) > l->registry_natural)
 			l->registry_natural = (int)strlen(registry_cell);
 	}
-	if (l->name_natural > NETWORKS_NAME_MAX)
-		l->name_natural = NETWORKS_NAME_MAX;
-	if (l->registry_natural > NETWORKS_NAME_MAX)
-		l->registry_natural = NETWORKS_NAME_MAX;
+}
+
+/* What is left goes to the names still cut, Network first. */
+static void
+networks_share_space(struct networks_layout *l, int space)
+{
+	int more = l->name_natural - l->widths[3];
+
+	if (l->widths[3] != 0 && more > 0 && space > 0) {
+		more = more < space ? more : space;
+		l->widths[3] += more;
+		space -= more;
+	}
+	more = l->registry_natural - l->registry;
+	if (l->registry != 0 && more > 0 && space > 0)
+		l->registry += more < space ? more : space;
 }
 
 /*
@@ -626,21 +649,25 @@ networks_fit(struct ui_render_context *ctx, struct networks_layout *l,
 	 */
 	if (!l->omitted && widths[3] != 0 && ctx->ui->aliases_enabled &&
 	    l->registry_natural != 0) {
-		int name = l->name_natural > widths[3] ? l->name_natural :
-							 widths[3];
+		int name = l->name_natural > NETWORKS_NAME_MAX ?
+		    NETWORKS_NAME_MAX :
+		    l->name_natural;
 		/* At least the width of "Registry name". */
-		int column =
-		    l->registry_natural > 13 ? l->registry_natural : 13;
+		int column = l->registry_natural > NETWORKS_NAME_MAX ?
+		    NETWORKS_NAME_MAX :
+		    l->registry_natural;
+
+		if (name < widths[3])
+			name = widths[3];
+		if (column < 13)
+			column = 13;
 		if (space >= name - widths[3] + 1 + column) {
 			space -= name - widths[3] + 1 + column;
 			widths[3] = name;
 			l->registry = column;
 		}
 	}
-	if (widths[3] != 0 && space > 0) {
-		int network = widths[3] + space;
-		widths[3] = network > 80 ? 80 : network;
-	}
+	networks_share_space(l, space);
 	space = width - ui_columns_width(ctx, widths, 13) -
 	    (l->registry ? l->registry + 1 : 0);
 	if (widths[2] != 0 && space > 0) {

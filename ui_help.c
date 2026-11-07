@@ -70,9 +70,9 @@ static const char *const country_help[] = {
     "often wrong for mobile, VPN and cloud addresses.",
     "- N/A means there is not enough information yet. This is common for the "
     "first seconds or minutes after starting.",
-    "- The total of all counted packets is on page 4, and how many lookups "
-    "found no country is on page 5.",
-    "- Request rates over 1, 5 and 15 minutes are on page 5: press 5, then r.",
+    "- The total of all counted packets is on page 5, and how many lookups "
+    "found no country is on page 6.",
+    "- Request rates over 1, 5 and 15 minutes are on page 6: press 6, then r.",
     "",
     "# Keys on this page",
     "- s, S and r: sort the table; see Sorting a table below.",
@@ -154,7 +154,8 @@ static const char *const networks_help[] = {
     "- /: search for part of a name, a country such as china or CN, or an ASN "
     "such as 4134. The NTP versions and validation tables follow the same "
     "search.",
-    "- n: switch tidied names (aliases and PeeringDB) on or off.",
+    "- n: switch the Network column to Registry name, the name as the "
+    "registry gives it, and back.",
     "- g: group the networks by organisation; g again shows the networks.",
     NULL};
 
@@ -196,12 +197,14 @@ static const char *const sources_help[] = {
     "share one address, and one phone can use many addresses in a day.",
     "- Organisation details come from a database and can be out of date.",
     "- Only the busiest addresses are kept for display, so on a busy server "
-    "the table lists fewer than ntpgeo holds. Page 5 gives the number held.",
+    "the table lists fewer than ntpgeo holds. Page 6 gives the number held.",
     "",
     "# Keys on this page",
     "- s, S and r: sort the table; see Sorting a table below.",
     "- d: show the selected address in full; d again goes back.",
     "- [ and ]: the previous or next address in detail.",
+    "- n: switch the Network column to Registry name, the name as the "
+    "registry gives it, and back.",
     "- /: search for part of an address such as 192.0.2, a company name, an "
     "ASN or a country.",
     NULL};
@@ -395,7 +398,8 @@ static const char *const kinds_help[] = {
     "ntpgeo(8) lists every kind and its source.",
     "",
     "# What's on screen",
-    "One row per provider, busiest first.",
+    "One row per provider with traffic, busiest first. On a wide terminal the "
+    "top row's detail sits beside the table.",
     "- Rank: position in the current order.",
     "- Kind: the category the provider belongs to.",
     "- Provider: the company or list the addresses come from.",
@@ -415,7 +419,7 @@ static const char *const kinds_help[] = {
     "- A provider's own region names are used as they are.",
     "- Tor's lists change hourly, so its figures are approximate.",
     "- Packets from addresses no regional registry has delegated are counted "
-    "on page 5, in the technical view's checks.",
+    "on page 6, in the technical view's checks.",
     "- ntpgeoctl status gives each network type's share of the packets.",
     "",
     "# Keys on this page",
@@ -435,13 +439,13 @@ static const char *const top_help[] = {
     "- The rate after it is the number of requests in the most recent full "
     "second.",
     "- If ntpgeo is losing packets or the disk is nearly full, the line also "
-    "says so and points to page 5.",
+    "says so and points to page 6.",
     "- addresses off: tracking is off, so address counts are estimates.",
     NULL};
 
 static const char *const sorting_help[] = {
     "# Sorting a table",
-    "On pages 1, 2, 3 and 6, s sorts the table on the next column to the "
+    "On pages 1, 2, 3 and 4, s sorts the table on the next column to the "
     "right, S on the next to the left, and r reverses the order. The sorted "
     "column is marked * in its natural order (largest numbers, A to Z, newest "
     "first) and ^ when reversed. Each table remembers its own sort.",

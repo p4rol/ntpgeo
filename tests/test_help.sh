@@ -83,17 +83,14 @@ check()
 	done
 
 	# Each "page N" names something that is on that page.
-	for pair in 1:country 2:ASN 3:address 4:total 5:. 6:kinds; do
+	for pair in 1:country 2:ASN 3:address 4:kinds 5:total 6:.; do
 		number=${pair%%:*}
 		word=${pair#*:}
 		cat "$work"/country "$work"/networks "$work"/sources "$work"/protocol \
 		    "$work"/health "$work"/kinds | grep -iE "page $number([^0-9]|$)" |
 		    grep -viE "$word|pages" | sed "s/^/page $number named for something else: /"
 	done
-	grep -qE 'page 6' "$work/country" "$work/networks" "$work/sources" \
-	    "$work/protocol" "$work/health" &&
-	    echo "page 6 named where page 5 is meant"
-	grep -qF 'see Page 4' ui_page_protocol.c && echo "Protocol sends you to itself"
+	grep -qF 'see Page 5' ui_page_protocol.c && echo "Protocol sends you to itself"
 
 	# Said once, in the shared sections.
 	[ "$(grep -c 'on the next column to the' ui_help.c)" -le 1 ] ||
@@ -146,10 +143,10 @@ broken "a new key" "networks does not list its x key" ui_context.c \
     "sed \"/^networks_key/,/^}/s/c == 'g'/c == 'x'/\" \"\$work/saved\" >ui_context.c"
 broken "a key without a colon" "key without a colon" ui_help.c \
     'sed "/kinds_help/,/NULL};/s/- d: show the selected/- d shows the selected/" "$work/saved" >ui_help.c'
-broken "the wrong page" "page 6 named where page 5" ui_help.c \
-    'sed "s/asking a client/asking a client on page 6/" "$work/saved" >ui_help.c'
+broken "the wrong page" "page 5 named for something else" ui_help.c \
+    'sed "s/asking a client/asking a client on page 5/" "$work/saved" >ui_help.c'
 broken "Protocol to itself" "Protocol sends you to itself" ui_page_protocol.c \
-    'echo "/* see Page 4 */" >>ui_page_protocol.c'
+    'echo "/* see Page 5 */" >>ui_page_protocol.c'
 broken "a shared section dropped" "searching is not on every page" ui_help.c \
     'sed "s/searching_help, words_help/words_help/" "$work/saved" >ui_help.c'
 broken "the sort twice" "explained more than once" ui_help.c \

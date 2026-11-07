@@ -185,7 +185,7 @@ sources_summary(struct ui_render_context *ctx,
 	}
 	if (diagnostics[4] != 0)
 		live_text(ctx,
-		    "Address tracking ran out of memory; page 5 (d) has the "
+		    "Address tracking ran out of memory; page 6 (d) has the "
 		    "exact counts.");
 	if (!sources_complete)
 		live_text(ctx,
@@ -197,7 +197,7 @@ sources_summary(struct ui_render_context *ctx,
 static void
 sources_measure(struct ui_render_context *ctx,
     const struct live_source *const *sources, int nsources, uint64_t total,
-    int *sw)
+    int *sw, int *name_natural)
 {
 	static const int fields[] = {1, 2, 3, 5, 6, 4};
 	char cells[6][128], requests[32], seen[64];
@@ -208,6 +208,8 @@ sources_measure(struct ui_render_context *ctx,
 		for (c = 0; c < 6; c++)
 			if (c != 1 && (int)strlen(cells[c]) > sw[fields[c]])
 				sw[fields[c]] = (int)strlen(cells[c]);
+		if ((int)strlen(cells[1]) > *name_natural)
+			*name_natural = (int)strlen(cells[1]);
 		ui_format_count(requests, sizeof(requests),
 		    sources[i]->requests_mode3);
 		if ((int)strlen(requests) > sw[7])
@@ -220,10 +222,10 @@ sources_measure(struct ui_render_context *ctx,
 
 /*
  * Narrow terminals drop the least important columns first; Network takes
- * the rest, up to the same 80 columns as on the Networks page.
+ * the rest, as far as its longest name.
  */
 static void
-sources_fit(struct ui_render_context *ctx, int *sw, int width)
+sources_fit(struct ui_render_context *ctx, int *sw, int name_natural, int width)
 {
 	static const int drop[] = {8, 7, 0, 4, 3, 6, 2};
 	int sort = ctx->ui->sort_column[UI_TABLE_SOURCES], omitted = 0, space;
@@ -242,10 +244,9 @@ sources_fit(struct ui_render_context *ctx, int *sw, int width)
 	if (sw[1] < 1)
 		sw[1] = 1;
 	space = width - ui_columns_width(ctx, sw, 9);
-	if (sw[2] != 0 && space > 0) {
-		int network = sw[2] + space;
-		sw[2] = network > 80 ? 80 : network;
-	}
+	if (sw[2] != 0 && name_natural > sw[2] && space > 0)
+		sw[2] += name_natural - sw[2] < space ? name_natural - sw[2] :
+							space;
 	if (omitted)
 		live_text(ctx,
 		    "Lower-priority columns omitted for width; d shows an "
@@ -312,7 +313,7 @@ render_sources_page(struct ui_render_context *ctx,
 	int height = ctx->view->environment.height > 0 ?
 	    ctx->view->environment.height :
 	    24;
-	int sw[] = {4, 16, 8, 7, 2, 8, 6, 8, 9}, c;
+	int sw[] = {4, 16, 8, 7, 2, 8, 6, 8, 9}, c, name_natural = 0;
 	int sources_complete =
 	    source_tracking_complete(diagnostics[4], diagnostics[9]);
 	if (ctx->ui->source_detail_visible) {
@@ -326,14 +327,16 @@ render_sources_page(struct ui_render_context *ctx,
 		ctx->ui->source_row_offset = 0;
 	sources_summary(ctx, snapshot, nsources, diagnostics, sources_complete);
 	for (c = 0; c < 9; c++) {
-		ui_sort_header(ctx, UI_TABLE_SOURCES, c, source_headers[c],
+		ui_sort_header(ctx, UI_TABLE_SOURCES, c,
+		    c == 2 && !ctx->ui->aliases_enabled ? "Registry name" :
+							  source_headers[c],
 		    marked[c], sizeof(marked[c]));
 		header_values[c] = marked[c];
 		if ((int)strlen(marked[c]) > sw[c])
 			sw[c] = (int)strlen(marked[c]);
 	}
-	sources_measure(ctx, sources, nsources, total, sw);
-	sources_fit(ctx, sw, width);
+	sources_measure(ctx, sources, nsources, total, sw, &name_natural);
+	sources_fit(ctx, sw, name_natural, width);
 	sources_rows(ctx, snapshot, sources, nsources, total, sw, header_values,
 	    height);
 }

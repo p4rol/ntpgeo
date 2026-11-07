@@ -425,10 +425,9 @@ Networks are named from, in order, a few built-in aliases, PeeringDB
 .Fl p )
 and the IPtoASN database;
 .Ic n
-shows the IPtoASN text only.
-On a terminal wide enough for every column and both names in full, a
-Registry name column shows the IPtoASN text next to the name shown, where
-they differ.
+replaces the Network column with Registry name, the IPtoASN text.
+On a terminal wide enough for every column and both names, the
+Registry name column also shows next to the name shown, where they differ.
 Network detail shows what PeeringDB says about the network: its name, the
 type it declares for itself (nobody checks it), its scope, its
 organisation, and its page, where its contacts are listed.
@@ -444,38 +443,12 @@ The busiest individual addresses, with their network, country, packets,
 requests and when they were last seen.
 Source detail names the cloud provider and region holding the address,
 when one does.
-.It Sy 4 Protocol
-NTP versions, modes and stratum: what kind of packets are arriving.
-On a terminal big enough for every table whole, at least 49 rows and
-typically 180 columns, the page also shows version by mode, stratum by mode
-and stratum by version.
-With the address kinds loaded, the control and private packets from
-Spamhaus DROP netblocks, and their share, beside the data packets from
-them.
-.It Sy 5 Health
-Whether
-.Nm
-is seeing every packet, keeping up, and saving its results: capture drops,
-the database file and WAL size, free disk space, writes, address memory,
-the lookup data (MaxMind, IPtoASN, PeeringDB, the address kinds and the
-registration ranges, with their dates; stale when older than 45 days for
-the country database or 3 days for the others),
-internal checks and timings.
-A Registration line gives the share of located packets registered in
-another country.
-.Ic d
-shows every counter in nine sections, side by side on a wide terminal.
-On a terminal at least 126 columns wide this technical view is shown
-first;
-.Ic d
-switches to the summary, and the choice then stays until
-.Nm
-exits.
-Look here when the other pages seem wrong.
-.It Sy 6 Kinds
+.It Sy 4 Kinds
 Traffic from addresses of known kinds
 .Pq Fl C ,
-one row per provider with its kind, packets, requests, addresses and share.
+one row per provider with traffic, with its kind, packets, requests,
+addresses and share.
+On a wide terminal the detail of the top row sits beside the table.
 .Sy cloud :
 the ranges cloud providers publish for their machines; a client there is a
 server.
@@ -518,6 +491,34 @@ Country detail gives each provider's share of the country's packets, and
 network detail the share of the network's packets from address kinds,
 and, with the registration ranges, the share registered in another
 country.
+.It Sy 5 Protocol
+NTP versions, modes and stratum: what kind of packets are arriving.
+On a terminal big enough for every table whole, at least 49 rows and
+typically 180 columns, the page also shows version by mode, stratum by mode
+and stratum by version.
+With the address kinds loaded, the control and private packets from
+Spamhaus DROP netblocks, and their share, beside the data packets from
+them.
+.It Sy 6 Health
+Whether
+.Nm
+is seeing every packet, keeping up, and saving its results: capture drops,
+the database file and WAL size, free disk space, writes, address memory,
+the lookup data (MaxMind, IPtoASN, PeeringDB, the address kinds and the
+registration ranges, with their dates; stale when older than 45 days for
+the country database or 3 days for the others),
+internal checks and timings.
+A Registration line gives the share of located packets registered in
+another country.
+.Ic d
+shows every counter in nine sections, side by side on a wide terminal.
+On a terminal at least 126 columns wide this technical view is shown
+first;
+.Ic d
+switches to the summary, and the choice then stays until
+.Nm
+exits.
+Look here when the other pages seem wrong.
 .El
 .Pp
 Press
@@ -563,7 +564,7 @@ In a table the underlined row is selected.
 .It Ic PgUp , PgDn
 Move one screen at a time.
 .It Ic d
-Show the selected country, network or address in full, or technical
+Show the selected country, network, address or kind in full, or technical
 detail on the Protocol and Health pages.
 Press again to go back.
 .It Ic \&[ , \&]
@@ -608,8 +609,8 @@ On Health, show or hide request rates and address activity.
 With a search of the help, the next or previous match.
 Otherwise
 .Ic n ,
-on Networks and Sources, switches tidied network names (aliases and
-PeeringDB) on or off.
+on Networks and Sources, replaces the Network column with Registry name,
+and puts it back.
 .It Ic g
 On Networks, group the networks by PeeringDB organisation, or back.
 .El

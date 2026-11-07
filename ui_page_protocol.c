@@ -589,7 +589,7 @@ protocol_detail(struct ui_render_context *ctx,
 	    "overlap.");
 	live_text(ctx,
 	    "Reason counters are not in this protocol snapshot; see "
-	    "Page 5. No sums.");
+	    "Page 6. No sums.");
 	live_text(ctx, "");
 	live_text(ctx, "VERSION POPULATION (retained addresses, not devices)");
 	for (v = 1; v < NTP_VERSION_MAX; v++) {

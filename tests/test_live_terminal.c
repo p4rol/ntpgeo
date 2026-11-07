@@ -312,7 +312,7 @@ test_keys(void)
 	feed("\033X4", 3);
 	live_terminal_keyboard_poll(&t, clock_ns);
 	assert(ui.page == 4);
-	feed("5", 1);
+	feed("6", 1);
 	live_terminal_keyboard_poll(&t, clock_ns);
 	assert(ui.page == UI_PAGE_HEALTH);
 	ui.rates_view = 0;

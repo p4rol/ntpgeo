@@ -148,7 +148,7 @@ country_search_status(struct ui_render_context *ctx, int nrows)
 }
 
 /*
- * The country's packets from address kinds (page 6), by provider, as a share
+ * The country's packets from address kinds (page 4), by provider, as a share
  * of the country's packets; nothing without the ranges.
  */
 static void
