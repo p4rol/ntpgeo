@@ -36,9 +36,9 @@ static const char *const country_help[] = {
     "One row per country, busiest first. Packets that could not be placed in a "
     "country are on the Unknown row, shown as ??.",
     "- Rank: position in the current order.",
-    "- Country: the country's name.",
     "- CC: the two-letter country code, for example CN for China or US for the "
     "United States.",
+    "- Country: the country's name.",
     "- Packets: how many counted packets came from that country, including "
     "replies and other kinds of NTP message as well as requests.",
     "- NTPv1 to NTPv4: how many of those packets used each NTP version, oldest "
@@ -100,9 +100,10 @@ static const char *const networks_help[] = {
     "# What's on screen",
     "One row per network, busiest first.",
     "- Rank: position in the current order.",
-    "- ASN: the network's number, for example 4134.",
     "- CC: where the network is registered. This is not necessarily where its "
     "users or devices are.",
+    "- Country: the name of that country, where there is room for it.",
+    "- ASN: the network's number, for example 4134.",
     "- Network: the name of the organisation that runs the network.",
     "- Addresses: how many different addresses from this network sent packets "
     "in the last 24 hours.",
@@ -175,11 +176,12 @@ static const char *const sources_help[] = {
     "One row per address. Narrow terminals hide Last seen, Requests and Rank "
     "first; press d to see every field for one address.",
     "- Rank: position in the current order.",
+    "- CC: the two-letter country code of the address.",
+    "- Country: the name of that country, where there is room for it.",
     "- Address: the sender's IPv4 or IPv6 address.",
     "- Network: the name of the network the address belongs to, such as an "
     "internet provider or a cloud company.",
     "- ASN: that network's identifying number. Page 2 explains these.",
-    "- CC: the two-letter country code of the address.",
     "- Packets: packets from this address.",
     "- Share: its percentage of everything counted.",
     "- Requests: how many time requests (mode 3) the address sent.",
@@ -356,7 +358,9 @@ static const char *const health_help[] = {
     "- Validation reasons and parser stages can overlap, because one packet "
     "can have several problems. Each packet is still counted in only one group "
     "above.",
-    "- Lookups ends with the credits the data's sources ask for.",
+    "- The technical view's Lookups section has two tables: what the lookups "
+    "found, then the reference data they use, with each file's date. The "
+    "credits the data's sources ask for come last.",
     "- Traffic rates (r): request rates over the last second, 1, 5 and 15 "
     "minutes and the whole session, with the busiest minute so far. Below "
     "them, a table shows how many addresses were active, new and returning in "

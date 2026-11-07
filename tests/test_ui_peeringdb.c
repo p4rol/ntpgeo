@@ -47,6 +47,37 @@ render(struct analysis_result *snapshot, int page)
 	return frame.data;
 }
 
+/*
+ * The lookup counts in one table, then a blank row and the reference data
+ * they use in another: none of the files sits among the counts.
+ */
+static void
+check_reference_table(const char *data)
+{
+	const char *lookups = strstr(data, "Lookup "),
+		   *reference = strstr(data, "Reference data "),
+		   *last = strstr(data, "Observed IPv6"),
+		   *files[] = {strstr(data, "Country database"),
+		       strstr(data, "IPtoASN ranges"),
+		       strstr(data, "PeeringDB names")};
+	const char *row, *above;
+	size_t i, column;
+
+	assert(lookups != NULL && reference != NULL && last != NULL &&
+	    lookups < last && last < reference);
+	for (i = 0; i < sizeof(files) / sizeof(files[0]); i++)
+		assert(files[i] != NULL && files[i] > reference);
+	/* The row above the second header is blank in the Lookups column. */
+	for (row = reference; row > data && row[-1] != '\n'; row--)
+		;
+	column = (size_t)(reference - row);
+	assert(row > data);
+	for (above = row - 1; above > data && above[-1] != '\n'; above--)
+		;
+	for (i = 0; i < 14 && above + column + i < row - 1; i++)
+		assert(above[column + i] == ' ');
+}
+
 /* The table's header row, and not just the page, says whose names they are. */
 static void
 check_name_header(const char *data, const char *shown, const char *gone)
@@ -56,6 +87,24 @@ check_name_header(const char *data, const char *shown, const char *gone)
 
 	assert(name != NULL && name < end);
 	assert(other == NULL || other > end);
+}
+
+/* With room to spare, every view names the country as well as its code. */
+static void
+check_country_column(struct analysis_result *snapshot)
+{
+	char *data;
+	int view;
+
+	test_view.environment.width = 300;
+	for (view = 0; view < 3; view++) {
+		ui_context.asn_view = view;
+		data = render(snapshot, UI_PAGE_NETWORKS);
+		assert(strstr(data, " NO Norway ") != NULL);
+		free(data);
+	}
+	ui_context.asn_view = 0;
+	test_view.environment.width = 160;
 }
 
 /* A long name takes the room there is, in every view, and no more. */
@@ -186,6 +235,7 @@ check_networks(void)
 	check_name_header(data, "Network", "Registry name");
 	free(data);
 	check_long_names(&snapshot, asns);
+	check_country_column(&snapshot);
 	/* Search finds the PeeringDB name and aka. */
 	strlcpy(ui_context.search[UI_PAGE_NETWORKS], "chinanet",
 	    sizeof(ui_context.search[UI_PAGE_NETWORKS]));
@@ -204,7 +254,7 @@ check_networks(void)
 	 * Sorting on Network uses the shown names, ignoring case: China
 	 * Telecom, CMNET..., PRIVATE..., Zeta Online.
 	 */
-	ui_context.sort_column[UI_TABLE_NETWORKS] = 3;
+	ui_context.sort_column[UI_TABLE_NETWORKS] = 4;
 	ui_context.sort_reverse[UI_TABLE_NETWORKS] = 0;
 	data = render(&snapshot, UI_PAGE_NETWORKS);
 	const char *cmnet = strstr(data, "CMNET-V4SHANDONG"),
@@ -396,6 +446,7 @@ check_sources_and_health(void)
 	assert(strstr(data, "PeeringDB names") != NULL &&
 	    strstr(data, "3 networks") != NULL &&
 	    strstr(data, "fetched 2026-10-27") != NULL);
+	check_reference_table(data);
 	free(data);
 	ui_context.peeringdb = NULL;
 	test_view.health.peeringdb = "not found";

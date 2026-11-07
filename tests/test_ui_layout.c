@@ -761,19 +761,19 @@ test_country_page(void)
 						   "rows.") != NULL);
 				if (state == 1) {
 					assert(strstr(plain,
-						   "Rank Country       CC "
+						   "Rank CC Country       "
 						   "NTPv1 NTPv2 NTPv3 NTPv4 "
 						   "Old ver%") != NULL);
 					assert(strstr(plain,
-						   "1    United States US     "
+						   "   1 US United States     "
 						   "1     1     2     5     "
 						   "2.2%") != NULL);
 					assert(strstr(plain,
-						   "2    Germany       DE     "
+						   "   2 DE Germany           "
 						   "1     1     2     5     "
 						   "2.2%") != NULL);
 					assert(strstr(plain,
-						   "3    ZZ            ZZ     "
+						   "   3 ZZ ZZ                "
 						   "-     1     2     5     "
 						   "2.0%") != NULL);
 					if (wide)
@@ -893,7 +893,7 @@ test_country_page(void)
 		render_country_versions(&test_render, f.countries, 3, 1);
 		check_frame(&frame, plain, sizeof(plain));
 		assert(strstr(plain, "United States") == NULL &&
-		    strstr(plain, "2    Germany") != NULL);
+		    strstr(plain, "   2 Germany") != NULL);
 		free(frame.data);
 	}
 	ui_context_key(&ui_context, 'd');
@@ -1332,7 +1332,7 @@ test_page2(void)
 	static const uint32_t ids[] = {64498, 64505, 64504, 64503, 64497, 64496,
 	    64499, UINT32_MAX};
 	/* Addresses, Packets, Share, Packets 5m, Pkts/addr */
-	static const int sorts[] = {4, 6, 12, 5, 11};
+	static const int sorts[] = {5, 7, 13, 6, 12};
 	struct analysis_result snapshot = {0}, before;
 	struct live_asn asns[8] = {{0}}, asns_before[8], cache_before[8];
 	struct live_source source = {0}, source_before;

@@ -125,6 +125,7 @@ ui_presentation_row_style(int page, const char *row)
 		strncmp(row, "Measure ", 8) == 0 ||
 		strncmp(row, "Reason ", 7) == 0 ||
 		strncmp(row, "Lookup ", 7) == 0 ||
+		strncmp(row, "Reference data ", 15) == 0 ||
 		strncmp(row, "Section ", 8) == 0))
 		return UI_STYLE_HEADING;
 	if (page == UI_PAGE_HEALTH && row[0] >= 'A' && row[0] <= 'Z') {
@@ -136,6 +137,7 @@ ui_presentation_row_style(int page, const char *row)
 	}
 	if (page == UI_PAGE_KINDS &&
 	    (strncmp(row, "From address kinds ", 19) == 0 ||
+		strncmp(row, "Provider ", 9) == 0 ||
 		strncmp(row, "Kind ", 5) == 0 ||
 		strncmp(row, "Region ", 7) == 0 ||
 		strncmp(row, "Country ", 8) == 0))

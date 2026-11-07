@@ -1102,6 +1102,8 @@ health_section_lookups(struct ui_render_context *ctx,
 
 	static const char *const lookup_headers[] = {"Lookup", "Count",
 	    "Meaning"};
+	static const char *const data_headers[] = {"Reference data", "State",
+	    "Detail"};
 	n = 0;
 	ui_format_count(value, sizeof(value),
 	    ctx->view->traffic.diagnostics[0]);
@@ -1130,7 +1132,10 @@ health_section_lookups(struct ui_render_context *ctx,
 	ui_format_count(value, sizeof(value), ctx->view->health.ipv6_data);
 	health_value_row(cells[n++], "Observed IPv6", value,
 	    "IPv6 packets seen");
-	n = health_geoip_rows(ctx, view, cells, n);
+	health_table(ctx, lookup_headers, cells, n, 3);
+	/* Where the lookups' data comes from, and how old it is. */
+	live_text(ctx, "");
+	n = health_geoip_rows(ctx, view, cells, 0);
 	if (view->asn_off)
 		health_value_row(cells[n++], "IPtoASN ranges", "off",
 		    "no network lookups");
@@ -1162,7 +1167,7 @@ health_section_lookups(struct ui_render_context *ctx,
 		    "names from IPtoASN only");
 	n = health_cloud_rows(ctx, view, cells, n);
 	n = health_registry_rows(ctx, view, cells, n);
-	health_table(ctx, lookup_headers, cells, n, 3);
+	health_table(ctx, data_headers, cells, n, 3);
 	health_cloud_credits(ctx);
 }
 

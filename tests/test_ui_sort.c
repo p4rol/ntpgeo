@@ -161,7 +161,7 @@ test_marker_status_and_order(void)
 	    strstr(out, "Packets^") != NULL);
 	assert(strcmp(first_row(out, code), "CN") == 0);
 	/* Country names sort A to Z: Brazil first. */
-	ui.sort_column[UI_TABLE_COUNTRY] = 1;
+	ui.sort_column[UI_TABLE_COUNTRY] = 2;
 	ui.sort_reverse[UI_TABLE_COUNTRY] = 0;
 	draw(&ui, &view, out, sizeof(out));
 	assert(strstr(out, "Country*") != NULL &&
@@ -290,7 +290,7 @@ test_sources_budget(void)
 	assert(
 	    ui_context_order_sources(&ui, 1, sources, COUNT, &order) == COUNT &&
 	    order[0] == &sources[0]);
-	for (column = 1; column <= 8; column++) {
+	for (column = 1; column <= 9; column++) {
 		double ms;
 		ui.sort_column[UI_TABLE_SOURCES] = column;
 		ui.cache_generation++;
@@ -317,6 +317,70 @@ test_sources_budget(void)
 	free(sources);
 }
 
+/* Whether the first data row holds TEXT. */
+static int
+first_row_has(const char *frame, const char *text)
+{
+	const char *line = strchr(strstr(frame, "Rank "), '\n') + 1;
+	const char *found = strstr(line, text);
+
+	return found != NULL && found < strchr(line, '\n');
+}
+
+/*
+ * CC sorts by code and Country by name, on all three pages: CH comes before
+ * CN, but China before Switzerland.
+ */
+static void
+test_code_or_name(void)
+{
+	struct ui_context ui;
+	struct ui_view_input view;
+	struct row rows[6];
+	struct live_asn a = {.asn = 1, .packets = 2},
+			b = {.asn = 2, .packets = 1};
+	struct live_source sources[2];
+	const struct live_source *const *order;
+	char out[16384], code[3];
+	int column;
+
+	ui_context_init(&ui);
+	fixture(rows, &view, 120);
+	strlcpy(rows[0].country, "CH", sizeof(rows[0].country));
+	strlcpy(rows[2].country, "SE", sizeof(rows[2].country));
+	ui.sort_column[UI_TABLE_COUNTRY] = 1;
+	draw(&ui, &view, out, sizeof(out));
+	assert(first_row_has(out, " CH ") &&
+	    first_row_has(out, " Switzerland "));
+	ui.sort_column[UI_TABLE_COUNTRY] = 2;
+	draw(&ui, &view, out, sizeof(out));
+	assert(strcmp(first_row(out, code), "CN") == 0);
+	strlcpy(a.country, "CH", sizeof(a.country));
+	strlcpy(b.country, "CN", sizeof(b.country));
+	memset(sources, 0, sizeof(sources));
+	for (column = 0; column < 2; column++) {
+		sources[column].used = 1;
+		sources[column].family = AF_INET;
+		sources[column].packets = (uint64_t)(2 - column);
+		strlcpy(sources[column].country, column == 0 ? "CH" : "CN",
+		    sizeof(sources[column].country));
+	}
+	for (column = 1; column <= 2; column++) {
+		ui.page = UI_PAGE_NETWORKS;
+		ui.asn_view = 0;
+		ui.sort_column[UI_TABLE_NETWORKS] = column;
+		assert((ui_context_network_order(&ui, &a, &b) < 0) ==
+		    (column == 1));
+		ui.page = UI_PAGE_SOURCES;
+		ui.sort_column[UI_TABLE_SOURCES] = column;
+		ui.cache_generation++;
+		assert(ui_context_order_sources(&ui, (uint64_t)column, sources,
+			   2, &order) == 2);
+		assert((order[0] == &sources[0]) == (column == 1));
+	}
+	ui_context_destroy(&ui);
+}
+
 int
 main(void)
 {
@@ -325,7 +389,9 @@ main(void)
 	test_narrow_keeps_sorted_column();
 	test_ties_and_floor();
 	test_sources_budget();
+	test_code_or_name();
 	puts("ui sort tests passed: s/S/r on every table, markers, status, "
-	     "narrow, ties, Invalid% floor, search, Sources budget");
+	     "narrow, ties, Invalid% floor, search, Sources budget, code or "
+	     "name");
 	return 0;
 }

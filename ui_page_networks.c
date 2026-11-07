@@ -4,12 +4,16 @@
 /* The Networks table's columns, in order; s, S and r sort on them. */
 enum {
 	NETWORKS_NAME_MAX = 60,
+	NETWORKS_COUNTRY_MAX = 20,
+	NETWORKS_COLUMNS = 14,
 	/* Rank and ASN, then everything after Registry name, right-aligned. */
-	NETWORKS_ROW_NUMERIC = 0x3 | (0x1ffU << 5)
+	NETWORKS_ROW_NUMERIC = 0x1 | 0x8 | (0x1ffU << 6),
+	/* The same, for the sorted header: there is no Registry name. */
+	NETWORKS_SORT_NUMERIC = 0x1 | 0x8 | (0x1ffU << 5)
 };
-static const char *const network_labels[] = {"Rank", "ASN", "CC", "Network",
-    "Addresses", "Packets 5m", "Packets", "NTPv1", "NTPv2", "NTPv3", "NTPv4",
-    "Pkts/addr", "Share"};
+static const char *const network_labels[] = {"Rank", "CC", "Country", "ASN",
+    "Network", "Addresses", "Packets 5m", "Packets", "NTPv1", "NTPv2",
+    "NTPv3", "NTPv4", "Pkts/addr", "Share"};
 
 /* The name column says whose name it is showing: n, the registry's. */
 static const char *
@@ -35,6 +39,21 @@ networks_name(struct ui_render_context *ctx, const struct live_asn *asn,
 	else
 		snprintf(out, size, "%s (%u networks)", name,
 		    (unsigned int)networks);
+}
+
+/* The identity columns of every view: Rank, CC, Country, ASN and name. */
+static void
+networks_ids(struct ui_render_context *ctx, const struct live_asn *asn,
+    size_t index, char cells[UI_VERSION_IDS][128])
+{
+	ui_format_count(cells[0], 128, (uint64_t)index + 1);
+	ui_format_sanitize(cells[1], 128,
+	    asn->multi_country  ? "MIXED" :
+		asn->country[0] ? asn->country :
+				  "??");
+	strlcpy(cells[2], ui_country_name(cells[1]), 128);
+	ui_format_integer(cells[3], 128, asn->asn, 0);
+	networks_name(ctx, asn, index, cells[4], 128);
 }
 
 void
@@ -297,13 +316,7 @@ networks_version_identity(struct ui_render_context *ctx, const void *data,
     const struct version_stats **stats, uint64_t *total)
 {
 	const struct live_asn *asn = (const struct live_asn *)data + index;
-	ui_format_count(cells[0], 128, (uint64_t)index + 1);
-	ui_format_integer(cells[1], 128, asn->asn, 0);
-	ui_format_sanitize(cells[2], 128,
-	    asn->multi_country  ? "MIXED" :
-		asn->country[0] ? asn->country :
-				  "??");
-	networks_name(ctx, asn, index, cells[3], 128);
+	networks_ids(ctx, asn, index, cells);
 	*stats = &asn->versions;
 	*total = asn->packets;
 }
@@ -316,9 +329,9 @@ static void
 networks_versions(struct ui_render_context *ctx,
     const struct analysis_result *snapshot)
 {
-	const char *const headers[] = {"Rank", "ASN", "CC",
+	const char *const headers[] = {"Rank", "CC", "Country", "ASN",
 	    networks_column(ctx)};
-	const char *const all_headers[] = {"Rank", "ASN", "CC",
+	const char *const all_headers[] = {"Rank", "CC", "Country", "ASN",
 	    networks_column(ctx), "NTPv1", "NTPv2", "NTPv3", "NTPv4",
 	    "Old ver%", "v1 Pkts/addr", "v2 Pkts/addr", "v3 Pkts/addr",
 	    "v4 Pkts/addr"};
@@ -326,9 +339,9 @@ networks_versions(struct ui_render_context *ctx,
 	const struct ui_version_layout layout = {.table =
 						     UI_TABLE_NETWORK_VERSIONS,
 	    .headers = headers,
-	    .ids = 4,
-	    .numeric_ids = 3,
-	    .name = 3,
+	    .ids = 5,
+	    .numeric_ids = 9,
+	    .name = 4,
 	    .fallback = -1,
 	    .optional = 2,
 	    .sources_complete = 1, /* Pkts/addr as in the main table */
@@ -364,13 +377,7 @@ networks_validation_identity(struct ui_render_context *ctx, const void *data,
     const struct validation_stats **stats)
 {
 	const struct live_asn *asn = (const struct live_asn *)data + index;
-	ui_format_count(cells[0], 128, (uint64_t)index + 1);
-	ui_format_integer(cells[1], 128, asn->asn, 0);
-	ui_format_sanitize(cells[2], 128,
-	    asn->multi_country  ? "MIXED" :
-		asn->country[0] ? asn->country :
-				  "??");
-	networks_name(ctx, asn, index, cells[3], 128);
+	networks_ids(ctx, asn, index, cells);
 	*stats = &asn->validation;
 }
 
@@ -379,9 +386,9 @@ void
 networks_alternate(struct ui_render_context *ctx,
     const struct analysis_result *snapshot)
 {
-	const char *const headers[] = {"Rank", "ASN", "CC",
+	const char *const headers[] = {"Rank", "CC", "Country", "ASN",
 	    networks_column(ctx)};
-	const char *const all_headers[] = {"Rank", "ASN", "CC",
+	const char *const all_headers[] = {"Rank", "CC", "Country", "ASN",
 	    networks_column(ctx), "UDP 123", "Data", "Control", "Private",
 	    "Invalid", "Truncated", "Invalid%", "Valid%"};
 	char line[256], total_text[32], invalid_text[32], percent[32],
@@ -421,9 +428,9 @@ networks_alternate(struct ui_render_context *ctx,
 	const struct ui_validation_layout layout =
 	    {.table = UI_TABLE_NETWORK_VALIDATION,
 		.headers = headers,
-		.ids = 4,
-		.numeric_ids = 3,
-		.name = 3,
+		.ids = 5,
+		.numeric_ids = 9,
+		.name = 4,
 		.fallback = -1,
 		.optional = 2,
 		.empty = ui_context_search(ctx->ui, UI_PAGE_NETWORKS) != NULL ?
@@ -513,10 +520,11 @@ networks_grouping_status(struct ui_render_context *ctx)
 
 /* The networks table as it is laid out for this frame. */
 struct networks_layout {
-	int widths[13], row_widths[14];
+	int widths[NETWORKS_COLUMNS], row_widths[NETWORKS_COLUMNS + 1];
 	int name_natural, registry_natural, registry, omitted;
-	char headers[13][32];
-	const char *header_values[13], *row_headers[14];
+	char headers[NETWORKS_COLUMNS][32];
+	const char *header_values[NETWORKS_COLUMNS],
+	    *row_headers[NETWORKS_COLUMNS + 1];
 };
 
 /* The page's title, and what the table above all needs saying. */
@@ -561,19 +569,21 @@ networks_measure(struct ui_render_context *ctx, uint64_t total,
 {
 	/*
 	 * Table column -> networks_cells index: the version counts sit beside
-	 * Data.
+	 * Data; Country is the name of CC's code.
 	 */
-	static const int cell[] = {0, 1, 2, 3, 4, 5, 6, 9, 10, 11, 12, 7, 8};
-	static const int widths[] = {4, 3, 2, 8, 7, 7, 4, 5, 5, 5, 5, 7, 5};
+	static const int cell[] = {0, 2, 2, 1, 3, 4, 5, 6, 9, 10, 11, 12, 7,
+	    8};
+	static const int widths[] = {4, 2, 7, 3, 8, 7, 7, 4, 5, 5, 5, 5, 7, 5};
 	char cells[NETWORKS_CELLS][128], registry_cell[128];
+	const char *text;
 	int c, i;
 
 	memcpy(l->widths, widths, sizeof(l->widths));
 	l->name_natural = l->registry_natural = 0;
 	l->registry = l->omitted = 0;
-	for (c = 0; c < 13; c++) {
+	for (c = 0; c < NETWORKS_COLUMNS; c++) {
 		ui_sort_header(ctx, UI_TABLE_NETWORKS, c,
-		    c == 3 ? networks_column(ctx) : network_labels[c],
+		    c == 4 ? networks_column(ctx) : network_labels[c],
 		    l->headers[c], sizeof(l->headers[c]));
 		l->header_values[c] = l->headers[c];
 		if ((int)strlen(l->headers[c]) > l->widths[c])
@@ -582,10 +592,12 @@ networks_measure(struct ui_render_context *ctx, uint64_t total,
 	for (i = 0; i < ctx->view->networks.count; i++) {
 		networks_cells(ctx, &ctx->view->networks.rows[i], (size_t)i,
 		    total, cells);
-		for (c = 0; c < 13; c++)
-			if (c != 3 &&
-			    (int)strlen(cells[cell[c]]) > l->widths[c])
-				l->widths[c] = (int)strlen(cells[cell[c]]);
+		for (c = 0; c < NETWORKS_COLUMNS; c++) {
+			text = c == 2 ? ui_country_name(cells[2]) :
+					cells[cell[c]];
+			if (c != 4 && (int)strlen(text) > l->widths[c])
+				l->widths[c] = (int)strlen(text);
+		}
 		if ((int)strlen(cells[3]) > l->name_natural)
 			l->name_natural = (int)strlen(cells[3]);
 		networks_registry(ctx, &ctx->view->networks.rows[i],
@@ -593,17 +605,19 @@ networks_measure(struct ui_render_context *ctx, uint64_t total,
 		if ((int)strlen(registry_cell) > l->registry_natural)
 			l->registry_natural = (int)strlen(registry_cell);
 	}
+	if (l->widths[2] > NETWORKS_COUNTRY_MAX)
+		l->widths[2] = NETWORKS_COUNTRY_MAX;
 }
 
 /* What is left goes to the names still cut, Network first. */
 static void
 networks_share_space(struct networks_layout *l, int space)
 {
-	int more = l->name_natural - l->widths[3];
+	int more = l->name_natural - l->widths[4];
 
-	if (l->widths[3] != 0 && more > 0 && space > 0) {
+	if (l->widths[4] != 0 && more > 0 && space > 0) {
 		more = more < space ? more : space;
-		l->widths[3] += more;
+		l->widths[4] += more;
 		space -= more;
 	}
 	more = l->registry_natural - l->registry;
@@ -619,35 +633,38 @@ static int
 networks_fit(struct ui_render_context *ctx, struct networks_layout *l,
     int width)
 {
-	static const int drop[] = {12, 11, 5, 2, 7, 8, 9, 10, 4, 6};
+	static const int drop[] = {13, 12, 6, 1, 8, 9, 10, 11, 5, 7};
 	int sort = ctx->ui->sort_column[UI_TABLE_NETWORKS], space;
-	int *widths = l->widths;
+	int *widths = l->widths, country = widths[2];
 	size_t d;
 
+	/* Country, the name of CC's code, has only the room names leave. */
+	if (sort != 2)
+		widths[2] = 0;
 	for (d = 0; d < sizeof(drop) / sizeof(drop[0]) &&
-	    ui_columns_width(ctx, widths, 13) > width;
+	    ui_columns_width(ctx, widths, NETWORKS_COLUMNS) > width;
 	    d++) {
 		if (drop[d] == sort)
 			continue;
 		widths[drop[d]] = 0;
 		l->omitted = 1;
 	}
-	if (ui_columns_width(ctx, widths, 13) > width) {
-		widths[3] = 0;
+	if (ui_columns_width(ctx, widths, NETWORKS_COLUMNS) > width) {
+		widths[4] = 0;
 		l->omitted = 1;
 	}
-	if (ui_columns_width(ctx, widths, 13) > width) {
+	if (ui_columns_width(ctx, widths, NETWORKS_COLUMNS) > width) {
 		live_text(ctx,
 		    "Exact numeric columns do not fit; d shows all values "
 		    "without rounding.");
 		return -1;
 	}
-	space = width - ui_columns_width(ctx, widths, 13);
+	space = width - ui_columns_width(ctx, widths, NETWORKS_COLUMNS);
 	/*
 	 * Wide enough for every column and both names in full: the registry
 	 * text gets its own column after the name shown (tidy names only).
 	 */
-	if (!l->omitted && widths[3] != 0 && ctx->ui->aliases_enabled &&
+	if (!l->omitted && widths[4] != 0 && ctx->ui->aliases_enabled &&
 	    l->registry_natural != 0) {
 		int name = l->name_natural > NETWORKS_NAME_MAX ?
 		    NETWORKS_NAME_MAX :
@@ -657,28 +674,21 @@ networks_fit(struct ui_render_context *ctx, struct networks_layout *l,
 		    NETWORKS_NAME_MAX :
 		    l->registry_natural;
 
-		if (name < widths[3])
-			name = widths[3];
+		if (name < widths[4])
+			name = widths[4];
 		if (column < 13)
 			column = 13;
-		if (space >= name - widths[3] + 1 + column) {
-			space -= name - widths[3] + 1 + column;
-			widths[3] = name;
+		if (space >= name - widths[4] + 1 + column) {
+			space -= name - widths[4] + 1 + column;
+			widths[4] = name;
 			l->registry = column;
 		}
 	}
 	networks_share_space(l, space);
-	space = width - ui_columns_width(ctx, widths, 13) -
+	space = width - ui_columns_width(ctx, widths, NETWORKS_COLUMNS) -
 	    (l->registry ? l->registry + 1 : 0);
-	if (widths[2] != 0 && space > 0) {
-		int cc = widths[2] + space;
-		widths[2] = cc > 20 ? 20 : cc;
-	}
-	if (widths[2] >= 7) {
-		ui_sort_header(ctx, UI_TABLE_NETWORKS, 2, "Country",
-		    l->headers[2], sizeof(l->headers[2]));
-		l->header_values[2] = l->headers[2];
-	}
+	if (widths[2] == 0 && space > country)
+		widths[2] = country;
 	if (l->omitted)
 		live_text(ctx,
 		    "Optional columns omitted for width; d complete "
@@ -687,31 +697,31 @@ networks_fit(struct ui_render_context *ctx, struct networks_layout *l,
 }
 
 /*
- * The header row. Sorting knows 13 columns; the registry column is display
- * only, so the marker sees it as part of Network. Rows have 14 cells when
+ * The header row. Sorting knows 14 columns; the registry column is display
+ * only, so the marker sees it as part of Network. Rows have 15 cells when
  * it is shown.
  */
 static void
 networks_header(struct ui_render_context *ctx, struct networks_layout *l)
 {
-	int sort_widths[13], c, r;
+	int sort_widths[NETWORKS_COLUMNS], c, r;
 	char line[1024];
 
 	memcpy(sort_widths, l->widths, sizeof(sort_widths));
 	if (l->registry)
-		sort_widths[3] += l->registry + 1;
-	for (c = 0, r = 0; c < 13; c++) {
+		sort_widths[4] += l->registry + 1;
+	for (c = 0, r = 0; c < NETWORKS_COLUMNS; c++) {
 		l->row_widths[r] = l->widths[c];
 		l->row_headers[r++] = l->header_values[c];
-		if (c == 3) {
+		if (c == 4) {
 			l->row_widths[r] = l->registry;
 			l->row_headers[r++] = "Registry name";
 		}
 	}
-	ui_sort_mark(ctx, UI_TABLE_NETWORKS, l->header_values, sort_widths, 13,
-	    8179);
-	ui_table_row(ctx, line, sizeof(line), l->row_headers, l->row_widths, 14,
-	    NETWORKS_ROW_NUMERIC);
+	ui_sort_mark(ctx, UI_TABLE_NETWORKS, l->header_values, sort_widths,
+	    NETWORKS_COLUMNS, NETWORKS_SORT_NUMERIC);
+	ui_table_row(ctx, line, sizeof(line), l->row_headers, l->row_widths,
+	    NETWORKS_COLUMNS + 1, NETWORKS_ROW_NUMERIC);
 	live_text(ctx, line);
 }
 
@@ -740,20 +750,19 @@ networks_rows(struct ui_render_context *ctx,
 		networks_cells(ctx, &ctx->view->networks.rows[row], row, total,
 		    cells);
 		name = ui_country_name(cells[2]);
+		if (strlen(name) > (size_t)l->widths[2])
+			name = cells[2];
 		if (l->registry)
 			networks_registry(ctx, &ctx->view->networks.rows[row],
 			    registry_cell, sizeof(registry_cell));
 		else
 			registry_cell[0] = '\0';
-		const char *values[] = {cells[0], cells[1],
-		    l->widths[2] >= 7 && strlen(name) <= (size_t)l->widths[2] ?
-			name :
-			cells[2],
+		const char *values[] = {cells[0], cells[2], name, cells[1],
 		    cells[3], registry_cell, cells[4], cells[5], cells[6],
 		    cells[9], cells[10], cells[11], cells[12], cells[7],
 		    cells[8]};
-		ui_table_row(ctx, line, sizeof(line), values, l->row_widths, 14,
-		    NETWORKS_ROW_NUMERIC);
+		ui_table_row(ctx, line, sizeof(line), values, l->row_widths,
+		    NETWORKS_COLUMNS + 1, NETWORKS_ROW_NUMERIC);
 		live_text(ctx, line);
 	}
 	if (ctx->view->networks.count == 0)

@@ -3,6 +3,18 @@
 What changed for people who run ntpgeo. Each release adds an entry here;
 `make test` checks that the current version has one.
 
+## 3.82.0
+
+- Rank is right-aligned on every page; Country and Sources had it on the left.
+- Country, Networks and Sources start with Rank, CC and Country, then the page's
+  own columns. Networks and Sources gain a Country column, the name of the code,
+  shown when the names have taken the room they need; sorting on it keeps it. CC
+  sorts by code and Country by name.
+- Kind detail opens with a small table of the provider's figures, then a blank
+  row before its regions and countries.
+- Health's Lookups section has two tables: what the lookups found, and the
+  reference data they use with each file's date.
+
 ## 3.81.0
 
 - Kind detail shows regions and countries side by side when both fit, beside the

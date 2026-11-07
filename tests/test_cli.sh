@@ -14,7 +14,7 @@ db=$(mktemp "${TMPDIR:-/tmp}/ntpgeo-test.XXXXXX")
 asn=$(mktemp "${TMPDIR:-/tmp}/ntpgeo-asn.XXXXXX")
 trap 'rm -f "$db" "$db-wal" "$db-shm" "$asn"' EXIT HUP INT TERM
 
-test "$("$prog" -V 2>/dev/null)" = "ntpgeo 3.81.0"
+test "$("$prog" -V 2>/dev/null)" = "ntpgeo 3.82.0"
 # Usage names every command once, in the man page's order, with no tabs, and
 # lists the capture-only options on the capture lines.
 usage=$("$prog" -h 2>&1 || true)
@@ -199,7 +199,7 @@ source_has ui_render.c "ntpgeo %s | runtime %s | %s\n"
 source_has ui_help.c "Tab or the Right arrow goes to the next"
 source_has ui_help.c "s sorts the table on the next column"
 source_has ui_help.c "Searching a table"
-source_has ui_page_networks.c '"Rank", "ASN", "CC", "Network", "Addresses"'
+source_has ui_page_networks.c '"Rank", "CC", "Country", "ASN",'
 source_has ui_page_health.c "\"Backlog\""
 source_has ui_page_health.c "\"Validation reasons\""
 source_has ui_page_health.c "Version invalid"

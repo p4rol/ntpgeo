@@ -16,23 +16,23 @@ ntpgeo sample | runtime 01:00:00 | Country ranking
 [1 Country] 2 Networks  3 Sources  4 Kinds  5 Protocol  6 Health
 Requests 2,777,655 | 2.5K/s
 Lower-priority columns omitted for width; d shows a country in full.
-Rank Country        CC Packets*   NTPv1   NTPv2   NTPv3   NTPv4 Addresses Share
-1    Canada         CA  250,121       0       0 250,121       0        64  6.8%
-2    South Africa   ZA  250,121       0 250,121       0       0        64  6.8%
-3    Brazil         BR  231,006 231,006       0       0       0        64  6.2%
-4    France         FR  231,006       0 231,006       0       0        64  6.2%
-5    India          IN  228,958       0       0       0 228,958        64  6.2%
-6    Japan          JP  228,958 228,958       0       0       0        64  6.2%
-7    Switzerland    CH  228,361       0       0 228,361       0        64  6.2%
-8    Norway         NO  228,361       0       0       0 228,361        64  6.2%
-9    United Kingdom GB  228,292       0       0 228,292       0        64  6.2%
-10   Sweden         SE  228,292       0 228,292       0       0        64  6.2%
-11   Unknown        ??  228,281       0       0       0 228,281        64  6.2%
-12   Germany        DE  228,281       0 228,281       0       0        64  6.2%
-13   Netherlands    NL  228,281 228,281       0       0       0        64  6.2%
-14   Australia      AU  228,277       0       0       0 228,277        64  6.2%
-15   Singapore      SG  228,277       0       0 228,277       0        64  6.2%
-16   United States  US  228,277 228,277       0       0       0        64  6.2%
+Rank CC Country        Packets*   NTPv1   NTPv2   NTPv3   NTPv4 Addresses Share
+   1 CA Canada          250,121       0       0 250,121       0        64  6.8%
+   2 ZA South Africa    250,121       0 250,121       0       0        64  6.8%
+   3 BR Brazil          231,006 231,006       0       0       0        64  6.2%
+   4 FR France          231,006       0 231,006       0       0        64  6.2%
+   5 IN India           228,958       0       0       0 228,958        64  6.2%
+   6 JP Japan           228,958 228,958       0       0       0        64  6.2%
+   7 CH Switzerland     228,361       0       0 228,361       0        64  6.2%
+   8 NO Norway          228,361       0       0       0 228,361        64  6.2%
+   9 GB United Kingdom  228,292       0       0 228,292       0        64  6.2%
+  10 SE Sweden          228,292       0 228,292       0       0        64  6.2%
+  11 ?? Unknown         228,281       0       0       0 228,281        64  6.2%
+  12 DE Germany         228,281       0 228,281       0       0        64  6.2%
+  13 NL Netherlands     228,281 228,281       0       0       0        64  6.2%
+  14 AU Australia       228,277       0       0       0 228,277        64  6.2%
+  15 SG Singapore       228,277       0       0 228,277       0        64  6.2%
+  16 US United States   228,277 228,277       0       0       0        64  6.2%
 Countries not shown 0
 1-6 Pages  Tab Next  ? Help  q Quit  s/S/r Sort v Views d Detail  / Search
 ```

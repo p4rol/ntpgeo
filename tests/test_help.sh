@@ -134,7 +134,7 @@ broken()
 broken "a section gone" "kinds has other sections" ui_help.c \
     'sed "/kinds_help/,/NULL};/s/# Other views/# Elsewhere/" "$work/saved" >ui_help.c'
 broken "a new column" "sources does not explain Port" ui_page_sources.c \
-    'sed "s/\"Rank\", \"Address\"/\"Rank\", \"Port\", \"Address\"/" "$work/saved" >ui_page_sources.c'
+    'sed "s/\"Address\", \"Network\"/\"Port\", \"Address\", \"Network\"/" "$work/saved" >ui_page_sources.c'
 broken "a new count" "protocol does not explain LOST" ui_page_protocol.c \
     'sed "s/ui_pair(ctx, \"INVALID\"/ui_pair(ctx, \"LOST packets\"/" "$work/saved" >ui_page_protocol.c'
 broken "a new Health line" "health does not explain Fans" ui_page_health.c \

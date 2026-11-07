@@ -494,31 +494,31 @@ main(void)
 	    .sources = 1,
 	    .packets = 60,
 	    .active5 = 2};
-	/* Pkts/addr (column 11) and Packets 5m (5) order the Networks table. */
+	/* Pkts/addr (column 12) and Packets 5m (6) order the Networks table. */
 	ui_context.page = UI_PAGE_NETWORKS;
 	ui_context.asn_view = 0;
-	ui_context.sort_column[UI_TABLE_NETWORKS] = 11;
+	ui_context.sort_column[UI_TABLE_NETWORKS] = 12;
 	assert(ui_context_network_order(&ui_context, &a, &b) > 0);
-	ui_context.sort_column[UI_TABLE_NETWORKS] = 5;
+	ui_context.sort_column[UI_TABLE_NETWORKS] = 6;
 	assert(ui_context_network_order(&ui_context, &a, &b) > 0);
 	/* Ratios compare exactly, even at the 64-bit limits. */
 	a.packets = UINT64_MAX;
 	a.sources = UINT64_MAX;
 	b.packets = UINT64_MAX - 1;
 	b.sources = UINT64_MAX - 2;
-	ui_context.sort_column[UI_TABLE_NETWORKS] = 11;
+	ui_context.sort_column[UI_TABLE_NETWORKS] = 12;
 	assert(ui_context_network_order(&ui_context, &a, &b) > 0);
 	ui_context.sort_reverse[UI_TABLE_NETWORKS] = 1;
 	assert(ui_context_network_order(&ui_context, &a, &b) < 0);
 	ui_context.sort_reverse[UI_TABLE_NETWORKS] = 0;
 	/* s and S visit the columns the last frame showed; show them all. */
-	ui_context.sort_shown[UI_TABLE_NETWORKS] = 0x1ffe;
+	ui_context.sort_shown[UI_TABLE_NETWORKS] = 0x3ffe;
 	live_terminal_key(&terminal, 's');
-	assert(ui_context.sort_column[UI_TABLE_NETWORKS] == 12);
+	assert(ui_context.sort_column[UI_TABLE_NETWORKS] == 13);
 	live_terminal_key(&terminal, 's');
 	assert(ui_context.sort_column[UI_TABLE_NETWORKS] == 1);
 	live_terminal_key(&terminal, 'S');
-	assert(ui_context.sort_column[UI_TABLE_NETWORKS] == 12);
+	assert(ui_context.sort_column[UI_TABLE_NETWORKS] == 13);
 	live_terminal_key(&terminal, 'r');
 	assert(ui_context.sort_reverse[UI_TABLE_NETWORKS]);
 	live_terminal_key(&terminal, 's');

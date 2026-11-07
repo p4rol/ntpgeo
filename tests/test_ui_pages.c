@@ -32,8 +32,8 @@ test_isolation(void)
 	struct live_asn before[2];
 	ui_context_init(&a);
 	ui_context_init(&b);
-	assert(a.sort_column[UI_TABLE_NETWORKS] == 6 &&
-	    b.sort_column[UI_TABLE_NETWORKS] == 6);
+	assert(a.sort_column[UI_TABLE_NETWORKS] == 7 &&
+	    b.sort_column[UI_TABLE_NETWORKS] == 7);
 	va.environment = (struct ui_environment){.width = 80,
 	    .height = 24,
 	    .version = "first",
@@ -58,7 +58,7 @@ test_isolation(void)
 	va.sources_complete = vb.sources_complete = 1;
 	snapshot_before = snapshot;
 	memcpy(before, asns, sizeof(before));
-	a.sort_column[UI_TABLE_NETWORKS] = 4; /* Addresses */
+	a.sort_column[UI_TABLE_NETWORKS] = 5; /* Addresses */
 	ui_context_prepare_networks(&a, &snapshot, &total);
 	ui_context_prepare_networks(&b, &snapshot, &total);
 	assert(a.sort_cache != b.sort_cache && a.sort_cache[0].asn == 1 &&
@@ -736,7 +736,7 @@ test_kinds_beside_colours(struct ui_context *ui, struct ui_view_input *view)
 	row = strstr(frame.data, "\033[4;36m");
 	assert(row != NULL);
 	end = strstr(row, "\033[0m");
-	assert(strstr(row, "AWS") < end && strstr(row, "Provider AWS") > end);
+	assert(strstr(row, "AWS") < end && strstr(row, "Provider") > end);
 	free(frame.data);
 	/* The sorted column's header is marked here as anywhere. */
 	ui->sort_column[UI_TABLE_KINDS] = 4;
@@ -801,10 +801,24 @@ test_kinds_beside(struct ui_context *ui, struct ui_view_input *view)
 	end = strchr(row, '\n');
 	assert(strstr(row, "Kind detail") != NULL &&
 	    strstr(row, "Kind detail") < end);
+	/* A small table: its header beside AWS's row, its values below. */
 	row = end + 1;
 	end = strchr(row, '\n');
-	c = strstr(row, "Provider AWS | Kind cloud");
-	assert(c != NULL && c < end && strstr(row, " AWS ") < c);
+	c = strstr(row, "Provider ");
+	assert(c != NULL && c < end && strstr(row, " AWS ") < c &&
+	    strstr(c, "Kind") < end && strstr(c, "Share") < end);
+	row = end + 1;
+	end = strchr(row, '\n');
+	c = strstr(row, "Google Cloud");
+	assert(c != NULL && c < end && strstr(c, "AWS") < end &&
+	    strstr(c, "cloud") < end && strstr(c, "300") < end);
+	/* Then a blank row before the regions. */
+	row = end + 1;
+	end = strchr(row, '\n');
+	c = strstr(row, "Kinds not shown 0");
+	assert(c != NULL && c < end);
+	for (c += 17; c < end; c++)
+		assert(*c == ' ');
 	assert(strstr(frame.data, "eu-west-1") != NULL &&
 	    strstr(frame.data, "europe-west1") == NULL &&
 	    strstr(frame.data, "Germany") != NULL);
@@ -1248,11 +1262,21 @@ test_sources_network(void)
 	ui.page = UI_PAGE_SOURCES;
 	render(&ui, &view, &frame);
 	assert(strstr(frame.data, name) != NULL);
+	/* Rank on the right, as on every page; then CC and Country. */
+	assert(strstr(frame.data, "\nRank CC ") != NULL &&
+	    strstr(frame.data, "\n   1 ?? ") != NULL);
 	assert(strstr(frame.data, " Network") != NULL &&
 	    strstr(frame.data, " Org ") == NULL &&
 	    strstr(frame.data, "Registry name") == NULL &&
 	    strstr(frame.data, "n Names") != NULL);
 	free(frame.data);
+	/* With room left over, the country's name beside its code. */
+	view.environment.width = 237;
+	memset(&frame, 0, sizeof(frame));
+	render(&ui, &view, &frame);
+	assert(strstr(frame.data, "   1 ?? Unknown ") != NULL);
+	free(frame.data);
+	view.environment.width = 180;
 	test_sources_names(&ui, &view);
 	ui_context_destroy(&ui);
 }

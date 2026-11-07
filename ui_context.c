@@ -17,8 +17,8 @@
  * Packets where it is a column, the packet ranking (-1) in the version
  * tables, Invalid in the validation tables.
  */
-static const int table_columns[UI_TABLES] = {11, 12, 11, 13, 13, 12, 9, 8};
-static const int table_default[UI_TABLES] = {3, -1, 7, 6, -1, 8, 5, 3};
+static const int table_columns[UI_TABLES] = {11, 12, 11, 14, 14, 13, 10, 8};
+static const int table_default[UI_TABLES] = {3, -1, 7, 7, -1, 9, 6, 3};
 
 int
 ui_table_columns(int table)
@@ -96,9 +96,9 @@ ui_context_table(const struct ui_context *c)
 }
 
 /*
- * Network columns: 1 ASN, 2 CC, 3 Network, then per table: main 4
- * Addresses, 5 Packets 5m, 6 Packets, 7-10 NTPv1-4 packets, 11 Pkts/addr,
- * 12 Share; versions 4-12 the version keys; validation 4-11 its keys.
+ * Network columns: 1 CC, 2 Country, 3 ASN, 4 Network, then per table: main
+ * 5 Addresses, 6 Packets 5m, 7 Packets, 8-11 NTPv1-4 packets, 12 Pkts/addr,
+ * 13 Share; versions 5-13 the version keys; validation 5-12 its keys.
  */
 static void
 network_key(const struct ui_context *c, int table, const struct live_asn *a,
@@ -114,38 +114,40 @@ network_key(const struct ui_context *c, int table, const struct live_asn *a,
 		e->kind = UI_SORT_RANKING;
 		return;
 	}
-	if (column == 1) {
-		ui_sort_number_bytes(e, a->asn);
-		return;
-	}
-	if (column == 2) {
+	if (column == 1 || column == 2) {
 		e->kind = UI_SORT_TEXT;
 		e->text = a->multi_country ? "MIXED" :
 		    a->country[0]          ? a->country :
 					     "??";
+		if (column == 2)
+			e->text = ui_country_name(e->text);
 		return;
 	}
 	if (column == 3) {
+		ui_sort_number_bytes(e, a->asn);
+		return;
+	}
+	if (column == 4) {
 		e->kind = UI_SORT_TEXT;
 		e->text = ui_context_row_name(c, a);
 		return;
 	}
 	if (table == UI_TABLE_NETWORK_VERSIONS) {
-		ui_sort_version_key(e, &a->versions, a->packets, column - 4);
+		ui_sort_version_key(e, &a->versions, a->packets, column - 5);
 		return;
 	}
 	if (table == UI_TABLE_NETWORK_VALIDATION) {
-		ui_sort_validation_key(e, &a->validation, column - 4);
+		ui_sort_validation_key(e, &a->validation, column - 5);
 		return;
 	}
 	e->kind = UI_SORT_COUNT;
-	if (column == 4)
+	if (column == 5)
 		e->count = a->sources;
-	else if (column == 5)
+	else if (column == 6)
 		e->count = a->active5;
-	else if (column >= 7 && column <= 10)
-		e->count = a->versions.packets[column - 6];
-	else if (column == 11)
+	else if (column >= 8 && column <= 11)
+		e->count = a->versions.packets[column - 7];
+	else if (column == 12)
 		ui_sort_ratio(e, a->packets, a->sources);
 	else
 		e->count = a->packets;
@@ -487,8 +489,8 @@ ui_context_filter_rows(const struct ui_context *c, const struct row *rows,
 }
 
 /*
- * Source columns: 1 Address, 2 Network, 3 ASN, 4 CC, 5 Packets, 6 Share,
- * 7 Requests, 8 Last seen (most recent first).
+ * Source columns: 1 CC, 2 Country, 3 Address, 4 Network, 5 ASN, 6 Packets,
+ * 7 Share, 8 Requests, 9 Last seen (most recent first).
  */
 static void
 source_key(const struct ui_context *c, const struct live_source *s,
@@ -501,28 +503,30 @@ source_key(const struct ui_context *c, const struct live_source *s,
 	e->index = index;
 	e->reverse = c->sort_reverse[UI_TABLE_SOURCES];
 	e->kind = UI_SORT_COUNT;
-	if (column == 1) {
+	if (column == 1 || column == 2) {
+		e->kind = UI_SORT_TEXT;
+		e->text = s->country[0] ? s->country : "??";
+		if (column == 2)
+			e->text = ui_country_name(e->text);
+	} else if (column == 3) {
 		e->kind = UI_SORT_BYTES;
 		e->bytes[0] = s->family == AF_INET ? 4 : 6;
 		if (s->family == AF_INET)
 			memcpy(e->bytes + 1, &s->addr4, sizeof(s->addr4));
 		else
 			memcpy(e->bytes + 1, &s->addr6, sizeof(s->addr6));
-	} else if (column == 2) {
+	} else if (column == 4) {
 		e->kind = UI_SORT_TEXT;
 		e->text = s->asn != 0 ?
 		    ui_context_network_name(c, s->asn,
 			s->asn_org != NULL ? s->asn_org : "") :
 		    s->asn_org != NULL && s->asn_org[0] ? s->asn_org :
 							  "unknown";
-	} else if (column == 3)
+	} else if (column == 5)
 		ui_sort_number_bytes(e, s->asn);
-	else if (column == 4) {
-		e->kind = UI_SORT_TEXT;
-		e->text = s->country[0] ? s->country : "??";
-	} else if (column == 7)
-		e->count = s->requests_mode3;
 	else if (column == 8)
+		e->count = s->requests_mode3;
+	else if (column == 9)
 		e->count = s->last_seen > 0 ? (uint64_t)s->last_seen : 0;
 	else
 		e->count = s->packets;
@@ -562,7 +566,7 @@ ui_context_order_sources(struct ui_context *c, uint64_t stamp,
 			c->source_order[kept++] = &sources[i];
 	column = c->sort_column[UI_TABLE_SOURCES];
 	if (kept > 1 &&
-	    ((column != 5 && column != 6) ||
+	    ((column != 6 && column != 7) ||
 		c->sort_reverse[UI_TABLE_SOURCES])) {
 		const struct live_source **scratch;
 		if (reserve_entries(c, kept) == -1)

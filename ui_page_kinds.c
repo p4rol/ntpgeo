@@ -300,12 +300,17 @@ kinds_detail_rows(struct ui_render_context *ctx,
     const struct analysis_result *snapshot, const struct kinds_table *t,
     const struct kinds_row *row)
 {
-	char cells[UI_RANKED_MAX][128];
+	static const char *const headers[] = {"Provider", "Kind", "Packets",
+	    "Requests", "Addresses", "Share"};
+	static const int from[] = {2, 1, 3, 4, 5, 7};
+	char cells[UI_RANKED_MAX][128], table[1][8][64];
+	int c;
 
 	kinds_cells(ctx->ui, row, t->total, cells);
-	ui_pair(ctx, "Provider", cells[2], "Kind", cells[1]);
-	ui_pair(ctx, "Packets", cells[3], "Share", cells[7]);
-	ui_pair(ctx, "Requests", cells[4], "Addresses", cells[5]);
+	for (c = 0; c < 6; c++)
+		strlcpy(table[0][c], cells[from[c]], sizeof(table[0][c]));
+	ui_table(ctx, headers, table, 1, 6, 0x3c);
+	live_text(ctx, "");
 	kinds_places(ctx, snapshot, row->provider, t->total);
 }
 

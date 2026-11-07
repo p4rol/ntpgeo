@@ -72,7 +72,7 @@ int ui_country_rows(const struct mem_country countries[NCOUNTRY],
  * Version tables: one row per country or network. Cells 0-3 are addresses
  * using NTPv1-NTPv4, 4 is Old ver%, 5-8 are packets per address by version.
  */
-#define UI_VERSION_IDS 4
+#define UI_VERSION_IDS 5
 #define UI_VERSION_CELLS (2 * (NTP_VERSION_MAX - 1) + 1)
 void ui_version_cells(struct ui_render_context *ctx,
     const struct version_stats *stats, uint64_t total, int sources_complete,

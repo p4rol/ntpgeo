@@ -149,8 +149,8 @@ done:
 	    "; arrows scroll");
 }
 
-static const char *const source_headers[] = {"Rank", "Address", "Network",
-    "ASN", "CC", "Packets", "Share", "Requests", "Last seen"};
+static const char *const source_headers[] = {"Rank", "CC", "Country",
+    "Address", "Network", "ASN", "Packets", "Share", "Requests", "Last seen"};
 
 /* The page's title, totals and notes above the table. */
 static void
@@ -199,7 +199,7 @@ sources_measure(struct ui_render_context *ctx,
     const struct live_source *const *sources, int nsources, uint64_t total,
     int *sw, int *name_natural)
 {
-	static const int fields[] = {1, 2, 3, 5, 6, 4};
+	static const int fields[] = {3, 4, 5, 6, 7, 1};
 	char cells[6][128], requests[32], seen[64];
 	int c, i;
 
@@ -210,14 +210,18 @@ sources_measure(struct ui_render_context *ctx,
 				sw[fields[c]] = (int)strlen(cells[c]);
 		if ((int)strlen(cells[1]) > *name_natural)
 			*name_natural = (int)strlen(cells[1]);
+		if ((int)strlen(ui_country_name(cells[5])) > sw[2])
+			sw[2] = (int)strlen(ui_country_name(cells[5]));
 		ui_format_count(requests, sizeof(requests),
 		    sources[i]->requests_mode3);
-		if ((int)strlen(requests) > sw[7])
-			sw[7] = (int)strlen(requests);
+		if ((int)strlen(requests) > sw[8])
+			sw[8] = (int)strlen(requests);
 		source_last_seen(ctx, sources[i], seen, sizeof(seen));
-		if ((int)strlen(seen) > sw[8])
-			sw[8] = (int)strlen(seen);
+		if ((int)strlen(seen) > sw[9])
+			sw[9] = (int)strlen(seen);
 	}
+	if (sw[2] > 20)
+		sw[2] = 20;
 }
 
 /*
@@ -227,26 +231,33 @@ sources_measure(struct ui_render_context *ctx,
 static void
 sources_fit(struct ui_render_context *ctx, int *sw, int name_natural, int width)
 {
-	static const int drop[] = {8, 7, 0, 4, 3, 6, 2};
+	static const int drop[] = {9, 8, 0, 1, 5, 7, 4};
 	int sort = ctx->ui->sort_column[UI_TABLE_SOURCES], omitted = 0, space;
+	int country = sw[2];
 	size_t d;
 
+	/* Country, the name of CC's code, has only the room names leave. */
+	if (sort != 2)
+		sw[2] = 0;
 	for (d = 0; d < sizeof(drop) / sizeof(drop[0]) &&
-	    ui_columns_width(ctx, sw, 9) > width;
+	    ui_columns_width(ctx, sw, 10) > width;
 	    d++) {
 		if (drop[d] == sort)
 			continue;
 		sw[drop[d]] = 0;
 		omitted = 1;
 	}
-	if (ui_columns_width(ctx, sw, 9) > width)
-		sw[1] -= ui_columns_width(ctx, sw, 9) - width;
-	if (sw[1] < 1)
-		sw[1] = 1;
-	space = width - ui_columns_width(ctx, sw, 9);
-	if (sw[2] != 0 && name_natural > sw[2] && space > 0)
-		sw[2] += name_natural - sw[2] < space ? name_natural - sw[2] :
+	if (ui_columns_width(ctx, sw, 10) > width)
+		sw[3] -= ui_columns_width(ctx, sw, 10) - width;
+	if (sw[3] < 1)
+		sw[3] = 1;
+	space = width - ui_columns_width(ctx, sw, 10);
+	if (sw[4] != 0 && name_natural > sw[4] && space > 0)
+		sw[4] += name_natural - sw[4] < space ? name_natural - sw[4] :
 							space;
+	space = width - ui_columns_width(ctx, sw, 10);
+	if (sw[2] == 0 && space > country)
+		sw[2] = country;
 	if (omitted)
 		live_text(ctx,
 		    "Lower-priority columns omitted for width; d shows an "
@@ -274,8 +285,8 @@ sources_rows(struct ui_render_context *ctx,
 		shown = rows_left;
 	ctx->frame->focus_row = (size_t)ui_rows(ctx, ctx->frame) + 1;
 	ctx->frame->focus_row_set = ctx->ui->source_row_count != 0;
-	ui_sort_mark(ctx, UI_TABLE_SOURCES, header_values, sw, 9, 480);
-	ui_table_row(ctx, line, sizeof(line), header_values, sw, 9, 480);
+	ui_sort_mark(ctx, UI_TABLE_SOURCES, header_values, sw, 10, 961);
+	ui_table_row(ctx, line, sizeof(line), header_values, sw, 10, 961);
 	live_text(ctx, line);
 	if (nsources == 0)
 		live_text(ctx,
@@ -290,9 +301,12 @@ sources_rows(struct ui_render_context *ctx,
 		ui_format_count(requests, sizeof(requests),
 		    source->requests_mode3);
 		source_last_seen(ctx, source, seen, sizeof(seen));
-		const char *values[] = {rank, cells[0], cells[1], cells[2],
-		    cells[5], cells[3], cells[4], requests, seen};
-		ui_table_row(ctx, line, sizeof(line), values, sw, 9, 480);
+		const char *country = ui_country_name(cells[5]);
+		const char *values[] = {rank, cells[5],
+		    strlen(country) <= (size_t)sw[2] ? country : cells[5],
+		    cells[0], cells[1], cells[2], cells[3], cells[4], requests,
+		    seen};
+		ui_table_row(ctx, line, sizeof(line), values, sw, 10, 961);
 		live_text(ctx, line);
 	}
 	ui_format_count(count, sizeof(count), (uint64_t)(nsources - shown));
@@ -305,15 +319,15 @@ render_sources_page(struct ui_render_context *ctx,
     const struct live_source *const *sources, int nsources, uint64_t total,
     const uint64_t diagnostics[10])
 {
-	char marked[9][48];
-	const char *header_values[9];
+	char marked[10][48];
+	const char *header_values[10];
 	int width = ctx->view->environment.width > 0 ?
 	    ctx->view->environment.width :
 	    80;
 	int height = ctx->view->environment.height > 0 ?
 	    ctx->view->environment.height :
 	    24;
-	int sw[] = {4, 16, 8, 7, 2, 8, 6, 8, 9}, c, name_natural = 0;
+	int sw[] = {4, 2, 7, 16, 8, 7, 8, 6, 8, 9}, c, name_natural = 0;
 	int sources_complete =
 	    source_tracking_complete(diagnostics[4], diagnostics[9]);
 	if (ctx->ui->source_detail_visible) {
@@ -326,9 +340,9 @@ render_sources_page(struct ui_render_context *ctx,
 	else
 		ctx->ui->source_row_offset = 0;
 	sources_summary(ctx, snapshot, nsources, diagnostics, sources_complete);
-	for (c = 0; c < 9; c++) {
+	for (c = 0; c < 10; c++) {
 		ui_sort_header(ctx, UI_TABLE_SOURCES, c,
-		    c == 2 && !ctx->ui->aliases_enabled ? "Registry name" :
+		    c == 4 && !ctx->ui->aliases_enabled ? "Registry name" :
 							  source_headers[c],
 		    marked[c], sizeof(marked[c]));
 		header_values[c] = marked[c];
