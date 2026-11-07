@@ -107,6 +107,82 @@ check_country_column(struct analysis_result *snapshot)
 	test_view.environment.width = 160;
 }
 
+/*
+ * At 237 columns, long names and long registry text still leave Country its
+ * room: names have up to 60 columns first, then Country, then the rest.
+ */
+static void
+check_country_beside_long_names(struct analysis_result *snapshot,
+    struct live_asn *asns)
+{
+	char saved[2][sizeof(asns[0].org)], name[121];
+	char *data;
+	int view, aliases;
+
+	memset(name, 'y', sizeof(name) - 1);
+	name[sizeof(name) - 1] = '\0';
+	strlcpy(saved[0], asns[1].org, sizeof(saved[0]));
+	strlcpy(saved[1], asns[3].org, sizeof(saved[1]));
+	strlcpy(asns[1].org, name, sizeof(asns[1].org));
+	strlcpy(asns[3].org, name, sizeof(asns[3].org));
+	test_view.environment.width = 237;
+	for (aliases = 0; aliases <= 1; aliases++)
+		for (view = 0; view < 3; view++) {
+			ui_context.asn_view = view;
+			ui_context.aliases_enabled = aliases;
+			data = render(snapshot, UI_PAGE_NETWORKS);
+			assert(strstr(data, " Country ") != NULL &&
+			    strstr(data, " NO Norway ") != NULL);
+			free(data);
+		}
+	ui_context.asn_view = 0;
+	ui_context.aliases_enabled = 1;
+	test_view.environment.width = 160;
+	strlcpy(asns[1].org, saved[0], sizeof(asns[1].org));
+	strlcpy(asns[3].org, saved[1], sizeof(asns[3].org));
+}
+
+/*
+ * Rank is as wide as the ranks on screen, as on Country and Sources: with
+ * 1,200 networks the first screen starts at the left edge, and the column
+ * widens only when 1,000 is shown.
+ */
+static void
+check_rank_column(void)
+{
+	static struct live_asn many[1200];
+	struct analysis_result snapshot = {0};
+	char *data;
+	const char *row;
+	int i;
+
+	for (i = 0; i < 1200; i++) {
+		many[i].asn = (uint32_t)(100000 + i);
+		snprintf(many[i].org, sizeof(many[i].org), "NET-%d", i);
+		strlcpy(many[i].country, "NO", sizeof(many[i].country));
+		many[i].packets = (uint64_t)(5000 - i);
+		many[i].sources = 1;
+	}
+	snapshot.asns = many;
+	snapshot.asn_count = snapshot.asn_total = 1200;
+	snapshot.requests = 5000000;
+	snapshot.start_ns = 1000000000ULL;
+	snapshot.asof_ns = 1001000000000ULL;
+	ui_context.asn_row_offset = 0;
+	data = render(&snapshot, UI_PAGE_NETWORKS);
+	row = strstr(data, "\nRank CC ");
+	assert(row != NULL && strncmp(strchr(row + 1, '\n') + 1, "   1 NO ",
+				  8) == 0);
+	free(data);
+	ui_context.asn_row_offset = 990;
+	data = render(&snapshot, UI_PAGE_NETWORKS);
+	assert(strstr(data, "\n Rank CC ") != NULL &&
+	    strstr(data, "\n  991 NO ") != NULL &&
+	    strstr(data, "\n1,000 NO ") != NULL);
+	free(data);
+	ui_context.asn_row_offset = 0;
+}
+
 /* A long name takes the room there is, in every view, and no more. */
 static void
 check_long_names(struct analysis_result *snapshot, struct live_asn *asns)
@@ -236,6 +312,8 @@ check_networks(void)
 	free(data);
 	check_long_names(&snapshot, asns);
 	check_country_column(&snapshot);
+	check_country_beside_long_names(&snapshot, asns);
+	check_rank_column();
 	/* Search finds the PeeringDB name and aka. */
 	strlcpy(ui_context.search[UI_PAGE_NETWORKS], "chinanet",
 	    sizeof(ui_context.search[UI_PAGE_NETWORKS]));

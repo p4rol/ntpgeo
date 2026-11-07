@@ -1,3 +1,5 @@
+#include <limits.h>
+
 #include "ui_render.h"
 #include "peeringdb.h"
 
@@ -562,10 +564,13 @@ networks_summary(struct ui_render_context *ctx,
 		    "totals are a retained subset.");
 }
 
-/* The headers, and the width each column would like. */
+/*
+ * The headers, and the width each column would like. Rank is as wide as the
+ * last rank HEIGHT rows can show, so it lines up with the other pages'.
+ */
 static void
 networks_measure(struct ui_render_context *ctx, uint64_t total,
-    struct networks_layout *l)
+    struct networks_layout *l, int height)
 {
 	/*
 	 * Table column -> networks_cells index: the version counts sit beside
@@ -576,7 +581,8 @@ networks_measure(struct ui_render_context *ctx, uint64_t total,
 	static const int widths[] = {4, 2, 7, 3, 8, 7, 7, 4, 5, 5, 5, 5, 7, 5};
 	char cells[NETWORKS_CELLS][128], registry_cell[128];
 	const char *text;
-	int c, i;
+	int c, i, count = ctx->view->networks.count;
+	size_t last;
 
 	memcpy(l->widths, widths, sizeof(l->widths));
 	l->name_natural = l->registry_natural = 0;
@@ -595,7 +601,8 @@ networks_measure(struct ui_render_context *ctx, uint64_t total,
 		for (c = 0; c < NETWORKS_COLUMNS; c++) {
 			text = c == 2 ? ui_country_name(cells[2]) :
 					cells[cell[c]];
-			if (c != 4 && (int)strlen(text) > l->widths[c])
+			if (c != 0 && c != 4 &&
+			    (int)strlen(text) > l->widths[c])
 				l->widths[c] = (int)strlen(text);
 		}
 		if ((int)strlen(cells[3]) > l->name_natural)
@@ -607,20 +614,29 @@ networks_measure(struct ui_render_context *ctx, uint64_t total,
 	}
 	if (l->widths[2] > NETWORKS_COUNTRY_MAX)
 		l->widths[2] = NETWORKS_COUNTRY_MAX;
+	last = count == 0 ? 0 : ctx->ui->asn_row_offset % (size_t)count +
+	    (size_t)(height > 0 ? height : 0);
+	if (last > (size_t)count)
+		last = (size_t)count;
+	ui_format_count(cells[0], sizeof(cells[0]), last);
+	if ((int)strlen(cells[0]) > l->widths[0])
+		l->widths[0] = (int)strlen(cells[0]);
 }
 
-/* What is left goes to the names still cut, Network first. */
+/* What is left goes to the names still cut, Network first, up to CAP. */
 static void
-networks_share_space(struct networks_layout *l, int space)
+networks_share_space(struct networks_layout *l, int space, int cap)
 {
-	int more = l->name_natural - l->widths[4];
+	int name = l->name_natural < cap ? l->name_natural : cap;
+	int registry = l->registry_natural < cap ? l->registry_natural : cap;
+	int more = name - l->widths[4];
 
 	if (l->widths[4] != 0 && more > 0 && space > 0) {
 		more = more < space ? more : space;
 		l->widths[4] += more;
 		space -= more;
 	}
-	more = l->registry_natural - l->registry;
+	more = registry - l->registry;
 	if (l->registry != 0 && more > 0 && space > 0)
 		l->registry += more < space ? more : space;
 }
@@ -684,11 +700,15 @@ networks_fit(struct ui_render_context *ctx, struct networks_layout *l,
 			l->registry = column;
 		}
 	}
-	networks_share_space(l, space);
+	/* Names to NETWORKS_NAME_MAX, then Country, then the rest to names. */
+	networks_share_space(l, space, NETWORKS_NAME_MAX);
 	space = width - ui_columns_width(ctx, widths, NETWORKS_COLUMNS) -
 	    (l->registry ? l->registry + 1 : 0);
-	if (widths[2] == 0 && space > country)
+	if (widths[2] == 0 && space > country) {
 		widths[2] = country;
+		space -= country + 1;
+	}
+	networks_share_space(l, space, INT_MAX);
 	if (l->omitted)
 		live_text(ctx,
 		    "Optional columns omitted for width; d complete "
@@ -793,7 +813,7 @@ networks_primary(struct ui_render_context *ctx,
 	    24;
 
 	networks_summary(ctx, snapshot, failures);
-	networks_measure(ctx, total, &layout);
+	networks_measure(ctx, total, &layout, height);
 	if (networks_fit(ctx, &layout, width) == -1)
 		return;
 	networks_header(ctx, &layout);

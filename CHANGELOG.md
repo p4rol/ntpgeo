@@ -3,6 +3,14 @@
 What changed for people who run ntpgeo. Each release adds an entry here;
 `make test` checks that the current version has one.
 
+## 3.82.1
+
+- Networks' Rank column is as wide as the ranks on screen, so it starts at the
+  left edge like Country's and Sources'. It was sized for the last network's
+  rank even when that was not shown.
+- Networks' Country column is no longer crowded out by long names: names have
+  up to 60 columns, then Country its room, then names the rest.
+
 ## 3.82.0
 
 - Rank is right-aligned on every page; Country and Sources had it on the left.
