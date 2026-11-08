@@ -23,14 +23,18 @@ jobs:
           usesh: true
           prepare: |
             pkg_add sqlite3 curl libmaxminddb
-            # The users the package makes (pkg/PLIST, ntpgeo.8): the tests
-            # run as root here, so capture takes the path it takes in use.
+            # The users the package makes (pkg/PLIST, ntpgeo.8), and one to
+            # run the tests as, as on the build host.
             useradd -u 990 -g =uid -c "ntpgeo capture" -L daemon -d /var/empty -s /sbin/nologin _ntpgeo
             useradd -u 991 -g =uid -c "ntpgeo database" -L daemon -d /var/empty -s /sbin/nologin _ntpgeodb
+            useradd -m -s /bin/sh ci
           run: |
-            make clean
-            make test
-            make test-stress
+            chown -R ci .
+            su ci -c "make clean && make test && make test-stress"
+            # As root, the paths capture takes in use: the database owner
+            # rules, the capture process's chroot and user, the whole
+            # pipeline, and the locked descriptor (skipped without root).
+            make test-privileges test-capture-channel test-capture-e2e test-bpf-lock
             file ntpgeo
             sha256 ntpgeo > ntpgeo.sha256
             sha256 -c ntpgeo.sha256
