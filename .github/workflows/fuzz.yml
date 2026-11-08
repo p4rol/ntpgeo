@@ -15,6 +15,13 @@ on:
       - 'registry_table.*'
       - 'peeringdb.*'
       - 'filecheck.*'
+      - 'control_view.*'
+      - 'control.*'
+      - 'parse.y'
+      - 'options.*'
+      - 'log.*'
+      - 'db_job.*'
+      - 'db_proc.h'
   pull_request:
     branches: [main]
     paths:
@@ -27,6 +34,13 @@ on:
       - 'registry_table.*'
       - 'peeringdb.*'
       - 'filecheck.*'
+      - 'control_view.*'
+      - 'control.*'
+      - 'parse.y'
+      - 'options.*'
+      - 'log.*'
+      - 'db_job.*'
+      - 'db_proc.h'
   schedule:
     - cron: '17 3 * * 0'
 
@@ -45,9 +59,9 @@ jobs:
     name: ${{ matrix.target }}
     strategy:
       fail-fast: false
-      # The view, configuration and database writer targets need OpenBSD
-      # (imsg, yacc output, headers): the test suite runs them there with
-      # the deterministic driver.
+      # extra: what each target links beyond the shared sources, as
+      # FUZZ_EXTRA_* in the Makefile. dbproc and control take imsg from the
+      # copy of OpenBSD's in tests/fuzz/compat.
       matrix:
         include:
           - target: packet
@@ -62,16 +76,31 @@ jobs:
             extra: registry_table.c filecheck.c
           - target: peeringdb
             extra: peeringdb.c filecheck.c
+          - target: view
+            extra: control_view.c cloud_table.c filecheck.c
+          - target: conf
+            extra: parse.c options.c filecheck.c log.c
+          - target: dbproc
+            extra: db_job.c tests/fuzz/compat/imsg.c tests/fuzz/compat/imsg-buffer.c
+          - target: control
+            extra: control.c log.c tests/fuzz/compat/imsg.c tests/fuzz/compat/imsg-buffer.c
     steps:
       - name: Check out source
         uses: actions/checkout@v4
 
-      - name: Install clang and libpcap headers
-        run: sudo apt-get update && sudo apt-get install -y clang libpcap-dev
+      - name: Install clang, libpcap headers and byacc
+        run: sudo apt-get update && sudo apt-get install -y clang libpcap-dev byacc
+
+      # The configuration parser, as make generates it on OpenBSD.
+      - name: Generate parse.c
+        if: matrix.target == 'conf'
+        run: byacc -o parse.c parse.y
 
       - name: Generate seed corpus
         run: |
-          clang -O1 -I tests/fuzz/include -o make_seeds tests/fuzz/make_seeds.c tests/fuzz/compat.c packet_parse.c capture_record.c
+          clang -O1 -DFUZZ_SEEDS_IMSG -I tests/fuzz/include -I tests/fuzz/compat -include tests/fuzz/compat.h \
+            -o make_seeds tests/fuzz/make_seeds.c tests/fuzz/compat.c tests/fuzz/compat/imsg.c tests/fuzz/compat/imsg-buffer.c \
+            packet_parse.c capture_record.c control_view.c cloud_table.c filecheck.c
           ./make_seeds corpus
           # Trimmed real files (tests/fuzz/update_corpus.sh), as on OpenBSD.
           cp -R tests/fuzz/corpus/. corpus/
@@ -80,7 +109,7 @@ jobs:
         run: |
           target_macro=FUZZ_TARGET_$(echo "${{ matrix.target }}" | tr a-z A-Z)
           clang -g -O1 -fsanitize=fuzzer,address,undefined -fno-sanitize-recover=all \
-            -I tests/fuzz/include -include tests/fuzz/compat.h -D"$target_macro" -o fuzz_${{ matrix.target }} \
+            -I tests/fuzz/include -I tests/fuzz/compat -include tests/fuzz/compat.h -D"$target_macro" -o fuzz_${{ matrix.target }} \
             tests/fuzz/fuzz_targets.c tests/fuzz/compat.c packet_parse.c capture_record.c asn_table.c \
             ${{ matrix.extra }}
 

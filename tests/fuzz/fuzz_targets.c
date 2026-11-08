@@ -43,8 +43,9 @@
  * -fsanitize=fuzzer,address,undefined on Linux CI, and with driver.c (a
  * deterministic standalone driver) in the OpenBSD test suite. Select one
  * target per binary with -DFUZZ_TARGET_PACKET, _ASN, _CHANNEL, _KINDS,
- * _REGISTRY, _PEERINGDB or _VIEW; _CONF, _DBPROC and _CONTROL need OpenBSD
- * (yacc output, imsg) and run only under the driver. */
+ * _REGISTRY, _PEERINGDB, _VIEW, _CONF, _DBPROC or _CONTROL. On Linux,
+ * _CONF needs parse.c from byacc, and _DBPROC and _CONTROL the copy of
+ * OpenBSD's imsg in compat/. */
 
 int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size);
 

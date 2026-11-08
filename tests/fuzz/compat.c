@@ -4,6 +4,7 @@
 #include <errno.h>
 #include <limits.h>
 #include <stdlib.h>
+#include <string.h>
 
 /* OpenBSD's strtonum(3), for the Linux libFuzzer builds. */
 long long
@@ -26,6 +27,16 @@ strtonum(const char *s, long long min, long long max, const char **errstr)
 	else if ((value == LLONG_MAX && errno == ERANGE) || value > max)
 		*errstr = "too large";
 	return *errstr == NULL ? value : 0;
+}
+
+/* OpenBSD's freezero(3): cleared, then freed. */
+void
+freezero(void *p, size_t size)
+{
+	if (p == NULL)
+		return;
+	explicit_bzero(p, size);
+	free(p);
 }
 #else
 /* Nothing to supply on OpenBSD; keep the unit non-empty. */

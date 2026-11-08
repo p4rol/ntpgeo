@@ -7,7 +7,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-#if defined(__OpenBSD__)
+#if defined(__OpenBSD__) || defined(FUZZ_SEEDS_IMSG)
 #include <sys/queue.h>
 #include <sys/socket.h>
 #include <imsg.h>
@@ -20,9 +20,9 @@
 #endif
 
 /* Writes seed corpora for the fuzz targets into DIR/<target>. Generated,
- * not committed: the same seeds on OpenBSD and Linux CI, except the view
- * and writer seeds, which need OpenBSD's headers (imsg) and are written
- * only there. */
+ * not committed: the same seeds on OpenBSD and Linux CI. The view, writer
+ * and control seeds need imsg: OpenBSD's own, or on Linux the copy in
+ * compat/ (-DFUZZ_SEEDS_IMSG -I tests/fuzz/compat). */
 
 static void
 write_file(const char *dir, const char *sub, const char *name, const void *data, size_t size)
@@ -104,7 +104,7 @@ text_seeds(const char *dir)
 	    "kind database \"/var/db/k.tsv\"\nregistry database off\n");
 }
 
-#if defined(__OpenBSD__)
+#if defined(__OpenBSD__) || defined(FUZZ_SEEDS_IMSG)
 /*
  * What ntpgeoctl writes to the control socket, framed by imsg itself: each
  * request alone, and all of them in one stream.
@@ -277,7 +277,7 @@ main(int argc, char **argv)
 	memcpy(b, &type, sizeof(type)); memcpy(b + sizeof(type), "pcap failed", 12);
 	write_file(dir, "channel", "error", b, sizeof(type) + 12);
 	text_seeds(dir);
-#if defined(__OpenBSD__)
+#if defined(__OpenBSD__) || defined(FUZZ_SEEDS_IMSG)
 	binary_seeds(dir);
 #endif
 	printf("fuzz seeds written to %s\n", dir);
