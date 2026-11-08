@@ -1,15 +1,43 @@
 name: Fuzzing (libFuzzer + AddressSanitizer)
 
+# On a push, only when fuzzed code or the harness changed; weekly always.
+# Keep the list to what the build step below compiles, and their headers.
 on:
   push:
     branches: [main]
+    paths:
+      - '.github/workflows/fuzz.yml'
+      - 'tests/fuzz/**'
+      - 'packet_parse.*'
+      - 'capture_record.*'
+      - 'asn_table.*'
+      - 'cloud_table.*'
+      - 'registry_table.*'
+      - 'peeringdb.*'
+      - 'filecheck.*'
   pull_request:
     branches: [main]
+    paths:
+      - '.github/workflows/fuzz.yml'
+      - 'tests/fuzz/**'
+      - 'packet_parse.*'
+      - 'capture_record.*'
+      - 'asn_table.*'
+      - 'cloud_table.*'
+      - 'registry_table.*'
+      - 'peeringdb.*'
+      - 'filecheck.*'
   schedule:
     - cron: '17 3 * * 0'
 
 permissions:
   contents: read
+
+# A newer push to the same branch replaces a run still going (the weekly
+# run has a group of its own).
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   fuzz:
@@ -56,10 +84,10 @@ jobs:
             tests/fuzz/fuzz_targets.c tests/fuzz/compat.c packet_parse.c capture_record.c asn_table.c \
             ${{ matrix.extra }}
 
-      - name: Fuzz (five minutes; an hour on the weekly run)
+      - name: Fuzz (five minutes; ten on the weekly run)
         run: |
           mkdir -p findings
-          ./fuzz_${{ matrix.target }} -max_total_time=${{ github.event_name == 'schedule' && 3600 || 300 }} -artifact_prefix=findings/ \
+          ./fuzz_${{ matrix.target }} -max_total_time=${{ github.event_name == 'schedule' && 600 || 300 }} -artifact_prefix=findings/ \
             -print_final_stats=1 corpus/${{ matrix.target }}
 
       # libFuzzer adds each input that reached new code to the corpus

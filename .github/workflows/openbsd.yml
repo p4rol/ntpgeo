@@ -9,6 +9,11 @@ on:
 permissions:
   contents: read
 
+# A newer push to the same branch replaces a run still going.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   test:
     runs-on: ubuntu-latest
@@ -17,7 +22,12 @@ jobs:
       - name: Check out source
         uses: actions/checkout@v4
 
-      - name: Build and test on OpenBSD
+      # Starting the VM downloads its tools from GitHub releases, which can
+      # fail for a while (504s): one more try. The tests run in a step of
+      # their own, so they are never retried.
+      - name: Start OpenBSD
+        id: vm
+        continue-on-error: true
         uses: vmactions/openbsd-vm@v1
         with:
           usesh: true
@@ -25,16 +35,30 @@ jobs:
             pkg_add sqlite3 curl libmaxminddb
             # The users the package makes (pkg/PLIST, ntpgeo.8), and one to
             # run the tests as, as on the build host.
-            useradd -u 990 -g =uid -c "ntpgeo capture" -L daemon -d /var/empty -s /sbin/nologin _ntpgeo
-            useradd -u 991 -g =uid -c "ntpgeo database" -L daemon -d /var/empty -s /sbin/nologin _ntpgeodb
-            useradd -m -s /bin/sh ci
-          run: |
-            chown -R ci .
-            su ci -c "make clean && make test && make test-stress"
-            # As root, the paths capture takes in use: the database owner
-            # rules, the capture process's chroot and user, the whole
-            # pipeline, and the locked descriptor (skipped without root).
-            make test-privileges test-capture-channel test-capture-e2e test-bpf-lock
-            file ntpgeo
-            sha256 ntpgeo > ntpgeo.sha256
-            sha256 -c ntpgeo.sha256
+            id _ntpgeo >/dev/null 2>&1 || useradd -u 990 -g =uid -c "ntpgeo capture" -L daemon -d /var/empty -s /sbin/nologin _ntpgeo
+            id _ntpgeodb >/dev/null 2>&1 || useradd -u 991 -g =uid -c "ntpgeo database" -L daemon -d /var/empty -s /sbin/nologin _ntpgeodb
+            id ci >/dev/null 2>&1 || useradd -m -s /bin/sh ci
+
+      - name: Start OpenBSD (second try)
+        if: steps.vm.outcome == 'failure'
+        uses: vmactions/openbsd-vm@v1
+        with:
+          usesh: true
+          prepare: |
+            pkg_add sqlite3 curl libmaxminddb
+            id _ntpgeo >/dev/null 2>&1 || useradd -u 990 -g =uid -c "ntpgeo capture" -L daemon -d /var/empty -s /sbin/nologin _ntpgeo
+            id _ntpgeodb >/dev/null 2>&1 || useradd -u 991 -g =uid -c "ntpgeo database" -L daemon -d /var/empty -s /sbin/nologin _ntpgeodb
+            id ci >/dev/null 2>&1 || useradd -m -s /bin/sh ci
+
+      - name: Build and test
+        shell: openbsd {0}
+        run: |
+          chown -R ci .
+          su ci -c "make clean && make test && make test-stress"
+          # As root, the paths capture takes in use: the database owner
+          # rules, the capture process's chroot and user, the whole
+          # pipeline, and the locked descriptor (skipped without root).
+          make test-privileges test-capture-channel test-capture-e2e test-bpf-lock
+          file ntpgeo
+          sha256 ntpgeo > ntpgeo.sha256
+          sha256 -c ntpgeo.sha256

@@ -76,19 +76,21 @@ beside a production capture.
 
 ## 6. CI
 
-Push, then wait for both GitHub workflows on the release commit, and deploy
-only when both are green:
+Push, then wait for the GitHub workflows on the release commit, and deploy
+only when they are green. "Fuzzing" runs on a push only when fuzzed code or
+the fuzz harness changed (the `paths:` list in `.github/workflows/fuzz.yml`);
+otherwise "OpenBSD validation" is the one to wait for.
 
 ```sh
 gh run list --commit "$(git rev-parse HEAD)"
-gh run watch RUN_ID --exit-status    # for each of the two runs
+gh run watch RUN_ID --exit-status    # for each run listed
 ```
 
 - "OpenBSD validation": `make test` and `make test-stress` as an ordinary
   user, then, as root, the privilege rules, the capture process's chroot and
   user, the whole pipeline and the locked descriptor.
 - "Fuzzing": libFuzzer with AddressSanitizer on Linux, five minutes a target
-  (an hour on the weekly run). A crash leaves its input as an artifact; add it
+  (ten on the weekly run, which always runs). A crash leaves its input as an artifact; add it
   to `tests/fuzz/corpus/TARGET/` with the fix.
 
 ## 7. Deploy
