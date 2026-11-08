@@ -8,7 +8,7 @@ fail() { printf 'documentation test failed: %s\n' "$*" >&2; exit 1; }
 
 mkdir "$work/tree" "$work/tree/tests" "$work/tree/tests/fuzz"
 cp ./*.c ./*.h ./*.y ./*.md ntpgeo.8 "$work/tree/"
-cp tests/*.c tests/*.h tests/*.sh "$work/tree/tests/"
+cp tests/*.c tests/*.h tests/*.sh tests/*.py "$work/tree/tests/"
 cp tests/fuzz/*.sh "$work/tree/tests/fuzz/"
 cp -R docs pkg "$work/tree/"
 cd "$work/tree"
