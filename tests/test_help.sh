@@ -92,6 +92,59 @@ check()
 	done
 	grep -qF 'see Page 5' ui_page_protocol.c && echo "Protocol sends you to itself"
 
+	# The page numbers in Moving around, in the order the pages have.
+	order=$(entries moving_help | grep '^- 1 to 6:' |
+	    grep -oE '[1-6] [A-Z][a-z]+' | sed 's/^[1-6] //' | tr 'A-Z' 'a-z' |
+	    tr '\n' ' ')
+	pages=$(awk '/UI_PAGE_COUNTRY = 1/ { on = 1 } on && /UI_PAGE_COUNT =/ { exit } on' \
+	    ui_context.h | grep -oE 'UI_PAGE_[A-Z]+' | sed 's/UI_PAGE_//' |
+	    tr 'A-Z' 'a-z' | tr '\n' ' ')
+	[ "$order" = "$pages" ] ||
+	    echo "Moving around lists the pages out of order: $order"
+
+	# Health: every row and column of the technical view and the rates,
+	# explained under Other views, and each table under its own heading.
+	section "$work/health" "Other views" >"$work/technical"
+	{
+		grep -oE 'health_(count|value)_row\([^,]+, *"[^"]+"' ui_page_health.c
+		grep -oE 'ui_pair\(ctx, "[^"]+"' ui_page_health.c
+	} | sed 's/.*"\(.*\)"/\1/' >"$work/rows"
+	for array in 'gap_names[]' 'snapshot_names[]' 'protocol[] =' \
+	    'parser[] =' 'labels[] =' 'count_headers[]' 'value_headers[]' \
+	    'check_headers[]' 'reason_headers[]' 'lookup_headers[]' \
+	    'data_headers[]' '{"Metric"' '{"Window"'; do
+		headers ui_page_health.c "$array"
+	done >>"$work/rows"
+	sort -u "$work/rows" | while read -r name; do
+		grep -qF -- "$name" "$work/technical" ||
+		    echo "health does not explain $name"
+	done
+	headers ui_page_health.c 'health_section_names[' | while read -r name; do
+		grep -qxF "## $name" "$work/health" ||
+		    echo "health has no heading for $name"
+	done
+
+	# Each cause of LOSS/FAILURE named in the Status line's help.
+	status=$(grep '^- Status:' "$work/health")
+	awk '/degraded = view\./ { on = 1 } on && /view\.health =/ { exit } on' \
+	    ntpgeo.c | grep -oE 'view\.[a-z_0-9]+' | sed 's/view\.//' |
+	    sort -u | while read -r field; do
+		case $field in
+		bpf_drop) word="BPF drops" ;;
+		commits_failed) word="Writes failed" ;;
+		dropped) word="Jobs dropped" ;;
+		accounting_failed) word="Accounting failures" ;;
+		asn_failures) word="Network allocation" ;;
+		source_rejections) word="Rejected" ;;
+		source_failures) word="address tracking failures" ;;
+		gaps) word="first eight checks" ;;
+		*) word="" ;;
+		esac
+		if [ -z "$word" ] || ! printf '%s\n' "$status" | grep -qF -- "$word"; then
+			echo "Status does not explain $field"
+		fi
+	done
+
 	# Said once, in the shared sections.
 	[ "$(grep -c 'on the next column to the' ui_help.c)" -le 1 ] ||
 	    echo "the sort is explained more than once"
@@ -139,6 +192,14 @@ broken "a new count" "protocol does not explain LOST" ui_page_protocol.c \
     'sed "s/ui_pair(ctx, \"INVALID\"/ui_pair(ctx, \"LOST packets\"/" "$work/saved" >ui_page_protocol.c'
 broken "a new Health line" "health does not explain Fans" ui_page_health.c \
     'sed "s/health_line(ctx, \"Memory\"/health_line(ctx, \"Fans\"/" "$work/saved" >ui_page_health.c'
+broken "a new technical row" "health does not explain Fan speed" ui_page_health.c \
+    'sed "s/\"Full batches\"/\"Fan speed\"/" "$work/saved" >ui_page_health.c'
+broken "a table without its heading" "health has no heading for Capture" ui_help.c \
+    'sed "s/\"## Capture\",/\"Capture\",/" "$work/saved" >ui_help.c'
+broken "the pages out of order" "lists the pages out of order" ui_help.c \
+    'sed "s/\"Kinds, 5 Protocol, 6 Health\./\"Protocol, 5 Health, 6 Kinds./" "$work/saved" >ui_help.c'
+broken "a new cause of LOSS/FAILURE" "Status does not explain ipv6_data" ntpgeo.c \
+    'sed "s/view.asn_failures != 0 ||/view.asn_failures != 0 || view.ipv6_data != 0 ||/" "$work/saved" >ntpgeo.c'
 broken "a new key" "networks does not list its x key" ui_context.c \
     "sed \"/^networks_key/,/^}/s/c == 'g'/c == 'x'/\" \"\$work/saved\" >ui_context.c"
 broken "a key without a colon" "key without a colon" ui_help.c \
@@ -157,4 +218,4 @@ broken "American spelling" "American way" ui_help.c \
     'echo "/* organization */" >>ui_help.c'
 broken "American on screen" "American way" ui_page_protocol.c \
     'sed "s/unsynchronised/unsynchronized/" "$work/saved" >ui_page_protocol.c'
-echo "help checks passed: sections, columns, counts, keys, pages, shared text, retired words; 13 kinds of wrong help noticed"
+echo "help checks passed: sections, columns, counts, keys, pages, shared text, retired words, every Health row, page order, Status causes; 17 kinds of wrong help noticed"

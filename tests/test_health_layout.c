@@ -266,8 +266,8 @@ check_columns(void)
 	    strstr(band, " PERFORMANCE\n") == strchr(band + 1, '\n') - 12);
 	assert(strstr(data, "LOOKUPS") != NULL &&
 	    strstr(data, "arrows scroll") == NULL);
-	assert(strstr(data, "ignored, not malformed") != NULL &&
-	    strstr(data, "valid ASN 0 ranges") != NULL);
+	assert(strstr(data, " not an error") != NULL &&
+	    strstr(data, " ASN 0 ranges") != NULL);
 	for (const char *line = data, *end; (end = strchr(line, '\n')) != NULL;
 	    line = end + 1)
 		assert(end - line <= 237);
@@ -436,6 +436,30 @@ check_lookups(void)
 	test_view.environment.height = 24;
 }
 
+/* The slowest pass's split wraps in a narrow section rather than being cut. */
+static void
+check_analysis_peak(void)
+{
+	char *data;
+
+	output_mode = OUTPUT_PLAIN;
+	test_health_values();
+	test_view.health.analysis_peak_ms = 7.25;
+	ui_context.health_view_auto = 0;
+	ui_context.health_detail_visible = 1;
+	ui_context.health_row_offset = 0;
+	ui_context.rates_view = 0;
+	test_view.environment.width = 126;
+	test_view.environment.height = 62;
+	data = render_page(UI_PAGE_HEALTH, 1);
+	assert(strstr(data, "Analysis peak: polling 0ns, copy 0ns,") != NULL &&
+	    strstr(data, "rest 7.25ms") != NULL);
+	free(data);
+	ui_context.health_detail_visible = 0;
+	test_view.environment.width = 80;
+	test_view.environment.height = 24;
+}
+
 /*
  * Wide terminals open the technical view, narrow ones the summary; d
  * makes a choice that then survives resizes.
@@ -497,6 +521,7 @@ main(void)
 {
 	test_fixture_init();
 	check_wide_default();
+	check_analysis_peak();
 	/* The checks below choose the view themselves. */
 	ui_context.health_view_auto = 0;
 	check_layout(24, 80);

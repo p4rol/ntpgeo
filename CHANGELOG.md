@@ -3,6 +3,16 @@
 What changed for people who run ntpgeo. Each release adds an entry here;
 `make test` checks that the current version has one.
 
+## 3.83.0
+
+- Health's help explains every table on the page and every row and column in
+  it, under a heading per table in capitals as on screen, and the traffic rates
+  (r). The Status line lists each cause of LOSS/FAILURE.
+- The Meaning column on Health is a few words a row, short enough to show in
+  full where it fits, rather than a phrase cut off mid-way.
+- The help's page list said 4 Protocol, 5 Health, 6 Kinds; it is 4 Kinds,
+  5 Protocol, 6 Health.
+
 ## 3.82.1
 
 - Networks' Rank column is as wide as the ranks on screen, so it starts at the

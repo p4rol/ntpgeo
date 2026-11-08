@@ -351,6 +351,27 @@ health_cut(char *text, int width)
 		*space = '\0';
 }
 
+/* A sentence above a table, wrapped at spaces to fit a narrow column. */
+static void
+health_note(struct ui_render_context *ctx, const char *text)
+{
+	size_t width = ctx->view->environment.width > 0 ?
+	    (size_t)ctx->view->environment.width :
+	    80;
+	while (strlen(text) > width) {
+		size_t cut = width;
+		while (cut > 0 && text[cut] != ' ')
+			cut--;
+		if (cut == 0)
+			cut = width;
+		live_frame_printf(ctx, "%.*s\n", (int)cut, text);
+		text += cut;
+		while (*text == ' ')
+			text++;
+	}
+	live_text(ctx, text);
+}
+
 /* Where the slowest analysis pass spent its time. */
 static void
 health_analysis_split(struct ui_render_context *ctx,
@@ -370,7 +391,7 @@ health_analysis_split(struct ui_render_context *ctx,
 		snprintf(line, sizeof(line),
 		    "Analysis peak: polling %s, copy %s, rest %s", polling,
 		    copy, rest);
-		live_text(ctx, line);
+		health_note(ctx, line);
 	}
 }
 
@@ -383,9 +404,8 @@ health_performance(struct ui_render_context *ctx,
 	    "Meaning"};
 	const char *labels[] = {"Dispatch time", "Processing lag", "DB commit",
 	    "Analysis duration", "Completion age (wall)"};
-	static const char *const meanings[] = {"one batch",
-	    "arrival to counted", "saving a minute", "one analysis pass",
-	    "since last analysis"};
+	static const char *const meanings[] = {"one batch", "from arrival",
+	    "one minute", "one pass", "pages' age"};
 	char current[5][64], peak[5][64], meaning[5][64], line[256];
 	int widths[] = {21, 7, 7, 7}, columns;
 	int dispatched = view->dispatches != 0,
@@ -526,27 +546,6 @@ health_section(struct ui_render_context *ctx, int index)
 	live_text(ctx, heading);
 }
 
-/* A sentence above a table, wrapped at spaces to fit a narrow column. */
-static void
-health_note(struct ui_render_context *ctx, const char *text)
-{
-	size_t width = ctx->view->environment.width > 0 ?
-	    (size_t)ctx->view->environment.width :
-	    80;
-	while (strlen(text) > width) {
-		size_t cut = width;
-		while (cut > 0 && text[cut] != ' ')
-			cut--;
-		if (cut == 0)
-			cut = width;
-		live_frame_printf(ctx, "%.*s\n", (int)cut, text);
-		text += cut;
-		while (*text == ' ')
-			text++;
-	}
-	live_text(ctx, text);
-}
-
 /* Rows of label, value and an optional last column dropped when narrow. */
 static void
 health_table(struct ui_render_context *ctx, const char *const headers[],
@@ -605,11 +604,9 @@ health_value_row(char row[8][64], const char *label, const char *value,
 }
 
 /* What each parser stage's rejections mean, in parser_reasons order. */
-static const char *const parser_notes[] = {"unsupported or bad framing",
-    "bad header or version", "length beyond the frame",
-    "ignored, not malformed", "bad UDP header or length",
-    "bad header or payload length", "bad extension bounds",
-    "bad fragment; whole fragments ignored", "bad UDP header or length"};
+static const char *const parser_notes[] = {"bad framing", "bad header",
+    "beyond frame", "not an error", "bad UDP", "bad header", "bad extension",
+    "bad fragment", "bad UDP"};
 
 static const char *const count_headers[] = {"Stage", "Packets", "Share",
     "Meaning"};
@@ -625,35 +622,35 @@ health_section_packets(struct ui_render_context *ctx,
 
 	n = 0;
 	health_count_row(cells[n++], "Seen", view->seen, view->seen,
-	    "from the packet filter");
+	    "from filter");
 	health_count_row(cells[n++], "Rejected before NTP",
-	    view->rejected_parse, view->seen, "could not be decoded");
+	    view->rejected_parse, view->seen, "undecodable");
 	health_count_row(cells[n++], "Capture truncated",
-	    view->capture_truncated, view->seen, "cut short by snap length");
+	    view->capture_truncated, view->seen, "snap length");
 	health_count_row(cells[n++], "Ignored", view->ignored, view->seen,
-	    "not for port 123");
+	    "not port 123");
 	health_count_row(cells[n++], "UDP 123", view->recognized, view->seen,
-	    "packets to the NTP port");
+	    "NTP port");
 	health_table(ctx, count_headers, cells, n, 4);
 	n = 0;
 	health_count_row(cells[n++], "Valid", view->valid, view->recognized,
-	    "data, control or private");
+	    "3 rows below");
 	health_count_row(cells[n++], "Data", view->data, view->recognized,
 	    "time packets");
 	health_count_row(cells[n++], "Control", view->control, view->recognized,
-	    "mode 6 management");
+	    "mode 6");
 	health_count_row(cells[n++], "Private", view->private_packets,
-	    view->recognized, "mode 7 management");
+	    view->recognized, "mode 7");
 	health_count_row(cells[n++], "Invalid", view->invalid, view->recognized,
-	    "broken NTP header");
+	    "bad header");
 	health_count_row(cells[n++], "Truncated", view->truncated,
-	    view->recognized, "incomplete UDP payload");
+	    view->recognized, "cut short");
 	health_count_row(cells[n++], "Requests", view->requests,
-	    view->recognized, "client time requests (mode 3)");
+	    view->recognized, "mode 3");
 	health_count_row(cells[n++], "Accounted", view->accounted,
-	    view->recognized, "counted on the other pages");
+	    view->recognized, "on the pages");
 	health_count_row(cells[n++], "Accounting failures",
-	    view->accounting_failed, view->recognized, "could not be counted");
+	    view->accounting_failed, view->recognized, "not counted");
 	health_note(ctx,
 	    "Shares: first table of packets seen, second of UDP 123.");
 	health_table(ctx, count_headers, cells, n, 4);
@@ -675,14 +672,13 @@ health_section_checks(struct ui_render_context *ctx,
 	    "Snapshot population", "Snapshot tracked", "Snapshot country",
 	    "Snapshot network"};
 	/* Each check: two counts of the same packets that must agree. */
-	static const char *const gap_meanings[] = {"seen vs. its outcomes",
-	    "UDP 123 vs. its outcomes", "data vs. counted and failed",
-	    "counted vs. country totals", "counted vs. IPv4 and IPv6",
-	    "counted vs. kept addresses", "packets vs. mode and version",
-	    "data vs. stratum table"};
-	static const char *const snapshot_meanings[] = {"data vs. cross tables",
-	    "addresses by version vs. 24 h", "packets by version vs. kept",
-	    "outcomes vs. by country", "outcomes vs. by network"};
+	static const char *const gap_meanings[] = {"vs. its outcomes",
+	    "vs. its outcomes", "vs. counted", "vs. countries",
+	    "vs. IPv4 + IPv6", "vs. addresses", "vs. valid total",
+	    "vs. data packets"};
+	static const char *const snapshot_meanings[] = {"vs. data packets",
+	    "vs. 24 h record", "vs. kept packets", "vs. outcomes",
+	    "vs. outcomes"};
 	n = 0;
 	for (i = 0; i < 8; i++) {
 		ui_format_count(value, sizeof(value), view->gaps[i]);
@@ -698,11 +694,11 @@ health_section_checks(struct ui_render_context *ctx,
 	if (health_registration_share(ctx->view->analysis, &share)) {
 		ui_format_percent(value, sizeof(value), share, 1);
 		health_value_row(cells[n++], "Registered elsewhere", value,
-		    "location vs. registration");
+		    "located packets");
 		ui_format_count(value, sizeof(value),
 		    ctx->view->analysis->registry_unallocated);
 		health_value_row(cells[n++], "Unallocated", value,
-		    "packets from undelegated space");
+		    "likely spoofed");
 	}
 	static const char *const check_headers[] = {"Check", "Gap", "Meaning"};
 	health_table(ctx, check_headers, cells, n, 3);
@@ -728,23 +724,23 @@ health_section_database(struct ui_render_context *ctx,
 	n = 0;
 	ui_format_bytes(value, sizeof(value), view->db_file_bytes);
 	health_value_row(cells[n++], "File", view->db_known ? value : "N/A",
-	    "the database file");
+	    "the database");
 	ui_format_bytes(value, sizeof(value), view->db_wal_bytes);
 	health_value_row(cells[n++], "WAL", view->db_known ? value : "N/A",
-	    "writes not yet in the file");
+	    "new writes");
 	ui_format_bytes(value, sizeof(value), view->disk_free_bytes);
 	health_value_row(cells[n++], "Disk free",
-	    view->disk_known ? value : "N/A", "on the database's disk");
+	    view->disk_known ? value : "N/A", "on its disk");
 	ui_format_bytes(value, sizeof(value), view->disk_total_bytes);
 	health_value_row(cells[n++], "Disk size",
-	    view->disk_known ? value : "N/A", "the whole file system");
+	    view->disk_known ? value : "N/A", "file system");
 	if (view->disk_known) {
 		health_disk_eta(view, value, sizeof(value), other,
 		    sizeof(other));
 		health_value_row(cells[n++], "Disk", value,
 		    other[0]                   ? other :
-			view->disk_window == 0 ? "needs an hour of samples" :
-						 "free space steady or rising");
+			view->disk_window == 0 ? "for an hour" :
+						 "not falling");
 	}
 	if (view->oldest_known) {
 		ui_format_duration(value, sizeof(value),
@@ -752,26 +748,24 @@ health_section_database(struct ui_render_context *ctx,
 		health_value_row(cells[n++], "Oldest data", value, kept);
 	} else
 		health_value_row(cells[n++], "Oldest data", "N/A",
-		    "after the first minute");
+		    "in a minute");
 	health_value_row(cells[n++], "Old data deletion",
 	    view->purge_behind ? "behind" : "up to date",
-	    "a second each minute");
+	    "each minute");
 	ui_format_count(value, sizeof(value), view->commits_ok);
-	health_value_row(cells[n++], "Writes OK", value, "minutes saved");
+	health_value_row(cells[n++], "Writes OK", value, "saved");
 	ui_format_count(value, sizeof(value), view->commits_failed);
-	health_value_row(cells[n++], "Writes failed", value,
-	    "minutes not saved");
+	health_value_row(cells[n++], "Writes failed", value, "not saved");
 	ui_format_count(value, sizeof(value), view->backlog);
 	ui_format_count(other, sizeof(other), view->queue_peak);
 	strlcat(value, " (peak ", sizeof(value));
 	strlcat(value, other, sizeof(value));
 	strlcat(value, ")", sizeof(value));
-	health_value_row(cells[n++], "Backlog", value, "minutes waiting");
+	health_value_row(cells[n++], "Backlog", value, "waiting");
 	ui_format_count(value, sizeof(value), view->dropped);
-	health_value_row(cells[n++], "Jobs dropped", value, "minutes given up");
+	health_value_row(cells[n++], "Jobs dropped", value, "minutes lost");
 	ui_format_count(value, sizeof(value), view->lost_packets);
-	health_value_row(cells[n++], "Packets lost", value,
-	    "packets in those minutes");
+	health_value_row(cells[n++], "Packets lost", value, "never saved");
 	ui_format_count(value, sizeof(value), view->rejected);
 	health_value_row(cells[n++], "Enqueue rejections", value, "queue full");
 	health_table(ctx, value_headers, cells, n, 3);
@@ -789,45 +783,45 @@ health_section_capture(struct ui_render_context *ctx,
 	if (view->bpf_available) {
 		ui_format_count(value, sizeof(value), view->bpf_drop);
 		health_value_row(cells[n++], "BPF drops", value,
-		    "lost before ntpgeo");
+		    "kernel drops");
 		ui_format_count(value, sizeof(value), view->bpf_recv);
 		health_value_row(cells[n++], "BPF received", value,
-		    "passed the filter");
+		    "matched");
 		ui_format_count(value, sizeof(value), view->bpf_delta);
 		health_value_row(cells[n++], "Drops since start", value,
-		    "dropped this run");
+		    "this run");
 	} else
 		health_value_row(cells[n++], "BPF drops", "N/A",
-		    "statistics unavailable");
-	health_value_row(cells[n++], "Filter", view->filter, "kernel filter");
+		    "no stats");
+	health_value_row(cells[n++], "Filter", view->filter, "in kernel");
 	health_value_row(cells[n++], "Direction",
 	    view->bpf_locked ? "inbound" : "all",
-	    view->bpf_locked ? "arriving only" : "not limited");
+	    view->bpf_locked ? "incoming" : "not limited");
 	health_value_row(cells[n++], "Descriptor",
 	    view->bpf_locked ? "locked" : "not locked",
-	    view->bpf_locked ? "no writes, fixed" : "filter could change");
+	    view->bpf_locked ? "can't change" : "can change");
 	health_value_row(cells[n++], "IPv6 decoder", view->ipv6,
-	    "IPv6 on this link");
+	    "on this link");
 	snprintf(value, sizeof(value), "%d", view->dlt);
 	health_value_row(cells[n++], "Link type (DLT)", value,
-	    "interface framing");
+	    "framing");
 	snprintf(value, sizeof(value), "%s, %d ms", view->wait_mode,
 	    view->wait_ms);
-	health_value_row(cells[n++], "Wait", value, "how capture waits");
+	health_value_row(cells[n++], "Wait", value, "how it waits");
 	ui_format_bytes(value, sizeof(value), view->buffer_req);
 	ui_format_bytes(other, sizeof(other), view->buffer_eff);
 	strlcat(value, " / ", sizeof(value));
 	strlcat(value, other, sizeof(value));
-	health_value_row(cells[n++], "BPF buffer", value, "asked / effective");
+	health_value_row(cells[n++], "BPF buffer", value, "asked / got");
 	ui_format_count(value, sizeof(value), view->dispatches);
-	health_value_row(cells[n++], "Dispatches", value, "batches counted");
+	health_value_row(cells[n++], "Dispatches", value, "batches");
 	ui_format_count(value, sizeof(value), view->full_batches);
 	health_value_row(cells[n++], "Full batches", value,
-	    "at the size limit");
+	    "at the limit");
 	ui_format_duration(value, sizeof(value), (double)view->gap_max_ns,
 	    UI_TIME_NS, 1);
 	health_value_row(cells[n++], "Dispatch gap peak", value,
-	    "longest pause");
+	    "longest gap");
 	health_table(ctx, value_headers, cells, n, 3);
 }
 
@@ -845,15 +839,14 @@ health_seen_row(char cells[8][64], const struct ui_health_view *view)
 		ui_format_count(value + 1, sizeof(value) - 1,
 		    view->seen_estimate);
 		health_value_row(cells, "Last 24 h", value,
-		    "addresses, estimated: tracking off");
+		    "estimate");
 		return;
 	}
 	ui_format_count(value, sizeof(value), view->seen_count);
 	ui_format_bytes(other, sizeof(other), view->seen_bytes);
 	strlcat(value, " / ", sizeof(value));
 	strlcat(value, other, sizeof(value));
-	health_value_row(cells, "Last 24 h", value,
-	    "addresses counted / memory");
+	health_value_row(cells, "Last 24 h", value, "count / size");
 }
 
 /* Address storage. */
@@ -867,68 +860,66 @@ health_section_memory(struct ui_render_context *ctx,
 	n = 0;
 	ui_format_count(value, sizeof(value), view->retained_sources);
 	health_value_row(cells[n++], "Addresses kept", value,
-	    "with full detail, now");
+	    "full detail");
 	if (view->source_limit != 0) {
 		ui_format_count(value, sizeof(value), view->source_limit);
 		health_value_row(cells[n++], "Address limit", value,
-		    "NTPGEO_SOURCE_LIMIT");
+		    "configured");
 		ui_format_count(value, sizeof(value), view->source_rejections);
 		health_value_row(cells[n++], "Rejected", value,
-		    "addresses over the limit");
+		    "over limit");
 	}
 	ui_format_bytes(value, sizeof(value), health_address_memory(view));
 	health_value_row(cells[n++], "Address memory", value,
-	    "address storage, not total memory");
+	    "storage only");
 	if (view->source_budget != 0) {
 		ui_format_bytes(value, sizeof(value), view->source_budget);
 		health_value_row(cells[n++], "Budget", value,
-		    view->source_budget_short ?
-			"short: every address is active this minute" :
-			"oldest addresses dropped beyond it");
+		    view->source_budget_short ? "too small" :
+						"drop oldest");
 		ui_format_duration(value, sizeof(value),
 		    (double)view->source_covers_s, UI_TIME_S, 1);
 		health_value_row(cells[n++], "Covers", value,
-		    "age of the oldest kept");
+		    "oldest kept");
 		ui_format_count(value, sizeof(value), view->source_evictions);
 		health_value_row(cells[n++], "Dropped", value,
-		    "addresses over the budget");
+		    "over budget");
 		if (view->source_refused != 0) {
 			ui_format_count(value, sizeof(value),
 			    view->source_refused);
 			health_value_row(cells[n++], "Not kept", value,
-			    "budget full of this minute's");
+			    "budget full");
 		}
 	}
 	health_seen_row(cells[n++], view);
 	ui_format_count(value, sizeof(value), view->blocks);
-	health_value_row(cells[n++], "Blocks", value, "32 addresses each");
+	health_value_row(cells[n++], "Blocks", value, "32 per block");
 	ui_format_bytes(value, sizeof(value), view->index_bytes);
-	health_value_row(cells[n++], "Index", value, "address lookup table");
+	health_value_row(cells[n++], "Index", value, "lookup table");
 	ui_format_bytes(value, sizeof(value), view->retired_bytes);
-	health_value_row(cells[n++], "Retired", value,
-	    "old index being released");
+	health_value_row(cells[n++], "Retired", value, "old index");
 	ui_format_count(value, sizeof(value), view->growth_backlog);
 	health_value_row(cells[n++], "Growth backlog", value,
-	    "entries left to move");
+	    "left to move");
 	ui_format_duration(value, sizeof(value), (double)view->growth_last_ns,
 	    UI_TIME_NS, 1);
 	ui_format_duration(other, sizeof(other), (double)view->growth_max_ns,
 	    UI_TIME_NS, 1);
 	strlcat(value, " / ", sizeof(value));
 	strlcat(value, other, sizeof(value));
-	health_value_row(cells[n++], "Growth step", value, "current / peak");
+	health_value_row(cells[n++], "Growth step", value, "now / peak");
 	ui_format_duration(value, sizeof(value), (double)view->release_last_ns,
 	    UI_TIME_NS, 1);
 	ui_format_duration(other, sizeof(other), (double)view->release_max_ns,
 	    UI_TIME_NS, 1);
 	strlcat(value, " / ", sizeof(value));
 	strlcat(value, other, sizeof(value));
-	health_value_row(cells[n++], "Release step", value, "current / peak");
+	health_value_row(cells[n++], "Release step", value, "now / peak");
 	ui_format_count(value, sizeof(value), view->index_failures);
 	ui_format_count(other, sizeof(other), view->release_failures);
 	strlcat(value, " / ", sizeof(value));
 	strlcat(value, other, sizeof(value));
-	health_value_row(cells[n++], "Failures", value, "allocation / release");
+	health_value_row(cells[n++], "Failures", value, "grow / free");
 	health_table(ctx, value_headers, cells, n, 3);
 }
 
@@ -943,11 +934,8 @@ health_section_validation(struct ui_render_context *ctx,
 	static const char *const protocol[] = {"Version invalid",
 	    "Mode invalid", "Stratum invalid", "Short wire header",
 	    "Format invalid", "Capture short"};
-	static const char *const notes[] = {"versions outside 1-4",
-	    "reserved mode 0", "data modes only; above 16",
-	    "data <48, control <12, private <8",
-	    "control or private item bounds",
-	    "share of seen; may be a harmless tail"};
+	static const char *const notes[] = {"outside 1-4", "mode 0",
+	    "above 16", "too short", "item bounds", "% of Seen"};
 	static const char *const reason_headers[] = {"Reason", "Packets",
 	    "Share", "Meaning"};
 	for (n = 0; n < 6; n++)
@@ -1107,31 +1095,28 @@ health_section_lookups(struct ui_render_context *ctx,
 	n = 0;
 	ui_format_count(value, sizeof(value),
 	    ctx->view->traffic.diagnostics[0]);
-	health_value_row(cells[n++], "IPv4 data", value,
-	    "counted IPv4 packets");
+	health_value_row(cells[n++], "IPv4 data", value, "counted");
 	ui_format_count(value, sizeof(value),
 	    ctx->view->traffic.diagnostics[1]);
-	health_value_row(cells[n++], "IPv6 data", value,
-	    "counted IPv6 packets");
+	health_value_row(cells[n++], "IPv6 data", value, "counted");
 	ui_format_count(value, sizeof(value),
 	    ctx->view->traffic.diagnostics[2]);
 	health_value_row(cells[n++], "Unknown country", value,
-	    "lookups, not addresses");
+	    "no match");
 	ui_format_count(value, sizeof(value), view->asn_unknown);
-	health_value_row(cells[n++], "No network", value,
-	    "no matching network range");
+	health_value_row(cells[n++], "No network", value, "no match");
 	ui_format_count(value, sizeof(value), view->asn_failures);
 	health_value_row(cells[n++], "Network allocation", value,
-	    "network totals could not grow");
+	    "out of memory");
 	ui_format_count(value, sizeof(value), view->asn_malformed);
 	health_value_row(cells[n++], "Malformed rows", value,
-	    "network database rows skipped");
+	    "rows skipped");
 	ui_format_count(value, sizeof(value), view->asn_unrouted);
 	health_value_row(cells[n++], "Unrouted rows", value,
-	    "valid ASN 0 ranges");
+	    "ASN 0 ranges");
 	ui_format_count(value, sizeof(value), ctx->view->health.ipv6_data);
 	health_value_row(cells[n++], "Observed IPv6", value,
-	    "IPv6 packets seen");
+	    "packets seen");
 	health_table(ctx, lookup_headers, cells, n, 3);
 	/* Where the lookups' data comes from, and how old it is. */
 	live_text(ctx, "");

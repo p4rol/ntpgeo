@@ -298,8 +298,8 @@ static const char *const protocol_help[] = {
 static const char *const health_help[] = {
     "# What this page shows",
     "Whether ntpgeo itself is working properly: whether it sees every packet, "
-    "keeps up, saves its results and has room to keep saving them. Use it when "
-    "the other pages look surprising.",
+    "keeps up, saves its results and has room to keep saving them. Use it "
+    "when the other pages look surprising.",
     "",
     "# A little background",
     "Each packet passes through three stages. The operating system's packet "
@@ -307,75 +307,283 @@ static const char *const health_help[] = {
     "the counts are saved to a database. Each stage can fall behind or fail, "
     "and this page reports on each.",
     "",
+    "Most tables end in a Meaning column: a few words on each row, dropped "
+    "when the terminal is too narrow. Every row is explained in full below; / "
+    "and a row's name finds it.",
+    "",
     "# What's on screen",
-    "- Status: OK, WAITING/UNKNOWN (not enough information yet), LOSS/FAILURE "
-    "(something below is not zero) or DISK LOW. LOSS/FAILURE and DISK LOW also "
-    "appear at the top of every other page.",
-    "- Capture: BPF drops are packets the operating system threw away before "
-    "ntpgeo could see them, because ntpgeo fell behind. Drops mean the counts "
-    "on other pages are lower than reality. They do not mean NTP itself "
-    "failed. \"inbound, locked\" means the packet filter sees only packets "
-    "arriving at this host and cannot be changed or used to send packets.",
-    "- Database: the size of the database file and of its write-ahead log "
-    "(WAL, recent writes not yet copied into the file), and the free space on "
-    "the disk that holds them. DISK LOW means less than 1 GB or less than 10% "
-    "is free: make room, or ntpgeo will soon be unable to save.",
-    "- Writes: minutes saved and not saved, the backlog of minutes waiting to "
-    "be written, and minutes given up because the queue was full.",
-    "- Memory: how many addresses ntpgeo is keeping a record of, and the "
-    "memory that takes. This is the address storage only, not all the memory "
-    "ntpgeo uses.",
-    "- Lookups: the data ntpgeo looks addresses up in, as loaded at start: the "
-    "country database and when it was built, the IPtoASN network ranges and "
-    "their file date, and the PeeringDB names and their file date. Stale means "
-    "older than expected: 45 days for the country database, 3 days for those "
-    "that refresh daily. Restart ntpgeo to load newer files.",
-    "- Registration: the registration ranges, which show where an address was "
-    "handed out.",
-    "- Checks: ntpgeo checks that its own totals agree with each other. All "
-    "clear means every check is zero. Anything listed is an internal mismatch "
-    "worth reporting. The checks cannot see packets the system dropped before "
-    "ntpgeo saw them.",
-    "- Dispatch and lag: how quickly packets are handled. Peak is the worst "
-    "value seen so far.",
-    "- DB commit: how long saving a minute takes.",
-    "- Analysis duration and completion age: how long one pass over the counts "
-    "takes, and how old the numbers on screen are; if the age keeps growing, "
-    "the other pages are out of date.",
+    "The summary view, one line for each part of ntpgeo:",
+    "- Status: OK; WAITING/UNKNOWN until the first capture statistics and "
+    "analysis are in; DISK LOW when less than 1 GB or less than 10% of the "
+    "disk is free; LOSS/FAILURE when any of these is not zero: BPF drops, "
+    "Writes failed, Jobs dropped, Accounting failures, Network allocation, "
+    "Rejected (addresses over the limit), address tracking failures, or one "
+    "of the first eight checks. LOSS/FAILURE and DISK LOW also appear at the "
+    "top of every other page.",
+    "- Capture: BPF drops of the packets received, whether the IPv6 decoder "
+    "is on, the link type (DLT), and \"inbound, locked\" when the packet "
+    "filter sees only packets arriving at this host and cannot be changed or "
+    "used to send. CAPTURE below explains each.",
+    "- Database: the size of the database file and of its WAL, the free space "
+    "on its disk, and when the disk will be full at the current rate. "
+    "\"directory readable by others\" means the database directory's "
+    "permissions are too open.",
+    "- The line under Database: minutes saved (OK) and not saved (failed), "
+    "the backlog of minutes waiting to be written and its peak, and jobs "
+    "dropped: minutes given up because the queue was full.",
+    "- Memory: how many addresses ntpgeo keeps with full detail and the "
+    "memory they take, with the limit when one is set. This is the address "
+    "storage only, not all the memory ntpgeo uses. When address tracking is "
+    "incomplete a line says so; the packet totals are still complete.",
+    "- Lookups: each reference file, how many entries it holds and its date: "
+    "the country database, the IPtoASN ranges, the PeeringDB names, the "
+    "address kinds and the registration ranges. LOOKUPS below explains stale "
+    "and when each is refreshed.",
+    "- Checks: \"all clear\" when the eight checks, accounting failures and "
+    "address tracking failures are all zero; otherwise each one that is not, "
+    "with its gap. Anything listed is an internal mismatch worth reporting. "
+    "CHECKS below explains each.",
+    "- Registration: the share of located packets whose address is registered "
+    "in another country. This is not an error; see Registered elsewhere under "
+    "CHECKS.",
+    "- Performance: the same table as in the technical view; PERFORMANCE "
+    "below explains it.",
     "Times measured in whole milliseconds show 0ms when shorter.",
     "",
     "# Other views",
-    "- Technical view (d): every counter, in nine sections: packets, checks, "
-    "performance, database, capture, memory, validation reasons, parser stages "
-    "and lookups. A wide terminal shows sections side by side, in rows; at 237 "
-    "by 62 all nine fit.",
-    "- Packets: every packet seen is put in exactly one group. The first table "
-    "shares are of packets seen (callbacks from the packet filter, not raw BPF "
-    "receive); the second table shares are of UDP 123 packets.",
-    "- Checks also counts unallocated packets: those from addresses no "
-    "regional registry has delegated. Nobody can answer there, so they are "
-    "almost certainly spoofed.",
-    "- Validation reasons and parser stages can overlap, because one packet "
-    "can have several problems. Each packet is still counted in only one group "
-    "above.",
-    "- The technical view's Lookups section has two tables: what the lookups "
-    "found, then the reference data they use, with each file's date. The "
-    "credits the data's sources ask for come last.",
-    "- Traffic rates (r): request rates over the last second, 1, 5 and 15 "
-    "minutes and the whole session, with the busiest minute so far. Below "
-    "them, a table shows how many addresses were active, new and returning in "
-    "each window.",
+    "The technical view (d) shows every counter, in nine tables. A wide "
+    "terminal shows them side by side, in rows; at 237 by 62 all nine fit, "
+    "and [ and ] move between the rows. The tables follow in screen order, "
+    "then the traffic rates (r).",
+    "## Packets",
+    "Two tables, and every packet seen is in exactly one row of each. Stage "
+    "names the row, Packets is its count and Share its part of the table's "
+    "total: in the first table of Seen, in the second of UDP 123.",
+    "- Seen: every packet the packet filter handed to ntpgeo (each one it "
+    "delivered, not the raw BPF received count).",
+    "- Rejected before NTP: could not be decoded as an IPv4 or IPv6 UDP "
+    "packet; PARSER STAGES says why.",
+    "- Capture truncated: cut off by the capture's snap length before the NTP "
+    "part. Should be 0.",
+    "- Ignored: decoded, but not UDP to port 123. Not an error.",
+    "- UDP 123: the rest, packets to the NTP port. The second table splits "
+    "these.",
+    "- Valid: Data, Control and Private together.",
+    "- Data: time packets, what clients and servers exchange.",
+    "- Control: mode 6, management queries such as ntpq's.",
+    "- Private: mode 7, ntpdc's old management queries, often used in "
+    "amplification attacks.",
+    "- Invalid: a broken NTP header; VALIDATION REASONS says why.",
+    "- Truncated: the UDP payload is cut short.",
+    "- Requests: client time requests (mode 3), part of Data: what the other "
+    "pages count as requests.",
+    "- Accounted: data packets counted in memory for the other pages. It does "
+    "not mean saved to the database.",
+    "- Accounting failures: data packets that could not be counted. Not zero "
+    "means LOSS/FAILURE.",
+    "## Checks",
+    "Each Check compares two counts of the same packets that must agree. Gap "
+    "is the difference, and Meaning says what the row is compared with. 0 "
+    "means they agree; anything else is a mismatch inside ntpgeo worth "
+    "reporting, not a network problem. The first eight count towards "
+    "LOSS/FAILURE; the five Snapshot checks compare the copy the pages are "
+    "drawn from, and do not. No check can see packets dropped before ntpgeo "
+    "saw them: BPF drops counts those.",
+    "- Seen: Seen against its outcomes: Rejected before NTP, Capture "
+    "truncated, Ignored and UDP 123.",
+    "- UDP 123: UDP 123 against its outcomes: Data, Control, Private, Invalid "
+    "and Truncated.",
+    "- Data: Data against Accounted plus Accounting failures.",
+    "- Country: Accounted against the country totals on page 1.",
+    "- Family: Accounted against IPv4 plus IPv6 packets.",
+    "- Kept address: Accounted against the packets of the kept addresses plus "
+    "those not kept. Not counted while address tracking is incomplete.",
+    "- Mode/version table: Data, Control and Private (the valid packets) "
+    "against the mode table, and against the version table, on Protocol.",
+    "- Data-strata table: Data against the stratum table.",
+    "- Snapshot tables: Data against each of the three cross tables: version "
+    "by mode, stratum by mode and stratum by version.",
+    "- Snapshot population: addresses by version against the 24-hour record.",
+    "- Snapshot tracked: packets by version from kept addresses against all "
+    "the packets of kept addresses.",
+    "- Snapshot country: each outcome (Data, Control, Private, Invalid, "
+    "Truncated) against the same outcome split by country.",
+    "- Snapshot network: the same, split by network.",
+    "- Registered elsewhere: not a check, so a share rather than a gap. Of "
+    "the located packets whose registration is known, the part registered in "
+    "a different country from the one the country database gives. "
+    "Multinationals, mobile networks and VPNs make this normal; it shows how "
+    "far to trust the countries on page 1. Shown only with the registration "
+    "ranges loaded.",
+    "- Unallocated: packets from addresses no regional registry has handed "
+    "out. Nobody can answer there, so they are almost certainly spoofed. Not "
+    "a fault in ntpgeo.",
+    "## Performance",
+    "Metric names the row; Current is the latest value, Peak the worst this "
+    "session.",
+    "- Dispatch time: counting one batch of packets from the packet filter. "
+    "\"0ms (coarse)\" means under a millisecond, the finest this clock counts.",
+    "- Processing lag: from a packet's arrival to its being counted. A lag "
+    "that keeps growing means ntpgeo is falling behind, and BPF drops follow.",
+    "- DB commit: saving one minute to the database. It must stay well under "
+    "a minute, or the backlog grows.",
+    "- Analysis duration: one pass over the counts, which makes the numbers "
+    "the pages show.",
+    "- Completion age (wall): how old those numbers are. About a second is "
+    "normal; if it keeps growing, the pages are out of date.",
+    "- Analysis peak: where the slowest pass spent its time: polling (the "
+    "housekeeping before each pass), copy (copying the counts) and the rest.",
+    "## Database",
+    "Measure names the row and Value is its reading, here and in CAPTURE and "
+    "MEMORY.",
+    "- File: the database file's size.",
+    "- WAL: the write-ahead log, recent writes not yet copied into the file. "
+    "It grows and shrinks by itself.",
+    "- Disk free, Disk size: the file system holding the database. DISK LOW "
+    "means less than 1 GB or less than 10% is free: make room, or ntpgeo will "
+    "soon be unable to save.",
+    "- Disk: \"measuring growth\" for the first hour; then when the disk will "
+    "be full at the current rate and how fast free space falls, or \"not "
+    "growing\".",
+    "- Oldest data: the age of the oldest minute kept, beside how much "
+    "history is kept.",
+    "- Old data deletion: minutes older than that are deleted, for about a "
+    "second each minute. \"behind\" means some are still waiting, after a "
+    "long gap or a shorter history; it catches up by itself.",
+    "- Writes OK, Writes failed: minutes saved, and minutes that could not be "
+    "saved. Failed writes mean LOSS/FAILURE: check the disk and syslog.",
+    "- Backlog: minutes waiting to be saved, and the most so far. Staying "
+    "above 1 means saving is too slow.",
+    "- Jobs dropped: minutes given up because the queue was full. Not zero "
+    "means LOSS/FAILURE.",
+    "- Packets lost: the packets in those minutes: counted on the live pages, "
+    "never saved, so missing from the reports.",
+    "- Enqueue rejections: times the queue was full.",
+    "## Capture",
+    "- BPF drops: packets the operating system threw away because ntpgeo did "
+    "not take them in time. The counts on the other pages are then lower than "
+    "reality; NTP itself is not affected. Not zero means LOSS/FAILURE; raise "
+    "the capture buffer with -b.",
+    "- BPF received: packets that passed the kernel filter.",
+    "- Drops since start: drops during this run only.",
+    "- Filter: the kernel filter, normally udp dst 123.",
+    "- Direction: inbound means only packets arriving at this host; all means "
+    "not limited.",
+    "- Descriptor: locked means the filter cannot be changed and nothing can "
+    "be sent through it.",
+    "- IPv6 decoder: whether IPv6 packets are decoded on this link.",
+    "- Link type (DLT): the interface's framing, such as 1 for Ethernet or 51 "
+    "for PPPoE.",
+    "- Wait: how capture waits. poll+timer wakes for packets or after the "
+    "time shown; timer only after the time.",
+    "- BPF buffer: the size asked for and the size the kernel gave. A smaller "
+    "second size means the kernel capped it.",
+    "- Dispatches: batches handed over by the packet filter.",
+    "- Full batches: batches at the size limit. Many mean bursts near what "
+    "capture can take.",
+    "- Dispatch gap peak: the longest pause between batches. Long pauses risk "
+    "drops.",
+    "## Memory",
+    "- Addresses kept: addresses held with full detail now, the ones Sources "
+    "lists.",
+    "- Address limit, Rejected: shown only with NTPGEO_SOURCE_LIMIT set: the "
+    "limit, and the addresses turned away over it. Rejections make address "
+    "tracking incomplete.",
+    "- Address memory: the address storage, not all the memory ntpgeo uses.",
+    "- Budget: the memory allowed for addresses (M sets it); beyond it the "
+    "oldest are dropped. \"too small\" means every address kept was active "
+    "this minute, so none could be dropped.",
+    "- Covers: the age of the oldest address kept: how far back Sources "
+    "reaches.",
+    "- Dropped: addresses dropped to stay within the budget. Normal.",
+    "- Not kept: new addresses refused because the budget was full of this "
+    "minute's.",
+    "- Last 24 h: the addresses seen in the last 24 hours, and the memory "
+    "that record takes. With address tracking off, \"~\" and an estimate.",
+    "- Blocks: storage blocks, of 32 addresses each.",
+    "- Index: the table that finds an address.",
+    "- Retired: an old index still being freed after the index grew.",
+    "- Growth backlog: entries left to move into a larger index.",
+    "- Growth step, Release step: the latest and the longest step growing or "
+    "freeing the index, done a little at a time so capture never stalls.",
+    "- Failures: index allocations and releases that failed. Not zero is "
+    "worth reporting.",
+    "## Validation reasons",
+    "Why UDP 123 packets were invalid, by Reason. Shares are of UDP 123, "
+    "except Capture short, of Seen. One packet can have several reasons, so "
+    "the rows need not add up to Invalid.",
+    "- Version invalid: a version outside 1 to 4.",
+    "- Mode invalid: the reserved mode 0.",
+    "- Stratum invalid: a time packet claiming a stratum above 16.",
+    "- Short wire header: shorter than its header: 48 bytes for time packets, "
+    "12 for control, 8 for private.",
+    "- Format invalid: a control or private item running past the end of the "
+    "packet.",
+    "- Capture short: the capture kept less than the whole packet; often a "
+    "harmless tail.",
+    "## Parser stages",
+    "The Stage that rejected each packet before NTP was reached. Shares are "
+    "of Seen, including ignored traffic.",
+    "- DLT/link: unsupported or bad link framing.",
+    "- IPv4 header: a bad IPv4 header or version.",
+    "- IPv4 length: a length beyond the captured frame.",
+    "- IPv4 non-UDP: not UDP. Ignored, not malformed.",
+    "- IPv4 UDP: a bad UDP header or length.",
+    "- IPv6 header: a bad IPv6 header or payload length.",
+    "- IPv6 extension: an extension header out of bounds.",
+    "- IPv6 fragment: a bad fragment; whole fragments are ignored.",
+    "- IPv6 UDP: a bad UDP header or length.",
+    "## Lookups",
+    "Two tables: what the lookups found, then the reference data they use. In "
+    "the first, Lookup names the row and Count is how many times:",
+    "- IPv4 data, IPv6 data: counted packets by family; together they make "
+    "Accounted.",
+    "- Unknown country: lookups that found no country, shown as ?? Unknown on "
+    "page 1. It counts lookups, not addresses.",
+    "- No network: lookups that matched no network range.",
+    "- Network allocation: times the network totals could not grow, for lack "
+    "of memory. Not zero means LOSS/FAILURE.",
+    "- Malformed rows: rows of the IPtoASN file skipped when it was read.",
+    "- Unrouted rows: valid ranges the IPtoASN file marks as ASN 0, not "
+    "routed.",
+    "- Observed IPv6: IPv6 packets seen, before validation.",
+    "In the second, Reference data, State is each file's size or date and "
+    "Detail where it comes from. Stale means older than 45 days for the "
+    "country database or 3 days for the files refreshed daily; changed is how "
+    "much a file differs from the one before. Files are read when ntpgeo "
+    "starts: restart it to load newer ones.",
+    "- Country database, Country data built: the database's type and when it "
+    "was built; ntpgeo-dbip refreshes it monthly.",
+    "- IPtoASN ranges: the network ranges, with the file's date.",
+    "- PeeringDB names, PeeringDB file: the networks PeeringDB names, and the "
+    "file's date; refreshed daily at 04:17.",
+    "- Address kinds, Kinds file: the ranges of known kinds and their "
+    "providers, and the file's date; refreshed daily at 05:41.",
+    "- Registration, Registry file: the registration ranges of the five "
+    "regional registries, and the file's date; refreshed daily at 06:13.",
+    "The credits the data's sources ask for come last.",
+    "## Traffic rates",
+    "r shows request rates and address activity in place of the tables.",
+    "- Current (completed 1s): requests in the last complete second.",
+    "- 1m, 5m and 15m average: requests a second over each window; N/A until "
+    "the session is that old.",
+    "- Session average: requests a second since capture started.",
+    "- Peak 1m: the busiest minute so far, and when it came, counted from the "
+    "start.",
+    "- Addresses kept this session: addresses held with full detail, as on "
+    "Sources.",
+    "- The Window table: for each window, Active addresses sent packets in "
+    "it, New were first seen in it, and Returning were seen before it.",
+    "- New addresses per minute (last 1m): the addresses first seen in the "
+    "last minute.",
     "",
     "# Good to know",
-    "- Accounted means counted in memory for the other pages; it does not mean "
-    "saved to the database.",
-    "- Unknown country counts lookups, not addresses.",
     "- On a terminal at least 126 columns wide Health opens in the technical "
     "view; once you press d, your choice stays.",
     "",
     "# Keys on this page",
     "- d: show or hide the technical view.",
-    "- [ and ]: the previous or next row of sections in the technical view.",
+    "- [ and ]: the previous or next row of tables in the technical view.",
     "- r: show or hide the traffic rates.",
     NULL};
 
@@ -494,7 +702,7 @@ static const char *const words_help[] = {
 static const char *const moving_help[] = {
     "# Moving around",
     "- 1 to 6: jump straight to a page: 1 Country, 2 Networks, 3 Sources, 4 "
-    "Protocol, 5 Health, 6 Kinds. Tab or the Right arrow goes to the next "
+    "Kinds, 5 Protocol, 6 Health. Tab or the Right arrow goes to the next "
     "page, and Shift-Tab or the Left arrow goes back. With help open, these "
     "show the help for that page.",
     "- Up/Down: move one row or line. Page Up/Page Down: move one screen. "
@@ -666,6 +874,26 @@ help_wrap(struct help_writer *w, const char *text, const char *first_prefix,
 	w->nranges = 0;
 }
 
+/* A heading in capitals, as the page's own section titles are. */
+static void
+help_heading(struct help_writer *w, const char *text, const char *prefix)
+{
+	size_t c;
+	char heading[128];
+	size_t n = strlcpy(heading, text, sizeof(heading));
+
+	for (c = 0; c < n && c < sizeof(heading); c++)
+		if (heading[c] >= 'a' && heading[c] <= 'z')
+			heading[c] = (char)(heading[c] - 'a' + 'A');
+	w->heading = 1;
+	help_wrap(w, heading, prefix, prefix);
+	w->heading = 0;
+}
+
+/*
+ * "# " a section heading, "## " a table's under it (indented, after a blank
+ * row), "- " a list item, "" a blank row; anything else a paragraph.
+ */
 static void
 help_section(struct help_writer *w, const char *const *entries)
 {
@@ -674,17 +902,12 @@ help_section(struct help_writer *w, const char *const *entries)
 		const char *entry = entries[i];
 		if (entry[0] == '\0')
 			help_line(w, "", 0, NULL);
-		else if (entry[0] == '#' && entry[1] == ' ') {
-			size_t c;
-			char heading[128];
-			size_t n = strlcpy(heading, entry + 2, sizeof(heading));
-			for (c = 0; c < n && c < sizeof(heading); c++)
-				if (heading[c] >= 'a' && heading[c] <= 'z')
-					heading[c] =
-					    (char)(heading[c] - 'a' + 'A');
-			w->heading = 1;
-			help_wrap(w, heading, "", "");
-			w->heading = 0;
+		else if (entry[0] == '#' && entry[1] == ' ')
+			help_heading(w, entry + 2, "");
+		else if (strncmp(entry, "## ", 3) == 0) {
+			if (i > 0 && entries[i - 1][0] != '\0')
+				help_line(w, "", 0, NULL);
+			help_heading(w, entry + 3, "  ");
 		} else if (entry[0] == '-' && entry[1] == ' ')
 			help_wrap(w, entry + 2, "  - ", "    ");
 		else

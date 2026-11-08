@@ -486,7 +486,11 @@ test_help_scroll(void)
 	struct ui_render_context ctx = {&frame, &ui, &view};
 	assert(ui_page_dispatch(&ctx) == 0);
 	live_frame_finish(&ctx, &frame);
-	assert(ui.help_scroll < 200 &&
+	const char *place = strstr(frame.data, "-- lines ");
+	size_t first, last, total;
+	assert(place != NULL && sscanf(place, "-- lines %zu-%zu of %zu", &first,
+				    &last, &total) == 3);
+	assert(first == ui.help_scroll + 1 && last == total &&
 	    strstr(frame.data, "q: quit ntpgeo (y confirms)") != NULL);
 	for (line = frame.data; (line = strchr(line, '\n')) != NULL; line++) {
 		char *next = strchr(line + 1, '\n');
@@ -513,6 +517,36 @@ test_help_scroll(void)
 	ui.quit_confirm = 0;
 	assert(ui_context_key(&ui, 3) == UI_ACTION_STOP);
 	ui_context_destroy(&ui);
+}
+
+/*
+ * Health's help names each table under a heading of its own: in capitals as
+ * on the page, indented, after a blank row, styled as a heading and found by
+ * search.
+ */
+static void
+test_help_tables(void)
+{
+	struct live_frame frame = {0};
+	struct ui_help_search search = {.word = "", .current = HELP_NO_MATCH};
+	const char *at, *p;
+	size_t row = 0, i;
+	int styled = 0;
+
+	ui_help_render(&frame, UI_PAGE_HEALTH, 80, 1000, NULL, &search);
+	at = strstr(frame.data, "\n\n  PACKETS\n");
+	assert(at != NULL && strstr(frame.data, "\n\n  VALIDATION REASONS\n") &&
+	    strstr(frame.data, "\n\n  TRAFFIC RATES\n") &&
+	    strstr(frame.data, "##") == NULL);
+	for (p = frame.data; p <= at + 1; p++)
+		row += *p == '\n';
+	for (i = 0; i < frame.span_count; i++)
+		styled |= frame.spans[i].row == row &&
+		    frame.spans[i].style == UI_STYLE_HEADING;
+	assert(styled);
+	free(frame.data);
+	assert(ui_help_matches(UI_PAGE_HEALTH, "Covers") >= 1 &&
+	    ui_help_matches(UI_PAGE_HEALTH, "parser stages") >= 1);
 }
 
 /* With tracking off, country addresses are estimates and marked so. */
@@ -1023,8 +1057,8 @@ test_help_search_keys(struct ui_context *ui, struct ui_view_input *view)
 	ui_context_key(ui, 0x1b);
 	/* A word that is nowhere leaves the reader's place alone. */
 	ui->help_scroll = 7;
-	type(ui, "/~\r");
-	help_render_status(ui, view, NULL, "No match for \"~\"");
+	type(ui, "/`\r");
+	help_render_status(ui, view, NULL, "No match for \"`\"");
 	assert(ui->help_scroll == 7);
 	ui_context_key(ui, 0x1b);
 	ui->help_scroll = 0;
@@ -1527,6 +1561,7 @@ main(void)
 	test_search();
 	test_scroll_every_view();
 	test_help_scroll();
+	test_help_tables();
 	test_live_controls();
 	test_estimated_addresses();
 	test_kinds_page();
