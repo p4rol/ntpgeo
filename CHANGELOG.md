@@ -3,6 +3,16 @@
 What changed for people who run ntpgeo. Each release adds an entry here;
 `make test` checks that the current version has one.
 
+## 3.83.4
+
+- The PeeringDB helper no longer takes JSON's true for a number. An
+  organisation id of true was written as "True", and ntpgeo refused the whole
+  names file; a true ASN or network id became 1. Such records are now left
+  out, as other bad numbers are. Found by fuzzing the helpers.
+- The helpers are fuzzed: mutated downloads go through the IPtoASN,
+  registration, PeeringDB and kinds helpers, which must never show a
+  traceback, and must either write a file ntpgeo accepts or keep the old one.
+
 ## 3.83.3
 
 - Networks' version and validation views size Rank for the ranks on screen,
