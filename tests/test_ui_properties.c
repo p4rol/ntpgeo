@@ -4,6 +4,7 @@
 
 #include "ui_test_fixture.h"
 #include "../peeringdb.h"
+#include "check.h"
 
 /*
  * Layout rules that hold for any data and any terminal: generated snapshots
@@ -118,7 +119,7 @@ gen_peeringdb(const struct gen_spec *spec)
 		    "%u\t%s\t\tCable/DSL/ISP\tRegional\t%d\n", gen_asns[i].asn,
 		    name[0] ? name : "B", i + 1);
 	}
-	assert((f = fmemopen(text, used, "r")) != NULL);
+	CHECK((f = fmemopen(text, used, "r")) != NULL);
 	if (peeringdb_parse(&gen_names, f, error, sizeof(error)) != 0) {
 		fprintf(stderr, "generated PeeringDB names refused: %s\n",
 		    error);
@@ -151,7 +152,7 @@ gen_source(int i)
 		    i % 256);
 	else
 		snprintf(text, sizeof(text), "2001:db8:abcd::%x", i + 1);
-	assert(inet_pton(src->family, text,
+	CHECK(inet_pton(src->family, text,
 		   src->family == AF_INET ? (void *)&src->addr4 :
 					    (void *)&src->addr6) == 1);
 	strlcpy(src->country, gen.countries[slot].code, sizeof(src->country));
@@ -240,7 +241,7 @@ gen_load(const char *file)
 	char line[512], *p, *field[4];
 	FILE *f = fopen(file, "r");
 
-	assert(f != NULL);
+	CHECK(f != NULL);
 	gen_nasn = 0;
 	while (fgets(line, sizeof(line), f) != NULL &&
 	    gen_nasn < GEN_ASNS_MAX) {
@@ -250,10 +251,10 @@ gen_load(const char *file)
 		p = line;
 		for (i = 0; i < 4; i++)
 			field[i] = strsep(&p, "\t");
-		assert(field[3] != NULL);
+		CHECK(field[3] != NULL);
 		n[gen_nasn].asn = (uint32_t)strtonum(field[0], 1, UINT32_MAX,
 		    NULL);
-		assert(n[gen_nasn].asn != 0);
+		CHECK(n[gen_nasn].asn != 0);
 		strlcpy(n[gen_nasn].country, field[1], CODELEN);
 		strlcpy(n[gen_nasn].name, field[2], ASN_ORG_LEN);
 		strlcpy(n[gen_nasn].brand, field[3], PEERINGDB_TEXT_MAX + 1);
@@ -408,14 +409,14 @@ gen_render(int width, int height, size_t *sort_row, size_t *sort_start,
 	    .accounted = gen.requests};
 	ui_context.source_order_valid = 0;
 	struct ui_render_context ctx = {&frame, &ui_context, &view};
-	assert(ui_page_dispatch(&ctx) == 0);
+	CHECK(ui_page_dispatch(&ctx) == 0);
 	/* Finishing lays the frame out afresh: read these first. */
 	*sort_row = frame.sort_length != 0 ? frame.sort_row : SIZE_MAX;
 	*sort_start = frame.sort_start;
 	*sort_length = frame.sort_length;
 	*clipped = frame.clipped;
 	live_frame_finish(&ctx, &frame);
-	assert(!frame.failed && frame.data != NULL);
+	CHECK(!frame.failed && frame.data != NULL);
 	return frame.data;
 }
 
@@ -917,7 +918,7 @@ main(void)
 	ui_context.peeringdb = NULL;
 	ui_context_destroy(&ui_context);
 	/* Not vacuous: most frames of the ranked pages had a table checked. */
-	assert(tables_checked > frames_checked / 2);
+	CHECK(tables_checked > frames_checked / 2);
 	printf("UI layout properties passed: %lu frames (%lu ranked tables), "
 	       "%zu snapshots, every page, view and sort column at 7 widths "
 	       "and 2 heights\n",

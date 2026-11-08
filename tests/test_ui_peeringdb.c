@@ -1,5 +1,6 @@
 #include "../peeringdb.h"
 #include "ui_test_fixture.h"
+#include "check.h"
 
 /*
  * PeeringDB names on screen: the Networks table and its search and sort,
@@ -20,10 +21,10 @@ load_table(void)
 	    "64498\tZeta EX\tZeta Cable\tCable/DSL/ISP\tMiddle East\t9001\n";
 	char error[256];
 	FILE *f = tmpfile();
-	assert(f != NULL);
+	CHECK(f != NULL);
 	fputs(text, f);
 	rewind(f);
-	assert(peeringdb_parse(&table, f, error, sizeof(error)) == 0 &&
+	CHECK(peeringdb_parse(&table, f, error, sizeof(error)) == 0 &&
 	    table.count == 3);
 	fclose(f);
 }
@@ -40,10 +41,10 @@ render(struct analysis_result *snapshot, int page)
 		ui_context_prepare_networks(&ui_context, snapshot, &total);
 		test_networks(&test_render, snapshot, total, 0, 0);
 	} else
-		assert(ui_page_dispatch(&test_render) == 0);
+		CHECK(ui_page_dispatch(&test_render) == 0);
 	live_frame_finish(&test_render, &frame);
 	test_render.frame = NULL;
-	assert(!frame.failed);
+	CHECK(!frame.failed);
 	return frame.data;
 }
 
@@ -63,19 +64,19 @@ check_reference_table(const char *data)
 	const char *row, *above;
 	size_t i, column;
 
-	assert(lookups != NULL && reference != NULL && last != NULL &&
+	CHECK(lookups != NULL && reference != NULL && last != NULL &&
 	    lookups < last && last < reference);
 	for (i = 0; i < sizeof(files) / sizeof(files[0]); i++)
-		assert(files[i] != NULL && files[i] > reference);
+		CHECK(files[i] != NULL && files[i] > reference);
 	/* The row above the second header is blank in the Lookups column. */
 	for (row = reference; row > data && row[-1] != '\n'; row--)
 		;
 	column = (size_t)(reference - row);
-	assert(row > data);
+	CHECK(row > data);
 	for (above = row - 1; above > data && above[-1] != '\n'; above--)
 		;
 	for (i = 0; i < 14 && above + column + i < row - 1; i++)
-		assert(above[column + i] == ' ');
+		CHECK(above[column + i] == ' ');
 }
 
 /* The table's header row, and not just the page, says whose names they are. */
@@ -85,8 +86,8 @@ check_name_header(const char *data, const char *shown, const char *gone)
 	const char *row = strstr(data, "Rank"), *end = strchr(row, '\n');
 	const char *name = strstr(row, shown), *other = strstr(row, gone);
 
-	assert(name != NULL && name < end);
-	assert(other == NULL || other > end);
+	CHECK(name != NULL && name < end);
+	CHECK(other == NULL || other > end);
 }
 
 /* With room to spare, every view names the country as well as its code. */
@@ -100,7 +101,7 @@ check_country_column(struct analysis_result *snapshot)
 	for (view = 0; view < 3; view++) {
 		ui_context.asn_view = view;
 		data = render(snapshot, UI_PAGE_NETWORKS);
-		assert(strstr(data, " NO Norway ") != NULL);
+		CHECK_STR(data, " NO Norway ");
 		free(data);
 	}
 	ui_context.asn_view = 0;
@@ -131,7 +132,7 @@ check_country_beside_long_names(struct analysis_result *snapshot,
 			ui_context.asn_view = view;
 			ui_context.aliases_enabled = aliases;
 			data = render(snapshot, UI_PAGE_NETWORKS);
-			assert(strstr(data, " Country ") != NULL &&
+			CHECK(strstr(data, " Country ") != NULL &&
 			    strstr(data, " NO Norway ") != NULL);
 			free(data);
 		}
@@ -171,12 +172,12 @@ check_rank_column(void)
 	ui_context.asn_row_offset = 0;
 	data = render(&snapshot, UI_PAGE_NETWORKS);
 	row = strstr(data, "\nRank CC ");
-	assert(row != NULL && strncmp(strchr(row + 1, '\n') + 1, "   1 NO ",
+	CHECK(row != NULL && strncmp(strchr(row + 1, '\n') + 1, "   1 NO ",
 				  8) == 0);
 	free(data);
 	ui_context.asn_row_offset = 990;
 	data = render(&snapshot, UI_PAGE_NETWORKS);
-	assert(strstr(data, "\n Rank CC ") != NULL &&
+	CHECK(strstr(data, "\n Rank CC ") != NULL &&
 	    strstr(data, "\n  991 NO ") != NULL &&
 	    strstr(data, "\n1,000 NO ") != NULL);
 	free(data);
@@ -195,7 +196,7 @@ check_long_names(struct analysis_result *snapshot, struct live_asn *asns)
 	memset(name, 'x', sizeof(name) - 1);
 	name[sizeof(name) - 1] = '\0';
 	memcpy(name + 110, " the end.", 9);
-	assert(strlen(name) == 120 && strlen(name) < sizeof(asns[3].org));
+	CHECK(strlen(name) == 120 && strlen(name) < sizeof(asns[3].org));
 	strlcpy(saved, asns[3].org, sizeof(saved));
 	strlcpy(asns[3].org, name, sizeof(asns[3].org));
 	test_view.environment.width = 300;
@@ -203,11 +204,11 @@ check_long_names(struct analysis_result *snapshot, struct live_asn *asns)
 		ui_context.asn_view = view;
 		ui_context.aliases_enabled = 1;
 		data = render(snapshot, UI_PAGE_NETWORKS);
-		assert(strstr(data, name) != NULL);
+		CHECK(strstr(data, name) != NULL);
 		free(data);
 		ui_context.aliases_enabled = 0;
 		data = render(snapshot, UI_PAGE_NETWORKS);
-		assert(strstr(data, name) != NULL);
+		CHECK(strstr(data, name) != NULL);
 		free(data);
 	}
 	ui_context.asn_view = 0;
@@ -215,9 +216,9 @@ check_long_names(struct analysis_result *snapshot, struct live_asn *asns)
 	/* Cut where the terminal ends, with the row inside it. */
 	test_view.environment.width = 130;
 	data = render(snapshot, UI_PAGE_NETWORKS);
-	assert(strstr(data, " the end.") == NULL);
+	CHECK(strstr(data, " the end.") == NULL);
 	for (p = data; (e = strchr(p, '\n')) != NULL; p = e + 1)
-		assert(e - p <= 130);
+		CHECK(e - p <= 130);
 	free(data);
 	test_view.environment.width = 160;
 	strlcpy(asns[3].org, saved, sizeof(asns[3].org));
@@ -252,9 +253,9 @@ check_networks(void)
 	ui_context.peeringdb = &table;
 	data = render(&snapshot, UI_PAGE_NETWORKS);
 	/* Alias, PeeringDB name, registry text over a bare handle, unlisted. */
-	assert(strstr(data, "Zeta Online") != NULL &&
+	CHECK(strstr(data, "Zeta Online") != NULL &&
 	    strstr(data, "China Telecom") != NULL);
-	assert(strstr(data, "CMNET-V4SHANDONG-AS-AP Shandong Mobile") != NULL &&
+	CHECK(strstr(data, "CMNET-V4SHANDONG-AS-AP Shandong Mobile") != NULL &&
 	    strstr(data, "PRIVATE-EXAMPLE") != NULL);
 	free(data);
 	/*
@@ -263,30 +264,30 @@ check_networks(void)
 	 * is the name shown.
 	 */
 	data = render(&snapshot, UI_PAGE_NETWORKS);
-	assert(strstr(data, "Registry name") == NULL);
+	CHECK(strstr(data, "Registry name") == NULL);
 	free(data);
 	test_view.environment.width = 180;
 	data = render(&snapshot, UI_PAGE_NETWORKS);
 	const char *line = strstr(data, "China Telecom"),
 		   *end = line != NULL ? strchr(line, '\n') : NULL;
-	assert(strstr(data, " Registry name ") != NULL);
-	assert(end != NULL && strstr(line, "CHINANET-BACKBONE") != NULL &&
+	CHECK_STR(data, " Registry name ");
+	CHECK(end != NULL && strstr(line, "CHINANET-BACKBONE") != NULL &&
 	    strstr(line, "CHINANET-BACKBONE") < end);
 	line = strstr(data, "Zeta Online");
 	end = strchr(line, '\n');
-	assert(
+	CHECK(
 	    strstr(line, "ZETA-EX") != NULL && strstr(line, "ZETA-EX") < end);
 	line = strstr(data, "PRIVATE-EXAMPLE");
 	end = strchr(line, '\n');
-	assert(strstr(line + 1, "PRIVATE-EXAMPLE") == NULL ||
+	CHECK(strstr(line + 1, "PRIVATE-EXAMPLE") == NULL ||
 	    strstr(line + 1, "PRIVATE-EXAMPLE") > end);
 	for (const char *p = data, *e; (e = strchr(p, '\n')) != NULL; p = e + 1)
-		assert(e - p <= 180);
+		CHECK(e - p <= 180);
 	free(data);
 	/* Narrow: one name column, as before. */
 	test_view.environment.width = 100;
 	data = render(&snapshot, UI_PAGE_NETWORKS);
-	assert(strstr(data, "Registry name") == NULL &&
+	CHECK(strstr(data, "Registry name") == NULL &&
 	    strstr(data, "China Telecom") != NULL);
 	free(data);
 	test_view.environment.width = 160;
@@ -294,7 +295,7 @@ check_networks(void)
 	/* n: registry text everywhere, and no second column. */
 	ui_context.aliases_enabled = 0;
 	data = render(&snapshot, UI_PAGE_NETWORKS);
-	assert(strstr(data, "ZETA-EX") != NULL &&
+	CHECK(strstr(data, "ZETA-EX") != NULL &&
 	    strstr(data, "CHINANET-BACKBONE") != NULL &&
 	    strstr(data, "China Telecom") == NULL);
 	check_name_header(data, "Registry name", "Network");
@@ -318,13 +319,13 @@ check_networks(void)
 	strlcpy(ui_context.search[UI_PAGE_NETWORKS], "chinanet",
 	    sizeof(ui_context.search[UI_PAGE_NETWORKS]));
 	data = render(&snapshot, UI_PAGE_NETWORKS);
-	assert(strstr(data, "China Telecom") != NULL &&
+	CHECK(strstr(data, "China Telecom") != NULL &&
 	    strstr(data, "Zeta Online") == NULL);
 	free(data);
 	strlcpy(ui_context.search[UI_PAGE_NETWORKS], "Zeta Cable",
 	    sizeof(ui_context.search[UI_PAGE_NETWORKS]));
 	data = render(&snapshot, UI_PAGE_NETWORKS);
-	assert(strstr(data, "Zeta Online") != NULL &&
+	CHECK(strstr(data, "Zeta Online") != NULL &&
 	    strstr(data, "China Telecom") == NULL);
 	free(data);
 	ui_context.search[UI_PAGE_NETWORKS][0] = '\0';
@@ -339,15 +340,15 @@ check_networks(void)
 		   *china = strstr(data, "China Telecom"),
 		   *private = strstr(data, "PRIVATE-EXAMPLE"),
 		   *zeta = strstr(data, "Zeta Online");
-	assert(
+	CHECK(
 	    cmnet != NULL && china != NULL && private != NULL && zeta != NULL);
-	assert(china < cmnet && cmnet < private && private < zeta);
+	CHECK(china < cmnet && cmnet < private && private < zeta);
 	free(data);
 	/* n changes the names, so the rows are put in order again. */
 	uint64_t generation = ui_context.cache_generation;
-	assert(ui_context_key(&ui_context, 'n') ==
+	CHECK(ui_context_key(&ui_context, 'n') ==
 	    (UI_ACTION_REDRAW | UI_ACTION_INVALIDATE));
-	assert(!ui_context.aliases_enabled &&
+	CHECK(!ui_context.aliases_enabled &&
 	    ui_context.cache_generation == generation + 1);
 	ui_context_key(&ui_context, 'n');
 	ui_context.sort_column[UI_TABLE_NETWORKS] = -1;
@@ -356,18 +357,18 @@ check_networks(void)
 	ui_context.asn_detail_scroll = 0;
 	ui_context.asn_row_offset = 1;
 	data = render(&snapshot, UI_PAGE_NETWORKS);
-	assert(strstr(data, "PeeringDB China Telecom | Declared type NSP") !=
+	CHECK(strstr(data, "PeeringDB China Telecom | Declared type NSP") !=
 	    NULL);
-	assert(strstr(data, "Also known as ChinaNet") != NULL &&
+	CHECK(strstr(data, "Also known as ChinaNet") != NULL &&
 	    strstr(data, "Scope Global | Page peeringdb.com/net/308") != NULL);
 	free(data);
 	ui_context.asn_row_offset = 3;
 	data = render(&snapshot, UI_PAGE_NETWORKS);
-	assert(strstr(data, "PeeringDB not listed") != NULL);
+	CHECK_STR(data, "PeeringDB not listed");
 	free(data);
 	ui_context.peeringdb = NULL;
 	data = render(&snapshot, UI_PAGE_NETWORKS);
-	assert(strstr(data, "PeeringDB off") != NULL);
+	CHECK_STR(data, "PeeringDB off");
 	free(data);
 	ui_context.asn_detail_visible = 0;
 	ui_context.asn_row_offset = 0;
@@ -393,10 +394,10 @@ load_orgs(void)
 	FILE *f = tmpfile();
 	int i;
 
-	assert(f != NULL);
+	CHECK(f != NULL);
 	fputs(text, f);
 	rewind(f);
-	assert(peeringdb_parse(&orgs, f, error, sizeof(error)) == 0);
+	CHECK(peeringdb_parse(&orgs, f, error, sizeof(error)) == 0);
 	fclose(f);
 	for (i = 0; i < 4; i++) {
 		org_asns[i].asn = ids[i];
@@ -426,16 +427,16 @@ check_grouped_table(void)
 	ui_context.peeringdb = &orgs;
 	ui_context.sort_column[UI_TABLE_NETWORKS] = -1;
 	ui_context.page = UI_PAGE_NETWORKS;
-	assert(ui_context_key(&ui_context, 'g') != 0 && ui_context.asn_grouped);
+	CHECK(ui_context_key(&ui_context, 'g') != 0 && ui_context.asn_grouped);
 	data = render(&org_snapshot, UI_PAGE_NETWORKS);
 	top = &ui_context.sort_cache[0];
-	assert(ui_context.asn_groups_shown && ui_context.sort_cache_count == 3);
-	assert(top->asn == 4134 && top->packets == 1500 &&
+	CHECK(ui_context.asn_groups_shown && ui_context.sort_cache_count == 3);
+	CHECK(top->asn == 4134 && top->packets == 1500 &&
 	    top->sources == 15 && top->versions.packets[4] == 1500 &&
 	    !top->multi_country);
-	assert(ui_context_group_size(&ui_context, 0) == 2 &&
+	CHECK(ui_context_group_size(&ui_context, 0) == 2 &&
 	    ui_context_group_size(&ui_context, 1) == 1);
-	assert(strstr(data, "Network ranking by organisation") != NULL &&
+	CHECK(strstr(data, "Network ranking by organisation") != NULL &&
 	    strstr(data, "China Telecom Group (2 networks)") != NULL &&
 	    strstr(data, "China Mobile") != NULL &&
 	    strstr(data, "CMNET") == NULL &&
@@ -445,7 +446,7 @@ check_grouped_table(void)
 	strlcpy(ui_context.search[UI_PAGE_NETWORKS], "CN2",
 	    sizeof(ui_context.search[UI_PAGE_NETWORKS]));
 	data = render(&org_snapshot, UI_PAGE_NETWORKS);
-	assert(ui_context.sort_cache_count == 1 &&
+	CHECK(ui_context.sort_cache_count == 1 &&
 	    ui_context.sort_cache[0].packets == 500 &&
 	    ui_context_group_size(&ui_context, 0) == 1);
 	free(data);
@@ -453,7 +454,7 @@ check_grouped_table(void)
 	strlcpy(ui_context.search[UI_PAGE_NETWORKS], "telecom group",
 	    sizeof(ui_context.search[UI_PAGE_NETWORKS]));
 	data = render(&org_snapshot, UI_PAGE_NETWORKS);
-	assert(ui_context.sort_cache_count == 1 &&
+	CHECK(ui_context.sort_cache_count == 1 &&
 	    ui_context_group_size(&ui_context, 0) == 2);
 	free(data);
 	ui_context.search[UI_PAGE_NETWORKS][0] = '\0';
@@ -471,22 +472,22 @@ check_group_detail(void)
 	ui_context.asn_row_offset = 0;
 	data = render(&org_snapshot, UI_PAGE_NETWORKS);
 	list = strstr(data, "Networks in this organisation:");
-	assert(strstr(data, "Organisation China Telecom Group (2 networks)") !=
+	CHECK(strstr(data, "Organisation China Telecom Group (2 networks)") !=
 	    NULL);
-	assert(list != NULL && strstr(list, "AS4134") != NULL &&
+	CHECK(list != NULL && strstr(list, "AS4134") != NULL &&
 	    strstr(list, "AS4809") != NULL &&
 	    strstr(list, "AS4134") < strstr(list, "AS4809"));
 	free(data);
 	ui_context.asn_detail_visible = 0;
 	ui_context.peeringdb = &table;
 	data = render(&org_snapshot, UI_PAGE_NETWORKS);
-	assert(strstr(data, "has no organisations") != NULL &&
+	CHECK(strstr(data, "has no organisations") != NULL &&
 	    ui_context.sort_cache_count == 4);
 	free(data);
-	assert(ui_context_key(&ui_context, 'g') != 0 &&
+	CHECK(ui_context_key(&ui_context, 'g') != 0 &&
 	    !ui_context.asn_grouped);
 	data = render(&org_snapshot, UI_PAGE_NETWORKS);
-	assert(!ui_context.asn_groups_shown &&
+	CHECK(!ui_context.asn_groups_shown &&
 	    strstr(data, "has no organisations") == NULL);
 	free(data);
 	peeringdb_clear(&orgs);
@@ -502,13 +503,13 @@ check_sources_and_health(void)
 	source.asn = 4134;
 	source.asn_org = "CHINANET-BACKBONE";
 	source.family = AF_INET;
-	assert(inet_pton(AF_INET, "192.0.2.1", &source.addr4) == 1);
+	CHECK(inet_pton(AF_INET, "192.0.2.1", &source.addr4) == 1);
 	traffic_source_cells(&test_render, &source, 100, cells);
-	assert(strcmp(cells[1], "China Telecom") == 0);
+	CHECK(strcmp(cells[1], "China Telecom") == 0);
 	source.asn = 0;
 	source.asn_org = NULL;
 	traffic_source_cells(&test_render, &source, 100, cells);
-	assert(strcmp(cells[1], "unknown") == 0);
+	CHECK(strcmp(cells[1], "unknown") == 0);
 	/* Health's technical Lookups section says what is loaded. */
 	test_view.health = (struct ui_health_view){.health = "OK",
 	    .ipv6 = "enabled",
@@ -521,7 +522,7 @@ check_sources_and_health(void)
 	test_view.environment.width = 237;
 	test_view.environment.height = 62;
 	data = render(NULL, UI_PAGE_HEALTH);
-	assert(strstr(data, "PeeringDB names") != NULL &&
+	CHECK(strstr(data, "PeeringDB names") != NULL &&
 	    strstr(data, "3 networks") != NULL &&
 	    strstr(data, "fetched 2026-10-27") != NULL);
 	check_reference_table(data);
@@ -529,7 +530,7 @@ check_sources_and_health(void)
 	ui_context.peeringdb = NULL;
 	test_view.health.peeringdb = "not found";
 	data = render(NULL, UI_PAGE_HEALTH);
-	assert(strstr(data, "PeeringDB names") != NULL &&
+	CHECK(strstr(data, "PeeringDB names") != NULL &&
 	    strstr(data, "not found") != NULL);
 	free(data);
 	ui_context.health_detail_visible = 0;

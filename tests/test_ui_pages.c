@@ -5,6 +5,7 @@
 #include "../peeringdb.h"
 #include "../ui_help.h"
 #include "../ui_render.h"
+#include "check.h"
 
 static void
 render(struct ui_context *ui, const struct ui_view_input *view,
@@ -12,10 +13,10 @@ render(struct ui_context *ui, const struct ui_view_input *view,
 {
 	struct ui_render_context ctx = {frame, ui, view};
 	struct ui_view_input before = *view;
-	assert(ui_page_dispatch(&ctx) == 0 && ctx.frame == frame);
+	CHECK(ui_page_dispatch(&ctx) == 0 && ctx.frame == frame);
 	live_frame_finish(&ctx, frame);
-	assert(!frame->failed && frame->data != NULL);
-	assert(memcmp(view, &before, sizeof(before)) == 0);
+	CHECK(!frame->failed && frame->data != NULL);
+	CHECK(memcmp(view, &before, sizeof(before)) == 0);
 }
 
 static void
@@ -32,7 +33,7 @@ test_isolation(void)
 	struct live_asn before[2];
 	ui_context_init(&a);
 	ui_context_init(&b);
-	assert(a.sort_column[UI_TABLE_NETWORKS] == 7 &&
+	CHECK(a.sort_column[UI_TABLE_NETWORKS] == 7 &&
 	    b.sort_column[UI_TABLE_NETWORKS] == 7);
 	va.environment = (struct ui_environment){.width = 80,
 	    .height = 24,
@@ -61,7 +62,7 @@ test_isolation(void)
 	a.sort_column[UI_TABLE_NETWORKS] = 5; /* Addresses */
 	ui_context_prepare_networks(&a, &snapshot, &total);
 	ui_context_prepare_networks(&b, &snapshot, &total);
-	assert(a.sort_cache != b.sort_cache && a.sort_cache[0].asn == 1 &&
+	CHECK(a.sort_cache != b.sort_cache && a.sort_cache[0].asn == 1 &&
 	    b.sort_cache[0].asn == 2);
 	va.networks = (struct ui_networks_view){a.sort_cache, 2, 3, 0, 0};
 	vb.networks = (struct ui_networks_view){b.sort_cache, 2, 3, 0, 0};
@@ -84,20 +85,20 @@ test_isolation(void)
 			render(&a, &va, &fa);
 			saved = a;
 			render(&b, &vb, &fb);
-			assert(memcmp(&a, &saved, sizeof(a)) == 0);
+			CHECK(memcmp(&a, &saved, sizeof(a)) == 0);
 			render(&a, &va, &repeated);
-			assert(fa.length == repeated.length &&
+			CHECK(fa.length == repeated.length &&
 			    memcmp(fa.data, repeated.data, fa.length) == 0);
-			assert(strstr(fa.data, "ntpgeo first | runtime ") ==
+			CHECK(strstr(fa.data, "ntpgeo first | runtime ") ==
 			    fa.data);
-			assert(strstr(fb.data, "ntpgeo second | runtime ") ==
+			CHECK(strstr(fb.data, "ntpgeo second | runtime ") ==
 			    fb.data);
 			free(fa.data);
 			free(fb.data);
 			free(repeated.data);
 		}
-	assert(memcmp(&snapshot, &snapshot_before, sizeof(snapshot)) == 0);
-	assert(memcmp(asns, before, sizeof(before)) == 0);
+	CHECK(memcmp(&snapshot, &snapshot_before, sizeof(snapshot)) == 0);
+	CHECK(memcmp(asns, before, sizeof(before)) == 0);
 	ui_context_destroy(&a);
 	ui_context_destroy(&b);
 }
@@ -119,18 +120,18 @@ test_precedence_and_failure(void)
 	    .wait_mode = "timer"};
 	ui.traffic_detail_view = ui.country_view = 1;
 	render(&ui, &view, &frame);
-	assert(strstr(frame.data, "Country detail") != NULL);
+	CHECK_STR(frame.data, "Country detail");
 	free(frame.data);
 	frame = (struct live_frame){0};
 	ui.traffic_detail_view = 0;
 	render(&ui, &view, &frame);
-	assert(strstr(frame.data, "Country NTP versions") != NULL);
+	CHECK_STR(frame.data, "Country NTP versions");
 	free(frame.data);
 	frame = (struct live_frame){0};
 	ui.page = UI_PAGE_HEALTH;
 	ui.rates_view = ui.health_detail_visible = 1;
 	render(&ui, &view, &frame);
-	assert(
+	CHECK(
 	    strstr(frame.data, "Traffic rates and address activity") != NULL);
 	free(frame.data);
 	frame = (struct live_frame){0};
@@ -138,27 +139,27 @@ test_precedence_and_failure(void)
 	ui.page = UI_PAGE_SOURCES;
 	ui.source_detail_visible = 1;
 	render(&ui, &view, &frame);
-	assert(strstr(frame.data, "Source address detail") != NULL);
+	CHECK_STR(frame.data, "Source address detail");
 	free(frame.data);
 	frame = (struct live_frame){0};
 	ui.source_detail_visible = 0;
 	ui.page = UI_PAGE_NETWORKS;
 	ui.asn_detail_visible = ui.asn_view = 1;
 	render(&ui, &view, &frame);
-	assert(strstr(frame.data, "Network detail") != NULL);
+	CHECK_STR(frame.data, "Network detail");
 	free(frame.data);
 	frame = (struct live_frame){0};
 	for (page = 1; page <= UI_PAGE_COUNT; page++) {
 		ui.page = page;
 		frame = (struct live_frame){.failed = 1};
 		struct ui_render_context ctx = {&frame, &ui, &view};
-		assert(ui_page_dispatch(&ctx) == -1 && ctx.frame == &frame &&
+		CHECK(ui_page_dispatch(&ctx) == -1 && ctx.frame == &frame &&
 		    frame.failed);
 	}
 	frame = (struct live_frame){0};
 	ui.page = 0;
 	struct ui_render_context ctx = {&frame, &ui, &view};
-	assert(ui_page_dispatch(&ctx) == -1 && ui_page_dispatch(NULL) == -1);
+	CHECK(ui_page_dispatch(&ctx) == -1 && ui_page_dispatch(NULL) == -1);
 }
 
 static void
@@ -166,7 +167,7 @@ type(struct ui_context *ui, const char *text)
 {
 	const char *c;
 	for (c = text; *c != '\0'; c++)
-		assert(
+		CHECK(
 		    ui_context_key(ui, (unsigned char)*c) & UI_ACTION_REDRAW);
 }
 
@@ -201,33 +202,33 @@ test_search(void)
 	strlcpy(asns[1].org, "GOOGLE", sizeof(asns[1].org));
 	strlcpy(asns[2].org, "China Mobile", sizeof(asns[2].org));
 	sources[0].family = sources[1].family = AF_INET;
-	assert(inet_pton(AF_INET, "192.0.2.1", &sources[0].addr4) == 1);
+	CHECK(inet_pton(AF_INET, "192.0.2.1", &sources[0].addr4) == 1);
 	strlcpy(sources[0].country, "CN", 3);
-	assert(inet_pton(AF_INET, "198.51.100.7", &sources[1].addr4) == 1);
+	CHECK(inet_pton(AF_INET, "198.51.100.7", &sources[1].addr4) == 1);
 	strlcpy(sources[1].country, "US", 3);
 	sources[1].asn_org = "Example Cloud";
 	sources[1].asn = 64500;
 	sources[2].family = AF_INET6;
-	assert(inet_pton(AF_INET6, "2001:db8::9", &sources[2].addr6) == 1);
+	CHECK(inet_pton(AF_INET6, "2001:db8::9", &sources[2].addr6) == 1);
 	strlcpy(sources[2].country, "CN", 3);
 	for (i = 0; i < 3; i++)
 		sources[i].packets = (uint64_t)(10 - i);
 
-	assert(ui_search_match("china", "CHINANET") &&
+	CHECK(ui_search_match("china", "CHINANET") &&
 	    ui_search_match("", "x") && !ui_search_match("x", NULL));
-	assert(!ui_search_match("chinax", "china"));
+	CHECK(!ui_search_match("chinax", "china"));
 	ui_context_init(&ui);
-	assert(ui_context_key(&ui, '/') == UI_ACTION_REDRAW &&
+	CHECK(ui_context_key(&ui, '/') == UI_ACTION_REDRAW &&
 	    ui.search_editing == 1);
 	/* q and digits are text while typing, never quit or page changes. */
 	type(&ui, "iraq1");
-	assert(ui.page == 1 && strcmp(ui.search[1], "iraq1") == 0);
+	CHECK(ui.page == 1 && strcmp(ui.search[1], "iraq1") == 0);
 	type(&ui, "\x7f\x7f\x7f\x7f\x7f");
-	assert(ui.search[1][0] == '\0');
+	CHECK(ui.search[1][0] == '\0');
 	type(&ui, "China\r");
-	assert(!ui.search_editing &&
+	CHECK(!ui.search_editing &&
 	    strcmp(ui_context_search(&ui, UI_PAGE_COUNTRY), "China") == 0);
-	assert(ui_context_filter_rows(&ui, rows, 2, kept) == 1 &&
+	CHECK(ui_context_filter_rows(&ui, rows, 2, kept) == 1 &&
 	    strcmp(kept[0].country, "CN") == 0);
 
 	/* Page 1 renders the filtered ranking and the filter status. */
@@ -245,35 +246,35 @@ test_search(void)
 	    .total = 40,
 	    .wide = 1};
 	struct ui_render_context ctx = {&frame, &ui, &view};
-	assert(ui_page_dispatch(&ctx) == 0);
+	CHECK(ui_page_dispatch(&ctx) == 0);
 	live_frame_finish(&ctx, &frame);
-	assert(strstr(frame.data, "Filter \"China\": 1 of 2 countries match") !=
+	CHECK(strstr(frame.data, "Filter \"China\": 1 of 2 countries match") !=
 	    NULL);
-	assert(strstr(frame.data, "/ Search") != NULL);
+	CHECK_STR(frame.data, "/ Search");
 	free(frame.data);
 	frame = (struct live_frame){0};
 
 	/* Each searchable page keeps its own text: Sources starts empty. */
 	ui.page = UI_PAGE_SOURCES;
-	assert(ui_context_search(&ui, UI_PAGE_SOURCES) == NULL);
+	CHECK(ui_context_search(&ui, UI_PAGE_SOURCES) == NULL);
 	type(&ui, "/china\r");
-	assert(strcmp(ui_context_search(&ui, UI_PAGE_COUNTRY), "China") == 0);
-	assert(ui_context_order_sources(&ui, 1, sources, 3, &filtered) == 2);
+	CHECK(strcmp(ui_context_search(&ui, UI_PAGE_COUNTRY), "China") == 0);
+	CHECK(ui_context_order_sources(&ui, 1, sources, 3, &filtered) == 2);
 	char shown[INET6_ADDRSTRLEN];
-	assert(strcmp(live_source_text(filtered[0], shown, sizeof(shown)),
+	CHECK(strcmp(live_source_text(filtered[0], shown, sizeof(shown)),
 		   "192.0.2.1") == 0);
-	assert(strcmp(live_source_text(filtered[1], shown, sizeof(shown)),
+	CHECK(strcmp(live_source_text(filtered[1], shown, sizeof(shown)),
 		   "2001:db8::9") == 0);
-	assert(ui_page_dispatch(&ctx) == 0);
+	CHECK(ui_page_dispatch(&ctx) == 0);
 	live_frame_finish(&ctx, &frame);
-	assert(strstr(frame.data, "Filter \"china\": 2 of 3 sources match") !=
+	CHECK(strstr(frame.data, "Filter \"china\": 2 of 3 sources match") !=
 	    NULL);
-	assert(strstr(frame.data, "198.51.100.7") == NULL &&
+	CHECK(strstr(frame.data, "198.51.100.7") == NULL &&
 	    strstr(frame.data, "2001:db8::9") != NULL);
 	free(frame.data);
 	frame = (struct live_frame){0};
-	assert(ui_context_key(&ui, 0x1b) & UI_ACTION_INVALIDATE);
-	assert(ui_context_search(&ui, UI_PAGE_SOURCES) == NULL);
+	CHECK(ui_context_key(&ui, 0x1b) & UI_ACTION_INVALIDATE);
+	CHECK(ui_context_search(&ui, UI_PAGE_SOURCES) == NULL);
 	ui.page = UI_PAGE_COUNTRY;
 
 	/*
@@ -281,11 +282,11 @@ test_search(void)
 	 */
 	ui.search_editing = 1;
 	ui_context_escape_begin(&ui);
-	assert(ui_context_key(&ui, 0x1b) & UI_ACTION_REDRAW);
-	assert(!ui.search_editing && ui.search[1][0] == '\0');
-	assert(ui_context_escape_sequence(&ui) && ui.search_editing == 1 &&
+	CHECK(ui_context_key(&ui, 0x1b) & UI_ACTION_REDRAW);
+	CHECK(!ui.search_editing && ui.search[1][0] == '\0');
+	CHECK(ui_context_escape_sequence(&ui) && ui.search_editing == 1 &&
 	    strcmp(ui.search[1], "China") == 0);
-	assert(!ui_context_escape_sequence(&ui));
+	CHECK(!ui_context_escape_sequence(&ui));
 	type(&ui, "\r");
 	/*
 	 * Arrow keys while a filter is applied keep the filter and scroll
@@ -293,14 +294,14 @@ test_search(void)
 	 */
 	ui.traffic_row_offset = 1;
 	ui_context_escape_begin(&ui);
-	assert(ui_context_key(&ui, 0x1b) & UI_ACTION_INVALIDATE);
-	assert(ui_context_search(&ui, 1) == NULL && ui.traffic_row_offset == 0);
-	assert(!ui_context_escape_sequence(&ui) && !ui.search_editing);
-	assert(strcmp(ui_context_search(&ui, 1), "China") == 0 &&
+	CHECK(ui_context_key(&ui, 0x1b) & UI_ACTION_INVALIDATE);
+	CHECK(ui_context_search(&ui, 1) == NULL && ui.traffic_row_offset == 0);
+	CHECK(!ui_context_escape_sequence(&ui) && !ui.search_editing);
+	CHECK(strcmp(ui_context_search(&ui, 1), "China") == 0 &&
 	    ui.traffic_row_offset == 1);
 	/* Esc clears an applied filter */
-	assert(ui_context_key(&ui, 0x1b) & UI_ACTION_INVALIDATE);
-	assert(ui_context_search(&ui, 1) == NULL);
+	CHECK(ui_context_key(&ui, 0x1b) & UI_ACTION_INVALIDATE);
+	CHECK(ui_context_search(&ui, 1) == NULL);
 
 	/* Networks match by name, ASN number, code or country name. */
 	ui.page = UI_PAGE_NETWORKS;
@@ -309,44 +310,44 @@ test_search(void)
 	snapshot.requests = 21;
 	type(&ui, "/china\r");
 	ui_context_prepare_networks(&ui, &snapshot, &total);
-	assert(ui.sort_cache_count == 2 && total == 21);
+	CHECK(ui.sort_cache_count == 2 && total == 21);
 	strlcpy(ui.search[2], "15169", sizeof(ui.search[2]));
 	ui_context_prepare_networks(&ui, &snapshot, &total);
-	assert(ui.sort_cache_count == 1 && ui.sort_cache[0].asn == 15169);
+	CHECK(ui.sort_cache_count == 1 && ui.sort_cache[0].asn == 15169);
 	strlcpy(ui.search[2], "united states", sizeof(ui.search[2]));
 	ui_context_prepare_networks(&ui, &snapshot, &total);
-	assert(ui.sort_cache_count == 1);
+	CHECK(ui.sort_cache_count == 1);
 	view.networks = (struct ui_networks_view){ui.sort_cache,
 	    (int)ui.sort_cache_count, total, 0, 0};
-	assert(ui_page_dispatch(&ctx) == 0);
+	CHECK(ui_page_dispatch(&ctx) == 0);
 	live_frame_finish(&ctx, &frame);
-	assert(strstr(frame.data,
+	CHECK(strstr(frame.data,
 		   "Filter \"united states\": 1 of 3 networks match") != NULL);
-	assert(strstr(frame.data, "unavailable") == NULL);
+	CHECK(strstr(frame.data, "unavailable") == NULL);
 	free(frame.data);
 	frame = (struct live_frame){0};
 	/* / is only a search key on Country, Networks and Sources. */
 	ui.page = UI_PAGE_PROTOCOL;
-	assert(ui_context_key(&ui, '/') == 0 && !ui.search_editing);
+	CHECK(ui_context_key(&ui, '/') == 0 && !ui.search_editing);
 	/* / keeps the versions and validation tables; a detail view closes. */
 	ui.page = UI_PAGE_COUNTRY;
 	for (view_index = 1; view_index <= 2; view_index++) {
 		ui.country_view = view_index;
 		ui.traffic_detail_view = 0;
-		assert(ui_context_key(&ui, '/') == UI_ACTION_REDRAW &&
+		CHECK(ui_context_key(&ui, '/') == UI_ACTION_REDRAW &&
 		    ui.search_editing == UI_PAGE_COUNTRY);
-		assert(ui.country_view == view_index);
+		CHECK(ui.country_view == view_index);
 		type(&ui, "\x1b");
 	}
 	ui.country_view = 0;
 	ui.traffic_detail_view = 1;
-	assert(ui_context_key(&ui, '/') == UI_ACTION_REDRAW &&
+	CHECK(ui_context_key(&ui, '/') == UI_ACTION_REDRAW &&
 	    ui.traffic_detail_view == 0);
 	type(&ui, "\x1b");
 	ui.page = UI_PAGE_NETWORKS;
 	ui.asn_view = 2;
 	ui.asn_detail_visible = 0;
-	assert(
+	CHECK(
 	    ui_context_key(&ui, '/') == UI_ACTION_REDRAW && ui.asn_view == 2);
 	type(&ui, "\x1b");
 	ui.asn_view = 0;
@@ -364,15 +365,15 @@ test_scroll_every_view(void)
 	struct ui_context ui;
 	ui_context_init(&ui);
 	ui.traffic_row_count = 3;
-	assert(ui_context_scroll(&ui, 2, 10) == UI_ACTION_REDRAW &&
+	CHECK(ui_context_scroll(&ui, 2, 10) == UI_ACTION_REDRAW &&
 	    ui.traffic_row_offset == 2);
-	assert(
+	CHECK(
 	    ui_context_scroll(&ui, 1, 10) == 0 && ui.traffic_row_offset == 2);
-	assert(ui_context_scroll(&ui, -2, 10) == UI_ACTION_REDRAW &&
+	CHECK(ui_context_scroll(&ui, -2, 10) == UI_ACTION_REDRAW &&
 	    ui.traffic_row_offset == 0);
-	assert(ui_context_scroll(&ui, -1, 10) == 0);
+	CHECK(ui_context_scroll(&ui, -1, 10) == 0);
 	ui.traffic_row_count = 0;
-	assert(ui_context_scroll(&ui, 1, 10) == 0);
+	CHECK(ui_context_scroll(&ui, 1, 10) == 0);
 	struct {
 		int page;
 		int setup;
@@ -393,11 +394,11 @@ test_scroll_every_view(void)
 		ui.source_detail_visible = views[i].setup == 4;
 		ui.rates_view = views[i].setup == 5;
 		*views[i].offset = 0;
-		assert(ui_context_scroll(&ui, 1, 10) == UI_ACTION_REDRAW &&
+		CHECK(ui_context_scroll(&ui, 1, 10) == UI_ACTION_REDRAW &&
 		    *views[i].offset == 1);
-		assert(ui_context_scroll(&ui, 2, 10) == UI_ACTION_REDRAW &&
+		CHECK(ui_context_scroll(&ui, 2, 10) == UI_ACTION_REDRAW &&
 		    *views[i].offset == 11);
-		assert(ui_context_scroll(&ui, -2, 10) == UI_ACTION_REDRAW &&
+		CHECK(ui_context_scroll(&ui, -2, 10) == UI_ACTION_REDRAW &&
 		    *views[i].offset == 1);
 		*views[i].offset = 0;
 	}
@@ -412,56 +413,56 @@ test_live_controls(void)
 
 	ui_context_init(&ui);
 	/* i: off asks first and only y asks for it; on asks for it at once. */
-	assert(ui_context_key(&ui, 'i') == UI_ACTION_REDRAW &&
+	CHECK(ui_context_key(&ui, 'i') == UI_ACTION_REDRAW &&
 	    ui.tracking_confirm && ui.request_tracking == 0);
-	assert(ui_context_key(&ui, 'n') == UI_ACTION_REDRAW &&
+	CHECK(ui_context_key(&ui, 'n') == UI_ACTION_REDRAW &&
 	    !ui.tracking_confirm && ui.request_tracking == 0);
-	assert(ui_context_key(&ui, 'i') == UI_ACTION_REDRAW &&
+	CHECK(ui_context_key(&ui, 'i') == UI_ACTION_REDRAW &&
 	    ui_context_key(&ui, 'y') == UI_ACTION_REDRAW &&
 	    ui.request_tracking == 1);
 	ui.request_tracking = 0;
 	ui.tracking_off = 1;
-	assert(ui_context_key(&ui, 'i') == UI_ACTION_REDRAW &&
+	CHECK(ui_context_key(&ui, 'i') == UI_ACTION_REDRAW &&
 	    !ui.tracking_confirm && ui.request_tracking == 2);
 	ui.request_tracking = ui.tracking_off = 0;
 	/* Attached (ntpgeoctl live), q detaches at once; help still first. */
 	ui.attached = 1;
 	ui.help_visible = 1;
-	assert(ui_context_key(&ui, 'q') == UI_ACTION_REDRAW &&
+	CHECK(ui_context_key(&ui, 'q') == UI_ACTION_REDRAW &&
 	    !ui.help_visible && !ui.quit_confirm);
-	assert(ui_context_key(&ui, 'q') == UI_ACTION_STOP && !ui.quit_confirm);
+	CHECK(ui_context_key(&ui, 'q') == UI_ACTION_STOP && !ui.quit_confirm);
 	ui.attached = 0;
 	/* M: a size, raised at once; lowered after y; checked against max. */
 	ui.budget_now = 8ULL << 30;
 	ui.budget_max = 24ULL << 30;
-	assert(
+	CHECK(
 	    ui_context_key(&ui, 'M') == UI_ACTION_REDRAW && ui.budget_editing);
 	(void)ui_context_key(&ui, '1');
 	(void)ui_context_key(&ui, '6');
 	(void)ui_context_key(&ui, 'G');
-	assert(strcmp(ui.budget_text, "16G") == 0);
+	CHECK(strcmp(ui.budget_text, "16G") == 0);
 	(void)ui_context_key(&ui, '\r');
-	assert(!ui.budget_editing && ui.request_budget == 16ULL << 30);
+	CHECK(!ui.budget_editing && ui.request_budget == 16ULL << 30);
 	ui.request_budget = 0;
 	(void)ui_context_key(&ui, 'M');
 	(void)ui_context_key(&ui, '4');
 	(void)ui_context_key(&ui, 'G');
 	(void)ui_context_key(&ui, '\r');
-	assert(ui.budget_confirm && ui.request_budget == 0);
+	CHECK(ui.budget_confirm && ui.request_budget == 0);
 	(void)ui_context_key(&ui, 'y');
-	assert(ui.request_budget == 4ULL << 30);
+	CHECK(ui.request_budget == 4ULL << 30);
 	ui.request_budget = 0;
 	(void)ui_context_key(&ui, 'M');
 	(void)ui_context_key(&ui, '9');
 	(void)ui_context_key(&ui, '9');
 	(void)ui_context_key(&ui, 'G');
 	(void)ui_context_key(&ui, '\r');
-	assert(
+	CHECK(
 	    ui.budget_editing && ui.budget_invalid && ui.request_budget == 0);
 	(void)ui_context_key(&ui, 0x7f);
-	assert(strcmp(ui.budget_text, "99") == 0);
+	CHECK(strcmp(ui.budget_text, "99") == 0);
 	(void)ui_context_key(&ui, 0x1b);
-	assert(!ui.budget_editing && ui.request_budget == 0);
+	CHECK(!ui.budget_editing && ui.request_budget == 0);
 	ui_context_destroy(&ui);
 }
 
@@ -480,42 +481,42 @@ test_help_scroll(void)
 	ui.page = UI_PAGE_HEALTH;
 	ui_context_scroll_help(&ui, 2, 14);
 	ui_context_scroll_help(&ui, -1, 14);
-	assert(ui.help_scroll == 12);
+	CHECK(ui.help_scroll == 12);
 	/* clamped to the last screenful when drawn */
 	ui.help_scroll = SIZE_MAX / 2;
 	struct ui_render_context ctx = {&frame, &ui, &view};
-	assert(ui_page_dispatch(&ctx) == 0);
+	CHECK(ui_page_dispatch(&ctx) == 0);
 	live_frame_finish(&ctx, &frame);
 	const char *place = strstr(frame.data, "-- lines ");
 	size_t first, last, total;
-	assert(place != NULL && sscanf(place, "-- lines %zu-%zu of %zu", &first,
-				    &last, &total) == 3);
-	assert(first == ui.help_scroll + 1 && last == total &&
+	REQUIRE(place != NULL && sscanf(place, "-- lines %zu-%zu of %zu",
+				      &first, &last, &total) == 3);
+	CHECK(first == ui.help_scroll + 1 && last == total &&
 	    strstr(frame.data, "q: quit ntpgeo (y confirms)") != NULL);
 	for (line = frame.data; (line = strchr(line, '\n')) != NULL; line++) {
 		char *next = strchr(line + 1, '\n');
-		assert(next == NULL || next - line - 1 <= 60);
+		CHECK(next == NULL || next - line - 1 <= 60);
 	}
 	free(frame.data);
-	assert(ui_context_key(&ui, '?') && !ui.help_visible &&
+	CHECK(ui_context_key(&ui, '?') && !ui.help_visible &&
 	    ui.help_scroll == 0);
 	/* q on help closes help; q elsewhere asks, and only y quits. */
 	ui.help_visible = 1;
-	assert(ui_context_key(&ui, 'q') == UI_ACTION_REDRAW &&
+	CHECK(ui_context_key(&ui, 'q') == UI_ACTION_REDRAW &&
 	    !ui.help_visible && !ui.quit_confirm);
-	assert(ui_context_key(&ui, 'q') == UI_ACTION_REDRAW && ui.quit_confirm);
-	assert(
+	CHECK(ui_context_key(&ui, 'q') == UI_ACTION_REDRAW && ui.quit_confirm);
+	CHECK(
 	    ui_context_key(&ui, 'n') == UI_ACTION_REDRAW && !ui.quit_confirm);
-	assert(ui_context_key(&ui, 'q') == UI_ACTION_REDRAW &&
+	CHECK(ui_context_key(&ui, 'q') == UI_ACTION_REDRAW &&
 	    ui_context_key(&ui, '2') == UI_ACTION_REDRAW &&
 	    ui.page == UI_PAGE_HEALTH); /* the answer is not a page key */
-	assert(ui_context_key(&ui, 'q') == UI_ACTION_REDRAW &&
+	CHECK(ui_context_key(&ui, 'q') == UI_ACTION_REDRAW &&
 	    ui_context_key(&ui, 'y') == UI_ACTION_STOP);
 	ui.quit_confirm = 0;
-	assert(ui_context_key(&ui, 'q') == UI_ACTION_REDRAW &&
+	CHECK(ui_context_key(&ui, 'q') == UI_ACTION_REDRAW &&
 	    ui_context_key(&ui, 3) == UI_ACTION_STOP); /* ^C at once */
 	ui.quit_confirm = 0;
-	assert(ui_context_key(&ui, 3) == UI_ACTION_STOP);
+	CHECK(ui_context_key(&ui, 3) == UI_ACTION_STOP);
 	ui_context_destroy(&ui);
 }
 
@@ -535,7 +536,7 @@ test_help_tables(void)
 
 	ui_help_render(&frame, UI_PAGE_HEALTH, 80, 1000, NULL, &search);
 	at = strstr(frame.data, "\n\n  PACKETS\n");
-	assert(at != NULL && strstr(frame.data, "\n\n  VALIDATION REASONS\n") &&
+	CHECK(at != NULL && strstr(frame.data, "\n\n  VALIDATION REASONS\n") &&
 	    strstr(frame.data, "\n\n  TRAFFIC RATES\n") &&
 	    strstr(frame.data, "##") == NULL);
 	for (p = frame.data; p <= at + 1; p++)
@@ -543,9 +544,9 @@ test_help_tables(void)
 	for (i = 0; i < frame.span_count; i++)
 		styled |= frame.spans[i].row == row &&
 		    frame.spans[i].style == UI_STYLE_HEADING;
-	assert(styled);
+	CHECK(styled);
 	free(frame.data);
-	assert(ui_help_matches(UI_PAGE_HEALTH, "Covers") >= 1 &&
+	CHECK(ui_help_matches(UI_PAGE_HEALTH, "Covers") >= 1 &&
 	    ui_help_matches(UI_PAGE_HEALTH, "parser stages") >= 1);
 }
 
@@ -574,17 +575,17 @@ test_estimated_addresses(void)
 	    .total = 5000};
 	ui.tracking_off = 1;
 	render(&ui, &view, &frame);
-	assert(strstr(frame.data, "~1,234") != NULL &&
+	CHECK(strstr(frame.data, "~1,234") != NULL &&
 	    strstr(frame.data, "~ Addresses: tracking is off") != NULL);
 	free(frame.data);
 	memset(&frame, 0, sizeof(frame));
 	ui.tracking_off = 0;
 	ui.attached = 1;
 	render(&ui, &view, &frame);
-	assert(strstr(frame.data, "~1,234") == NULL &&
+	CHECK(strstr(frame.data, "~1,234") == NULL &&
 	    strstr(frame.data, "1,234") != NULL);
 	/* Attached: q detaches rather than quits. */
-	assert(strstr(frame.data, "q Detach") != NULL &&
+	CHECK(strstr(frame.data, "q Detach") != NULL &&
 	    strstr(frame.data, "q Quit") == NULL);
 	free(frame.data);
 	ui_context_destroy(&ui);
@@ -602,9 +603,9 @@ kinds_networks(struct analysis_result *snapshot,
 	char error[128];
 	FILE *f;
 
-	assert((f = fmemopen((void *)(uintptr_t)networks, strlen(networks),
+	CHECK((f = fmemopen((void *)(uintptr_t)networks, strlen(networks),
 		    "r")) != NULL);
-	assert(peeringdb_parse(peeringdb, f, error, sizeof(error)) == 0);
+	CHECK(peeringdb_parse(peeringdb, f, error, sizeof(error)) == 0);
 	fclose(f);
 	asns[0].asn = 100;
 	asns[0].packets = 6000;
@@ -655,7 +656,7 @@ test_protocol_drop(struct ui_context *ui, struct ui_view_input *view,
 	snapshot->clouds[CLOUD_DROP].packets = 7;
 	view->phase4 = &snapshot->phase4;
 	render(ui, view, &frame);
-	assert(strstr(frame.data, "DROP control+private") != NULL &&
+	CHECK(strstr(frame.data, "DROP control+private") != NULL &&
 	    strstr(frame.data, "5 (50") != NULL &&
 	    strstr(frame.data, "DROP data") != NULL);
 	free(frame.data);
@@ -672,9 +673,9 @@ kinds_ranges(struct cloud_table *clouds)
 	char error[128];
 	FILE *f;
 
-	assert((f = fmemopen((void *)(uintptr_t)ranges, strlen(ranges),
+	CHECK((f = fmemopen((void *)(uintptr_t)ranges, strlen(ranges),
 		    "r")) != NULL);
-	assert(cloud_table_parse(clouds, f, error, sizeof(error)) == 0);
+	CHECK(cloud_table_parse(clouds, f, error, sizeof(error)) == 0);
 	fclose(f);
 }
 
@@ -688,8 +689,8 @@ kinds_colours(struct ui_context *ui, struct ui_view_input *view)
 	view->environment.colors = 1;
 	render(ui, view, &frame);
 	view->environment.colors = 0;
-	assert(strstr(frame.data, "\033[1mRank") != NULL);
-	assert(strstr(frame.data, "\033[4;36m") != NULL);
+	CHECK_STR(frame.data, "\033[1mRank");
+	CHECK_STR(frame.data, "\033[4;36m");
 	free(frame.data);
 }
 
@@ -713,10 +714,10 @@ test_kinds_table_first(struct ui_context *ui, struct ui_view_input *view)
 			row = strchr(row, '\n') + 1;
 		while (*row == ' ')
 			row++;
-		assert(strncmp(row, "Rank", 4) == 0);
+		CHECK(strncmp(row, "Rank", 4) == 0);
 		for (c = row; *c != '\n'; c++)
 			marks += *c == '*' || *c == '^';
-		assert(marks == 1);
+		CHECK(marks == 1);
 		free(frame.data);
 		ui_context_key(ui, step % 2 == 0 ? 'r' : 's');
 	}
@@ -732,20 +733,20 @@ test_kinds_quiet(struct ui_context *ui, struct ui_view_input *view,
 	struct live_frame frame = {0};
 
 	render(ui, view, &frame);
-	assert(ui->kinds_row_count == 2 &&
+	CHECK(ui->kinds_row_count == 2 &&
 	    strstr(frame.data, "Spamhaus DROP") == NULL);
 	free(frame.data);
 	memset(&snapshot->clouds[CLOUD_GOOGLE], 0, sizeof(aws));
 	memset(&frame, 0, sizeof(frame));
 	render(ui, view, &frame);
-	assert(ui->kinds_row_count == 1 &&
+	CHECK(ui->kinds_row_count == 1 &&
 	    strstr(frame.data, "Google Cloud") == NULL);
 	free(frame.data);
 	memset(&snapshot->clouds[CLOUD_AWS], 0, sizeof(aws));
 	memset(&frame, 0, sizeof(frame));
 	view->environment.width = 200;
 	render(ui, view, &frame);
-	assert(ui->kinds_row_count == 0 &&
+	CHECK(ui->kinds_row_count == 0 &&
 	    strstr(frame.data, "No traffic from known kinds yet.") != NULL &&
 	    strstr(frame.data, "Kind detail") == NULL);
 	free(frame.data);
@@ -765,12 +766,12 @@ test_kinds_beside_colours(struct ui_context *ui, struct ui_view_input *view)
 	view->environment.colors = 1;
 	render(ui, view, &frame);
 	view->environment.colors = 0;
-	assert(strstr(frame.data, "\033[1mRank") != NULL &&
+	CHECK(strstr(frame.data, "\033[1mRank") != NULL &&
 	    strstr(frame.data, "\033[1mKind detail") != NULL);
 	row = strstr(frame.data, "\033[4;36m");
-	assert(row != NULL);
+	CHECK(row != NULL);
 	end = strstr(row, "\033[0m");
-	assert(strstr(row, "AWS") < end && strstr(row, "Provider") > end);
+	CHECK(strstr(row, "AWS") < end && strstr(row, "Provider") > end);
 	free(frame.data);
 	/* The sorted column's header is marked here as anywhere. */
 	ui->sort_column[UI_TABLE_KINDS] = 4;
@@ -780,7 +781,7 @@ test_kinds_beside_colours(struct ui_context *ui, struct ui_view_input *view)
 	view->environment.colors = 0;
 	snprintf(sorted, sizeof(sorted), "%sRequests*",
 	    ui_presentation_style(UI_STYLE_SELECTED));
-	assert(strstr(frame.data, sorted) != NULL);
+	CHECK(strstr(frame.data, sorted) != NULL);
 	free(frame.data);
 	ui->sort_column[UI_TABLE_KINDS] = -1;
 }
@@ -797,13 +798,13 @@ kinds_places_beside(struct ui_context *ui, struct ui_view_input *view,
 	view->environment.width = width;
 	render(ui, view, &frame);
 	row = strstr(frame.data, "Region ");
-	assert(row != NULL && (end = strchr(row, '\n')) != NULL);
+	REQUIRE(row != NULL && (end = strchr(row, '\n')) != NULL);
 	country = strstr(row, "Country ");
-	assert(country != NULL && strstr(frame.data, "eu-west-1") != NULL &&
+	CHECK(country != NULL && strstr(frame.data, "eu-west-1") != NULL &&
 	    strstr(frame.data, "Germany") != NULL);
 	beside = country < end;
 	for (row = frame.data; (end = strchr(row, '\n')) != NULL; row = end + 1)
-		assert(end - row <= width);
+		CHECK(end - row <= width);
 	free(frame.data);
 	return beside;
 }
@@ -812,11 +813,11 @@ kinds_places_beside(struct ui_context *ui, struct ui_view_input *view,
 static void
 test_kinds_places(struct ui_context *ui, struct ui_view_input *view)
 {
-	assert(kinds_places_beside(ui, view, 180));
-	assert(!kinds_places_beside(ui, view, 140));
+	CHECK(kinds_places_beside(ui, view, 180));
+	CHECK(!kinds_places_beside(ui, view, 140));
 	ui->kinds_detail_visible = 1;
-	assert(kinds_places_beside(ui, view, 110));
-	assert(!kinds_places_beside(ui, view, 80));
+	CHECK(kinds_places_beside(ui, view, 110));
+	CHECK(!kinds_places_beside(ui, view, 80));
 	ui->kinds_detail_visible = 0;
 }
 
@@ -828,43 +829,43 @@ test_kinds_beside(struct ui_context *ui, struct ui_view_input *view)
 	struct live_frame frame = {0};
 	const char *row, *end, *c;
 
-	assert(ui->kinds_row_offset == 0);
+	CHECK(ui->kinds_row_offset == 0);
 	view->environment.width = 160;
 	render(ui, view, &frame);
 	row = strstr(frame.data, "Rank");
 	end = strchr(row, '\n');
-	assert(strstr(row, "Kind detail") != NULL &&
+	CHECK(strstr(row, "Kind detail") != NULL &&
 	    strstr(row, "Kind detail") < end);
 	/* A small table: its header beside AWS's row, its values below. */
 	row = end + 1;
 	end = strchr(row, '\n');
 	c = strstr(row, "Provider ");
-	assert(c != NULL && c < end && strstr(row, " AWS ") < c &&
+	CHECK(c != NULL && c < end && strstr(row, " AWS ") < c &&
 	    strstr(c, "Kind") < end && strstr(c, "Share") < end);
 	row = end + 1;
 	end = strchr(row, '\n');
 	c = strstr(row, "Google Cloud");
-	assert(c != NULL && c < end && strstr(c, "AWS") < end &&
+	CHECK(c != NULL && c < end && strstr(c, "AWS") < end &&
 	    strstr(c, "cloud") < end && strstr(c, "300") < end);
 	/* Then a blank row before the regions. */
 	row = end + 1;
 	end = strchr(row, '\n');
 	c = strstr(row, "Kinds not shown 0");
-	assert(c != NULL && c < end);
+	CHECK(c != NULL && c < end);
 	for (c += 17; c < end; c++)
-		assert(*c == ' ');
-	assert(strstr(frame.data, "eu-west-1") != NULL &&
+		CHECK(*c == ' ');
+	CHECK(strstr(frame.data, "eu-west-1") != NULL &&
 	    strstr(frame.data, "europe-west1") == NULL &&
 	    strstr(frame.data, "Germany") != NULL);
-	assert(strstr(frame.data, "d Detail") != NULL);
+	CHECK_STR(frame.data, "d Detail");
 	for (row = frame.data; (end = strchr(row, '\n')) != NULL; row = end + 1)
-		assert(end - row <= 160);
+		CHECK(end - row <= 160);
 	free(frame.data);
 	/* It follows the table. */
-	assert(ui_context_scroll(ui, 1, 1));
+	CHECK(ui_context_scroll(ui, 1, 1));
 	memset(&frame, 0, sizeof(frame));
 	render(ui, view, &frame);
-	assert(strstr(frame.data, "europe-west1") != NULL &&
+	CHECK(strstr(frame.data, "europe-west1") != NULL &&
 	    strstr(frame.data, "eu-west-1") == NULL);
 	free(frame.data);
 	ui->kinds_row_offset = 0;
@@ -875,13 +876,13 @@ test_kinds_beside(struct ui_context *ui, struct ui_view_input *view)
 	view->environment.height = 14;
 	memset(&frame, 0, sizeof(frame));
 	render(ui, view, &frame);
-	assert(strstr(frame.data, "More: d shows it all.") != NULL);
+	CHECK_STR(frame.data, "More: d shows it all.");
 	free(frame.data);
 	/* Too narrow: the table alone. */
 	view->environment = environment;
 	memset(&frame, 0, sizeof(frame));
 	render(ui, view, &frame);
-	assert(strstr(frame.data, "Kind detail") == NULL);
+	CHECK(strstr(frame.data, "Kind detail") == NULL);
 	free(frame.data);
 }
 
@@ -906,9 +907,9 @@ test_kinds_credit(struct ui_context *ui, struct ui_view_input *view)
 	FILE *f;
 
 	memset(&declared, 0, sizeof(declared));
-	assert((f = fmemopen((void *)(uintptr_t)ranges, strlen(ranges),
+	CHECK((f = fmemopen((void *)(uintptr_t)ranges, strlen(ranges),
 		    "r")) != NULL);
-	assert(cloud_table_parse(&declared, f, error, sizeof(error)) == 0);
+	CHECK(cloud_table_parse(&declared, f, error, sizeof(error)) == 0);
 	fclose(f);
 	ui->clouds = &declared;
 	ui->page = UI_PAGE_HEALTH;
@@ -917,7 +918,7 @@ test_kinds_credit(struct ui_context *ui, struct ui_view_input *view)
 	view->environment.width = 237;
 	view->environment.height = 120;
 	render(ui, view, &frame);
-	assert(strstr(frame.data, "An invented credit") != NULL &&
+	CHECK(strstr(frame.data, "An invented credit") != NULL &&
 	    strstr(frame.data, "Spamhaus") == NULL);
 	free(frame.data);
 	ui->clouds = clouds;
@@ -968,7 +969,7 @@ help_check_focus(const struct live_frame *frame, const char *word)
 	strlcpy(want, word, sizeof(want));
 	help_no_spaces(got);
 	help_no_spaces(want);
-	assert(strcasecmp(got, want) == 0);
+	CHECK(strcasecmp(got, want) == 0);
 }
 
 static void
@@ -981,7 +982,7 @@ help_render_status(struct ui_context *ui, const struct ui_view_input *view,
 	if (word != NULL)
 		help_check_focus(&frame, word);
 	if (status != NULL)
-		assert(strstr(frame.data, status) != NULL);
+		CHECK(strstr(frame.data, status) != NULL);
 	free(frame.data);
 }
 
@@ -997,7 +998,7 @@ test_help_search_visits(struct ui_context *ui, struct ui_view_input *view)
 
 	for (w = 0; w < 3; w++) {
 		total = help_total(words[w]);
-		assert(total > 1);
+		CHECK(total > 1);
 		for (width = 0; width < 5; width++) {
 			view->environment.width = widths[width];
 			ui->page = UI_PAGE_COUNTRY;
@@ -1005,28 +1006,28 @@ test_help_search_visits(struct ui_context *ui, struct ui_view_input *view)
 			type(ui, "/");
 			type(ui, words[w]);
 			type(ui, "\r");
-			assert(ui->help_match < total);
+			CHECK(ui->help_match < total);
 			for (i = 0; i < total; i++) {
 				snprintf(status, sizeof(status), "%zu of %zu",
 				    (ui->help_match % total) + 1, total);
 				/* Long status lines are clipped at 40. */
 				help_render_status(ui, view, words[w],
 				    widths[width] >= 60 ? status : NULL);
-				assert(ui_context_key(ui, 'n'));
+				CHECK(ui_context_key(ui, 'n'));
 			}
 			help_render_status(ui, view, words[w], NULL);
 			/* N undoes n, and goes round the other way. */
 			i = ui->help_match;
-			assert(ui_context_key(ui, 'n'));
-			assert(ui_context_key(ui, 'N') &&
+			CHECK(ui_context_key(ui, 'n'));
+			CHECK(ui_context_key(ui, 'N') &&
 			    ui->help_match == i);
 			for (ui->help_match = 0, i = 0; i < 2; i++)
-				assert(ui_context_key(ui, 'N'));
-			assert(ui->help_match == total - 2);
+				CHECK(ui_context_key(ui, 'N'));
+			CHECK(ui->help_match == total - 2);
 			help_render_status(ui, view, words[w], NULL);
-			assert(ui_context_key(ui, 0x1b) && ui->help_visible &&
+			CHECK(ui_context_key(ui, 0x1b) && ui->help_visible &&
 			    ui->help_word[0] == '\0');
-			assert(ui_context_key(ui, 0x1b) && !ui->help_visible);
+			CHECK(ui_context_key(ui, 0x1b) && !ui->help_visible);
 		}
 	}
 	view->environment.width = 80;
@@ -1048,10 +1049,10 @@ test_help_search_keys(struct ui_context *ui, struct ui_view_input *view)
 	help_render_status(ui, view, NULL, "lines 1-");
 	type(ui, "/");
 	type(ui, "qiM1Cvd?");
-	assert(strcmp(ui->help_word, "qiM1Cvd?") == 0 && !ui->quit_confirm &&
+	CHECK(strcmp(ui->help_word, "qiM1Cvd?") == 0 && !ui->quit_confirm &&
 	    ui->help_visible && ui->page == UI_PAGE_COUNTRY && !ui->monochrome);
 	help_render_status(ui, view, NULL, "Search help: qiM1Cvd?_");
-	assert(memcmp(ui->search, search, sizeof(search)) == 0);
+	CHECK(memcmp(ui->search, search, sizeof(search)) == 0);
 	type(ui, "\r");
 	help_render_status(ui, view, NULL, "No match for \"qiM1Cvd?\"");
 	ui_context_key(ui, 0x1b);
@@ -1059,24 +1060,24 @@ test_help_search_keys(struct ui_context *ui, struct ui_view_input *view)
 	ui->help_scroll = 7;
 	type(ui, "/`\r");
 	help_render_status(ui, view, NULL, "No match for \"`\"");
-	assert(ui->help_scroll == 7);
+	CHECK(ui->help_scroll == 7);
 	ui_context_key(ui, 0x1b);
 	ui->help_scroll = 0;
 	type(ui, "/qiM1Cvd?\r");
 	/* An arrow while typing keeps the word; a lone Esc clears it. */
 	type(ui, "/");
 	ui_context_escape_begin(ui);
-	assert(ui_context_key(ui, 0x1b) && ui->help_word[0] == '\0');
-	assert(ui_context_escape_sequence(ui) == 1 &&
+	CHECK(ui_context_key(ui, 0x1b) && ui->help_word[0] == '\0');
+	CHECK(ui_context_escape_sequence(ui) == 1 &&
 	    strcmp(ui->help_word, "qiM1Cvd?") == 0 &&
 	    ui->help_search_editing);
-	assert(ui_context_key(ui, 0x1b) && ui->help_word[0] == '\0' &&
+	CHECK(ui_context_key(ui, 0x1b) && ui->help_word[0] == '\0' &&
 	    !ui->help_search_editing && ui->help_visible);
 	/* The longest word, and % and \ taken as they are. */
 	type(ui, "/");
 	for (i = 0; i < UI_SEARCH_MAX + 4; i++)
 		ui_context_key(ui, i % 2 ? '%' : '\\');
-	assert(strlen(ui->help_word) == UI_SEARCH_MAX - 1);
+	CHECK(strlen(ui->help_word) == UI_SEARCH_MAX - 1);
 	type(ui, "\r");
 	help_render_status(ui, view, NULL, "No match for \"");
 	ui_context_key(ui, 0x1b);
@@ -1084,10 +1085,10 @@ test_help_search_keys(struct ui_context *ui, struct ui_view_input *view)
 	type(ui, "/");
 	type(ui, "stratum");
 	type(ui, "\r");
-	assert(ui->page == UI_PAGE_PROTOCOL);
+	CHECK(ui->page == UI_PAGE_PROTOCOL);
 	ui_context_key(ui, '2');
 	help_render_status(ui, view, "stratum", "\"stratum\": ");
-	assert(ui_context_key(ui, '?') && !ui->help_visible &&
+	CHECK(ui_context_key(ui, '?') && !ui->help_visible &&
 	    ui->help_word[0] == '\0' && ui->page != UI_PAGE_COUNTRY);
 	ui->search[UI_PAGE_COUNTRY][0] = '\0';
 }
@@ -1109,7 +1110,7 @@ test_help_keys_stay(struct ui_context *ui)
 		memcpy(&before, ui, sizeof(before));
 		for (key = "sSrvdng[]{}"; *key != '\0'; key++)
 			ui_context_key(ui, (unsigned char)*key);
-		assert(memcmp(&before, ui, sizeof(before)) == 0);
+		CHECK(memcmp(&before, ui, sizeof(before)) == 0);
 		ui->help_visible = 0;
 	}
 }
@@ -1126,7 +1127,7 @@ test_help_search(void)
 	    .version = "test",
 	    .colors = 1,
 	    .monotonic_now = 1};
-	assert(help_total("STRATUM") == help_total("stratum") &&
+	CHECK(help_total("STRATUM") == help_total("stratum") &&
 	    help_total("what this page") >= 6);
 	test_help_search_visits(&ui, &view);
 	test_help_search_keys(&ui, &view);
@@ -1184,18 +1185,18 @@ test_kinds_page(void)
 	    .wait_mode = "timer"};
 	view.analysis = &snapshot;
 	render(&ui, &view, &frame);
-	assert(strstr(frame.data, " | Address kinds\n") != NULL &&
+	CHECK(strstr(frame.data, " | Address kinds\n") != NULL &&
 	    strstr(frame.data, "Google Cloud") != NULL);
 	/* The table comes first; none of what used to sit above it is left. */
-	assert(strstr(frame.data, "Unallocated") == NULL &&
+	CHECK(strstr(frame.data, "Unallocated") == NULL &&
 	    strstr(frame.data, "Network types") == NULL &&
 	    strstr(frame.data, "Categories") == NULL &&
 	    strstr(frame.data, "From address kinds") == NULL &&
 	    strstr(frame.data, "Sorted by") == NULL &&
 	    strstr(frame.data, "Spamhaus Project") == NULL);
 	/* Busiest first: AWS's row comes before Google's. */
-	assert(strstr(frame.data, "AWS") < strstr(frame.data, "Google Cloud"));
-	assert(ui.kinds_row_count == 2);
+	CHECK(strstr(frame.data, "AWS") < strstr(frame.data, "Google Cloud"));
+	CHECK(ui.kinds_row_count == 2);
 	free(frame.data);
 	test_kinds_table_first(&ui, &view);
 	test_kinds_quiet(&ui, &view, &snapshot);
@@ -1206,10 +1207,10 @@ test_kinds_page(void)
 	kinds_colours(&ui, &view);
 	/* d: the first provider's regions and countries. */
 	memset(&frame, 0, sizeof(frame));
-	assert(ui_context_key(&ui, 'd') == UI_ACTION_REDRAW &&
+	CHECK(ui_context_key(&ui, 'd') == UI_ACTION_REDRAW &&
 	    ui.kinds_detail_visible && ui_context_table(&ui) == -1);
 	render(&ui, &view, &frame);
-	assert(strstr(frame.data, "Kind detail") != NULL &&
+	CHECK(strstr(frame.data, "Kind detail") != NULL &&
 	    strstr(frame.data, "eu-west-1") != NULL &&
 	    strstr(frame.data, "europe-west1") == NULL &&
 	    strstr(frame.data, "Germany") != NULL);
@@ -1221,7 +1222,7 @@ test_kinds_page(void)
 	ui.kinds_detail_visible = 0;
 	ui.clouds = NULL;
 	render(&ui, &view, &frame);
-	assert(strstr(frame.data, "share/ntpgeo/setup-kinds.sh") != NULL);
+	CHECK_STR(frame.data, "share/ntpgeo/setup-kinds.sh");
 	free(frame.data);
 	ui_context_destroy(&ui);
 	cloud_table_clear(&clouds);
@@ -1237,18 +1238,18 @@ test_sources_names(struct ui_context *ui, struct ui_view_input *view)
 	const char *row;
 
 	generation = ui->cache_generation;
-	assert(ui_context_key(ui, 'n') ==
+	CHECK(ui_context_key(ui, 'n') ==
 	    (UI_ACTION_REDRAW | UI_ACTION_INVALIDATE));
-	assert(!ui->aliases_enabled && ui->cache_generation == generation + 1);
+	CHECK(!ui->aliases_enabled && ui->cache_generation == generation + 1);
 	render(ui, view, &frame);
 	row = strstr(frame.data, "Rank");
-	assert(strstr(row, "Registry name") < strchr(row, '\n'));
-	assert(strstr(row, " Network") == NULL ||
+	CHECK(strstr(row, "Registry name") < strchr(row, '\n'));
+	CHECK(strstr(row, " Network") == NULL ||
 	    strstr(row, " Network") > strchr(row, '\n'));
 	free(frame.data);
 	/* Detail shows no such column, so n leaves it alone. */
 	ui->source_detail_visible = 1;
-	assert(ui_context_key(ui, 'n') == 0 && !ui->aliases_enabled);
+	CHECK(ui_context_key(ui, 'n') == 0 && !ui->aliases_enabled);
 }
 
 /*
@@ -1267,7 +1268,7 @@ test_sources_network(void)
 	struct ui_view_input view;
 	struct live_frame frame = {0};
 
-	assert(sizeof(name) - 1 > 80);
+	CHECK(sizeof(name) - 1 > 80);
 	memset(&snapshot, 0, sizeof(snapshot));
 	memset(&source, 0, sizeof(source));
 	memset(&view, 0, sizeof(view));
@@ -1295,11 +1296,11 @@ test_sources_network(void)
 	ui_context_init(&ui);
 	ui.page = UI_PAGE_SOURCES;
 	render(&ui, &view, &frame);
-	assert(strstr(frame.data, name) != NULL);
+	CHECK(strstr(frame.data, name) != NULL);
 	/* Rank on the right, as on every page; then CC and Country. */
-	assert(strstr(frame.data, "\nRank CC ") != NULL &&
+	CHECK(strstr(frame.data, "\nRank CC ") != NULL &&
 	    strstr(frame.data, "\n   1 ?? ") != NULL);
-	assert(strstr(frame.data, " Network") != NULL &&
+	CHECK(strstr(frame.data, " Network") != NULL &&
 	    strstr(frame.data, " Org ") == NULL &&
 	    strstr(frame.data, "Registry name") == NULL &&
 	    strstr(frame.data, "n Names") != NULL);
@@ -1308,7 +1309,7 @@ test_sources_network(void)
 	view.environment.width = 237;
 	memset(&frame, 0, sizeof(frame));
 	render(&ui, &view, &frame);
-	assert(strstr(frame.data, "   1 ?? Unknown ") != NULL);
+	CHECK_STR(frame.data, "   1 ?? Unknown ");
 	free(frame.data);
 	view.environment.width = 180;
 	test_sources_names(&ui, &view);
@@ -1359,7 +1360,7 @@ test_registration(void)
 	view.traffic.total = 5000;
 	view.analysis = &snapshot;
 	render(&ui, &view, &frame);
-	assert(strstr(frame.data,
+	CHECK(strstr(frame.data,
 		   "Registered elsewhere: 10.0% (NL 7.5%, US 2.5%)") != NULL);
 	free(frame.data);
 	memset(&frame, 0, sizeof(frame));
@@ -1367,7 +1368,7 @@ test_registration(void)
 	ui.health_view_auto = 0;
 	ui.health_detail_visible = 0;
 	render(&ui, &view, &frame);
-	assert(strstr(frame.data, "10.0% of located packets registered in "
+	CHECK(strstr(frame.data, "10.0% of located packets registered in "
 				  "another country") != NULL &&
 	    strstr(frame.data, "Registry 212,719 ranges") != NULL);
 	free(frame.data);
@@ -1377,7 +1378,7 @@ test_registration(void)
 	view.health.registry = "not found";
 	view.health.registry_ranges = 0;
 	render(&ui, &view, &frame);
-	assert(strstr(frame.data, "located packets registered") == NULL &&
+	CHECK(strstr(frame.data, "located packets registered") == NULL &&
 	    strstr(frame.data, "Registry not found") != NULL);
 	free(frame.data);
 	ui_context_destroy(&ui);
@@ -1432,10 +1433,10 @@ check_hostile_frame(const char *data, int width, int plain)
 			abort();
 		}
 	if (plain)
-		assert(strchr(data, '\x1b') == NULL);
+		CHECK(strchr(data, '\x1b') == NULL);
 	for (line = data; *line != '\0'; line = *end ? end + 1 : end) {
 		end = line + strcspn(line, "\n");
-		assert(line_cells(line, end) <= (size_t)width);
+		CHECK(line_cells(line, end) <= (size_t)width);
 	}
 }
 

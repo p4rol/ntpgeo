@@ -7,6 +7,7 @@
 
 #include "../capture_schedule.h"
 #include "../ui_render.h"
+#include "check.h"
 
 #define VERSION "3.83.3"
 enum output_mode {
@@ -101,7 +102,7 @@ test_sources(struct ui_render_context *ctx,
 	ctx->ui->source_order_valid = 0;
 	int count = ui_context_order_sources(ctx->ui, view.asof_ns, sources,
 	    nsources, &order);
-	assert(count >= 0);
+	CHECK(count >= 0);
 	render_sources_page(&child, snapshot, order, count, total, diagnostics);
 	ctx->frame = child.frame;
 }

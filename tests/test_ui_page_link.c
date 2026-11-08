@@ -2,6 +2,7 @@
 #include <stdio.h>
 
 #include "../ui_render.h"
+#include "check.h"
 
 /*
  * Built once per page with only that page object and the shared renderer
@@ -47,10 +48,10 @@ main(void)
 	    .wait_mode = "timer"};
 	before = view;
 	struct ui_render_context ctx = {&frame, &ui, &view};
-	assert(UI_PAGE_RENDER(&ctx) == 0 && ctx.frame == &frame);
+	CHECK(UI_PAGE_RENDER(&ctx) == 0 && ctx.frame == &frame);
 	live_frame_finish(&ctx, &frame);
-	assert(!frame.failed && frame.data != NULL && frame.length > 0);
-	assert(memcmp(&view, &before, sizeof(view)) == 0);
+	CHECK(!frame.failed && frame.data != NULL && frame.length > 0);
+	CHECK(memcmp(&view, &before, sizeof(view)) == 0);
 	free(frame.data);
 	ui_context_destroy(&ui);
 	printf("UI page %s links and renders without sibling pages\n",

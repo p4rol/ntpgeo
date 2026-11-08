@@ -1,5 +1,6 @@
 #include "../peeringdb.h"
 #include "ui_test_fixture.h"
+#include "check.h"
 
 static void
 test_health_values(void)
@@ -38,37 +39,37 @@ check_layout(int height, int width)
 	test_sync();
 
 	test_health_values();
-	assert(ui_page_health_render(&test_render) == 0);
+	CHECK(ui_page_health_render(&test_render) == 0);
 	live_frame_finish(&test_render, &frame);
 	test_render.frame = NULL;
 
-	assert(!frame.failed && frame.data != NULL);
-	assert(strstr(frame.data, "ntpgeo " VERSION " | runtime ") ==
+	CHECK(!frame.failed && frame.data != NULL);
+	CHECK(strstr(frame.data, "ntpgeo " VERSION " | runtime ") ==
 	    frame.data);
-	assert(strstr(frame.data, " | Capture health\n") != NULL);
-	assert(
+	CHECK_STR(frame.data, " | Capture health\n");
+	CHECK(
 	    strstr(frame.data, "1-6 Pages  Tab Next  ? Help  q Quit") != NULL);
-	assert(strstr(frame.data, "Status    WAITING/UNKNOWN") != NULL);
-	assert(strstr(frame.data, "BPF drops 0 of 123,456 received") != NULL &&
+	CHECK_STR(frame.data, "Status    WAITING/UNKNOWN");
+	CHECK(strstr(frame.data, "BPF drops 0 of 123,456 received") != NULL &&
 	    strstr(frame.data, "IPv6 decoder on") != NULL);
-	assert(strstr(frame.data, "Database  ") != NULL &&
+	CHECK(strstr(frame.data, "Database  ") != NULL &&
 	    strstr(frame.data, " failed") != NULL);
-	assert(strstr(frame.data, "Checks    all clear") != NULL);
-	assert(strstr(frame.data, "packet discarded") == NULL &&
+	CHECK_STR(frame.data, "Checks    all clear");
+	CHECK(strstr(frame.data, "packet discarded") == NULL &&
 	    strstr(frame.data, "Allocated blocks") == NULL);
 	for (line = frame.data; (end = strchr(line, '\n')) != NULL;
 	    line = end + 1) {
-		assert(end - line <= width);
+		CHECK(end - line <= width);
 		lines++;
 	}
 	/* Three header rows, footer, final safety row. */
-	assert(lines == height - 1);
-	assert(strstr(frame.data, "PERFORMANCE") != NULL &&
+	CHECK(lines == height - 1);
+	CHECK(strstr(frame.data, "PERFORMANCE") != NULL &&
 	    strstr(frame.data, "Completion age (wall)") != NULL);
-	assert(strstr(frame.data, "Dispatch time") != NULL &&
+	CHECK(strstr(frame.data, "Dispatch time") != NULL &&
 	    strstr(frame.data, "2ms") != NULL &&
 	    strstr(frame.data, "3ms") != NULL);
-	assert(strstr(frame.data, "addresses kept in ") != NULL);
+	CHECK_STR(frame.data, "addresses kept in ");
 	free(frame.data);
 }
 
@@ -103,33 +104,33 @@ check_rates_view(void)
 	render_live_rates_page(&test_render, &snapshot);
 	live_frame_finish(&test_render, &frame);
 	test_render.frame = NULL;
-	assert(!frame.failed);
-	assert(strstr(frame.data, "Current (completed 1s) 2,500/s") != NULL);
-	assert(strstr(frame.data, "15m average 2.5K/s") != NULL);
-	assert(strstr(frame.data, "Peak 1m 3.0K/s | at + 13m19s") != NULL);
+	CHECK(!frame.failed);
+	CHECK_STR(frame.data, "Current (completed 1s) 2,500/s");
+	CHECK_STR(frame.data, "15m average 2.5K/s");
+	CHECK_STR(frame.data, "Peak 1m 3.0K/s | at + 13m19s");
 	young = strstr(frame.data, "60m");
-	assert(young != NULL);
+	CHECK(young != NULL);
 	const char *unavailable = strstr(young, "N/A"),
 		   *end_of_row = strchr(young, '\n');
-	assert(unavailable != NULL && end_of_row != NULL &&
+	CHECK(unavailable != NULL && end_of_row != NULL &&
 	    unavailable < end_of_row);
 	int lines = 0;
 	for (const char *line = frame.data, *end;
 	    (end = strchr(line, '\n')) != NULL; line = end + 1) {
-		assert(end - line <= 80);
+		CHECK(end - line <= 80);
 		lines++;
 	}
-	assert(lines == 23);
+	CHECK(lines == 23);
 	free(frame.data);
 	ui_context_key(&ui_context, 'r');
-	assert(!ui_context.rates_view);
+	CHECK(!ui_context.rates_view);
 	ui_context_key(&ui_context, 'r');
-	assert(ui_context.rates_view);
+	CHECK(ui_context.rates_view);
 	ui_context_key(&ui_context, 'd');
-	assert(!ui_context.rates_view && ui_context.health_detail_visible);
+	CHECK(!ui_context.rates_view && ui_context.health_detail_visible);
 	ui_context.page = UI_PAGE_COUNTRY;
 	ui_context_key(&ui_context, 'r');
-	assert(!ui_context.rates_view);
+	CHECK(!ui_context.rates_view);
 	ui_context.health_detail_visible = 0;
 }
 
@@ -141,10 +142,10 @@ render_page(int page, int detail)
 	ui_context.health_detail_visible = detail;
 	test_render.frame = &frame;
 	test_sync();
-	assert(ui_page_dispatch(&test_render) == 0);
+	CHECK(ui_page_dispatch(&test_render) == 0);
 	live_frame_finish(&test_render, &frame);
 	test_render.frame = NULL;
-	assert(!frame.failed);
+	CHECK(!frame.failed);
 	return frame.data;
 }
 
@@ -171,43 +172,43 @@ check_disk_and_sections(void)
 	test_view.health.disk_low = 1;
 	ui_context.health_row_offset = 0;
 	data = render_page(UI_PAGE_HEALTH, 0);
-	assert(strstr(data, "Status    DISK LOW") != NULL);
-	assert(strstr(data,
+	CHECK_STR(data, "Status    DISK LOW");
+	CHECK(strstr(data,
 		   "Database  155.8 MiB file + 8.9 MiB WAL | disk free 476.8 "
 		   "MiB (1.7%)") != NULL);
-	assert(strstr(data, "! disk nearly full") == NULL); /* Health shows it
+	CHECK(strstr(data, "! disk nearly full") == NULL); /* Health shows it
 							       in Status */
 	free(data);
 	data = render_page(UI_PAGE_COUNTRY, 0);
-	assert(strstr(data, "| ! disk nearly full: see 5 Health") != NULL);
+	CHECK_STR(data, "| ! disk nearly full: see 5 Health");
 	free(data);
 	/* Capture loss outranks the disk warning in the header. */
 	test_view.health.health = "LOSS/FAILURE";
 	data = render_page(UI_PAGE_COUNTRY, 0);
-	assert(strstr(data, "! capture loss") != NULL &&
+	CHECK(strstr(data, "! capture loss") != NULL &&
 	    strstr(data, "! disk nearly full") == NULL);
 	free(data);
 	test_view.health.health = "OK";
 	test_view.health.disk_low = 0;
 	data = render_page(UI_PAGE_COUNTRY, 0);
-	assert(strstr(data, "! disk") == NULL);
+	CHECK(strstr(data, "! disk") == NULL);
 	free(data);
 	/* Unknown sizes say N/A, never zero. */
 	test_view.health.db_known = test_view.health.disk_known = 0;
 	data = render_page(UI_PAGE_HEALTH, 0);
-	assert(strstr(data, "Database  file size N/A | disk free N/A") != NULL);
+	CHECK_STR(data, "Database  file size N/A | disk free N/A");
 	free(data);
 	/* ] lands on each section heading in turn; [ goes back. */
 	test_view.environment.height = 40;
 	ui_context.health_row_offset = 0;
 	data = render_page(UI_PAGE_HEALTH, 1);
-	assert(strstr(data, "Section 1 of 9: Packets") != NULL &&
+	CHECK(strstr(data, "Section 1 of 9: Packets") != NULL &&
 	    strstr(data, "PACKETS") != NULL);
 	free(data);
 	previous = 0;
 	for (section = 1; section < UI_HEALTH_SECTIONS; section++) {
-		assert(ui_context_key(&ui_context, ']') == UI_ACTION_REDRAW);
-		assert(ui_context.health_row_offset > previous);
+		CHECK(ui_context_key(&ui_context, ']') == UI_ACTION_REDRAW);
+		CHECK(ui_context.health_row_offset > previous);
 		data = render_page(UI_PAGE_HEALTH, 1);
 		/*
 		 * The window clamps near the end; until then the heading is on
@@ -218,14 +219,14 @@ check_disk_and_sections(void)
 			char expected[64];
 			snprintf(expected, sizeof(expected),
 			    "Section %d of 9: ", section + 1);
-			assert(strstr(data, expected) != NULL);
+			CHECK(strstr(data, expected) != NULL);
 		}
 		previous = ui_context.health_row_offset;
 		free(data);
 		if (previous != ui_context.health_sections[section])
 			break;
 	}
-	assert(ui_context_key(&ui_context, '[') == UI_ACTION_REDRAW &&
+	CHECK(ui_context_key(&ui_context, '[') == UI_ACTION_REDRAW &&
 	    ui_context.health_row_offset < previous);
 	ui_context.health_row_offset = 0;
 	ui_context.health_detail_visible = 0;
@@ -248,35 +249,35 @@ check_columns(void)
 	test_view.environment.width = 80;
 	test_view.environment.height = 40;
 	data = render_page(UI_PAGE_HEALTH, 1);
-	assert(strstr(data, "\nPACKETS\n") != NULL &&
+	CHECK(strstr(data, "\nPACKETS\n") != NULL &&
 	    strstr(data, "Section 1 of 9: Packets;") != NULL);
 	free(data);
 	test_view.environment.width = 120;
 	data = render_page(UI_PAGE_HEALTH, 1);
 	band = strstr(data, "\nPACKETS ");
-	assert(band != NULL &&
+	CHECK(band != NULL &&
 	    strstr(band, " CHECKS\n") == strchr(band + 1, '\n') - 7);
-	assert(strstr(data, "Sections 1-2 of 9: Packets, Checks;") != NULL);
+	CHECK_STR(data, "Sections 1-2 of 9: Packets, Checks;");
 	free(data);
 	test_view.environment.width = 237;
 	test_view.environment.height = 62;
 	data = render_page(UI_PAGE_HEALTH, 1);
 	band = strstr(data, "\nPACKETS ");
-	assert(band != NULL &&
+	CHECK(band != NULL &&
 	    strstr(band, " PERFORMANCE\n") == strchr(band + 1, '\n') - 12);
-	assert(strstr(data, "LOOKUPS") != NULL &&
+	CHECK(strstr(data, "LOOKUPS") != NULL &&
 	    strstr(data, "arrows scroll") == NULL);
-	assert(strstr(data, " not an error") != NULL &&
+	CHECK(strstr(data, " not an error") != NULL &&
 	    strstr(data, " ASN 0 ranges") != NULL);
 	for (const char *line = data, *end; (end = strchr(line, '\n')) != NULL;
 	    line = end + 1)
-		assert(end - line <= 237);
+		CHECK(end - line <= 237);
 	free(data);
 	/* ] steps band by band: the first band, then the second. */
-	assert(ui_context_key(&ui_context, ']') == UI_ACTION_REDRAW &&
+	CHECK(ui_context_key(&ui_context, ']') == UI_ACTION_REDRAW &&
 	    ui_context.health_row_offset == ui_context.health_sections[0]);
-	assert(ui_context_key(&ui_context, ']') == UI_ACTION_REDRAW);
-	assert(ui_context.health_row_offset == ui_context.health_sections[3] &&
+	CHECK(ui_context_key(&ui_context, ']') == UI_ACTION_REDRAW);
+	CHECK(ui_context.health_row_offset == ui_context.health_sections[3] &&
 	    ui_context.health_sections[3] == ui_context.health_sections[5]);
 	ui_context.health_row_offset = 0;
 	ui_context.health_detail_visible = 0;
@@ -295,12 +296,12 @@ check_lookups(void)
 	struct peeringdb_table table;
 	char error[128];
 	FILE *f = tmpfile();
-	assert(f != NULL);
+	CHECK(f != NULL);
 	fputs(PEERINGDB_HEADER "\n# fetched 2026-10-27T04:17:00Z networks "
 			       "1\n64498\tZeta EX\t\tNSP\tGlobal\t1\n",
 	    f);
 	rewind(f);
-	assert(peeringdb_parse(&table, f, error, sizeof(error)) == 0);
+	CHECK(peeringdb_parse(&table, f, error, sizeof(error)) == 0);
 	fclose(f);
 	output_mode = OUTPUT_PLAIN;
 	test_health_values();
@@ -320,7 +321,7 @@ check_lookups(void)
 	test_view.environment.width = 237;
 	test_view.environment.height = 40;
 	data = render_page(UI_PAGE_HEALTH, 0);
-	assert(
+	CHECK(
 	    strstr(data,
 		"Lookups   Countries GeoLite2-Country built 2026-09-17 (40 "
 		"days "
@@ -332,22 +333,22 @@ check_lookups(void)
 	test_view.environment.width = 80;
 	test_view.environment.height = 24;
 	data = render_page(UI_PAGE_HEALTH, 0);
-	assert(strstr(data,
+	CHECK(strstr(data,
 		   "Lookups   Countries GeoLite2-Country built 2026-09-17 (40 "
 		   "days ago)\n") != NULL);
-	assert(strstr(data,
+	CHECK(strstr(data,
 		   "          IPtoASN 723,505 ranges, file 2026-10-27 "
 		   "(today)\n") != NULL);
-	assert(strstr(data,
+	CHECK(strstr(data,
 		   "          PeeringDB 1 networks, file 2026-10-22 (5 days "
 		   "ago, stale)\n") != NULL);
-	assert(strstr(data, "Health rows 1-") != NULL &&
+	CHECK(strstr(data, "Health rows 1-") != NULL &&
 	    strstr(data, "arrows scroll") == NULL); /* still one screen */
 	free(data);
-	assert(ui_presentation_row_style(UI_PAGE_HEALTH,
+	CHECK(ui_presentation_row_style(UI_PAGE_HEALTH,
 		   "          PeeringDB 1 networks, file 2026-10-22 (5 days "
 		   "ago, stale)") == UI_STYLE_WARNING);
-	assert(ui_presentation_row_style(UI_PAGE_HEALTH,
+	CHECK(ui_presentation_row_style(UI_PAGE_HEALTH,
 		   "          IPtoASN 723,505 ranges, file 2026-10-27 "
 		   "(today)") == UI_STYLE_NONE);
 	/*
@@ -360,13 +361,13 @@ check_lookups(void)
 	test_view.health.peeringdb = "not found";
 	test_view.environment.width = 237;
 	data = render_page(UI_PAGE_HEALTH, 0);
-	assert(strstr(data,
+	CHECK(strstr(data,
 		   "Countries GeoLite2-Country built 2026-09-11 (46 days ago, "
 		   "stale) | IPtoASN off | PeeringDB not found") != NULL);
 	free(data);
 	test_view.health.geoip_type = NULL;
 	data = render_page(UI_PAGE_HEALTH, 0);
-	assert(
+	CHECK(
 	    strstr(data,
 		"Lookups   Countries not loaded | IPtoASN off | PeeringDB not "
 		"found") != NULL);
@@ -378,15 +379,15 @@ check_lookups(void)
 	/* every section in three columns, Meaning included */
 	test_view.environment.height = 90;
 	data = render_page(UI_PAGE_HEALTH, 1);
-	assert(strstr(data, "Country database") != NULL &&
+	CHECK(strstr(data, "Country database") != NULL &&
 	    strstr(data, "GeoLite2-Country") != NULL);
-	assert(strstr(data, "Country data built") != NULL &&
+	CHECK(strstr(data, "Country data built") != NULL &&
 	    strstr(data, "2026-09-11 (46 days ago, stale)") != NULL);
-	assert(strstr(data, "IPtoASN ranges") != NULL &&
+	CHECK(strstr(data, "IPtoASN ranges") != NULL &&
 	    strstr(data, "723,505") != NULL);
-	assert(strstr(data, "PeeringDB names") != NULL &&
+	CHECK(strstr(data, "PeeringDB names") != NULL &&
 	    strstr(data, "fetched 2026-10-27") != NULL);
-	assert(strstr(data, "PeeringDB file") != NULL);
+	CHECK_STR(data, "PeeringDB file");
 	free(data);
 	/*
 	 * In colour, side by side: only the stale entry is yellow, not the
@@ -395,7 +396,7 @@ check_lookups(void)
 	 */
 	output_mode = OUTPUT_AUTO;
 	live_stdout_tty = 1;
-	assert(setenv("TERM", "xterm", 1) == 0 && unsetenv("NO_COLOR") == 0);
+	CHECK(setenv("TERM", "xterm", 1) == 0 && unsetenv("NO_COLOR") == 0);
 	test_view.environment.width = 237;
 	test_view.environment.height = 62; /* Lookups beside Parser stages */
 	test_view.health.health = "OK"; /* WAITING/UNKNOWN would be yellow too
@@ -409,9 +410,9 @@ check_lookups(void)
 		for (span = strstr(line, "\033[33m"); span != NULL;
 		    span = strstr(span + 1, "\033[33m")) {
 			char *close = strstr(span, "\033[0m");
-			assert(close != NULL);
+			CHECK(close != NULL);
 			*close = '\0';
-			assert(strstr(span, "stale") != NULL);
+			CHECK_STR(span, "stale");
 			*close = '\033';
 			yellow++;
 			if (span != line)
@@ -420,8 +421,8 @@ check_lookups(void)
 		*end = '\n';
 	}
 	/* MaxMind built and PeeringDB file */
-	assert(yellow == 2 && shared >= 1);
-	assert(strstr(data, "\033[1mPACKETS\033[0m") != NULL &&
+	CHECK(yellow == 2 && shared >= 1);
+	CHECK(strstr(data, "\033[1mPACKETS\033[0m") != NULL &&
 	    strstr(data, "\033[1mLOOKUPS\033[0m") != NULL);
 	free(data);
 	live_stdout_tty = 0;
@@ -452,7 +453,7 @@ check_analysis_peak(void)
 	test_view.environment.width = 126;
 	test_view.environment.height = 62;
 	data = render_page(UI_PAGE_HEALTH, 1);
-	assert(strstr(data, "Analysis peak: polling 0ns, copy 0ns,") != NULL &&
+	CHECK(strstr(data, "Analysis peak: polling 0ns, copy 0ns,") != NULL &&
 	    strstr(data, "rest 7.25ms") != NULL);
 	free(data);
 	ui_context.health_detail_visible = 0;
@@ -480,35 +481,35 @@ check_wide_default(void)
 	data = render_page(UI_PAGE_HEALTH, ui_context.health_detail_visible);
 	free(data);
 	data = render_page(UI_PAGE_HEALTH, ui_context.health_detail_visible);
-	assert(!ui_context.health_detail_visible &&
+	CHECK(!ui_context.health_detail_visible &&
 	    strstr(data, "Checks    all clear") != NULL);
 	free(data);
 	test_view.environment.width = 126;
 	data = render_page(UI_PAGE_HEALTH, ui_context.health_detail_visible);
-	assert(ui_context.health_detail_visible &&
+	CHECK(ui_context.health_detail_visible &&
 	    strstr(data, "PACKETS ") != NULL &&
 	    strstr(data, "Capture health technical") != NULL);
-	assert(strstr(data, "[/] Section r Rates d Summary") != NULL);
+	CHECK_STR(data, "[/] Section r Rates d Summary");
 	free(data);
 	/* d chooses the summary; it stays at any width. */
-	assert(ui_context_key(&ui_context, 'd') == UI_ACTION_REDRAW &&
+	CHECK(ui_context_key(&ui_context, 'd') == UI_ACTION_REDRAW &&
 	    !ui_context.health_view_auto);
 	data = render_page(UI_PAGE_HEALTH, ui_context.health_detail_visible);
-	assert(!ui_context.health_detail_visible &&
+	CHECK(!ui_context.health_detail_visible &&
 	    strstr(data, "Checks    all clear") != NULL);
 	free(data);
 	test_view.environment.width = 237;
 	test_view.environment.height = 62;
 	data = render_page(UI_PAGE_HEALTH, ui_context.health_detail_visible);
-	assert(!ui_context.health_detail_visible);
+	CHECK(!ui_context.health_detail_visible);
 	free(data);
 	/* and the technical view chosen on a narrow terminal stays too. */
-	assert(ui_context_key(&ui_context, 'd') == UI_ACTION_REDRAW &&
+	CHECK(ui_context_key(&ui_context, 'd') == UI_ACTION_REDRAW &&
 	    ui_context.health_detail_visible);
 	test_view.environment.width = 80;
 	test_view.environment.height = 24;
 	data = render_page(UI_PAGE_HEALTH, ui_context.health_detail_visible);
-	assert(ui_context.health_detail_visible &&
+	CHECK(ui_context.health_detail_visible &&
 	    strstr(data, "PACKETS") != NULL);
 	free(data);
 	ui_context.health_view_auto = 0;

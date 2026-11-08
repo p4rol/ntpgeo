@@ -15,9 +15,10 @@ What proves what, and how to add to it.
 | Unit and end-to-end tests | `tests/test_*.c`, `tests/test_*.sh` | `make test` |
 | Deterministic fuzzers: packets, GeoIP with accounting, a mutated DB-IP file through libmaxminddb, IPtoASN, PeeringDB, kinds, registration, configuration, view decoder, control socket, writer, history rows | `tests/fuzz_*.c` | `make test` (`test-fuzz`) |
 | libFuzzer entry points under a deterministic driver, from generated seeds and trimmed real files (`tests/fuzz/corpus/`, `tests/fuzz/update_corpus.sh`); the control socket's drives the real dispatch | `tests/fuzz/` | `make test` (`test-fuzz-drivers`) |
-| libFuzzer, coverage-guided, with AddressSanitizer: packet, IPtoASN, channel, kinds, registration, PeeringDB | `.github/workflows/fuzz.yml` | each push (5 min) and weekly (1 h) |
+| libFuzzer, coverage-guided, with AddressSanitizer: packet, IPtoASN, channel, kinds, registration, PeeringDB, view decoder, configuration, writer, control socket (on Linux, with OpenBSD's imsg copied into `tests/fuzz/compat/`) | `.github/workflows/fuzz.yml` | each push that changes fuzzed code (5 min), and weekly (10 min) |
 | Helpers against parsers: every line a helper writes is one ntpgeo accepts | `tests/test_differential.sh` | `make test` |
 | Hostile names on every page | `tests/test_ui_pages.c` | `make test` |
+| Layout rules on every page, view and sort column, for generated snapshots and about 2,000 real networks (`tests/fixtures/networks.tsv`, public data), at 7 widths and 2 heights: nothing cut short from 80 columns, numbers under their headers, Rank at the left, Country where there is room, one sorted header | `tests/test_ui_properties.c` | `make test` |
 | Spoofed flood through the capture path: 2,097,152 requests, the second half repeating the first's addresses, resident memory checked against the budget | `tests/test_flood.sh` | `make test-stress` |
 | The whole suite under UBSan | `make test-ubsan` | each release |
 | Clang's static analyzer (llvm package), against a baseline of warnings read and found false | `make test-analyze`, `tests/analyze-baseline` | each release |
@@ -61,12 +62,18 @@ goes for a new check: undo what it checks.
   [releasing.md](releasing.md).
 - A test does not depend on the time it takes, except for the budgets in
   `tests/test_ui_sort.c`, which assume full CPU speed.
+- The UI tests check with `tests/check.h`: `CHECK` says where and what failed
+  and carries on, `CHECK_STR` also shows the text that lacked the string, and
+  `REQUIRE` stops, for a check what follows depends on. New tests elsewhere
+  use it too.
+- A new page, view or column is drawn by `tests/test_ui_properties.c` once
+  it is in its lists; a new layout rule goes there, proved against a break.
 
 ## What is not covered
 
 - No AddressSanitizer on OpenBSD; it runs on Linux in CI, on the libFuzzer
   targets only.
-- No coverage figure.
+- No coverage figure yet.
 - One architecture: amd64.
 - A stress run is a synthetic load. It does not establish sustained live capture
   or capacity.

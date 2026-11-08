@@ -3,6 +3,7 @@
 /* Exercise the real renderer without opening capture, databases, or workers. */
 #include "../coordinator.h"
 #include "ui_application_fixture.h"
+#include "check.h"
 /*
  * A frame line starting with label (after leading spaces) that also
  * contains both values: table spacing varies with the numbers.
@@ -38,7 +39,7 @@ health_test_ioctl(int fd, unsigned long request, ...)
 {
 	va_list ap;
 	struct winsize *ws;
-	assert(terminal.stdout_tty && fd == STDOUT_FILENO &&
+	CHECK(terminal.stdout_tty && fd == STDOUT_FILENO &&
 	    request == TIOCGWINSZ);
 	terminal_ioctl_calls++;
 	va_start(ap, request);
@@ -70,8 +71,8 @@ health_test_isatty(int fd)
 ssize_t
 health_test_write(int fd, const void *data, size_t length)
 {
-	assert(fd == STDOUT_FILENO);
-	assert(length < sizeof(rendered_frame) - rendered_length);
+	CHECK(fd == STDOUT_FILENO);
+	CHECK(length < sizeof(rendered_frame) - rendered_length);
 	memcpy(rendered_frame + rendered_length, data, length);
 	rendered_length += length;
 	rendered_frame[rendered_length] = '\0';
@@ -81,7 +82,7 @@ health_test_write(int fd, const void *data, size_t length)
 int
 health_test_pcap_stats(pcap_t *handle, struct pcap_stat *stats)
 {
-	assert(handle == capture_state.io.handle);
+	CHECK(handle == capture_state.io.handle);
 	bpf_calls++;
 	if (bpf_unavailable)
 		return -1;
@@ -144,7 +145,7 @@ check_validation_telemetry(void)
 	uint64_t before_gaps[8], after_gaps[8];
 	accounting_discrepancies(&accounting, before_gaps);
 	for (i = 0; i < 8; i++)
-		assert(before_gaps[i] == 0);
+		CHECK(before_gaps[i] == 0);
 	int found_valid = 0, found_invalid = 0, found_truncated = 0,
 	    found_version = 0, found_mode = 0;
 	for (offset = 0; offset < 110; offset += 10) {
@@ -163,35 +164,35 @@ check_validation_telemetry(void)
 		found_mode |=
 		    row_has(frame.data, "Mode invalid ", " 3 ", "15.0%");
 		accounting_discrepancies(&accounting, after_gaps);
-		assert(
+		CHECK(
 		    memcmp(before_gaps, after_gaps, sizeof(before_gaps)) == 0);
-		assert(accounting.packet_counts.seen == 20 &&
+		CHECK(accounting.packet_counts.seen == 20 &&
 		    accounting.packet_counts.recognized == 20 &&
 		    accounting.packet_counts.invalid == 4 &&
 		    accounting.packet_counts.ntp_mode == 3 &&
 		    accounting.packet_counts.ntp_version == 2);
 		free(frame.data);
 	}
-	assert(found_valid && found_invalid && found_truncated &&
+	CHECK(found_valid && found_invalid && found_truncated &&
 	    found_version && found_mode);
 	memset(&frame, 0, sizeof(frame));
 	accounting.packet_counts.seen++;
 	accounting.live_tracked_packets--;
 	accounting_discrepancies(&accounting, before_gaps);
-	assert(before_gaps[0] == 1 && before_gaps[5] == 1);
+	CHECK(before_gaps[0] == 1 && before_gaps[5] == 1);
 	/* The summary names the checks that are not zero. */
 	ui_context.health_row_offset = 0;
 	ui_context.health_detail_visible = 0;
 	test_render.frame = &frame;
 	test_application_sync();
 	test_application_health(&test_render);
-	assert(strstr(frame.data, "seen gap 1") != NULL &&
+	CHECK(strstr(frame.data, "seen gap 1") != NULL &&
 	    strstr(frame.data, "address gap 1") != NULL);
-	assert(strstr(frame.data, "UDP 123 gap") == NULL &&
+	CHECK(strstr(frame.data, "UDP 123 gap") == NULL &&
 	    strstr(frame.data, "all clear") == NULL);
-	assert(strstr(frame.data, "Status    LOSS/FAILURE") != NULL);
+	CHECK_STR(frame.data, "Status    LOSS/FAILURE");
 	accounting_discrepancies(&accounting, after_gaps);
-	assert(memcmp(before_gaps, after_gaps, sizeof(before_gaps)) == 0);
+	CHECK(memcmp(before_gaps, after_gaps, sizeof(before_gaps)) == 0);
 	test_render.frame = NULL;
 	free(frame.data);
 	accounting.packet_counts.seen = accounting.packet_counts.recognized =
@@ -265,19 +266,19 @@ check_health_predicate_and_highwater(void)
 				test_render.frame = &frame;
 				test_application_sync();
 				test_application_health(&test_render);
-				assert(bpf_calls == calls + 1 &&
+				CHECK(bpf_calls == calls + 1 &&
 				    analysis_age_highwater == 1000.0);
-				assert(strstr(frame.data, expected) != NULL);
+				CHECK(strstr(frame.data, expected) != NULL);
 				accounting_discrepancies(&accounting, after);
-				assert(
+				CHECK(
 				    memcmp(before, after, sizeof(before)) == 0);
-				assert(memcmp(&accounting.live_phase4,
+				CHECK(memcmp(&accounting.live_phase4,
 					   &phase_before,
 					   sizeof(phase_before)) == 0);
-				assert(memcmp(&accounting.live_source_store,
+				CHECK(memcmp(&accounting.live_source_store,
 					   &store_before,
 					   sizeof(store_before)) == 0);
-				assert(
+				CHECK(
 				    memcmp(&capture_schedule, &schedule_before,
 					sizeof(schedule_before)) == 0);
 				live_frame_finish(&test_render, &frame);
@@ -306,9 +307,9 @@ check_health_predicate_and_highwater(void)
 		test_render.frame = &frame;
 		test_application_sync();
 		test_application_health(&test_render);
-		assert(analysis_age_highwater == 0 &&
+		CHECK(analysis_age_highwater == 0 &&
 		    strstr(frame.data, "Status    WAITING/UNKNOWN") != NULL);
-		assert(row_has(frame.data, "Valid ", " 0 ", "N/A"));
+		CHECK(row_has(frame.data, "Valid ", " 0 ", "N/A"));
 		free(frame.data);
 		capture_state.io.handle = NULL;
 		capture_state.io.stats_override = NULL;
@@ -337,7 +338,7 @@ check_terminal_access(void)
 			int page;
 			options.output_mode = modes[m];
 			terminal.plain = options.output_mode == OUTPUT_PLAIN;
-			assert(live_terminal_setup(&terminal) == 0);
+			CHECK(live_terminal_setup(&terminal) == 0);
 			for (page = 1; page <= UI_PAGE_COUNT; page++) {
 				ui_context.page = page;
 				terminal.width = 120;
@@ -346,16 +347,16 @@ check_terminal_access(void)
 				terminal.resize_requested = 1;
 				rendered_length = 0;
 				live_redraw();
-				assert(terminal.width == 80 &&
+				CHECK(terminal.width == 80 &&
 				    terminal.height == 24);
-				assert(terminal.size_initialized &&
+				CHECK(terminal.size_initialized &&
 				    !terminal.resize_requested);
-				assert(rendered_length > 0);
-				assert(strchr(rendered_frame, '\033') == NULL);
+				CHECK(rendered_length > 0);
+				CHECK(strchr(rendered_frame, '\033') == NULL);
 			}
 		}
 	}
-	assert(terminal_ioctl_calls == 0 && isatty_calls == 0);
+	CHECK(terminal_ioctl_calls == 0 && isatty_calls == 0);
 	/*
 	 * Auto must honor redirected stdout even if dimensions are already
 	 * cached.
@@ -367,7 +368,7 @@ check_terminal_access(void)
 	terminal.height = 60;
 	rendered_length = 0;
 	live_redraw();
-	assert(strstr(rendered_frame, "| Country ranking\n") != NULL);
+	CHECK_STR(rendered_frame, "| Country ranking\n");
 
 	/*
 	 * A terminal stdout still sizes and clears frames with redirected
@@ -375,25 +376,25 @@ check_terminal_access(void)
 	 */
 	terminal.stdin_tty = 0;
 	terminal.stdout_tty = 1;
-	assert(live_terminal_setup(&terminal) == 0);
+	CHECK(live_terminal_setup(&terminal) == 0);
 	terminal.size_initialized = 0;
 	rendered_length = 0;
 	live_redraw();
-	assert(terminal_ioctl_calls == 1 && isatty_calls == 0);
-	assert(terminal.width == 120 && terminal.height == 40);
-	assert(strstr(rendered_frame, "\033[2J\033[H") == rendered_frame);
+	CHECK(terminal_ioctl_calls == 1 && isatty_calls == 0);
+	CHECK(terminal.width == 120 && terminal.height == 40);
+	CHECK(strstr(rendered_frame, "\033[2J\033[H") == rendered_frame);
 	test_terminal_width = 1;
 	test_terminal_height = 1;
 	terminal.resize_requested = 1;
 	live_terminal_update_size(&terminal);
-	assert(terminal.width == 120 && terminal.height == 40);
+	CHECK(terminal.width == 120 && terminal.height == 40);
 	test_terminal_width = 120;
 	test_terminal_height = 40;
 	previous_calls = terminal_ioctl_calls;
 	terminal.resize_requested = 1;
 	rendered_length = 0;
 	live_redraw();
-	assert(terminal_ioctl_calls == previous_calls + 1 &&
+	CHECK(terminal_ioctl_calls == previous_calls + 1 &&
 	    !terminal.resize_requested);
 	/*
 	 * Plain output bypasses keyboard setup even when both cached flags are
@@ -402,8 +403,8 @@ check_terminal_access(void)
 	terminal.stdin_tty = 1;
 	options.output_mode = OUTPUT_PLAIN;
 	terminal.plain = options.output_mode == OUTPUT_PLAIN;
-	assert(live_terminal_setup(&terminal) == 0);
-	assert(isatty_calls == 0);
+	CHECK(live_terminal_setup(&terminal) == 0);
+	CHECK(isatty_calls == 0);
 }
 
 static void
@@ -417,7 +418,7 @@ check_summary_viewport(void)
 	const char *line, *end;
 	int lines;
 	source_rows = calloc(LIVE_SOURCE_CACHE_MAX, sizeof(*source_rows));
-	assert(source_rows != NULL);
+	CHECK(source_rows != NULL);
 	for (i = 0; i < LIVE_SOURCE_CACHE_MAX; i++) {
 		source_rows[i].family = AF_INET;
 		source_rows[i].addr4.s_addr =
@@ -461,39 +462,39 @@ check_summary_viewport(void)
 			terminal.resize_requested = 1;
 			rendered_length = 0;
 			live_redraw();
-			assert(terminal.width == 80 && terminal.height == 24 &&
+			CHECK(terminal.width == 80 && terminal.height == 24 &&
 			    !terminal.resize_requested);
-			assert(strstr(rendered_frame, "\033[2J\033[H") ==
+			CHECK(strstr(rendered_frame, "\033[2J\033[H") ==
 			    rendered_frame);
 			decode_rendered_frame();
 			char header[64];
 			snprintf(header, sizeof(header), "ntpgeo %s | runtime ",
 			    coordinator_version);
-			assert(
+			CHECK(
 			    strstr(rendered_frame, header) == rendered_frame);
 			if (page == UI_PAGE_COUNTRY) {
-				assert(strstr(rendered_frame,
+				CHECK(strstr(rendered_frame,
 					   " | Country ranking\n") != NULL);
-				assert(strstr(rendered_frame, "AA") != NULL);
+				CHECK_STR(rendered_frame, "AA");
 			} else {
-				assert(strstr(rendered_frame,
+				CHECK(strstr(rendered_frame,
 					   " | Busiest source addresses\n") !=
 				    NULL);
 				if (capped)
-					assert(strstr(rendered_frame,
+					CHECK(strstr(rendered_frame,
 						   "Listed (") == NULL);
 				else
-					assert(strstr(rendered_frame,
+					CHECK(strstr(rendered_frame,
 						   "192.0.2.1") != NULL);
 			}
 			lines = 0;
 			for (line = rendered_frame;
 			    (end = strchr(line, '\n')) != NULL;
 			    line = end + 1) {
-				assert(end - line <= terminal.width);
+				CHECK(end - line <= terminal.width);
 				lines++;
 			}
-			assert(lines < 24);
+			CHECK(lines < 24);
 		}
 	}
 	/*
@@ -514,17 +515,17 @@ check_summary_viewport(void)
 		live_redraw();
 		decode_rendered_frame();
 		if (page == UI_PAGE_COUNTRY)
-			assert(strstr(rendered_frame, "Reqs/addr") != NULL);
+			CHECK_STR(rendered_frame, "Reqs/addr");
 		else
-			assert(strstr(rendered_frame, "192.0.2.10") != NULL &&
+			CHECK(strstr(rendered_frame, "192.0.2.10") != NULL &&
 			    strstr(rendered_frame, "Last seen") != NULL);
 		lines = 0;
 		for (line = rendered_frame; (end = strchr(line, '\n')) != NULL;
 		    line = end + 1) {
-			assert(end - line <= terminal.width);
+			CHECK(end - line <= terminal.width);
 			lines++;
 		}
-		assert(lines < 40);
+		CHECK(lines < 40);
 	}
 	ui_context.page = UI_PAGE_COUNTRY;
 	analysis_state.published_analysis = NULL;
@@ -541,7 +542,7 @@ decode_rendered_frame(void)
 	char *dst = rendered_frame;
 	for (src = rendered_frame; *src != '\0'; src++) {
 		if (*src == '\033') {
-			assert(src[1] == '[');
+			CHECK(src[1] == '[');
 			src += 2;
 			if (*src == '2' && src[1] == 'J')
 				src++;
@@ -549,7 +550,7 @@ decode_rendered_frame(void)
 				while (
 				    (*src >= '0' && *src <= '9') || *src == ';')
 					src++;
-			assert(*src == 'm' || *src == 'H' || *src == 'J');
+			CHECK(*src == 'm' || *src == 'H' || *src == 'J');
 		} else
 			*dst++ = *src;
 	}
@@ -560,7 +561,7 @@ decode_rendered_frame(void)
 int
 main(void)
 {
-	assert(setenv("TERM", "xterm", 1) == 0);
+	CHECK(setenv("TERM", "xterm", 1) == 0);
 	capture_state.io.selectable_fd = 1;
 	capture_state.io.dlt = DLT_EN10MB;
 	capture_state.io.filter_installed = 1;

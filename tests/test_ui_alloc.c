@@ -1,6 +1,7 @@
 #include <assert.h>
 
 #include "../ui_render.h"
+#include "check.h"
 
 void *__real_malloc(size_t);
 void *__real_realloc(void *, size_t);
@@ -73,7 +74,7 @@ __wrap_free(void *pointer)
 {
 	if (pointer != NULL) {
 		owned[slot(pointer)] = NULL;
-		assert(outstanding != 0);
+		CHECK(outstanding != 0);
 		outstanding--;
 	}
 	__real_free(pointer);
@@ -94,12 +95,12 @@ attempt(const struct ui_context *initial, const struct ui_view_input *view,
 	live_frame_finish(&ctx, &frame);
 	size_t count = calls;
 	fail_at = 0;
-	assert(ctx.frame == &frame);
-	assert(memcmp(view, &before, sizeof(before)) == 0);
+	CHECK(ctx.frame == &frame);
+	CHECK(memcmp(view, &before, sizeof(before)) == 0);
 	if (failure == 0)
-		assert(rc == 0 && !frame.failed && frame.data != NULL);
+		CHECK(rc == 0 && !frame.failed && frame.data != NULL);
 	else
-		assert(frame.failed && count >= failure);
+		CHECK(frame.failed && count >= failure);
 	free(frame.data);
 	/* Orders and sort keys the frame allocated belong to the context. */
 	if (ui.source_order != initial->source_order)
@@ -110,7 +111,7 @@ attempt(const struct ui_context *initial, const struct ui_view_input *view,
 		free(ui.sort_scratch);
 	if (ui.sort_cache != initial->sort_cache)
 		free(ui.sort_cache);
-	assert(outstanding == 0);
+	CHECK(outstanding == 0);
 	return count;
 }
 
@@ -129,7 +130,7 @@ main(void)
 	    .pct = 100};
 	struct ui_view_input view = {0};
 	source.family = AF_INET;
-	assert(inet_pton(AF_INET, "192.0.2.1", &source.addr4) == 1);
+	CHECK(inet_pton(AF_INET, "192.0.2.1", &source.addr4) == 1);
 	snapshot.start_ns = 1000000000;
 	snapshot.asof_ns = 3601000000000;
 	snapshot.sources = &source;
@@ -204,7 +205,7 @@ main(void)
 				injected++;
 			}
 		}
-	assert(memcmp(&snapshot, &before, sizeof(snapshot)) == 0);
+	CHECK(memcmp(&snapshot, &before, sizeof(snapshot)) == 0);
 	struct ui_context cache;
 	ui_context_init(&cache);
 	uint64_t total;
@@ -212,12 +213,12 @@ main(void)
 	fail_at = 1;
 	ui_context_prepare_networks(&cache, &snapshot, &total);
 	fail_at = 0;
-	assert(cache.sort_cache_count == 0 && cache.sort_cache == NULL &&
+	CHECK(cache.sort_cache_count == 0 && cache.sort_cache == NULL &&
 	    total == 10);
 	ui_context_prepare_networks(&cache, &snapshot, &total);
-	assert(cache.sort_cache_count == 1 && cache.sort_cache[0].asn == 1);
+	CHECK(cache.sort_cache_count == 1 && cache.sort_cache[0].asn == 1);
 	ui_context_destroy(&cache);
-	assert(outstanding == 0);
+	CHECK(outstanding == 0);
 	printf("UI allocation failure propagation passed: %zu injected "
 	       "positions, no leaks\n",
 	    injected);

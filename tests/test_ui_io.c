@@ -5,6 +5,7 @@
  * pending live output share one poll. Moves with the capture session.
  */
 #include "../coordinator.h"
+#include "check.h"
 
 static uint64_t clock_ns = 1000000000ULL;
 static char output[65536];
@@ -33,11 +34,11 @@ ui_test_poll(struct pollfd *descriptors, nfds_t count, int timeout)
 	poll_timeout_seen = timeout;
 	for (i = 0; i < count; i++) {
 		if (descriptors[i].fd == STDOUT_FILENO) {
-			assert(descriptors[i].events == POLLOUT);
+			CHECK(descriptors[i].events == POLLOUT);
 			poll_stdout_seen++;
 			descriptors[i].revents = poll_output_events;
 		} else {
-			assert(descriptors[i].fd ==
+			CHECK(descriptors[i].fd ==
 			    capture_state.io.selectable_fd);
 			descriptors[i].revents = poll_capture_events;
 		}
@@ -64,7 +65,7 @@ __wrap_write(int fd, const void *buffer, size_t size)
 int
 ui_test_clock_gettime(clockid_t id, struct timespec *ts)
 {
-	assert(id == CLOCK_MONOTONIC);
+	CHECK(id == CLOCK_MONOTONIC);
 	ts->tv_sec = (time_t)(clock_ns / 1000000000ULL);
 	ts->tv_nsec = (long)(clock_ns % 1000000000ULL);
 	return 0;
@@ -73,7 +74,7 @@ ui_test_clock_gettime(clockid_t id, struct timespec *ts)
 ssize_t
 ui_test_write(int fd, const void *buffer, size_t size)
 {
-	assert(fd == STDOUT_FILENO);
+	CHECK(fd == STDOUT_FILENO);
 	if (write_interrupt) {
 		write_interrupt = 0;
 		errno = EINTR;
@@ -93,7 +94,7 @@ ui_test_write(int fd, const void *buffer, size_t size)
 		size = write_chunk;
 	if (size > write_allowance)
 		size = write_allowance;
-	assert(size < sizeof(output) - output_length);
+	CHECK(size < sizeof(output) - output_length);
 	memcpy(output + output_length, buffer, size);
 	output_length += size;
 	write_allowance -= size;
@@ -123,43 +124,43 @@ test_capture_output_poll(void)
 	output_length = 0;
 	write_chunk = sizeof(output);
 	write_allowance = 4;
-	assert(live_terminal_write_frame(&terminal, &frame) == 0 &&
+	CHECK(live_terminal_write_frame(&terminal, &frame) == 0 &&
 	    output_length == 4);
 	write_allowance = SIZE_MAX;
 	/*
 	 * Exercise the same readiness step used by run_capture(), before
 	 * redraw.
 	 */
-	assert(capture_poll_ready(1) == 1 && poll_stdout_seen == 1);
-	assert(!ui_output_pending(&terminal.output) &&
+	CHECK(capture_poll_ready(1) == 1 && poll_stdout_seen == 1);
+	CHECK(!ui_output_pending(&terminal.output) &&
 	    output_length == frame.length);
-	assert(memcmp(output, frame.data, frame.length) == 0);
-	assert(memcmp(&before, &capture_schedule, sizeof(before)) == 0);
-	assert(capture_poll_ready(1) == 1 && poll_stdout_seen == 0);
+	CHECK(memcmp(output, frame.data, frame.length) == 0);
+	CHECK(memcmp(&before, &capture_schedule, sizeof(before)) == 0);
+	CHECK(capture_poll_ready(1) == 1 && poll_stdout_seen == 0);
 	output_length = 0;
 	write_allowance = 4;
-	assert(live_terminal_write_frame(&terminal, &frame) == 0);
+	CHECK(live_terminal_write_frame(&terminal, &frame) == 0);
 	write_allowance = SIZE_MAX;
 	poll_interrupt = 1;
-	assert(capture_poll_ready(1) == 0 && output_length == 4);
+	CHECK(capture_poll_ready(1) == 0 && output_length == 4);
 	/* Discard stale stdout revents after EINTR. */
-	assert(ui_output_pending(&terminal.output));
-	assert(capture_poll_ready(1) == 1 && output_length == frame.length);
+	CHECK(ui_output_pending(&terminal.output));
+	CHECK(capture_poll_ready(1) == 1 && output_length == frame.length);
 	output_length = 0;
 	write_allowance = 4;
-	assert(live_terminal_write_frame(&terminal, &frame) == 0);
+	CHECK(live_terminal_write_frame(&terminal, &frame) == 0);
 	poll_output_events = POLLHUP;
-	assert(capture_poll_ready(1) == 1 && terminal.output_disabled);
-	assert(!ui_output_pending(&terminal.output) &&
+	CHECK(capture_poll_ready(1) == 1 && terminal.output_disabled);
+	CHECK(!ui_output_pending(&terminal.output) &&
 	    diagnostic_events.count == 1);
 	terminal.redraw_requested = terminal.resize_requested = 1;
 	capture_schedule.redraw_deadline = 0;
 	poll_capture_events = 0;
-	assert(capture_poll_ready(1) == 0 && poll_stdout_seen == 0 &&
+	CHECK(capture_poll_ready(1) == 0 && poll_stdout_seen == 0 &&
 	    poll_timeout_seen > 0);
-	assert(output_length == 4 && diagnostic_events.count == 1);
-	assert(live_terminal_write_frame(&terminal, &frame) == -1);
-	assert(capture_poll_ready(1) == 0 && diagnostic_events.count == 1);
+	CHECK(output_length == 4 && diagnostic_events.count == 1);
+	CHECK(live_terminal_write_frame(&terminal, &frame) == -1);
+	CHECK(capture_poll_ready(1) == 0 && diagnostic_events.count == 1);
 	write_allowance = SIZE_MAX;
 	capture_state.io.selectable_fd = original_capture_fd;
 	terminal.output_disabled = terminal.redraw_requested =
