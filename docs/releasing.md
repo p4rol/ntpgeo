@@ -74,10 +74,22 @@ A root rehearsal on scratch paths: capture, `ntpgeoctl live` and a report run wi
 as. It uses its own `-D` and `-S`, in a directory 0700 `_ntpgeodb`, and can run
 beside a production capture.
 
-## 6. Fuzzing
+## 6. CI
 
-The GitHub "Fuzzing" workflow should be green on the release commit (libFuzzer
-with AddressSanitizer on Linux).
+Push, then wait for both GitHub workflows on the release commit, and deploy
+only when both are green:
+
+```sh
+gh run list --commit "$(git rev-parse HEAD)"
+gh run watch RUN_ID --exit-status    # for each of the two runs
+```
+
+- "OpenBSD validation": `make test` and `make test-stress` as an ordinary
+  user, then, as root, the privilege rules, the capture process's chroot and
+  user, the whole pipeline and the locked descriptor.
+- "Fuzzing": libFuzzer with AddressSanitizer on Linux, five minutes a target
+  (an hour on the weekly run). A crash leaves its input as an artifact; add it
+  to `tests/fuzz/corpus/TARGET/` with the fix.
 
 ## 7. Deploy
 

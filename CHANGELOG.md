@@ -3,6 +3,16 @@
 What changed for people who run ntpgeo. Each release adds an entry here;
 `make test` checks that the current version has one.
 
+## 3.83.1
+
+- Reading registration ranges with only one family no longer hands qsort a null
+  array: undefined behaviour, harmless on OpenBSD, found by the first fuzzing
+  run in CI. No change in what ntpgeo does.
+- CI works again: both workflows had failed since late October. The OpenBSD
+  tests run as an ordinary user, then the paths capture takes as root; the
+  fuzzers build on Linux and run.
+- The release procedure waits for both workflows before deploying.
+
 ## 3.83.0
 
 - Health's help explains every table on the page and every row and column in
