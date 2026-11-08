@@ -23,6 +23,10 @@ jobs:
           usesh: true
           prepare: |
             pkg_add sqlite3 curl libmaxminddb
+            # The users the package makes (pkg/PLIST, ntpgeo.8): the tests
+            # run as root here, so capture takes the path it takes in use.
+            useradd -u 990 -g =uid -c "ntpgeo capture" -L daemon -d /var/empty -s /sbin/nologin _ntpgeo
+            useradd -u 991 -g =uid -c "ntpgeo database" -L daemon -d /var/empty -s /sbin/nologin _ntpgeodb
           run: |
             make clean
             make test

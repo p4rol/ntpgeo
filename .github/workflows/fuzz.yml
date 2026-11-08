@@ -52,7 +52,7 @@ jobs:
         run: |
           target_macro=FUZZ_TARGET_$(echo "${{ matrix.target }}" | tr a-z A-Z)
           clang -g -O1 -fsanitize=fuzzer,address,undefined -fno-sanitize-recover=all \
-            -I tests/fuzz/include -D"$target_macro" -o fuzz_${{ matrix.target }} \
+            -I tests/fuzz/include -include tests/fuzz/compat.h -D"$target_macro" -o fuzz_${{ matrix.target }} \
             tests/fuzz/fuzz_targets.c tests/fuzz/compat.c packet_parse.c capture_record.c asn_table.c \
             ${{ matrix.extra }}
 
