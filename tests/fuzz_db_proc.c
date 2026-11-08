@@ -267,6 +267,29 @@ receive_job(struct imsgbuf *in, struct writer_job *w)
 	return bad;
 }
 
+/*
+ * A job not yet received, with no payload and the largest counts, is
+ * refused as incomplete before its counts are used: found by libFuzzer,
+ * which saw the address rows' place worked out from a null payload. Under
+ * UBSan (this program's build) that arithmetic traps.
+ */
+static void
+incomplete_job(void)
+{
+	struct writer_job w;
+	char why[96];
+
+	memset(&w, 0, sizeof(w));
+	w.header.job.group_count = SIZE_MAX / sizeof(struct history_group);
+	w.header.job.source_count = 1;
+	w.expected = 1;
+	assert(!db_job_valid(&w, 1800000000, why, sizeof(why)) &&
+	    strcmp(why, "incomplete job") == 0);
+	w.pending = 1;
+	assert(!db_job_valid(&w, 1800000000, why, sizeof(why)) &&
+	    strcmp(why, "incomplete job") == 0);
+}
+
 int
 main(int argc, char **argv)
 {
@@ -285,6 +308,7 @@ main(int argc, char **argv)
 	int sv[2], broken, garbled, valid;
 	char why[96];
 
+	incomplete_job();
 	if (argc > 2)
 		state = (uint64_t)strtonum(argv[2], 0, LLONG_MAX, NULL) | 1;
 	seed = state;

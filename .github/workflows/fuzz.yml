@@ -98,7 +98,7 @@ jobs:
 
       - name: Generate seed corpus
         run: |
-          clang -O1 -DFUZZ_SEEDS_IMSG -I tests/fuzz/include -I tests/fuzz/compat -include tests/fuzz/compat.h \
+          clang -O1 -D_GNU_SOURCE -DFUZZ_SEEDS_IMSG -I tests/fuzz/include -I tests/fuzz/compat -include tests/fuzz/compat.h \
             -o make_seeds tests/fuzz/make_seeds.c tests/fuzz/compat.c tests/fuzz/compat/imsg.c tests/fuzz/compat/imsg-buffer.c \
             packet_parse.c capture_record.c control_view.c cloud_table.c filecheck.c
           ./make_seeds corpus
@@ -109,7 +109,7 @@ jobs:
         run: |
           target_macro=FUZZ_TARGET_$(echo "${{ matrix.target }}" | tr a-z A-Z)
           clang -g -O1 -fsanitize=fuzzer,address,undefined -fno-sanitize-recover=all \
-            -I tests/fuzz/include -I tests/fuzz/compat -include tests/fuzz/compat.h -D"$target_macro" -o fuzz_${{ matrix.target }} \
+            -D_GNU_SOURCE -I tests/fuzz/include -I tests/fuzz/compat -include tests/fuzz/compat.h -D"$target_macro" -o fuzz_${{ matrix.target }} \
             tests/fuzz/fuzz_targets.c tests/fuzz/compat.c packet_parse.c capture_record.c asn_table.c \
             ${{ matrix.extra }}
 

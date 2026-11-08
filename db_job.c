@@ -173,15 +173,16 @@ db_job_valid(const struct writer_job *w, time_t now, char *why, size_t size)
 	const struct flush_job *job = &w->header.job;
 	const struct history_group *groups =
 	    (const struct history_group *)(const void *)w->payload;
-	const struct source_persist_row *rows =
-	    (const struct source_persist_row *)(const void *)(w->payload +
-		job->group_count * sizeof(*groups));
+	const struct source_persist_row *rows;
 	size_t i;
 
 	if (!w->pending || w->received != w->expected) {
 		snprintf(why, size, "incomplete job");
 		return 0;
 	}
+	/* Only now do the counts describe the payload received. */
+	rows = (const struct source_persist_row *)(const void *)(w->payload +
+	    job->group_count * sizeof(*groups));
 	if (!minute(job->minute, now)) {
 		snprintf(why, size, "minute %llu out of range",
 		    (unsigned long long)job->minute);

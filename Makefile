@@ -640,7 +640,7 @@ test-fuzz-drivers: tests/fuzz_seeds ${FUZZ_TARGETS:S/^/tests\/fuzz_driver_/}
 	MALLOC_OPTIONS=CFGJS timeout -s KILL 600 ./tests/fuzz_driver_peeringdb -runs 5000 "$$seeds"/peeringdb/* tests/fuzz/corpus/peeringdb/* && \
 	MALLOC_OPTIONS=CFGJS timeout -s KILL 600 ./tests/fuzz_driver_view -runs 5000 "$$seeds"/view/* && \
 	MALLOC_OPTIONS=CFGJS timeout -s KILL 600 ./tests/fuzz_driver_conf -runs 3000 "$$seeds"/conf/* && \
-	MALLOC_OPTIONS=CFGJS timeout -s KILL 600 ./tests/fuzz_driver_dbproc -runs 3000 "$$seeds"/dbproc/* && \
+	MALLOC_OPTIONS=CFGJS timeout -s KILL 600 ./tests/fuzz_driver_dbproc -runs 3000 "$$seeds"/dbproc/* tests/fuzz/corpus/dbproc/* && \
 	MALLOC_OPTIONS=CFGJS timeout -s KILL 600 ./tests/fuzz_driver_control -runs 2000 "$$seeds"/control/* && \
 	rm -rf "$$seeds"
 
