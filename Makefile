@@ -295,7 +295,7 @@ test: test-log-events
 test-log-events: tests/test_log_events
 	@./tests/test_log_events
 
-tests/test_log: tests/test_log.c log.h log.o
+tests/test_log: tests/test_log.c tests/check.h log.h log.o
 	${CC} ${CFLAGS} ${CPPFLAGS} -o ${.TARGET} tests/test_log.c log.o -Wl,--wrap=syslog -Wl,--wrap=vsyslog
 
 test: test-log
@@ -439,7 +439,7 @@ test: test-clouds
 .PHONY: test-clouds
 
 # The IPtoASN helper on saved downloads.
-test-networks-helper: tests/differential_parse
+test-networks-helper: tests/differential_parse ${PROG}
 	@sh tests/test_networks_helper.sh pkg/ntpgeo-networks ./${PROG}
 
 test: test-networks-helper
@@ -461,6 +461,13 @@ test-helper-fuzz: tests/differential_parse tests/fuzz_helpers.py
 
 test: test-helper-fuzz
 .PHONY: test-helper-fuzz
+
+# Line, function and branch coverage of the suite, in a copy of the tree,
+# with the functions no test reaches: docs/testing.md. Before releases that
+# touch parsers or accounting, and monthly; not part of make test.
+coverage:
+	@sh tests/coverage.sh
+.PHONY: coverage
 
 # The whole suite, program and tests, built with UBSan in trap mode and
 # run with guard-page malloc, in a copy of the tree so the normal build is
@@ -840,7 +847,7 @@ test-sandbox: tests/test_sandbox
 	@./tests/test_sandbox
 
 # The report commands without the coordinator.
-tests/test_reports: tests/test_reports.c reports.o sandbox.o history_query.o database.o db_sql_context.o cloud_table.o registry_table.o geoip.o peeringdb.o reports.h log.o
+tests/test_reports: tests/test_reports.c tests/check.h reports.o sandbox.o history_query.o database.o db_sql_context.o cloud_table.o registry_table.o geoip.o peeringdb.o reports.h log.o
 	${CC} ${CFLAGS} ${CPPFLAGS} -o ${.TARGET} tests/test_reports.c reports.o sandbox.o history_query.o database.o db_sql_context.o cloud_table.o registry_table.o geoip.o peeringdb.o filecheck.o log.o -L/usr/local/lib -lsqlite3 -lmaxminddb
 
 test-reports: tests/test_reports

@@ -31,18 +31,6 @@ ui_frame_reserve(struct live_frame *frame, size_t extra)
 	return 0;
 }
 
-void
-ui_frame_append(struct live_frame *frame, const char *text, size_t length)
-{
-	if (frame->failed || ui_frame_reserve(frame, length) == -1) {
-		frame->failed = 1;
-		return;
-	}
-	memcpy(frame->data + frame->length, text, length);
-	frame->length += length;
-	frame->data[frame->length] = '\0';
-}
-
 int
 ui_frame_vprintf(struct live_frame *frame, const char *format, va_list ap)
 {

@@ -7,6 +7,46 @@ headers=$(make -V APPLICATION_HEADERS)
 objects=$(make -V APPLICATION_OBJECTS)
 test_objects=$(make -V APPLICATION_TEST_OBJECTS)
 [ -n "$targets" ] && [ -n "$headers" ]
+
+# Recipes that run ./ntpgeo depend on it, directly or through another
+# target: make -j would otherwise start them before it is linked.
+unbuilt=$(awk '
+function reaches(t, seen,    n, i, list) {
+	if (t == "${PROG}" || t == "ntpgeo")
+		return 1
+	if (t in seen)
+		return 0
+	seen[t] = 1
+	n = split(deps[t], list, " ")
+	for (i = 1; i <= n; i++)
+		if (reaches(list[i], seen))
+			return 1
+	return 0
+}
+/^[^\t #][^=]*:/ && $0 !~ /^[^:]*=/ {
+	ntargets = split(substr($0, 1, index($0, ":") - 1), current, " ")
+	for (i = 1; i <= ntargets; i++)
+		deps[current[i]] = deps[current[i]] " " substr($0, index($0, ":") + 1)
+	next
+}
+/^[\t ]/ && ntargets > 0 && /\.\/(\$\{PROG\}|ntpgeo)([^-_a-zA-Z0-9.]|$)/ {
+	for (i = 1; i <= ntargets; i++)
+		runs[current[i]] = 1
+	next
+}
+/^[^\t ]/ { ntargets = 0 }
+END {
+	for (t in runs) {
+		delete seen
+		if (!reaches(t, seen))
+			print t
+	}
+}' "$root/Makefile")
+if [ -n "$unbuilt" ]; then
+	printf 'Runs ./ntpgeo without depending on it: %s\n' $unbuilt >&2
+	exit 1
+fi
+
 tmpdir=$(mktemp -d "${TMPDIR:-/tmp}/ntpgeo-dependencies.XXXXXXXX")
 trap 'rm -rf "$tmpdir"' 0
 trap 'exit 129' HUP
@@ -56,4 +96,4 @@ for header in source_persist.h source_capacity.h analysis_snapshot.h shutdown_re
 	done
 	touch -t 200001010000 "$header"
 done
-printf 'build dependency tests passed: five contracts invalidate application and integration tests\n'
+printf 'build dependency tests passed: five contracts invalidate application and integration tests; recipes running ntpgeo depend on it\n'

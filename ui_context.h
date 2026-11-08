@@ -162,8 +162,6 @@ void ui_context_init(struct ui_context *);
  */
 const char *ui_context_network_name(const struct ui_context *, uint32_t asn,
     const char *original);
-int ui_context_next_page(struct ui_context *);
-int ui_context_previous_page(struct ui_context *);
 /*
  * The ranked table the page shows (a detail view follows the table it was
  * opened from), or -1 when the page has none.

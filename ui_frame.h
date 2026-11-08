@@ -35,7 +35,6 @@ void ui_frame_span(struct live_frame *, size_t row, size_t start, size_t length,
     int style);
 
 int ui_frame_reserve(struct live_frame *, size_t);
-void ui_frame_append(struct live_frame *, const char *, size_t);
 int ui_frame_vprintf(struct live_frame *, const char *, va_list);
 int ui_frame_printf(struct live_frame *, const char *, ...);
 

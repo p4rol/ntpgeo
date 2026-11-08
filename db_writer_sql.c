@@ -164,15 +164,6 @@ db_writer_sql_rollback(struct db_writer_sql *sql)
 	return 0;
 }
 
-int
-db_writer_sql_interrupt(struct db_writer_sql *sql)
-{
-	if (sql == NULL || sql->database == NULL)
-		return -1;
-	sqlite3_interrupt(sql->database);
-	return 0;
-}
-
 void
 db_writer_sql_detach(struct db_writer_sql *sql)
 {

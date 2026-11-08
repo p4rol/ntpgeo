@@ -14,7 +14,7 @@ db=$(mktemp "${TMPDIR:-/tmp}/ntpgeo-test.XXXXXX")
 asn=$(mktemp "${TMPDIR:-/tmp}/ntpgeo-asn.XXXXXX")
 trap 'rm -f "$db" "$db-wal" "$db-shm" "$asn"' EXIT HUP INT TERM
 
-test "$("$prog" -V 2>/dev/null)" = "ntpgeo 3.83.4"
+test "$("$prog" -V 2>/dev/null)" = "ntpgeo 3.83.5"
 # Usage names every command once, in the man page's order, with no tabs, and
 # lists the capture-only options on the capture lines.
 usage=$("$prog" -h 2>&1 || true)
@@ -27,6 +27,20 @@ fi
 for flag in '-b size' '-o mode' '-U' '-u url'; do
 	printf '%s\n' "$usage" | grep -qF -- "$flag" || { echo "usage lacks $flag" >&2; exit 1; }
 done
+# With no arguments, the same usage and a failure.
+if "$prog" >/dev/null 2>"$asn.err" ||
+    [ "$(cat "$asn.err")" != "$(printf '%s\n' "$usage" | grep -v '^ntpgeo: unknown option')" ]; then
+	echo "no arguments did not give the usage" >&2; cat "$asn.err" >&2; rm -f "$asn.err"; exit 1
+fi
+# -M takes 16M or more; a good size is still refused outside capture and live.
+if "$prog" status -M 1K >/dev/null 2>"$asn.err" ||
+    ! grep -qF 'invalid address memory: 1K (use 16M or more, with K/M/G)' "$asn.err"; then
+	echo "-M 1K accepted" >&2; cat "$asn.err" >&2; rm -f "$asn.err"; exit 1
+fi
+if "$prog" status -M 64M >/dev/null 2>"$asn.err" ||
+    ! grep -qF -- '-b, -M, -N and -o apply only to capture and live' "$asn.err"; then
+	echo "-M 64M not parsed" >&2; cat "$asn.err" >&2; rm -f "$asn.err"; exit 1
+fi
 # Every release has a changelog entry, and the README uses the glossary terms.
 version=$("$prog" -V | awk '{print $2}')
 grep -qxF "## $version" CHANGELOG.md || { echo "CHANGELOG.md has no entry for $version" >&2; exit 1; }

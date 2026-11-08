@@ -41,9 +41,7 @@ int capture_io_filter_installed(const struct capture_io *);
 int capture_io_locked(const struct capture_io *);
 unsigned int capture_io_effective_buffer(const struct capture_io *);
 int capture_io_wait_timeout_ms(const struct capture_io *);
-int capture_io_dispatch(struct capture_io *, int, pcap_handler, u_char *);
 int capture_io_stats(struct capture_io *, struct pcap_stat *);
-const char *capture_io_error(const struct capture_io *);
 void capture_io_break(struct capture_io *);
 void capture_io_break_active(void);
 void capture_io_attach_remote(struct capture_io *, int fd, int dlt,

@@ -3,6 +3,19 @@
 What changed for people who run ntpgeo. Each release adds an entry here;
 `make test` checks that the current version has one.
 
+## 3.83.5
+
+- `ntpgeo kinds` lines up its table of kinds: the Kind column is as wide as
+  the longest category, so the Starlink row (satellite) no longer pushes its
+  figures out of line.
+- `make coverage` measures the suite: lines, functions and branches per
+  file, and the functions no test reaches. The first figures and the reason
+  for each function left are in docs/testing.md. It found nine functions
+  nothing called, now removed, and gaps that now have tests.
+- `make -j4 test` no longer starts the network helper test before ntpgeo is
+  built; a build check now catches any test that runs ntpgeo without
+  depending on it.
+
 ## 3.83.4
 
 - The PeeringDB helper no longer takes JSON's true for a number. An

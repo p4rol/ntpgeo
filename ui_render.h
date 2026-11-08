@@ -34,8 +34,6 @@ void live_styled_row(struct ui_render_context *ctx, struct live_frame *frame,
 void live_frame_finish(struct ui_render_context *ctx, struct live_frame *frame);
 void live_text(struct ui_render_context *ctx, const char *text);
 void ui_search_status(struct ui_render_context *ctx, const char *summary);
-void ui_count_pair(struct ui_render_context *ctx, const char *label,
-    uint64_t value, const char *other, uint64_t second);
 uint64_t validation_total(struct ui_render_context *ctx,
     const struct validation_stats *stats);
 int ui_rows(struct ui_render_context *ctx, const struct live_frame *frame);
@@ -48,8 +46,6 @@ int ui_columns_width(struct ui_render_context *ctx, const int widths[],
     int count);
 void ui_window_at(struct ui_render_context *ctx, struct live_frame *parent,
     struct live_frame *body, size_t *position, const char *keys);
-void ui_window(struct ui_render_context *ctx, struct live_frame *parent,
-    struct live_frame *body);
 void ui_validation_cells(struct ui_render_context *ctx,
     const struct validation_stats *stats, char cells[UI_VALIDATION_KEYS][128]);
 void ui_outcome_rows(struct ui_render_context *ctx, const char *label,

@@ -43,8 +43,9 @@ requests=1000
 # Names files are readable by all, as installed: as root, capture reads them
 # as _ntpgeodb.
 (umask 022; printf '# ntpgeo-peeringdb 1\n# fetched 2026-10-27T04:17:00Z networks 2\n64500\tExample One\t\tNSP\tGlobal\t1\n64501\tExample Two\t\tContent\tEurope\t2\n' >"$work/peeringdb.tsv")
+(umask 022; printf '# ntpgeo-networks 1\n# fetched 2026-10-27T03:47:00Z ranges 2\n192.0.2.0\t192.0.2.255\t64500\tZZ\tEXAMPLE-ONE\n198.51.100.0\t198.51.100.255\t64501\tZZ\tEXAMPLE-TWO\n' >"$work/networks.tsv")
 # A permissive umask here: ntpgeo itself must create owner-only files.
-if ! (umask 022; exec "$prog" capture -F "$work/input.pcap" -D "$work/capture.db" -g "$geoip" -a off -p "$work/peeringdb.tsv") \
+if ! (umask 022; exec "$prog" capture -F "$work/input.pcap" -D "$work/capture.db" -g "$geoip" -a "$work/networks.tsv" -p "$work/peeringdb.tsv") \
     >"$work/capture.stdout" 2>"$work/capture.stderr"; then
 	echo "capture from file failed" >&2
 	grep '^ntpgeo:' "$work/capture.stderr" | tail -5 >&2
@@ -54,6 +55,8 @@ fi
 grep -F 'capture process pid=' "$work/capture.stderr" >/dev/null
 grep -F 'PeeringDB names: 2 networks, fetched 2026-10-27' "$work/capture.stderr" >/dev/null || {
 	echo "PeeringDB names not loaded" >&2; exit 1; }
+grep -F "loaded ASN database $work/networks.tsv ranges=2 unrouted=0 malformed=0" "$work/capture.stderr" >/dev/null || {
+	echo "network file not loaded" >&2; grep -i asn "$work/capture.stderr" >&2; exit 1; }
 # A names file given with -p must load; a broken one stops capture before it starts.
 (umask 022; printf '# ntpgeo-peeringdb 1\nbroken\n' >"$work/broken.tsv")
 if "$prog" capture -F "$work/input.pcap" -D "$work/broken.db" -g "$geoip" -a off -p "$work/broken.tsv" \

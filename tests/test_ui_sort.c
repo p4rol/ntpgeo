@@ -191,6 +191,47 @@ test_marker_status_and_order(void)
 	ui_context_destroy(&ui);
 }
 
+/*
+ * The NTP versions view sorts by its own columns: addresses per version,
+ * the old-version share, and packets per address. Each has its own leader.
+ */
+static void
+test_version_columns(void)
+{
+	static const struct {
+		int column;
+		const char *header, *first;
+	} cases[] = {
+		{5, "NTPv3*", "JP"},
+		{7, "Old ver%*", "BR"},
+		{9, "v2 Pkts/addr*", "DE"},
+	};
+	struct ui_context ui;
+	struct ui_view_input view;
+	struct row rows[6];
+	char out[16384], code[3];
+	size_t i;
+
+	ui_context_init(&ui);
+	fixture(rows, &view, 200);
+	for (i = 0; i < 6; i++)
+		rows[i].versions.sources[3] = i;
+	rows[3].versions.sources[3] = 50;
+	rows[2].versions.packets[1] = 300; /* 300 of Brazil's 400: 75% */
+	rows[1].versions.packets[2] = 90;
+	rows[1].versions.sources[2] = 1;
+	rows[4].versions.packets[2] = 10;
+	rows[4].versions.sources[2] = 5;
+	ui.country_view = 1;
+	for (i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+		ui.sort_column[UI_TABLE_COUNTRY_VERSIONS] = cases[i].column;
+		draw(&ui, &view, out, sizeof(out));
+		CHECK_STR(out, cases[i].header);
+		CHECK(strcmp(first_row(out, code), cases[i].first) == 0);
+	}
+	ui_context_destroy(&ui);
+}
+
 static void
 test_narrow_keeps_sorted_column(void)
 {
@@ -387,12 +428,13 @@ main(void)
 {
 	test_keys_visit_shown_columns();
 	test_marker_status_and_order();
+	test_version_columns();
 	test_narrow_keeps_sorted_column();
 	test_ties_and_floor();
 	test_sources_budget();
 	test_code_or_name();
 	puts("ui sort tests passed: s/S/r on every table, markers, status, "
-	     "narrow, ties, Invalid% floor, search, Sources budget, code or "
-	     "name");
+	     "version columns, narrow, ties, Invalid% floor, search, Sources "
+	     "budget, code or name");
 	return 0;
 }

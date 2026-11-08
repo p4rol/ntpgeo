@@ -38,6 +38,10 @@ script then runs, and each must pass:
 4. `make test-analyze`: clang's static analyzer from the llvm package (base clang
    lacks it); a count above `tests/analyze-baseline` fails.
 
+Not run by the script: `make coverage`, before a release that touches a parser
+or the accounting. Compare it with the baseline in [testing.md](testing.md); a
+function no test reaches gets a test or its reason there.
+
 It keeps the program, a source archive with its checksum, the logs, the new
 `expected-golden` and a `BUILD.txt` in `$HOME/ntpgeo/VERSION` (`RELEASES` moves
 it), and never replaces one that exists. In a Git checkout it refuses a dirty tree

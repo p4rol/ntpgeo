@@ -61,7 +61,6 @@ int db_writer_sql_prepare(struct db_writer_sql *);
 int db_writer_sql_begin(struct db_writer_sql *);
 int db_writer_sql_commit(struct db_writer_sql *);
 int db_writer_sql_rollback(struct db_writer_sql *);
-int db_writer_sql_interrupt(struct db_writer_sql *);
 void db_writer_sql_detach(struct db_writer_sql *);
 int db_writer_sql_upsert(struct db_writer_sql *, uint64_t, const char *, int,
     uint64_t);

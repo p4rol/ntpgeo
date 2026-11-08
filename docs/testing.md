@@ -23,6 +23,7 @@ What proves what, and how to add to it.
 | Spoofed flood through the capture path: 2,097,152 requests, the second half repeating the first's addresses, resident memory checked against the budget | `tests/test_flood.sh` | `make test-stress` |
 | The whole suite under UBSan | `make test-ubsan` | each release |
 | Clang's static analyzer (llvm package), against a baseline of warnings read and found false | `make test-analyze`, `tests/analyze-baseline` | each release |
+| Line, function and branch coverage of the suite, and the functions no test reaches: see [Coverage](#coverage) | `make coverage` | before a release that touches a parser or the accounting, and monthly |
 
 The deterministic fuzzers build inputs from pieces of each format plus
 random bytes, from a fixed seed (`./tests/fuzz_X ITERATIONS SEED` runs
@@ -70,12 +71,66 @@ goes for a new check: undo what it checks.
   use it too.
 - A new page, view or column is drawn by `tests/test_ui_properties.c` once
   it is in its lists; a new layout rule goes there, proved against a break.
+- A function `make coverage` finds no test reaching gets a test, or its
+  reason under Coverage.
+
+## Coverage
+
+`make coverage` builds a copy of the tree with clang's source-based
+coverage, runs `make test` in it, and prints lines, functions and branches
+per file, then the functions no test reaches. It fails if a test fails
+there; only `test-packet-parse` is expected to, since instrumented code
+imports the profile runtime. `tests/coverage_runtime.c` writes each
+process's profile, for two reasons:
+
+- LLVM's own writer opens its file at exit, which pledge forbids. Each
+  process opens its file at start and before pledge or unveil, and writes
+  into it at exit or `_exit`.
+- OpenBSD's profile runtime looks for the counters in a list it builds as
+  functions start, but clang puts them in ELF sections, so it would find
+  none.
+
+Baseline, 2026-11-08 (3.83.5), as an ordinary user:
+
+| | Covered |
+|---|---|
+| Lines | 89.5% |
+| Functions | 99.1% (1,105 of 1,115) |
+| Branches | 76.8% |
+
+The parsers' lines: packets 95.6%, PeeringDB 93.5%, IPtoASN 93.4%, kinds
+91.9%, registration 91.8%; the accounting 91.3%.
+
+Functions no test reaches, and why:
+
+- `capture_io_filter`, `capture_io_lock` and `capture_io_wait`: a live
+  interface's BPF filter, lock and read timeout. `tests/test_bpf_lock` runs
+  them as root.
+- `capture_event`, `live_stop_key`, `live_requests`,
+  `accounting_rollover_hook` and `send_error`: a live capture's log events,
+  stop key, control requests, address-table rollover without session
+  history, and the capture process's report of a failure. The suite captures
+  only from files.
+- `ntpgeo_main`: `main` renamed in the copy of `ntpgeo.c` the coordinator's
+  tests link; the program's `main` is counted.
+- `packet_counters_gap` and `distance`: the check `tests/fuzz_packet` makes.
+  llvm-cov sets aside a function's copies built with other flags, and the
+  fuzzers build theirs with UBSan, so code only they run shows as unreached.
+
+The first report found nine functions nothing called, removed in 3.83.5, and
+gaps that now have tests: `ntpgeo` with no arguments, `-M`, `log_warn`,
+`log_debug`, `fatal` and `fatalx`, sorting by the version columns, the
+regions in the kinds report, and loading a network file in a capture. One of
+those tests found the kinds report's Kind column too narrow for
+`satellite`; the instrumented build found `make -j4 test` starting the
+networks helper test before `ntpgeo` was linked.
 
 ## What is not covered
 
 - No AddressSanitizer on OpenBSD; it runs on Linux in CI, on the libFuzzer
   targets only.
-- No coverage figure yet.
+- Coverage counts the suite run as an ordinary user: not the root tests, nor
+  a child forked after its parent's pledge.
 - One architecture: amd64.
 - A stress run is a synthetic load. It does not establish sustained live capture
   or capacity.

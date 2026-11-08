@@ -311,12 +311,6 @@ capture_io_wait_timeout_ms(const struct capture_io *io)
 	return io->wait_timeout_ms;
 }
 int
-capture_io_dispatch(struct capture_io *io, int count, pcap_handler callback,
-    u_char *user)
-{
-	return pcap_dispatch(io->handle, count, callback, user);
-}
-int
 capture_io_stats(struct capture_io *io, struct pcap_stat *stats)
 {
 	if (io->remote) {
@@ -328,13 +322,6 @@ capture_io_stats(struct capture_io *io, struct pcap_stat *stats)
 	return io->handle == NULL      ? -1 :
 	    io->stats_override != NULL ? io->stats_override(io->handle, stats) :
 					 pcap_stats(io->handle, stats);
-}
-const char *
-capture_io_error(const struct capture_io *io)
-{
-	return io->remote      ? "capture process failed" :
-	    io->handle == NULL ? "capture is closed" :
-				 pcap_geterr(io->handle);
 }
 void
 capture_io_break(struct capture_io *io)

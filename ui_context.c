@@ -55,17 +55,6 @@ ui_context_network_name(const struct ui_context *c, uint32_t asn,
 }
 
 int
-ui_context_next_page(struct ui_context *c)
-{
-	return c->page = ui_page_next(c->page);
-}
-int
-ui_context_previous_page(struct ui_context *c)
-{
-	return c->page = ui_page_previous(c->page);
-}
-
-int
 ui_context_view_table(const struct ui_context *c)
 {
 	if (c->page == UI_PAGE_COUNTRY)

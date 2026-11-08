@@ -532,14 +532,6 @@ ui_window_at(struct ui_render_context *ctx, struct live_frame *parent,
 	free(body->data);
 }
 
-void
-ui_window(struct ui_render_context *ctx, struct live_frame *parent,
-    struct live_frame *body)
-{
-	ui_window_at(ctx, parent, body, &ctx->ui->traffic_detail_offset,
-	    "; arrows scroll");
-}
-
 /* UDP 123, Data, Control, Private, Invalid, Truncated, Invalid%, Valid%. */
 void
 ui_validation_cells(struct ui_render_context *ctx,
@@ -1107,13 +1099,3 @@ ui_search_status(struct ui_render_context *ctx, const char *summary)
 		    summary);
 }
 
-/* A label/value pair of counts, optionally followed by a second pair. */
-void
-ui_count_pair(struct ui_render_context *ctx, const char *label, uint64_t value,
-    const char *other, uint64_t second)
-{
-	char a[32], b[32];
-	ui_format_count(a, sizeof(a), value);
-	ui_format_count(b, sizeof(b), second);
-	ui_pair(ctx, label, a, other, b);
-}
