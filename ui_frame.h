@@ -27,6 +27,7 @@ struct live_frame {
 	struct ui_frame_span spans[UI_FRAME_SPANS];
 	size_t span_count;
 	int spans_only; /* a row without a span is plain, whatever it says */
+	size_t clipped; /* table rows wider than the terminal, cut short */
 };
 
 /* Adds a span; when the table is full the row falls back to whole-row style. */

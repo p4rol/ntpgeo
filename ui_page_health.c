@@ -1257,6 +1257,10 @@ health_band_row(struct ui_render_context *ctx, const char **cursor, int band,
 		return 0;
 	for (used = strlen(line); used > 0 && line[used - 1] == ' '; used--)
 		line[used - 1] = '\0';
+	/* Sections that do not fit side by side lose their right edge. */
+	if (ctx->view->environment.width > 0 &&
+	    used > (size_t)ctx->view->environment.width)
+		ctx->frame->clipped++;
 	if (columns > 1) {
 		ui_frame_span(ctx->frame, row, 0, 0,
 		    /* styled by parts */
@@ -1338,8 +1342,10 @@ health_technical(struct ui_render_context *ctx,
 		ctx->frame->failed = 1;
 	else
 		health_bands(ctx, view, parts, best, width);
-	for (i = 0; i < UI_HEALTH_SECTIONS; i++)
+	for (i = 0; i < UI_HEALTH_SECTIONS; i++) {
+		ctx->frame->clipped += parts[i].clipped;
 		free(parts[i].data);
+	}
 }
 
 void
@@ -1403,6 +1409,7 @@ health_window(struct ui_render_context *ctx, struct live_frame *parent,
 	size_t offset = ctx->ui->health_row_offset, n;
 	char *line = body->data, *end, first[32], last[32], all[32];
 	ctx->frame = parent;
+	parent->clipped += body->clipped;
 	if (body->failed) {
 		parent->failed = 1;
 		free(body->data);

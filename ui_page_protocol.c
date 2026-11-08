@@ -196,6 +196,7 @@ protocol_window(struct ui_render_context *ctx, struct live_frame *parent,
 	size_t offset = ctx->ui->ntp_row_offset;
 	char *line = body->data, *end, first[32], last[32], all[32];
 	ctx->frame = parent;
+	parent->clipped += body->clipped;
 	if (body->failed) {
 		parent->failed = 1;
 		free(body->data);
@@ -475,8 +476,10 @@ protocol_panel_row(struct ui_render_context *ctx, struct live_frame *body,
 		}
 		live_frame_printf(ctx, "%s\n", line);
 	}
-	for (i = 0; i < 3; i++)
+	for (i = 0; i < 3; i++) {
+		ctx->frame->clipped += panels[i].clipped;
 		free(panels[i].data);
+	}
 }
 
 /* The three summary tables side by side, the spare width shared out. */

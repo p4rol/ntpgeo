@@ -453,10 +453,15 @@ ui_table_row(struct ui_render_context *ctx, char *line, size_t size,
     unsigned int numeric)
 {
 	int i;
-	(void)ctx;
 	char field[512];
 	int first = 1;
 	line[0] = '\0';
+	/* A row wider than the terminal loses its last columns: counted. */
+	if (ctx != NULL && ctx->frame != NULL && ctx->view != NULL &&
+	    ctx->view->environment.width > 0 &&
+	    ui_columns_width(ctx, widths, columns) >
+		ctx->view->environment.width)
+		ctx->frame->clipped++;
 	for (i = 0; i < columns; i++) {
 		if (widths[i] == 0)
 			continue;
@@ -495,6 +500,7 @@ ui_window_at(struct ui_render_context *ctx, struct live_frame *parent,
 	size_t offset = *position;
 	char *line = body->data, *end, first[32], last[32], all[32];
 	ctx->frame = parent;
+	parent->clipped += body->clipped;
 	if (body->failed) {
 		parent->failed = 1;
 		free(body->data);
@@ -884,10 +890,18 @@ ui_ranked_table(struct ui_render_context *ctx,
 		headers[c] = marked[c];
 		widths[c] = (int)strlen(headers[c]);
 	}
+	/*
+	 * Rank is as wide as the ranks a screen from the offset can show, as
+	 * on the main tables, not as the last row's.
+	 */
+	size_t first = count != 0 ? *offset % count : 0;
+	int rank = columns > 0 && strcmp(layout->headers[0], "Rank") == 0;
 	for (r = 0; r < count; r++) {
 		layout->row(ctx, layout->data, r, cells);
 		for (c = 0; c < columns; c++)
-			if ((int)strlen(cells[c]) > widths[c])
+			if ((c != 0 || !rank ||
+				(r >= first && r < first + (size_t)height)) &&
+			    (int)strlen(cells[c]) > widths[c])
 				widths[c] = (int)strlen(cells[c]);
 	}
 	omitted = ranked_fit(ctx, layout, widths, columns, width);

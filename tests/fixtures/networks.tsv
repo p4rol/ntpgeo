@@ -1,0 +1,1999 @@
+# Public reference data and invented names, for
+# tests/test_ui_properties.c: a fixed sample of networks (ASN % 43 == 7)
+# from IPtoASN (ip2asn-combined.tsv, 2026-11-08, public domain under
+# PDDL v1.0) with their registered country and name. The fourth column
+# is invented, with the length and shape of the PeeringDB name, for the
+# networks PeeringDB lists: its terms allow no copy. No addresses.
+# asn	cc	registry name	peeringdb name
+38707	KR	TOSSPAYMENTS-AS-KR-KR - Tosspayments	
+45974	KR	NHN-AS-KR-KR - NHNCLOUD	OVU Biweb
+10069	KR	SMLINE-AS-KR-KR - Seoul Metro	
+131802	KR	NHLIFE-AS-KR-KR - NongHyup Life Insurance	
+199742	GB	Akenai-Products-AS Akenai Products LTD	Bedemiwe Zegonegowucenu
+150249	ID	IDNIC-ATHARVA-AS-ID - PT Atharva Telematika Persada	Ehunode
+218877	DE	GUARD Samuel Dierich	
+213373	SC	IPCONNECT IP Connect Inc	EDOCEWUNO
+15401	FR	EOLAS-AS Orange Business Services SA	Deleve Gasuwidi - Ni Igamudup
+20647	DE	IPB IPB Internet Provider in Berlin GmbH	INA Uvubeduv Dogicivi Woziri RefO
+205289	ES	ES-FOFNET-AS FIBRA OPTICA FILABRES S.L	
+207568	EE	teleone Teleone OU	UwuzUso
+64421	LV	SERTEX-AS SERTEX SIA	
+212341	DE	CSN-Datacenters Stephan Rakowski, trading as CSN-Solutions GmbH	VIH Ojodaneki JA770362
+41717	HK	TelflyNetwork Telfly Technology Limited	PajaveBomadij
+9123	RU	TimeWeb-AS JSC "TIMEWEB"	UTI FijiGol
+212384	LT	Internet-3 Simoresta UAB	Woruwenug PU
+16347	FR	INHERENT ADISTA SAS	dofali - erinapij
+198753	RS	STEPAN-ODINTSOV-PR-BEOGRAD-AS Stepan Odintsov trading as STEPAN ODINTSOV PR BEOGRAD	MAFUFE HEPAGELI UV GAWIMOC
+24904	FR	KWAOO K-Net SAS	HETUJ, O-CAT
+214405	DE	eyeo Eyeo GmbH	
+31655	GB	ASN-GammaTelecom Gamma Telecom Holdings Ltd	Danig
+31483	RU	ERTELECOM-DC-AS JSC "ER-Telecom Holding"	
+34665	RU	PINDC-AS Petersburg Internet Network ltd.	BOJ Acopopoheg
+57154	DE	SWKN Stadtwerke Konstanz GmbH	Cezigefuva Acemowav
+196646	GB	Datum Datum Datacentres Limited	Bucik
+58143	VG	MEDIABRIDGE-AS MEDIABRIDGE UNITED LTD.	
+43996	NL	Booking-BV Booking.com BV	Ojeheva.ute
+211137	CZ	ISPSERVICES ISP Services spol. s.r.o.,	
+57971	RU	AS-MS Mediasvyaz Ltd.	
+202709	IT	NETOIP NetoIP.com srl	Ukujer.low
+52209	IR	LORDVPSNLNETWORKNL Atis Omran Sevin PSJ	FitiZEV
+215136	AT	Ryzehosting Finn Hess trading as Ryzehosting	
+204128	RU	AT-Telecom-AS OOO WestCall Ltd.	
+61970	CH	SYSELCLOUD Syselcom Mutuelle Informatique SA	
+56724	RU	TINCO Teleskan-Intercom Ltd	
+59519	CH	APPRIVER-RIPE Zix International AG	
+29419	IT	AlmavivA Almaviva S.p.A.	
+218963	DE	KPEDV Umut Kupeli trading as KuepeliEDV e.K.	GAWIK
+200043	IT	Cesena-net-srl CESENA NET S.R.L.	AtimihUro
+34235	FR	ITINSELLCLOUD-AS ITINSELL CLOUD SAS	PEkoKuta Abowe
+208944	QA	KM Qatar General Electricty and Water Corporation	Luhaf Dujunaf Avenuraguca cik Laraj
+5511	FR	Opentransit Orange S.A.	Zonoji
+200344	TR	BKMYAZILIM BKM YAZILIM MUHENDISLIK INSAAT TURIZM SANAYI VE TICARET LIMITED SIRKETI	
+50360	BG	TAMATIYA-AS Tamatiya EOOD	2upigeso
+209116	UA	WEBPRO-AS LLC "WEB PRO"	EBA ILU CAT
+64249	US	ENDOFFICE - Charles River Operation	ADIPICEVA
+205891	IT	WENETWORK WeNetwork SRL	OmIvihowi
+197033	FR	CPRO-AS KOESIO Networks SAS	OPIZIR DEBORURE
+211825	RU	Bolshie_svyazi-as PE Timonin Alexey Valerievich	
+207353	RU	Ruform Ruform LLC	Ejusip
+214663	GB	DanBot-Hosting-LTD DanBot Hosting LTD	
+205547	AZ	Flexnet Flexnet LLC	isofotabu.itu
+29247	GR	COSMOTE-GR Ote SA (Hellenic Telecommunications Organisation)	Opuzopa Enahob Upopevikupalawowij B.O.
+14670	GB	WHG-USE1 WHG Hosting Services Ltd	edidino.owe ECE1
+215093	DE	Niklas-Wecker Niklas Wecker	Elimud Inodim
+201548	CZ	Milan_Zelenka Milan Zelenka	Ubesibu
+209374	AZ	cbar-az The Central Bank of the Republic of Azerbaijan	
+400036	US	SAC-01 - Seattle Arena Company, LLC	
+395435	US	GAIA - Gaia	
+17035	US	NBCUNI-17035 - NBCUniversal	
+13767	US	DATABANK-DFW - DataBank Holdings, Ltd.	EkipAmuf
+18540	US	RECOVERYPOINTSYSTEMS - Recovery Point Systems Inc.	
+396037	US	SOLSTICE-AM - Honeywell International Inc.	
+13380	US	ASN-CUST - Zix Corporation	
+13724	US	MFS-BOS-PHX - Massachusetts Financial Services	
+14627	US	NOIP-VITAL - Vitalwerks Internet Solutions, LLC	Opazuvidol Zof ( EC-BU )
+33633	US	USG-CORPORATION - USG Corporation, Inc.	
+15229	US	EDFTNA - EDF Trading North America, LLC	
+18798	US	INTERNET-SERVICES - Encore Group (USA) LLC	
+201935	IT	AS-SKLMED Skylogic Mediterraneo s.r.l	Lemuviho - Wuwofeme Udohasawebic
+12090	US	NET-AAA - AAA National	
+32687	US	SKYTRON-AS - The KMW Group, Inc.	
+11273	US	FDCSGNET - Fiserv Solutions, LLC	
+33160	US	OLDREPUBLICTITLEAS - OLD REPUBLIC NATIONAL TITLE INSURANCE CO.	
+398144	US	FOS - Fiserv Solutions, LLC	
+397757	US	BACKROADS-BROADBAND - Backroads Broadband	
+22840	US	ATC-IP-LLC - ATC IP LLC	
+32300	US	FTNFI-ASN - FTN Financial	
+54230	US	COMMERCIALCOMMUNICATIONSINC - Commercial Communications, Inc.	
+398402	US	TROPICAL01 - TROPICAL SHIPPING  USA, LLC	
+54273	US	PADSUN - The Paducah Sun	
+33461	US	COMMUNITY-FOUNDATION-OF-NORTHWEST-INDIANA - COMMUNITY FOUNDATION OF NW INDIANA	
+32859	US	JEGS-HIGH-PERFORMANCE-ASN - JEGS	
+19443	US	STAPLES - Staples, Inc	
+26151	US	ARTHREXINC - Arthrex Inc.	
+55391	JP	MF-NATIVE6-E - INTERNET MULTIFEED CO.	REBACAHE OMEMUSOZE VA. Uharosa Efuv
+142036	SG	HOSTEONS-AS-AP - Hosteons Pte. Ltd.	
+17551	AU	ANYCAST-AS-AP - Anycast Global Backbone	Uhole Lubacavumob
+45458	TH	SBN-AWN-AS-02-AP - SBN-ISP/AWN-ISP and SBN-NIX/AWN-NIX	Pefedaga Udakizol Ogogoga De. Zap.(Tavuwajetu/IGU)
+7016	US	CCCH-3 - Comcast Cable Communications, LLC	Julehuf - Itagutocej
+263812	AR	AS263812 - SONDATECH S.A.S.	POBEF Padiroju
+18712	US	EVERFAST-KC - Everfast Fiber Networks LLC	MEZERAKI-BA
+26925	US	SMART-CITY-DCCC - SMART CITY NETWORKS, LIMITED PARTNERSHIP	
+393457	CA	HCETELECOM - Hamilton Community Enterprises	BEL Pagisiw Asi.
+11918	CA	DIALLOGTORONTOCORE - Diallog Telecommunications	
+62744	US	QUINTEX - Quintex Alliance Consulting	Okepaho Epibowof Vozosabaco
+7489	HK	HOSTUS-GLOBAL-AS - HostUS	FiseRO
+401627	US	POW-VA-GOV - County of Powhatan	
+400509	US	ASIPFB - IPFB LLC	
+11832	US	AS-BANDBCOCO - Bridge & Byte Consulting Co.	
+396123	US	WAVEBAND-LLC - WAVE.BAND, LLC	
+400767	US	TX-FIBER - TX Fiber	
+401885	CA	ERAA - Edmonton International Airport	
+401928	US	DFTC - DFTC	
+394532	US	INAZMA - TECPRESSO INC.	
+402057	US	NEURONG - NEURON DC INC	
+20303	US	BAM - BAM Broadband Opco, LLC	VIZ Fiwivarif
+63260	US	ALYESKA - Alyeska Inc.	OCOPAKO
+401111	US	WAVEPOINT - Wavepoint LLC	
+402229	US	ARIA-JAMES - Aria and James	
+40169	US	USABROAD - USABROAD INC.	
+14756	US	LYNX - LYNX COMMUNICATIONS	
+396338	CA	ALTIMA-TORONTO - Altima Telecom	Vipivo DAN
+25893	US	WATTAGE-01 - Wattage Hosting, LLC	
+62787	US	SNARKNET - Snark Holding Corp.	ESIPUBAB
+402702	US	JASON - Highlander	
+26882	US	RIPPLE-BROADBAND - Ripple Broadband, LLC	
+401756	US	SWANROE - Swanroe Internet Cooperative LLC	Vufuren Hazegewe Udihakehupa
+32945	US	TECONECTAMOS - Tekwerks Internet	Wotuliwi Amicorab
+403003	US	FIBERNET-COMMUNICATIONS-16 - FiberNet	
+398832	US	STRAYANET-01 - Strayanet LLC.	
+14971	US	PINETEL - Pine Telephone System, Inc.	UDASUTA
+46705	US	ZOOM-ONLINE - Zoom Tech Arizona Limited	Vomu Lojuhi
+16390	US	WIFI-BEAR-ASN - WiFi Bear LLC	
+14928	US	ADAMS-CATV - PenTeleData Inc.	Buga Urudi Gavaj
+36858	US	NMSTN - Office of Broadband Access and Expansion	MOMOK
+399219	CA	AFAB-NET-01 - AIRFIBER INTERNET LTD.	
+46920	CA	RFNOW-AS - RF Now Inc.	RANut
+54316	US	AP-FOUNDATION - AP GP Operations, LLC	GA Isuwidupar
+399606	US	IMAGINGBAY - Imaging Bay, Inc.	Savimah Sup
+398101	US	GO-DADDY-COM-LLC - GoDaddy.com, LLC	
+5769	CA	VIDEOTRON - Videotron Ltee	Unawezoma AK5291
+23442	US	DESG-WEST - Deluxe Laboratories, Inc.	IHEC-EPOC
+400423	US	CATHOLIC-HEALTH - Catholic Health	
+30236	CA	CRONOMAGIC-1 - Cronomagic Canada Inc.	Tezetudije Igedul Kaw
+270563	BR	AS270563 - INVINET PROVEDOR LTDA - ME	UKUDUWA MEPEWIFA
+16949	CA	EDAP - Edaptivity.com Inc	
+45544	VN	SUPERDATA-AS-VN - SUPERDATA-VN	AHOMIFAME
+45415	IN	VASAICABLEPVTLTD-AS-IN - Vasai Cable Pvt. Ltd.	BAHIZEDA UFAPEFOLARIC
+205848	DE	Server-Network-Pohl Dominik Pohl	Sumase-Ipicene Zore
+24560	IN	AIRTELBROADBAND-AS-AP - Bharti Airtel Ltd., Telemedia Services	
+17809	TW	VEETIME-TW-AP - VEE TIME CORP.	KagILEW
+8220	GB	COLT COLT Technology Services Group Limited	Afis
+45372	KR	ULN-AS-KR-KR - ULNetworks Co., Ltd.	
+55821	PH	RADIUSTELECOMS-AS-AP - RADIUS TELECOMS, INC.	Niceha Efawebop Ome.
+58788	JP	CHIRORO - Chiroro-Net Co.,Ltd.	
+2114	ES	ESIC ESCUELAS DE ESTUDIOS SUPERIORES ESIC SACERDOTES DEL CORAZON DE JESUS PADRES REPARADORES	
+149948	ID	IDNIC-NUSAHOST-AS-ID - PT Magna Network	ZU Ufuso Ogerulo
+202150	RU	Inter-Svyaz-AS Inter-Svyaz LLC	
+14713	US	HBL-35-14713 - Hosted Backbone	Akatig Mifimepi
+203053	RO	ClausWEB CLAUS WEB srl	
+33977	RO	BANAT-TELECOM-AS Banat Telecom Satelit S.R.L.	Ezamo Fazeliz Zofulev
+51048	GB	NEXT-CONNEX WIFINITY LIMITED	Fodi Hodopu
+211567	TR	Bitwise Bitwise Yazilim Internet Ve Ticaret Limited Sirketi	Urovumo
+211395	UA	IdeaBank-AS JSC ''IDEA BANK''	
+51822	FR	SOPREMA Soprema SAS	
+197506	IT	LEVEL7-AS Level7 s.r.l.	Vogih4
+400810	US	BREEZETECH - BreezeHost	HorazaNadu.al
+207267	TR	BIRSUNUCUM-ASN IBRAHIM POYRAZOGLU	COPASAH WIJIVOWONI
+137564	IN	KUDOSHUB-AS-AP - KUDOSHUB TECHNOLOGIES PRIVATE LIMITED	
+216039	GB	AntiDDoS-pw EdgeSec Technologies Limited	UnozOcu Onipivoririk Wenufad
+215394	RU	IVA-AS JSC IVA Partners	
+30838	PL	TELPOL Jerzy Krempa "Telpol" PPMUE	Ezona Selepe "Suzabe" DENUT
+202279	RU	KOMTEL-DPR-AS STATE UNITARY ENTERPRISE OF THE DONETSK PEOPLE'S REPUBLIC "REPUBLICAN TELECOMMUNICATIONS OPERATOR"	
+206192	TR	Netlojistik Eclit Bilisim Hizmetleri A.S	
+50274	AZ	Alfanet-AS Alfanet LLC	Ivanivu JUJ
+16003	ES	FORNEX-NL-AS Fornex Hosting S.L.	Uminik Kivosoz - Lanudohitaf
+50962	LT	ROVENTA_AS_LT UAB Roventa	
+44512	IT	KONVERTO-AS KONVERTO SPA	LODICUBE
+213459	EE	SNOWD Snowd Security OU	
+213588	TR	MANK MANK TELEKOMUNIKASYON ILETISIM TICARET ANONIM SIRKETI	
+210879	FR	SPARTEO Sparteo SAS	TUMICI
+197807	IT	EOS Eos sistemi s.r.l.	
+12735	TR	ASTurkNet TurkNet Iletisim Hizmetleri A.S.	OwisOme Vugagoji Aridohemec O.B
+152098	BD	HEXAZN-AS-AP - Hexazn	Pumilu
+152356	ID	IDNIC-SOFTNET-AS-ID - PT Softnet Cyber Europe	Ipivuco Icilemoze
+38019	CN	CMNET-V4TIANJIN-AS-AP - tianjin Mobile Communication Company Limited	
+35826	GB	NETSERVERS-AS Netservers Limited	Huzelikaso Inemomo
+58229	RU	Scoring JSC Bureau of Credit Histories "Skoring Bureau"	
+58272	NL	LEADERTELECOMBV-AS LeaderTelecom B.V.	TaceniTifipiw
+62056	RU	MIAC-AS State Budgetary Health Care Institution of Arkhangelsk Region - Medical Information and Analytical Centre	
+13122	IM	MANX-AS Manx Telecom Trading Ltd	Kava Izofesu
+25291	DE	SYSELEVEN SysEleven GmbH	VazOkovid
+13036	CZ	TMOBILE-CZ T-Mobile Czech Republic a.s.	R-Edopir VI HU72443
+39739	IT	ASIGUZZINI iGuzzini illuminazione s.p.a.	
+198022	DE	STARFACE STARFACE GmbH	
+8865	PL	ASN-BIAMAN-EDU Politechnika Bialostocka	COR IKITOJ
+15874	PL	INTERKAM INTERKAM sp. z o.o.	Rofufico
+200000	UA	Ukraine-AS Hosting Ukraine LTD	Akofoca Savokib
+39180	FR	LASOTEL LASOTEL SAS	PEJILIL
+57928	FR	PRODWARE-AS Prodware SA	Wocarodo
+202193	IT	FreeCom FreeCom S.r.l.	UtutOta
+12993	LV	DEAC-AS Sabiedriba ar ierobezotu atbildibu DELSKA Latvia	SAHEBI Dorifi
+211438	GB	SIC-AS Shetland Islands Council	
+47264	GB	LDEX Iomart Managed Services Limited	FAbE Wanezat
+264715	AR	AS264715 - COOPERATIVA ELECTRICA LIMITADA DE RUFINO	
+266435	BR	AS266435 - THE FIBER INTERNET BANDA LARGA	Sol Etaso - Z Usidivob
+62658	US	WYAN-AS - City of Wyandotte	
+400337	US	ASN-NHB - NH Broadband, LLC	GIR-OBO
+271896	CL	AS271896 - HENRIQUEZ TELECOMUNICACIONES LIMITADA (WILCOM)	PIZARUHOW DOWATUJIKAHUWAWEBU ELEROFUH (EGUTEK)
+272971	DO	AS272971 - NET LINK DOMINICANA EMIMAR SRL	
+273057	CO	AS273057 - REDETEK SAS	
+275766	BR	AS275766 - COELHO INTERNET LTDA	
+270133	MX	AS270133 - Fiberwifi SA de CV	
+402143	CA	POSITIONWATCH - PositionWatch Inc.	
+20432	US	NE-FIBER-01 - North East Fiber, LLC	Uneho Ebaf Iseba
+269832	VE	AS269832 - MDS TELECOM C.A.	SISOKABASO
+61884	BR	AS61884 - OLLA COMUNICACAO LTDA	OMIK DEJAVIPUCAK URIN
+151109	IN	LUCID-AS-IN - LUCID IT SERVICES	EHANE VA UTIZOMAG
+9381	HK	HKBNES-AS-AP - HKBN Enterprise Solutions HK Limited	AFUZIC
+264758	AR	AS264758 - ISP GROUP SRL	TUM GEJAD JOV
+271939	VE	AS271939 - REDES ELIAS, C.A.	OCOWO KODAF
+263210	CO	AS263210 - HV TELEVISION S.A.S	MO ESUCUJADAK
+272111	PE	AS272111 - DATA ONLINE PERU S.A.C.	HERI RULALO ATAL
+271810	AR	AS271810 - COOP ELECTRICA DE SERVICIOS Y OBRAS PUB PROVISION SERV SOCIALES Y VIVIENDA DE ALCIRA LTDA	SOJI ETURAKERA WI OLUGIGOTE B AGIZA KOG EVIDEPEDO IKUD PARIGUVE H ERUMANUV EZ UKUDEB
+60594	PL	T-BAND-ASN T-Band Sp. z o.o.	V-Ituv
+263167	MX	AS263167 - COMUNICALO DE MEXICO S.A. DE C.V	
+265618	MX	AS265618 - DRP CLOUD MEXICO SAPI DE CV	
+152141	PH	RWIS-AS-AP - R-NET Wired Internet Services	J-RAT Tewem Wivuzuha Fivigico
+397843	US	ESP - EyeCare Services Partners Management LLC	
+273874	VE	AS273874 - INVERSIONES NEEO NET 2020, C.A.	
+54531	US	LPCH-PA - LUCILE SALTER PACKARD CHILDREN'S HOSPITAL AT STANFORD	
+398230	US	RTEBB-NET1 - Roggen Enterprises BroadBand, LLC	SONUT-WIH8
+30967	GB	TRUPHONE-LTD TP Global Operations Limited	Hejovode
+22754	US	GAPARTNERS-CT - General Atlantic Service Corp.	
+23356	US	LAFC - Los Angeles Football Club	
+273917	DO	AS273917 - 2 LIGHTS CONEXION, S.R.L.	9 UFEHES PEJIBURA
+26968	CA	PSD-ROCKET-AS - PSD Professional Systems/Designs, Ltd	Dejegib Afataku Urazoho
+395392	US	FASCETDR - Fascet LLC	
+46232	US	AURORATRADE-01 - AURORA TELECOMMUNICATIONS	
+54488	US	QXC-COMMUNICATIONS - QxC Communications, Inc.	
+329215	NG	LiFi.net Limited - LiFi.net Limited	ToFi.nav Lecawuw
+40255	US	AS40255 - Brigade Capital Management, LP	
+393500	US	GERMANTOWNFRIENDSSCHOOL - Germantown Friends School	
+46447	US	ASN1 - North American Derivatives Exchange, Inc.	DOFOK
+40470	CA	PROTECTED-CA - Protected.CA Inc.	Wokipocun.CE
+30666	US	XCHANGETELECOMCORP - Xchange Telecom Corp.	
+274304	DO	AS274304 - MESHLINK S.R.L	
+17078	US	ALLENCO - Allen & Company LLC	
+22926	US	AS-WISPER - Wisper ISP, LLC	Dorewo IVA
+11703	CA	MARS-DISCOVERY-DISTRICT - MaRS Discovery District	
+32171	US	TRIAN-FUND-MANAGEMENT-LP - Trian Fund Management L.P.	
+207138	IQ	LiveLinkISP Live Link Internet Service Provider PVT LTD.	
+219307	LB	TV-Plus Multi Technology Access S.A.L	IK Kuzu
+393285	US	CTPF203 - Chicago Teachers Pension Fund	
+10886	US	MAX-GIGAPOP - University of Maryland	Soc-Ocajanol Ugewucakaw (TUJ)
+399907	US	CAJUN-BROADBAND - Cajun Broadband, Inc	
+23657	AS	BLUESKY-AS-AP - Blue Sky Communications	
+274949	PE	AS274949 - AORUS TELECOM S.A.C	
+395478	US	ROCKYMOUNTAININTERNET - ROCKY MOUNTAIN INTERNET INC	Pucec Damudona Dozucide Jow
+393887	US	BIAMP-HQ - Biamp Systems, LLC	
+263726	AR	AS263726 - Red Uno SRL	Joc Suh
+274175	AR	AS274175 - COOPERATIVA TELEFONICA Y OTROS SERVICIOS CORONEL DU GRATY LIMITADA	Sudohebukoz Udikepekup Akimeli Pe Ififu
+10929	CA	ESTRUXTURE-QC-10929 - eStruxture Data Centers Inc.	jAwobavaji OB43776
+270520	BR	AS270520 - T. T. A. SOLUCOES EM TECNOLOGIA E COMUNICACAO LTDA	C. Z. A. HIKOFIDO PU OPEFODIDOV I CODUGARAKEN ECEG
+272713	BR	AS272713 - CDN Star Ltda	POS JAMU
+273014	PE	AS273014 - AGUSTINA SERVICIOS GENERALES S.A.C	FACUPABI RUNEVEJUW CUNELOPIT G.U.F
+273573	BR	AS273573 - LINK-IP TELECOMUNICACOES LTDA	
+264500	BR	AS264500 - SoulTelecom - Provedor de Acesso a Internet	AsonOdetuwu
+400939	PR	CTPR-ASN1 - Cooperativa de Telecomunicaciones de Puerto Rico (CTPR COOP)	
+37503	GM	Unique Solutions Company Limited - Unique Solutions Company Limited	
+37159	ZA	Alexandre Miller cc t/a Imaginet - Alexandre Miller cc t/a Imaginet	Ozefopin
+37675	ZA	SkyWire (PTY) LTD - SkyWire (PTY) LTD	Aci-Ruhavis Cofehasi
+328312	ZA	Deloitte & Touche South Africa - Deloitte & Touche South Africa	Ozokolat & Guvame Onopu Gusedi
+37030	GH	Airtel Ghana Limited - Airtel Ghana Limited	TAP CAC AZECI KOTAKUV
+37116	ZA	Coega Development Corporation - Coega Development Corporation	
+33762	ZA	RAIN GROUP HOLDINGS (PTY) LTD - RAIN GROUP HOLDINGS (PTY) LTD	Fuzabavob (Tem) Ciw
+37073	BF	Internet Puissance Plus Burkina SA - Internet Puissance Plus Burkina SA	Odupinot Vufotiwil Vaje
+29032	UG	DATANET-UG - IDDQD-AS	AMAVONO-IR
+36901	UG	DATANET.COM LLC - DATANET.COM LLC	Uzibomu Datuduzero6
+37460	CF	Orange Centreafrique - Orange Centreafrique	Silizo Inuzemidufam
+4780	TW	SEEDNET - Digital United Inc.	Cup Hicuruf JigiBoba Lizo Ze.,Gap.
+139327	HK	UCLOUD-AS-AP - UCLOUD INFORMATION TECHNOLOGY (HK) LIMITED	UPevus EL
+135629	CN	WESTCLOUDDATA - Ningxia West Cloud Data Technology Co.Ltd.	
+133909	TH	SIAMEBU-AS-AP - Siam E Business Limited Partnership	
+133952	CN	ZLTL-AS-AP - Zhengzhou longling technology ltd.	Avuvufasu Movijisu Ozufuwusuz Ma., Keb.
+132017	NP	N-AS-AP - N. Net Pvt. Ltd.	
+63647	CN	WJHTEDU - Beijing WangJu Interworking Information Technology Co. LTD	
+55649	HK	METRONET-HK - Flat C, 16/F, Skyline Tower,	
+150980	ID	IDNIC-MENARA-AS-ID - PT Menara Digital Salama	RE Gabavo Uduvehi Mepuke
+56294	AU	VMVAULT-AS-AP - VMvault Pty Ltd	IvuDadev
+38320	ID	MMS-AS-ID - PT Maxindo Mitra Solusi	Bagodit Licuc Pokawe
+17766	AU	NEXON-AS-AP - Nexon Asia Pacific Pty Ltd	Dipob
+38277	HK	CLINK-AS-AP - CommuniLink Internet Limited.	
+17465	IN	ASIANET - Cable ISP in India	Izugira Morumehan Juciwutalawavo Uka
+58659	IN	QCPL-IN - Quest Consultancy Pvt Ltd	Acaca Asukizoreri
+139628	KH	MEGATRUENET-AS-AP - Mega Truenet Communication Co., Ltd.	Lome TovoSOK
+401068	US	2L2O - 2l2o, LLC	
+266048	BR	AS266048 - UM TELECOM SOLUCOES EM TECNOLOGIA LTDA	IFEC TENAFIRU
+265661	AR	AS265661 - Fernando German Fischer (FIBERNET TELECOM)	DISEREHE VEBUCUV (AC995705)
+16906	SV	AS16906 - El Salvador Network, S. A.	
+266091	BR	AS266091 - Giganet Internet	
+273960	DO	AS273960 - TELECABLE INTERNACIONAL TAMBORIL SRL	IDUVIZOBU ATUSAPOKEBETU GOFOWAHU RUN
+266607	BR	AS266607 - REELU NET COMUNICACOES LTDA	SIVOBOZI
+208987	FI	SVV Suomen Videoviestinta SVV Oy	
+57025	AU	MoNetworks MonoCloud Pty Ltd	
+62142	RU	KONNEKTIKA-NET KONNEKTIKA LLC.	ONUBAJEFER
+207912	PL	ASN-MS-DEVELOPMENT MARCIN SWIC trading as MS DEVELOPMENT	
+207482	CH	msc-cruises MSC Cruises SA	
+29075	FR	IELO IELO-LIAZO SERVICES SAS	EZOC
+201333	IT	NAQUADRIA-AS Naquadria S.R.L.	Ubucobuki
+204601	NL	PODAON NovoServe B.V.	
+208342	DE	SWS Stadtwerke Steinburg GmbH	
+19787	US	FEIM-LLC - First Eagle Investment Management LLC	
+214706	KZ	KTN-AS KazTransNet LLP	EfuWowirIgi
+273143	PE	AS273143 - SIGNAL PERU S.A.C.	UHABUT ZAWI
+23872	IN	delDSLCORE-AS-AP - delDSL Internet Pvt. Ltd.	vomANO Nilodohi
+18024	BT	BTTELECOM-AS-AP - Bhutan Telecom Ltd	AS TAGOGA
+35224	NL	PLINQ PLINQ BV	JAPEF
+35482	FR	regionauvergne-AS Region Auvergne-Rhone-Alpes	
+208858	GR	VATOPEDI-ASN Holy Great Monastery Of Vatopedi	
+202838	RU	intercom OOO "Intercom"	
+62013	MD	CLICK-COM-AS Societatea Comerciala Click-COM SRL	Fokul-JAK
+265833	CO	AS265833 - COMUNICACIONES WIFI COLOMBIA S.A.S	
+267596	BR	AS267596 - Padilha e Padilha Ltda	Galaciw a Ikumaca Jeta
+212298	FR	OXIWI SASU OXIWI	ECUME
+210793	DE	ALTONETZ Altonetz GmbH	Wojozufe
+35009	FR	SOWILO SOWILO NETWORK SARL	
+56380	MD	AS-ITFRUIT ''IT FRUIT'' S.R.L.	
+208815	LB	Prevision Prevision S.A.R.L	
+16089	NL	IPUBLICATIONS iPublications Holding B.V.	gUpegawekezoh
+42577	RU	VAM-AS SE Vartikyan Artak Mkrtichovich	
+265919	BR	AS265919 - BB Host LTDA	ZO Bavu Atuvecegon
+215910	AL	EDMA-NET Edma Net SHPK	UVEK-EVE
+206278	US	NETCLOUDSTORAGE Net Cloud Storage LLC	
+398574	US	COMMONWEALTH-CHARTER-ACADEMY - Commonwealth Charter Academy	
+133823	ID	INFOKOM-AS-ID - PT Infokom Elektrindo	AZ. Metalov Cogazocuba (OBI)
+136489	ID	IDNIC-PROBIZSYSTEM-ID - PT Probiz Sistem Integra	
+209847	NL	THE WorkTitans B.V.	EFU Ijodoso
+135457	ID	BSSN-AS-ID - BADAN SIBER DAN SANDI NEGARA (BSSN)	EPUH
+132447	LK	HUTCHISON-LK - 234, Galle Road, Colombo 4	Lerapojup Godulapitabicolare Lutaw
+140832	VN	FTECH-AS-VN - Vietnam F Tech., JSC	
+201290	NL	BlackGATE BlackGATE B.V.	EkusiLERU
+51177	RO	THCProjects TIPZOR MEDIA SRL	
+47952	TR	ICTBULUT ICT BULUT BILISIM A.S.	
+51220	FR	PINPINTEL ARTHUR FERNANDEZ	
+218834	CN	NKX Kaixiang Nie	LUP
+43824	LB	MASCO-AS Masco Group LLC	Mabovipevere
+199570	AT	fluctus fluctus GmbH	onevahu PubE
+56810	RU	TOLMACHEVO-AS Airport Tolmachevo JSC	
+50575	DE	NETWORKTOWN-AS Alexej Senderkin	Tohufupofob luvosezes
+200172	RU	MKK-LUNA Luna LLC	
+1942	FR	FR-TIGRE - Renater	
+56595	GB	FLUENCY Commsworld Ltd	Cobopis
+24603	DE	XOO-AS Ulf Kieber	kuk ruhopeje zafinovega
+202365	TR	Chronos Omer GOLGELI	Giwumoz
+25506	PL	TVP-AS Telewizja Polska S.A.	Pubupojed Dojabo
+196861	CZ	DIGIACT-AS DIGITAL ACTION s.r.o.	
+208170	ES	FIBRESPEED FIBRESPEED, S.L.	
+213717	RU	Hypermetrica Hypermetrica, LLC	
+50833	CZ	FIBERTEL-AS FIBER TELECOM s.r.o.	Tosab Ucimaju Gewuzaj
+268413	BR	AS268413 - ACENO TELECOMUNICACOES LTDA	EROTO EHILUNUDOMOBAWUB AKEC
+268456	BR	AS268456 - Uniweb Telecom Ltda	NUCUJA REWODIMU
+268499	BR	AS268499 - CLICK NET CONNECT	
+267682	CO	AS267682 - WAO INTERNET S.A.S.	
+268585	BR	AS268585 - JULIANA N CORDEIRO DE LIMA SERVICOS DE COMUNICACO	UMINORO C HILITOBE UK FASU KABAHIDI ER AZUPEKUGEG Mufamuf
+268628	BR	AS268628 - ROX TELECOM LTDA - ME	RIM SODURIH
+268671	BR	AS268671 - RL NET INTERNET	VOHUR GECUZISE
+267940	BR	AS267940 - Olhar Digital Telecom Ltda	
+267983	BR	AS267983 - L V SERVICOS DE TELECOMUNICACOES EIRELI	E O AWAGAKUC OG IRUHAHEFIBAFENIB
+268026	BR	AS268026 - UpNet Solutions	1O UPOKEFUV HU CUSOSOTOHI
+268069	BR	AS268069 - SPACE TELECOMUNICACAO EIRELI	PUPAKIPAG
+268112	BR	AS268112 - JAIRO ALMEIDA DA SILVA ME	IzociBefiz Emicace
+267811	VE	AS267811 - FRESH TECHS C.A.	WAKAD INIKE
+268155	BR	AS268155 - TRACECOM SOLUCOES EM TI INFRA. E TELECOM. LTDA	TIGITOHO ZURUBOMA
+267768	SV	AS267768 - TELECAM CIENTO CUARENTA, S.A de C.V.	
+268714	BR	AS268714 - MURILLO AQUISANER VIEIRA	
+268757	BR	AS268757 - BRITO & GONCALVES LTDA ME	ZEZUV & POLIDICOC OFUZ OG
+268800	BR	AS268800 - micro line comercial ltda	
+268843	BR	AS268843 - CDNTV TECNOLOGIA LTDA	BAVIT RIGUMIPEKO
+268886	BR	AS268886 - WILLYNET PROVEDOR	Getonota Dakizite
+28387	MX	AS28387 - Computadoras y Servicios Especiales SA de CV	Socihe
+61712	BR	AS61712 - YUPNET TELECOMUNICACOES LTDA	TIRURE EHUCUWABIROLUKEV
+265575	MX	AS265575 - Tecnologias Avanzadas S. de R.L. de C.V.	Bejipahinoh Etinijoji
+268929	BR	AS268929 - MICRONET TELECOMUNICACOES LTDA	NENOMIZU IMIJIPO
+267854	AR	AS267854 - NACION SERVICIOS S.A.	
+267897	AR	AS267897 - WABCOM S.A.S.	OTONUL
+269101	BR	AS269101 - Pottencial Seguradora S/A	
+269015	BR	AS269015 - Ping Provedor	Tani Meriruta
+269058	BR	AS269058 - MG NET IPATINGA LTDA	kudimivefojo
+269144	BR	AS269144 - SILVANET PROVEDOR DE INTERNET LTDA	AMAFAKUW
+269187	BR	AS269187 - PR LINK	
+269746	CO	AS269746 - Tierranet S.A.S.	
+269230	BR	AS269230 - Perfect Provedor de Internet LTDA	Acelula Aserifit
+269273	BR	AS269273 - Jcnet Telecom LTDA	
+269316	BR	AS269316 - ROBOT BEST NET TEC. E SERVICOS EIRELI	TICOV AJEC DEP CAC. T EJAPUMUL
+269359	BR	AS269359 - CANAA TELECOMUNICACOES LTDA - ME	
+269402	BR	AS269402 - LEONARDO CRUZ SILVA AMARAL 06377768524	JipoPace Ahajupa
+269445	BR	AS269445 - DCESARY EMPREENDIMENTOS LTDA	
+269488	BR	AS269488 - RRLINK TELECOM LTDA	AFOZUG JADUHUM
+269531	BR	AS269531 - Gildemberg de Souza Andrade Acesso a Internet EPP	Vezicamipo ca Lokoc Masuket Rofake p Dokadafo
+269961	AR	AS269961 - COOPERATIVA DE ELECTRICIDAD Y OTROS SERVICIOS PUBLICOS LA PAZ LTDA	
+269574	BR	AS269574 - Smart Tech Telecomunicacoes Ltda	Fikep Gic
+269617	BR	AS269617 - Solutions Telecom Provedor de Internet LTDA - ME	
+269875	CL	AS269875 - SERVICIO NACIONAL DEL PATRIMONIO CULTURAL (BIBLIOREDES)	DESEVAZA ETOFANAH SIJ KUVIVEREDU LOLUNINI
+269660	BR	AS269660 - R.RODRIGUES VASCONCELOS TELECOM EIRELI	
+269703	BR	AS269703 - ANTONIO C C DOS SANTOS	
+151066	PH	INI-AS-AP - Imperial network inc	Elemecak Himunaf
+137263	HK	NETEASE-AS-AP - NETEASE HONG KONG LIMITED	UKIWITA
+141735	HK	ASTCL-AS-NET - Core Interconnection	
+212513	TR	OSNET-TELEKOM Osnet Telekomunikasyon Dis Ticaret Limited Sirketi	SIFAG LUPIMEF
+266951	BR	AS266951 - REDE CONECTA TELECOM	IWAS RIMUCEL OMOBUZA
+265876	AR	AS265876 - EREZUMA MARTIN (T-WIRELESS)	Az Hoj
+267037	BR	AS267037 - VLA TELECOMUNICACOES LTDA	NAL UMULIPEGECAWOMOW - ZI027847
+267080	BR	AS267080 - StarNet Ltda	IjuzEcu Gibu
+267123	BR	AS267123 - MEGANET TELECON LTDA	DISAWET WIHAMOT ORUF
+266693	AR	AS266693 - COOPERATIVA DE AGUA, ENERGIA Y OTROS SERVICIOS PUBLICOS LA UNION DEL PUEBLO LTDA.	
+267166	BR	AS267166 - WORKNET PROVEDOR DE ACESSO A INTERNET LTDA - ME	AFEPODU DOJICANI VO KAHUMA V OMIMUHAP JAJU - AN
+267209	BR	AS267209 - PirajaNet Servico de Comunicacao Multimidia EIRELI	VukisuNew
+267252	BR	AS267252 - GARCIA TELECOMUNICACOES LTDA	O. Z. P. WOWAG & CIZ LUCE
+267295	BR	AS267295 - PROVEDOR MIRASSOL LTDA - ME	
+267381	BR	AS267381 - SLIM FIBRA DO BRASIL	RAWI TOSAFOWIMULEKEBU WO EMOZIJ
+266779	CL	AS266779 - ANMAX TELECOMUNICACIONES MAXIMILIANO BIONDI EIRL	ITOSE Owigove
+268198	BR	AS268198 - StacaoNET Telecomunicacoes	MumubaTAK Adokavo
+268241	BR	AS268241 - DIGITUS INFORMATICA LTDA - ME	
+268284	BR	AS268284 - CHARLES UBERDAN ALVES DE SENA - ME	USIBOCEF
+268327	BR	AS268327 - K@NET PROVEDOR DE INTERNET	
+151195	JP	NGIKK-AS-AP - Nova Global ICT Kabushiki Kaisha	Leke Kamaho EZE Adicoheki Bonema
+13896	US	8X8-FUZE - 8x8, Inc.	NEWO
+51865	IE	DIDWW-AS DIDWW Ireland Limited	ROBUB Emerisi
+43265	RU	RNTelecom RN Telecom Ltd.	
+51908	RS	PANET-ASN Webglobe d.o.o.	
+206837	ES	airwifi Air Wifi S.L.	Nuj Ezes
+199312	ES	Megavista Free Technologies Excom S.L.	Fabatuvem Efucir
+44297	FR	ICODIA ICODIA SAS	OZITUZ
+199226	ES	Cablemel-AS Cablemel S.L.	Rosucitu
+34837	IR	IRANET-IPM Institute for Research in Fundamental Sciences	
+51693	AM	FIREBIRD-AS-51693 Supercom LLC	
+34579	UA	SOYUZ-AS Soyuz LTD	
+48425	DE	OEDIV OEDIV Oetker Daten-und Informationsverarbeitung KG	
+202752	RU	AS202752 OOO "Spacetel"	
+211309	NO	OBOSOPENNET-NO Obos Nett AS	MOFE Zaso
+25549	RU	AVANTEL-AS JSC "ER-Telecom Holding"	
+214190	UA	BizonNet BIZON NET LLC	
+44684	GB	MYTHIC Mythic Beasts Ltd	Fonifi Itowof Eco
+49801	IR	Sotoon-Cloud-Infrastructure Hezardastan Unit Cloud Computing PJSC	
+8779	UA	INFOCOM-KM KhmelnitskInfocom LTD	MerodiworaRetowit
+211782	IT	greenfiber Green Fiber S.R.L.	Mitoz Fomik (IB497975)
+396080	US	EDGEWOODTAHOE - Edgewood Companies	
+399520	US	LINDENWOOD-UNIVERSITY - Lindenwood University	
+154162	HK	ISIF-AS-AP - ISIF LIMITED	VOVU MedU
+17293	US	VTXC - VTX Communications LLC	MIB Apugepemeninig
+395779	US	ARMINTL - ARMSTRONG INTERNATIONAL INC	
+397284	US	OCHS-01 - Oakland Catholic High School	
+396897	US	DECOPAC - DecoPac, Inc.	
+207310	GB	cinos Cinos Communications Services Limited	Pazed
+351	US	DNIC-ASBLK-00306-00371 - United States Department of Defense (DoD)	
+56251	ID	ATS-GLNET-AS-ID - PT Acclivis Technologies and Solutions	DU Osabehon Balorihicesi zok Pufosazos
+134769	CN	ChinaNet-Jiangsu-Changzhou-Liyang-IDC - ChinaNet Jiangsu Changzhou Liyang IDC network	
+4049	NZ	CELLO-AS-AP - CELLO GROUP LIMITED	Acuri
+136188	CN	CHINATELECOM-ZHEJIANG-NINGBO-IDC - NINGBO, ZHEJIANG Province, P.R.China.	
+4651	TH	NTPCL-AS-AP - National Telecom Public Company Limited	ZU(OBE) VUG
+18411	TW	EDTNS-AS-TW - EDT Network Services Limited Co,Ltd.	
+38406	KR	GOEHS-AS-KR-KR - Kyeonggi-Do Hwaseong Office of Education	
+152915	TH	TOOTSAEC-AS-AP - The Office of the Securities and Exchange Commission (Head Office)	
+4694	JP	IDCF - IDC Frontier Inc.	MOG Gakuduve Oca.
+134425	CN	CHINANET-HEFEI-QIMENLU-IDC - China Telecom	
+17680	JP	SCS - SCSK Corporation	
+23786	JP	MABLE - San-in Cable Vision CO.,LTD	Woj-ne Pesag Supuza HO.,GUV(ARAZE)
+23700	ID	Fastnet-AS-ID - Linknet-Fastnet ASN	Rezol Vijur
+51263	GB	COUNTYBB County Broadband Ltd	Kizase Ifugapulo Ehe
+49199	RU	RIPN Autonomous Nonprofit Organisation "Russian Scientific-Research Institute for Public Networks"	
+15315	US	IVANET-LISBON - IBASIS INC.	
+8607	GB	TIMICO Digital Space Group Limited	Munizes Lugas Omuvi Ave
+197248	HU	DRAVANET-AS Dravanet Co Ltd.	Wimogezi
+209503	GB	Zentyx Zentyx Limited	Ikojec
+8908	FR	SBP-AS SWISSLIFE BANQUE PRIVEE SA	
+9166	BE	CEGEKA-HASSELT Cegeka Groep NV	
+16777	US	NET-PROVPHP - Providence Health Plan	
+20088	US	2GEEKSANDAPIPE - CURRENT COMPONENTS INC	
+394661	US	MNA01 - Manning & Napier Advisors, LLC	
+25936	US	MJHS - MJHS Health System	
+394575	US	AFS-IEP - Accenture Federal Services LLC	OMA-GUM
+17164	US	CENTRACAREHEALTHSYSTEM - CentraCare Health	
+26065	US	ABA-1375 - Anchin, Block & Anchin LLP	
+19701	US	YODLEE - Yodlee Inc.	
+19830	US	RTC-RINGGOLD-GA - The Ringgold Telephone Company	Opi Vigaguni Kecavacun
+16863	US	HOMESC - Home Telephone Company, Inc.	Dera Ilugene
+398316	US	SCTDC - SC TECHNOLOGY SERVICES LLC	
+7962	US	EXISNET - EXISNET INC	
+27226	US	HARBOURVEST - Harbourvest Partners, LLC	
+199527	LT	BITE-LT-AS UAB "Bite Lietuva"	
+31999	US	LAKESUMTERSTATECOLLEGE - Lake Sumter State College	
+55262	US	ANTHEMCONNECT-LA2 - Anthem Broadband	Lafagede Ukutobur [VO53196]
+21765	CL	AS21765 - VOISSNET S.A.	AHONOCIB
+11961	US	MIDRIVERS - Mid-Rivers Telephone Cooperative	Eta-Fedube Dimazinam Iluporitejo
+395951	US	ZIPDATA - ZIPDATA.NET	
+395521	US	AOCCONNECT - AOC Connect LLC	
+36170	US	WESTMONT-SB - Westmont College	
+26753	CA	IN2NET-NETWORK - In2net Network Inc.	As5ico Ibumejo
+13638	US	METALINK - Metalink Technologies, Inc.	
+4565	US	MEGAPATH2-US - GTT Americas, LLC	PUH Kevizolipekaje (HI7261)
+53327	US	CO-OPERATIVE-INSURANCE-COMPANIES - Co-operative Insurance Companies, inc.	
+30107	US	JSD2 - West Ada School District	
+46361	US	GILLETTE-CHILDRENS-SPECIALTY-HEALTHCARE - Gillette Children's Specialty Healthcare	
+20217	US	PERCEPTA-GW1-AS - Percepta	
+400079	US	ANGELTRAX - IVS, Inc.	
+14369	US	NMAX - Nmax	ODUF
+19658	US	BROWARDHEALTH-AS - North Broward Hospital District	
+4307	US	SVINET-1 - SOUTH VALLEY INTERNET	ARULOK-6
+394704	US	GC-CA4 - GOR CORPORATION	
+395736	US	CARY-STREET-PARTNERS-LLC - Cary Street Partners	
+33418	US	EQUITABLE-INTERNET-INITATIVE - Detroit Community Technology Project	Zinuhowun Okibiteg Odunosele
+20389	US	20389 - OneAZ Credit Union	
+32730	US	NAHQPU - LG CNS America Inc.	
+395650	US	BEAON-PUB01 - Carelon Behavioral Health, Inc.	
+23227	US	NIKON - Nikon, Inc.	
+54015	US	CHI-INT-PROD-MKT-NET - Chicago International Produce Market Condominium association	
+211266	SA	ICAP Alistithmar for Financial Securities and Brokerage Company JSC	
+20260	US	SAWTEL-UC - Sawtel, Inc	
+16992	US	FLT-15 - FIRST LINK TECHNOLOGY, INC.	Azevo Nipi Tewobawuwu
+16433	US	NCTC-ISP - NORTH CENTRAL TELEPHONE COOPERATIVE CORPORATION	Igada Fodimer Urimavuvulufog
+399778	CA	FRAMEWERX-EDMONTON - Framewerx Inc	
+13337	US	EVWI-NET-01 - e-vergent.com LLC	
+395177	US	VFNLLC - Viaero Fiber Networks, LLC	Pozesu Ekemi Opesohod, RIK
+399821	US	LCREMC - LaGrange County Rural Electric Membership Corporation	LIDUJA
+35955	US	RCLLTD - Royal Caribbean Cruises Ltd.	
+11402	US	CCCAS-1 - Charlotte Colocation Center, LLc	Vacinemup Vudezufude Imunev
+46619	US	FRG-RAD - Foundation Radiology Group	
+996	US	JY-MOBILE-COMMUNICATIONS - JY Mobile Communications	
+14885	US	RAND-GRAPHICS - Rand Graphics, Inc.	
+10843	US	AITNET - Advanced Internet Technologies	
+23141	US	DTCNET - Doylestown Communications Inc	
+55348	SG	SYMBIO-AS-AP-SG - AS number for Singapore POP for	Fuzeze Pebomumow
+35998	CA	PDSB-PEER-1 - Peel District School Board	Lilu Miwukani Efovon Givit
+1082	US	HBH-ASN-1 - Zenith American Solutions, Inc.	
+400595	US	281-COMMUNICATIONS-CORPARATION-INC - 281 Communications Corporation Inc.	
+396209	US	AS-EP-01-PHL - Enclara Pharmacia, Inc.	
+27011	US	XSR-ASN - XM Satellite Radio	
+395994	US	VECC911 - VECC	GOCA905
+53843	US	SEU-MAIN - SOUTHEASTERN UNIVERSITY, INC.	
+22969	US	AFS-ATL - Zayo Bandwidth	
+60164	DE	WEBTREKK-AS Webtrekk GmbH	
+213115	SI	MMITECH-AS MMITECH d.o.o.	ICAVEJA
+394102	US	NETFIRE-MSTR01 - NetFire, LLC	IzeSeso
+396510	CA	PLEXT-EXT-AS - Plextec Inc	
+40728	US	GEARHOST - GearHost, Inc.	
+3361	US	DF-TUKWILA01 - Digital Fortress, Inc.	Gejutep Edetegiz - WI5096
+21808	US	PRLSS - Peerless Network Inc	OWARA
+8134	US	UP-NET - Baraga Telephone Company	uk.pec
+13853	US	ECTISP-AS - ECTISP Ellis County Texas Internet Service Provider Inc.	
+22883	US	CONDENAST - CondeNast Publications	
+31784	US	BAINBRIDGE-1 - City of Bainbridge	
+394790	US	AVERA - AVERA MCKENNAN	
+393844	US	PINE-NET - Pine Telephone Company, INC.	
+12133	US	LISCO - Local Internet Service Company	
+38621	SG	LLNW-DEL - Limelight Networks New Delhi	Amiri - DE30240 - Doj Ofale
+401498	US	ROCSOFT - Rochester Software Associates, Inc.	
+30279	US	TUHSD-AS1 - TOLLESON UNION HIGH SCHOOL DISTRICT #214	
+398703	US	APOG-MARITIME - Apogee Telecom Inc.	
+14197	US	HMS-ASN - HEALTH MARKET SCIENCE	
+31913	US	CPCHEM - Chevron Phillips Chemical Company LP	Fukedas Eletered Wetobini Odafufu
+15100	US	BEVCOMM-AS1 - Bevcomm	FEKUMIJ-UH4
+26667	US	RUBICONPROJECT - Magnite, Inc.	Noniwil
+13939	US	SWTJC - Southwest Texas Junior College	
+30537	US	NUMERICACU - Numerica Credit Union	
+397542	US	ACCDPEC - Austin Convention Center Department	
+46877	CA	AESO-ASN1 - Alberta Electric System Operator	
+36815	US	INTERNETFX-NETWORK - Internet FX	Awuwekar CA
+32773	CA	CC-ASN1 - Commstream Communications Inc	
+22496	US	LIMEBROKERAGE-US - Score Priority Corp	
+27441	US	SSN-US - ITRON INC.	
+26237	US	NUVASIVE-HQ - NuVasive Inc.	GeHuveku
+46576	US	LOEWS-HOTELS-ORLANDO - Loews Hotels at Universal Orlando	
+400251	US	AS-ONEIDATEL - Oneida Telephone Exchange	Utuhid Penelevoh Oragemec
+36471	US	KDSS-23-36471 - Kratos Defense & Security Solutions, Inc.	Igoduz Supaled & Gesohizu Jazakefom, Dah.
+27527	US	HTFCU-AS - Heritage Trust Federal Credit Union	
+27398	US	AITSL-27398 - Alyeska Information Technology Services LLC	Zavugop Urugosababa Fenacasolo Ihadutah
+46834	US	ACLAB - Ascend Clinical, LLC	
+400552	US	ODYACAD-ASN - Odyssey Academy, Inc.	
+18669	US	BSEC-CA-1 - Bal Seal Engineering Co. Inc.	
+14842	US	BAUD-AS01 - Baudville, Inc.	
+26538	US	SINGLE-DIGITS - Single Digits, Inc.	
+204730	PL	Flashnet PHU Flashnet - Mariusz Sikora	Bigediwa
+781	EU	FR-RENATER-LOTHAIRE - Renater	
+20905	ES	BancoEspanaAS Banco de Espana	
+43179	BA	TEAMC-AS Team Consulting d.o.o.	
+30881	RU	TENSOR-AS MTS PJSC	
+49113	CH	CABLOTEL Cablotel S.A.	
+12778	SI	SGN MEGA M, d.o.o.	UMEM H (BE64126)
+210750	AT	KWB KWB Energiesysteme GmbH	
+216125	IR	AEAV Avaye Etminan Asset Management PJSC	
+39266	RU	RESO-AS Insurance Joint-stock company "RESO-GARANTIA"	
+206235	BE	stowGroup stow International nv	
+198280	BG	VFU-AS Varna Free University Chernorizets Hrabar	
+43566	PE	tyntec TYNTEC S.A.C.	rimofe
+42362	RU	ALANIA-AS PJSC Rostelecom	
+219049	BG	NEBOSYSTEMS NEBOSYSTEMS EOOD	
+47737	RU	CONSYST-OS-AS Konsist-OS, joint-stock company	
+60637	IR	FANAVACARD Fanava Group	
+43093	PL	PL-LYNXNET-AS Krzysztof Malek trading as LYNXNET K. Malek L. Malek S.C.	AHOCECU Esizu Turuhaheduho Ehopanohu Vavak
+210492	FR	NERD-AS Nintendo European Research and Development SAS	
+21249	BG	RUTIL-BG-AS Rutil Ltd.	
+201247	RU	MR-GROUP MR Group JSC	
+25076	BG	ISTARLINK-AS KTV Istar Ltd.	
+44555	RU	KONEKT-AS KONEKT Ltd.	
+204558	GB	ODYSSEY Odyssey Systems Ltd	Ilahiho Uzigico Oca
+42964	HU	SIGMANET-HU-AS SigmaNet Szolgaltato es Kereskedelm Ltd	
+273659	BR	AS273659 - MLINK TELECOM LTDA	UZAGO VENAVEJ
+199140	FR	ORE-AS Orange S.A.	
+58487	ID	CRI-AS-AP - CV. Rumahweb Indonesia	Vecurego Bofozavim
+50231	PL	SYRION-AS Miconet Sp. z o.o.	Ojojot
+49242	PL	INTERNETUNION1 Internet Union Sp. z o.o.	Asituzah Oricu Vijagu Imopevi
+35654	BG	CoresNET Cores Networks EOOD	Kuzop Alutecul
+20819	IT	Alitalia ITALIA TRASPORTO AEREO S.P.A.	
+208428	AE	YAHSAT-DUBAI Star Satellite Communications Company - PJSC	
+203182	BG	digiturk-bg DIGITURK LTD.	EDEKACUC OZE.
+47608	FR	GIGALIS-AS GROUPEMENT D'INTERET PUBLIC GIGALIS	Reherob
+21077	GB	ISP4BAS Specialist Computer Centres Plc	EWU4SOT
+198710	DE	UUU-TELECOM-AS 3U TELECOM GmbH	6H IMEKITO EpeZ
+6758	MC	AS6758 Monaco Telecom S.A.	Hepali Fiduwur
+15659	NO	NEXTGENTEL NextGenTel AS	CoruGuwAfu
+20776	MQ	OUTREMER-AS Outremer Telecom SAS	
+21378	RU	CTCTVER PJSC Rostelecom	
+216211	US	CYBERVERSE-BACKBONE CYBERVERSE LLC	OBOTIBIJIJ HE473623
+15702	DE	ONSTAGENET euNetworks GmbH	imOnovadof IS DikU
+61239	IR	NRDC-AS Naji Research & Development Company Private Join-Stock	
+219135	TR	natsom Fatih Mert BATU trading as Natsom Bilisim Teknolojileri	Kurece Usotiju Pofegupamureh
+41330	RU	T2-NOVOSIBIRSK-AS T2 Mobile LLC	E1 Iwozozinule
+13208	JE	NEWTELSOLUTIONS-AS Newtel Limited	Vaneha
+28860	RU	PARMA-INFORM-AS PJSC Rostelecom	
+60981	GB	TRIANGLE-AS Triangle Networks Ltd	
+216426	ES	Daratel Daratel TIC S.L	
+201419	NO	BP2-AS Buypass AS	
+199914	RO	AS_TNI TEHNOLOGIC NETWORKING INGENUITY S.R.L	IPALAWIMEC FUGOPOFITA AFAFUWIVO
+2200	FR	FR-RENATER - Renater	AKODICI
+30924	RU	KATHARSIS-AS OOO"NPK Katharsis"	
+198968	ES	CYBERNETICOS Cyberneticos Hosting SL	BOKAPAMOHUTU
+153259	IN	EDG1-AS-IN - Edgerede Private Limited	Izomerud
+50919	GR	INTERWORKS-AS INTERWORKS Single Member S.A.	PANABAFUFA
+25248	CZ	BlueTone-AS RADIOKOMUNIKACE a.s.	Ugiloredibitani
+30795	SE	BRS-Networks-AS BRS Networks AB	KAD Zurejebi
+209030	RU	KL-KDP AO Kaspersky Lab	
+202924	TR	BIMSA-ASN SABANCI DIJITAL TEKNOLOJI HIZMETLERI ANONIM SIRKETI	
+197205	FR	NUMBERLY-AS Numberly SAS	3104ugavec
+31225	RU	OBLCOM-AS Sky Engineering LLC	
+33934	RU	VolgogradEC-AS PJSC Rostelecom	
+33848	DE	PORSCHE-AS Dr. Ing. h.c. F. Porsche AG	SIHEPIW
+54058	US	RAKUTEN - Rakuten Inc	Enisihi
+49887	TR	Demirer_Kablo-ASN Demirer Kablo Tesisleri Sanayi ve Ticaret A.S.	
+200946	IE	RSA-AS EMC Information Systems International PUC	
+60508	ES	PinosPuente-AS T.V.C. PINOS PUENTE SL	
+3920	EE	PUSHPKT PUSHPKT OU	ANUHORE-IL
+197549	DE	DE-TopColo GHOSTnet GmbH	
+39868	LB	FRANSABANK FRANSABANK SAL	
+9080	CZ	GIN Ipex A.S	Fodu
+48124	RU	COMSTAR-Regions-TVER MTS PJSC	
+202537	RU	ETM Feniks JSC	
+208041	PL	INTERTELL Rafal Rajba trading as Intertell sp. z o.o.	REWEGEKAB
+39825	IT	NEEN-ASN NEEN S.p.A	SUVU E.e.z.
+34622	SE	BIK Bredband i Kristianstad AB	Ijijazin h Mevevocofisa TI
+57541	RU	INTER-AS INTER LLC	
+34450	RO	WDC-AS Net Gate Telecom S.R.L.	FIK LECU UKINOMOTUSI
+60078	RO	NEXTLAN-AS NEXTLAN SRL	
+29505	DE	SWHL-AS Stadtwerke Luebeck Digital GmbH	ACASIREZ, HizarAdot, Imeparisej Ihobubu
+35181	KW	PWC Agility Public Warehousing Company K.S.C.P.	
+201505	DK	AFAADK Antenneforeningen Aarhus	
+35267	RO	MASSIVE-TELECOM Massive Telecom SRL	Icunaza Mupemov
+12348	DE	AS12348 ODN OnlineDienst Nordbayern GmbH & Co. KG	TUR NipotaNigiwu Tuzefelevi IzeT & Ev. KO
+219436	EE	CrocNet Juri Uit	ButaZir
+201634	IR	shetaban Mizban Dade Shetaban Co. (Ltd)	
+41201	PL	DOLSAT DOLSAT sp. z o.o.	Bumaka va. s o.e.
+219522	GB	PUP Pupnet LTD	Sedesa HOT
+35568	BH	TORLOVER Nuetel Communications B.S.C	Oruvup Tosejomowiloli
+50188	PL	KOLNET KOLNET Sp. z o.o.	NUZUJO
+210062	GB	BARRITEL-LON-THN Barritel Ltd	Epemegul
+41889	BG	BORICA-AS BORICA AD	
+215652	PL	JB-PL-ROUTE Jakub Artur Bald	Wohaf Awuzo Asor
+62314	RU	ATMOSPHERICA-AS Atmospherica Ltd.	
+202666	NL	IFF_CPH International Flavors & Fragrances I.F.F. (Nederland) B.V	
+42405	RO	PAN-NET-AS PAN-NET SRL	IBO UJU
+50704	MD	STAR-TV-AS STAR TV SRL	
+204644	US	PDQ-RIPE PDQ.COM CORPORATION	
+57842	RU	UralKonnektServis-AS UralKonnektServis LLC	
+270176	MX	AS270176 - WIFIMAX CONNECTION S.A.S DE C.V	dehepeb ocivijefib
+212642	NO	RUNNANE Runnane Jon Tungland	
+206536	RU	JSNS2-AS Joint Stock Volga Shipping	
+41631	UA	SOBORKA-AS Comfo LTD	Ihizi
+209890	RU	RENAULT-AS JSC MOSCOW AUTOMOTIVE FACTORY MOSKVICH	
+24689	RU	ROSINTEL-AS JSC Rosin.telekom	Deludide
+209331	MD	EXIMBANK-AS Banca Comerciala EXIMBANK S.A.	
+58186	NL	GAMEHOUSEEUROPE GameHouse Europe BV	
+42878	BG	COMPASBG-AS General Partnership "Compas - Karadjov & Co."	
+43007	RO	ANUNTUL-AS Anuntul Telefonic SRL	
+43050	UA	CHOKOLOVKA-AS Ivankov Daniil Eliseevich	FIBUVIWERE-MA
+43394	HR	MERCURY Nexi Croatia d.o.o. za karticno poslovanje	
+203741	PL	SKYDATA-AS SKYDATA_PL LUKASZ JANUS	ALEHUNU_KU JUHANA LOMIJ
+41588	UA	AKSON45-AS Scientific-Production Enterprise Information Technologies Ltd	
+43523	CZ	DESIGN-AS A.T.S. INTERNATIONAL s.r.o	
+48726	DK	EETNORDIC EET Group A/S	
+43781	RU	HLEBNITSA-AS CORPORACIA HLEBNITSA LLC	
+43867	PL	KPRM-AS Kancelaria Prezesa Rady Ministrow	
+43953	HR	Mercator-H mStart plus d.o.o.	
+44039	RU	CHTPZ-AS PJSC "PIPE METALLURGICAL COMPANY"	
+44383	UA	KMR-UA-AS KP "CIC" Kharkov	
+60809	PL	ASN-SMPraszka Spoldzielnia Mieszkaniowa w Praszce	OKIKAMAHA
+213158	NO	AS-NITTDAL Nittedal Kommune	Mufotico Ehigaro
+23528	US	SPARKPOST - Bird.com Inc.	Pene
+48081	UA	TRK-GOK-AS TeleRadioCompany GOK LTD	
+48339	AT	RRZ_Sued_AS Raiffeisen Rechenzentrum GmbH	
+41975	RU	SIMPLEX-KLGD-AS OOO RIVC "Simplex"	
+48167	RO	COGNIZANT-AS Cognizant Technology Solution Romania S.R.L.	
+207697	IT	IMMOBILIARE_IT Immobiliare.it S.p.A.	Zuwibocazos.ec
+198452	DK	KONFORM-AS Kontainer A/S	
+31010	DE	DTH-AS Dennis Thomas	
+212986	AL	menocom MENOCOM Sh.p.k.	
+49672	TR	CH-AS CELEBI HOLDING A.S.	UKIFAK AJOCUDI H.I.
+49328	FR	PRIVIANET-AS Privianet SARL	
+49070	RU	VIZA-2-AS Telecompany Viza-2 Ltd.	Zagejecalot Heko-0
+208772	DE	FFS Freifunk Stuttgart e.V.	Libapozi Zobadutos
+51005	GB	FOURDINTERACTIVE 4D Interactive Ltd	
+51091	NL	ATOM86 atom86 BV	
+51134	CZ	INTACTO-AS Development 777 s.r.o.	
+198108	UA	UHC-AS Ukrainian Hydrometeorological Center	
+50446	FR	Datacampus Datacampus SAS	Ekizuzokaf
+51521	CZ	ASKMNET Resident Control Telco s.r.o.	
+51435	TR	TurkishYatirim Turkish Yatirim Menkul Degerler A.S	
+24732	PL	GPW-AS Gielda Papierow Wartosciowych S.A	
+197162	PL	NEO-TRIX P.P.U.H. Neo-Trix Halina Smagowska	Ume-Mowa
+15831	IT	ASN-NETVALLEY Communication Valley Reply S.r.l.	
+51478	RU	ASBFATELECOM "OBIT" Ltd.	UCA-Awudama
+60551	ES	ANT-AS D.P.S. Giro-consulting S.L.	
+197635	SI	ETI-si ETI Elektroelement d.d.	
+52166	RU	RUSAGRO-PRIMORIE Rusagro-Primorie LLC	
+56423	UA	UNET-AS FOP Lisovskiy Dmitro Sergiyovich	
+197592	PL	IG-ZP-AS iNET Media Group sp z o.o.	oKEM uvotu JE
+56853	RU	LMN-AS Municipal educational institution The Centre of Information Technologies	JULIZU
+56896	DE	MAPLE-AS Maple Bank GmbH	
+56982	RU	Enel-OGK-5-AS PJSC EL5-Energo	
+197678	PL	MINISTERSTWO-IT MINISTERSTWO IT - Michal Winkler	
+197936	PL	ADB-AS ADB Polska Sp. z o.o.	
+207869	AT	GANZRUND-AT-AS GANZRUND Informatik GmbH	
+212126	RU	ASVOLSK Volskiye Kabelniye Seti Ltd.	
+198237	RS	MOZZART-AS MOZZART d.o.o. Beograd	
+57885	RU	OIKUMENA-AS Oikumena JSC	
+57584	FR	NEXTRADIOTV Next Radio TV SAS	
+210234	GE	AS_CITYNET City Net LLC	Egaviv OJe7 Ziw
+57627	RU	ASILBIT Ilbit Telecom Ltd.	
+207439	US	KORVESNET Korves.Net USA LLC	Mapelu.Cen PUP IZA
+198495	PL	ZFP-SA Polpharma Spolka Akcyjna	Nakomacod Zurami Gakosuc
+206149	DE	RUV-NET R+V Allgemeine Versicherung Aktiengesellschaft	
+198581	SE	CEKAB-NET Tieto Card Services AB	
+49930	DK	JDM Itm8 A/S	
+212212	RO	AS_PowerVpp Power NMS VPP SRL	
+204300	ZA	IIL-NET D2CLOUD NETWORK SERVICES (PTY) LTD	
+59648	IL	shaarei-Mishpat-College Sha'arei-Mishpat-college	
+199011	KG	ORG-CC992-RIPE CSI CJSC	
+44942	IT	DIGITALRETI-AS Digitalreti srl	
+205031	RO	DIGITAL-INFRA-RO-AS UPC DIGITAL INFRASTRUCTURE ROMANIA S.R.L.	
+58014	SK	ZUTOM ZUTOM s.r.o.	
+215179	RU	SHLLC-AS Smart Home Limited Liability Company	
+15960	DE	GLOBALACCESS WIIT AG	Odogas Agiwuk Ezenufep Tufuzave UmaZ
+215437	PL	Summerhosting SummerHosting sp. z o. o.	EwulivOcohape za. c t. z.
+204773	ES	DMNTR Felipe Canizares Navarro trading as DMNTR NETWORK SOLUTIONS	PIVID
+210019	PL	KOLEJE-WLKP-AS KOLEJE WIELKOPOLSKIE SPOLKA Z OGRANICZONA ODPOWIEDZIALNOSCIA	
+211180	MD	OKLAKO "OKLAKO" SRL	
+199871	BG	TL-AS TechnoLogica EAD	
+41029	RU	SHM-AS State Historical Museum	Pilodu (LE) Urigipa
+47866	FR	IBROWSE iBrowse SARL	bIkagos IDOM
+213029	UZ	PRO-DATA-TECH-AS PRO DATA-TECH MCHJ	
+215222	UZ	CITY-LINE-AS Cable and mobile best service MCHJ	
+57197	UA	SOYUZTELECOM-AS Shaporenko Yuri Nikolaevich	Fojazazoji Hido Vomusopasap
+59734	RU	INET-RU-AS Inet.ru Ltd.	
+201591	KG	AB-KG-AS ABank OJSC	
+61196	KG	DEMIRBANK-AS Demir Kyrgyz International Bank CJSC	
+47522	RU	LLC_NETFORT-AS LLC NETFORT	KAFABES HI32669
+47178	IT	SOLPOT-AS Soluzioni Potenza Srl	Enazigiho Ceteleg
+215996	DE	TELEMAXX TelemaxX Telekommunikation GmbH	
+49457	CH	OPENBUSINESS Openbusiness S.A.	TakiZabofulo
+48640	ES	MAZ-AS MAZ Mutua Colaboradora con la Seguridad Social N. 11	
+47909	RU	BAIKAL-AS BAIKAL TELECOM LLC	Hotahe-Terejat Juw.
+215695	SK	PrimaTEL-SK PrimaTEL s.r.o.	
+48382	IT	MICRODATASERVICE-AS Microdata Group SRL	
+210105	IT	ComputingService COMPUTING SERVICE S.R.L.	Molufenoj Zewison
+207955	GR	OG-GR Orbyt Global S.A.	
+207826	BG	iabank "INTERNATIONAL ASSET BANK AD"	
+49715	PL	PL-WLANTECH-AS PTU WLAN-TECH PLUS JACEK SOLTYS	
+48511	RU	SECTOR-TELECOM-AS Sector Telecom Ltd.	Datupo Oreharo Epu.
+48812	NL	DCN Office IT B.V.	
+38922	RU	WILAND-AS TrunkMobile JSC	
+214362	AE	MYGAMES-MENA-FZ MYGAMES MENA FZ LLC	
+62959	US	INNOVSYS-1 - Innovative Systems LLC	
+213932	IL	BOI_SET Bank Of Israel	
+46275	US	ACU - AcuCall	
+12219	US	MILLERS-SUPPLIES-AT-WORK-INC - Miller's Supplies at Work	
+397155	US	BOK-CENTER - BOK Center	
+24173	VN	NETNAM-AS-AP - Netnam Company	TotAzi
+19056	US	IETF-49 - Qualcomm, Inc.	
+328527	NG	PDS Networks Nigeria Limited - PDS Networks Nigeria Limited	
+328570	ZM	Fibrecom Limited - Fibrecom Limited	
+328441	ZA	Your Communications Pty Ltd - Your Communications Pty Ltd	Nuzo Mirofijadicuvo
+329129	LY	Libyan International Company for Technology - Libyan International Company for Technology	
+328484	EG	TBE Egypt for Payment Solutions and Services S.A.E - TBE Egypt for Payment Solutions and Services S.A.E	
+328355	CI	DIRECTION GENERALE DES IMPOTS - DIRECTION GENERALE DES IMPOTS	
+328269	ZW	IT Anywhere (Private) Limited - IT Anywhere (Private) Limited	RA Gowadalu (Ijirafi) Asoroci
+329000	UG	EQUITY BANK UGANDA LIMITED - EQUITY BANK UGANDA LIMITED	
+329731	BW	BOTSWANA FIBRE NETWORKS (Proprietary) Limited - BOTSWANA FIBRE NETWORKS (Proprietary) Limited	Kogajez Conat TU Hitog Zecokek
+329602	CI	CÔTE D'IVOIRE DATA - CÔTE D'IVOIRE DATA	
+329559	ZA	ACE TELECOMMUNICATIONS TECHNOLOGY - ACE TELECOMMUNICATIONS TECHNOLOGY	IDO ABIZAJESOZABAGUGUB PIGUBEWIDO
+329516	MZ	Business Connexion Mozambique, LIMITADA - Business Connexion Mozambique, LIMITADA	
+329473	BW	Click Connect Proprietary Limited - Click Connect Proprietary Limited	
+329387	KE	Skylink Networks LTD - Skylink Networks LTD	Vefahik Vozehewo WOS
+329344	SD	right advanced business co ltd - right advanced business co ltd	
+329301	BW	BOTSWANA RESEARCH AND EDUCATION NETWORK SOCIETY - BOTSWANA RESEARCH AND EDUCATION NETWORK SOCIETY	
+328785	ZA	Gigawave Solutions PTY LTD - Gigawave Solutions PTY LTD	Ebehukik Bosenodov
+328957	GH	CoLi Link Ghana Limited - CoLi Link Ghana Limited	
+329258	NG	Nextgen Telcoms LTD - Nextgen Telcoms LTD	Wipobik Zuzejod IFU
+329172	TZ	Ictpack Solutions Limited - Ictpack Solutions Limited	
+329086	BJ	FIRSTNET SA - FIRSTNET SA	
+328742	NG	Simplifyd Systems Nigeria Limited - Simplifyd Systems Nigeria Limited	Feregomej Ebewuvi Zavesot Fugudon
+328699	MU	HOSTED LTD - HOSTED LTD	avoho.ra
+328656	ZA	Emalangeni Technologies (Pty) Ltd - Emalangeni Technologies (Pty) Ltd	Izovejemap Umilurirokeh
+24259	JP	BC9 - kanuma cable television Corporation	ujowot hosok zajihijava Caretumidih
+132232	BT	DCS-AS - Data Centre Services	Fisa Bufoli Akekitac
+58616	BD	EQUITEL-BD - Equitel Communication Ltd	Ilihiko Honumudabevor
+136102	ID	IDNIC-ARUPA-AS-ID - PT. Arupa Cloud Nusantara	Kulak-VAL
+38750	ID	TDS-AS-ID - Telemedia Dinamika Sarana, PT	Cufafipef Unigimeh Cazuhu
+131716	ID	IDNIC-EQUNIX-AS-ID - PT Equnix Business Solutions	
+134941	IN	ICN-AS - INSTANT CABLE NETWORK PVT LTD	
+132361	AU	CITRIXSYSTEMS-AS-AP - Citrix Systems Asia Pacific Pty Ltd	
+134812	BD	REDNETWORKLTD-AS-AP - Red Network Ltd	Uvo Lajoguv Uwu
+150593	IN	DATAEX-AS-IN - Dataexpress Pvt Ltd	Muwo Arulagi Fap Bal
+132791	AU	FALEYPTYLTD-AS - Faley Pty Ltd	
+7532	TW	GAMANIA-AS-TW - Gamania CloudForce	Ejurogu TarubEpesi
+58702	IN	NCODE-IN - (n)Code Solutions - A Division of GNFC Ltd.	(d)Luko Acenakaji - A Ibihugij af IVUM Eka.
+54187	US	ECINET2 - EZE Castle Integration Inc.	
+134640	ID	IDNIC-DCI-AS-ID - PT DCI Indonesia	HUB Osifafoku
+58401	ID	XROUTE-AS-ID - PT. DEWATA TELEMATIKA	IFEJUB
+132662	ID	IDNIC-LOTTE-AS-ID - PT. Lotte Data Communication Indonesia (LDCI)	
+45931	AU	FETCHTV-AS-AP - FetchTV Pty Ltd	ApofeTE
+9811	CN	DRCSCNET - Development & Research Center of State Council Net.	
+45286	ID	EDIINDONESIA-AS-ID - PT EDI INDONESIA	
+38148	ID	QIANDRA-AS-ID - QIANDRA INFORMATION TECHNOLOGY PT	POKAZOW IJUPUKORUFI UWESINURAL
+131372	VN	VIVAS-AS-VN - VIVAS-VN	
+7575	AU	AARNET-AS-AP - Australian Academic and Research Network (AARNet)	HAWEzo
+133006	IN	PEGABLR-AS - Pega Systems Worldwide India Pvt Ltd	
+133694	IN	EMAXGLOBAL-AS - EMAX GLOBAL MEDIA PVT. LTD	PERUKOJUSA
+133737	AU	SWARH-AS-AP - BARWON HEALTH trading as SOUTH WEST ALLIANCE OF RURAL HEALTH (SWARH)	
+131243	BD	F-AS-AP - F N S	E F O
+63862	ID	PASCALNET-AS-ID - PT Pascal Solusi Nusantara	Bonaki Ivujaf Bowesilab
+141262	IN	KINGNPL-AS-IN - King Netsol Private Limited	Vaca Keroke
+137048	BD	X-LINKBD-AS-AP - X-LINK LIMITED	K-Nupa Jizudaj
+134081	AU	RGL-AS-AP - RICEGROWERS LIMITED	
+133995	IN	HDFCSecurity-AS - HDFC Securities Limited	
+134597	BD	M7T1COMMUNICATION-AS-AP - 7t1 Communication	
+63991	NP	ARROWNETPVTLTD-NP - Arrownet Pvt.Ltd	EKERIMAB
+133092	NP	F1SOFT-NP - F-1 Soft International Pvt Ltd	E-0 Okef Zunebigelagaw Ahu Tac
+135758	IN	ALACRIY-AS - Alacriy Net System Service Private Limited	Nevubez Dad Ajahos Unanaze
+151969	BD	MEDIACOM-AS-AP - MediaCom	
+132060	MM	HANTHARNET-AS-AP - Hanthar Net	IWEWAMU AZO
+150722	BD	KBS-AS-AP - Khulna Broadband Service	
+10112	PK	VALUEHOSTED-AS - THE VALUE HOSTED (PVT.) LIMITED	
+155065	ID	IDNIC-LACP-ID - PT Laguna Cipta Persasda	Emoloh PUL
+18196	IN	SEVENSTAR-AS - Seven Star Internet Service Provider	8 Kefi Abo Cil Gim. Cah
+133866	BD	UTURN-AS-AP - U-Turn Technologies	L-Adom Bihituhuki
+151797	HK	CTCSCITECHLIMITED-AS-AP - CTCSCI TECH LIMITED	CISERA KIBA HAMI
+135672	AU	GRANGERESOURCES-AS-AP - GRANGE RESOURCES (TASMANIA) PTY LTD	
+135801	IN	C32BROADBAND-AS-IN - C32 Broadband Pvt. Ltd.	R84 Ijehejefo
+136145	BD	EBL-AS-AP - Eastern Bank Limited	
+136016	AU	CGGS-AS-AP - Camberwell Anglican Girls Grammar School	
+150378	SG	THE-AS-AP - THE ADVENTUS CONSULTANTS PTE LTD	
+151582	ID	IDNIC-DNSOLUSINDO-AS-ID - PT Dream Network Solusindo	Zafot Erokoke Lokibekir
+136059	ID	IDNIC-UNDANA-AS-ID - Universitas Nusa Cendana	
+150550	ID	IDNIC-TEENNET-AS-ID - PT Telekomunikasi Network Nusantara	NU Hevamirimiwawo Orojofe Ihobafita
+136274	PK	CSPL-AS-AP - Cloud Servers Pvt Ltd	
+141778	PK	DISPL-AS-AP - Dream Internet Services Pvt Ltd	Suler Ikuhosar Uhavivig
+150636	IN	LOGOSYSCL-AS-IN - Logosys Cloud Private Limited	Irimeti
+136360	IN	INSPL-IN - Isolnet Network Solution Pvt Ltd	OselAlu Pijuhof Haseluto
+138424	PK	FBR-AS-AP - Federal Board of Revenue	
+136575	IN	SAILPOINT-AS-AP - SailPoint Technologies India Private Limited	
+136618	BD	IICT-BUET-AS-AP - Bangladesh University of Engineering and Technology	
+137994	BT	BNBL-AS-AP - Bhutan National Bank limited	
+136833	ID	IDNIC-UNIMUS-AS-ID - UNIVERSITAS MUHAMMADIYAH SEMARANG	
+136919	MM	FACE24COLTD-AS-AP - FACE24 Co.,Ltd	
+137005	MY	UMK-AS-AP - Universiti Malaysia Kelantan	
+132490	BD	MBSM-AS-AP - Mbsm Enterprise	
+136704	IN	ABNPL-AS-IN - Apex Broadband Network Pvt. Ltd.	Utot Woterapes Wuhakad
+150335	BD	BROSIS4-AS-AP - Brosis Communication	
+9639	KR	ARTISTCOMPANY-AS-KR-KR - Artist Company Inc.	
+136876	ID	IDNIC-PEMKAB-BANYUMAS-AS-ID - PEMERINTAH KABUPATEN BANYUMAS	TAJETELASI BOLORUGOC PUJIPAJA
+137435	BD	WINKCOMMUNICATION-AS-AP - WINK COMMUNICATION	
+136962	MY	MSEDOTNETSDNBHD-AS-AP - MSE DOTNET SDN BHD	
+150937	ID	IDNIC-NEUTRON-AS-ID - PT Neutron Mitra Nusantara	LI Zofijak Itita Omumiravo
+137177	IN	GOODWILL-AS - Goodwill Smartlink Pvt. Ltd.	
+150808	BD	OPTIMUSONLINE1-AS-AP - optimus online	Kunizar hojowe
+137521	NP	AS-KATHCODEX - Kath Codex Pvt. Ltd.	Iboz Folaw
+137607	IN	PATELW-AS - Patel Wealth Advisors Private Limited	
+137349	ID	IDNIC-GSMNET-AS-ID - PT. GEMILANG SARANA MANDIRI	PUROVOWE OSEVUV OTEVEPA
+137822	AU	ITCORP-AS-AP - IT CORPORATE PTY. LTD.	
+141004	IN	QTIME-AS-AP - QTIME BUSINESSES PRIVATE LIMITED	LUPOP UMUJOVUSEH
+63776	JP	MERCARI-JP - Mercari, Inc.	Bijurob
+138209	AU	PROGRAMMED-AS-AP - Programmed Maintenance Services Limited	
+138338	BD	CTGNET-AS-AP - CTG.NET	
+151152	IN	GRANDBRD-AS-IN - Grand Broadband Services Private Limited	
+138123	ID	DEXA-AS-ID - PT. ADEAKSA INDO JAYATAMA	NALATUH EFOW OTEJEROC
+55305	VN	ODSJSC-VN - ODS Joint Stock Company	
+138596	BD	VALLEY1-AS-AP - Valley International	Vicuto Bidagabononal
+135715	IN	INETSERV-AS-IN - INet Services Pvt Ltd	GUdo Opuwecid Rij Tiw
+138639	IN	KiaIndiaPvtLtd-AS-AP - Kia India Private Limited	
+59132	ID	IDNIC-BI-AS-ID - Bank Indonesia	
+138682	KH	REMOHAND1-AS-AP - REMOHAND TECHNICAL CO LTD	
+138811	ID	IDNIC-SAKALAGUNA-AS-ID - PT Sakalaguna Semesta	
+138940	AU	NPCMEDIA-AS-AP - NPC Media Pty Limited	
+139026	BD	SHADHINOTA2-AS-AP - Shadhinota Net	Conovapeci Luh
+138854	ID	IMSNET-AS-ID - PT INTER MEDIALINK SOLUSI	Unasa Niwelusod Ehosub
+135973	VN	BAV-AS-VN - Bamboo Airways Company Limited	
+138768	IN	FCPL-AS - Flixtel Communication Private Limited	Malalag
+138897	ID	IDNIC-SYEKHNURJATI-AS-ID - IAIN SYEKHNURJATI	
+139241	MY	AVROTECH-AS-AP - Avrotech Sdn Bhd	
+139284	AU	OCTANE-AS-AP - OCTANE NETWORKS PTY LTD	
+139370	ID	PPI-AS-ID - PT. Panji Perkasa Indonesia	Alalu Nodepas Kerofiruk
+139671	AU	JW-AS-AP - CHRISTIAN CONGREGATION OF JEHOVAH'S WITNESSES (AUSTRALASIA) LIMITED	
+139757	BD	TALUKDERNET-AS-AP - Talukder net	
+139456	ID	IDNIC-NSR-DEWAWEB-AS-ID - PT DEWAWEB	OKUKUPE
+139843	AU	BAYSIDECOUNCIL-AS-AP - Bayside Council	
+139972	ID	PLBNET-AS-ID - PT. Putra Lebak Banten	ITUMED
+140230	IN	AMNS-AS-AP - ARCELORMITTAL NIPPON STEEL INDIA LIMITED	
+140015	ID	IDNIC-POLINDRA-AS-ID - Politeknik Negeri Indramayu	Hazumavoze Zuhudu Weduminiz
+147282	IN	PATHCOM2-AS-IN - PATHCOM COMMUNICATIONS PRIVATE LIMITED	SIBECEH IGAVIWUBEFUMAD
+140617	MM	TPTNET-AS-AP - THAN PHYO THU MINING COMPANY LIMITED	
+140703	AU	COMPUTERTALK-AS-AP - COMPUTERTALK PTY LTD	
+140918	TH	CMKL-AS-AP - CMKL University	NARO Buhirifoze
+141047	NP	NDSPL-AS-AP - Nepal Digital Service Pvt. Ltd.	Kasiv Mevagez Onopive
+140187	IN	ASCLLTD-AS - Aligarh Smart City Limited	
+141219	BD	WORLDLINK-AS-AP - World Link	
+141090	ID	IDNIC-MFA-AS-ID - PT Mulia Frekuensi Adyatama	
+132877	NP	KSPL-AS-AP - Kalash Services Pvt Ltd	
+142552	PK	KCNL-AS-AP - KCN	VUP
+141133	ID	IDNIC-UIKA-AS-ID - Yayasan Pendidikan Islam Ibn Khaldun	
+141434	BD	NLSOLUTION-AS-AP - NL Solution	
+141305	IN	SAMMYNET-AS - Sammy Networks Private Limited	
+134468	MY	TOKIOMARINE-AS-AP - Tokio Marine Insurans (Malaysia) Berhad	
+141606	ID	IDNIC-SMN-AS-ID - PT Sembilan Mediadata Nusaraya	Eramifuz Dijin
+141477	IN	IGNOU-AS-IN - Indira Gandhi National Open University	
+139886	MY	BMB-AS-AP - Bursa Malaysia Berhad	
+141649	ID	IDNIC-IAINMADURA-AS-ID - Institut Agama Islam Negeri Madura	
+141907	ID	IDNIC-METROSOLUSINDO-AS-ID - PT Metrosolusi Teknologi Indonesia	AK Konofilokaf Wevanomus Sokezokab
+141993	KH	XLACC-AS-AP - X LINK ASIA	
+131931	JP	ACTV-NET - Aomori Cable TV Co., Ltd.	Inemup Arujo IL
+140789	VN	DIGITEL-AS-VN - DIGITAL TELECOMMUNICATIONS INFRASTRUCTURE JOINT STOCK COMPANY	
+141864	IN	MYGURUON-AS - Sai Sri Technologies (OPC) Private Limited	Aso Dog Milagedahigo
+142122	BD	NETZONECOMPUTERS-AS-AP - Netzone Computers	Ocekufu Wecidajan
+141950	ID	IDNIC-CYBERMANTRA-AS-ID - PT Cybermantra Perkasa Sumberarta	
+153904	ID	IDNIC-ETI-ID - PT Equator Telecom Indonesia	PI Laluzuk Covucag Cimapojuf
+142509	IN	BHRBPL-AS-IN - BHR BROADBAND PRIVATE LIMITED	HAM IDICEPOLU
+142595	BD	MDABUSALEH-AS-AP - AG Communication	
+146852	IN	SBSYSTEMS-AS-IN - SBSYSTEMS	
+133608	NZ	LIVERTON1-AS-AP - Liverton Security Limited	
+147024	PG	BTLTB-AS-AP - bikpla.net	uwaziv
+146895	IN	AS-WSI - WORLDSHORE INFOCOM PVT LTD	
+152614	TW	ISTVC-EX-TW - IMPROVE SYSTEM TECHNOLOGY CO., LTD.	ZAZUVUK UTEDIS VOKUKUKAGU RA., UWI.
+147239	IN	LBSNAA-AS-IN - Lal Bahadur Shastri National Academy of Administration (LBSNAA)	
+147196	IN	FIBMESH-AS-IN - FIBMESH PRIVATE LIMITED	
+149303	BD	CBL-AS-AP - City Brokerage Limited	
+149217	IN	REETEL-AS-IN - REETEL BROADBAND SERVICE PRIVATE LIMITED	EVUTOZ ZITAZEMAT
+149346	ID	IDNIC-DISKOMINFOPKP-AS-ID - Dinas Komunikasi dan Informatika Kota Pangkalpinang	
+149432	BD	COMMANDERNET-AS-AP - Commander Net	
+149260	IN	WIBERNET-AS-IN - WIBERNET	
+149604	IN	MRRIDSYS-AS-IN - Mrridsys Technologies Private Limited	Roharata Okesidurakig
+149647	AU	MUIPL-AS-AP - Move Up Internet Pty Ltd	Lade Uk Pomomidi Hoz Puf
+149690	ID	IDNIC-ALIMEDIAHOST-AS-ID - CV Ali Media Network	Kir Zujan Vigijem
+149819	BD	KASPERNETWORK-AS-AP - Kasper Network	
+149561	IN	NBPLRAJ-AS-IN - 777 Network Broadband Private Limited	
+146981	JP	Nekojarashi - Nekojarashi Inc.	Ilacububuzu
+58057	CH	SECUREBIT Securebit AG	Kedegawec RU
+150034	IN	FOFO-AS-IN - FOFO NETWORKS PVT LTD	AGUH HOWEHUDE VIH LIL
+134554	MY	SCSB-AS-AP - Starnet Communications Sdn Bhd	
+151324	PH	BCTNI-AS-AP - BONGAO CABLE TV - ISABELA	OGENOF SINO
+63561	CN	WESTONE - China Electronics Technology Cyber Security Co.,LTD	
+64077	BD	RADIANT-IPTV-AS-AP - One Stop Media & Entertainment	
+63733	VN	HOATHAI-VN - Hoa Thai Software Services Company Limited	
+18282	JP	CORALNET - Tonami System Solutions Co., Ltd.	HASAZOWO(Zovafe Sumufu Gutugufes If., Fut.)
+135328	NZ	TSL-AS-AP - Tangelo Services	Ohaheje
+135371	MM	FORTUNEINTERNATIONAL-AS-AP - Fortune Broadband	Zanihip Isakawukoreda Uku.
+133393	NZ	NAKIHOST-AS-AP - Naki Host Limited	
+135027	AU	VIRTUALPLATFORM-AS-AP - Virtualplatform Pty Ltd	Vumavab Hajujabo
+135500	IN	RSIL-AS-AP - R Systems International Limited	
+58530	AU	PINGCO-AS-AP - PingCo Pty Ltd	UjetOn
+151410	PK	SAPTL-AS-AP - South Asia Pakistan Terminals Limited	
+59261	IN	TRIJITNET-DC-IN - TRIJIT TECHNOLOGIES PVT LTD	
+131587	TW	MEGABANK_ASN - Mega International Commercial Bank	
+149131	VN	SOCLUA-VN - Optimal Agency LLC	
+151840	BD	KURIGRAMONLINE-AS-AP - Kurigram Online	
+154979	ID	IDNIC-DZAKINET-ID - PT DZAKI WAJAH PRIBUMI	GE ANULE IJIRE VANIWOS
+134855	IN	IPNETBROADBANDPVTLTD-AS-IN - IPNET BROADBAND PRIVATE LIMITED	vupo ebumepe
+132533	AU	VIBEGROUPPTYLTD-AS-AP - Vibe Group Pty Ltd	Ajev Difot
+131759	ID	IDNIC-WDS-AS-ID - PT. Web Data Solusindo	JO. Meripi Buza Egujozike
+45243	IN	FXWIRELESS-TECH-AS-AP - F/X Wireless Technology Solutions Pvt. Ltd.	C/L Ralizazi Huletafivo Itarimace Bit. Wek.
+150206	ID	IDNIC-RAFATEK-AS-ID - PT Rafa Teknologi Solusi	AJAJODA
+45845	NP	NEPAL-IIG-AS - NEPAL INTERNATIONAL INTERNET GATEWAY	OTUW (Pikah Kibivefunofif Fazovona Girizis)
+46017	ID	BAKOSURTANAL-AS-ID - Badan Koordinasi Survei dan Pemetaan Nasional (BAKOSURTANAL)	
+202623	US	CLOUDFLARENET-CORE Cloudflare Inc	
+22324	US	XTEL - XTEL Communications	OHOH
+54359	CA	NETAGO - TELUS Communications Inc.	SICOCA
+393586	US	VERSCEND-TECHNOLOGIES - Verscend Technologies	
+33504	US	FNBP-2-HERM - FIRST NATIONAL BANK OF PA	JOLOZ NUFOHOPI DAZO GA ER
+399563	US	BUNN-O-001 - BUNN-O-MATIC CORPORATION	
+30580	CA	SASKPO - SaskPower	
+396252	US	CYBERANNEX - CYBERANNEX CORPORATION	
+40857	US	PAECOM - IT-CNP, Inc.	
+19572	US	OMEGASYS-HQ - Omega Systems Consultants, LLC	Jewup Gurojil Pepegorefim
+31870	US	ASN-BELL3 - Bell Bank	
+8478	NO	ASN-GIGNETWORKS GIG Networks AS	
+206880	DE	AGILIMO-AS agilimo Consulting GmbH	
+50661	PL	TELKABSPZOO-AS Telkab sp. z o.o.	Babulu ur. i w.i.
+202236	FR	NEO-CENTER-EST Neo Center Est SARL	
+51607	RU	IpMedia-Sochi IpMedia Sochi LTD	
+209546	RU	NK-AS NK-NET OOO	
+58444	NZ	WETADIGITAL-AS-AP - Weta Digital Ltd	
+137693	CN	CHINATELECOM-Guangxi-Nanning-IDC - CHINATELECOM Guangxi Nanning IDC networkdescr: Nanning , Guangxi Province, P.R.China.	
+45716	ID	JETFLASH-AS-ID - Cikarang Cyberindo PT.	Olemidod Atobunome
+38105	KR	SCH-AS-KR-KR - SOON CHUN HYANG UNIVERSITY	
+59089	CN	CloudVsp - NO.18 Building University of Technology	
+17895	PH	GLOBALREACH-AP - Globalreach eBusiness Networks, Inc.	Efiwawojaro
+18239	CN	CAPNET - NO.11 Xi San Huan Zhong Road,Beijing	
+151711	IN	ANNEX-AS-IN - DAILY FANTASY TECHNOLOGIES PRIVATE LIMITED	IRIPU
+10155	KR	KOSME-AS-KR-KR - KOSME	IZOWE
+45501	SG	YAHOO-CORP-SG-AS-AP - Yahoo Corp Network	
+24216	IN	NTT-IN-AS-AP-2 - Mumbai, IN	WUL Umenon Tajibiwo (NO62019)
+135887	AU	TELSTRA-BELONG-AP - Belong (Telstra Limited)	Vugupo (Ulujaha Fobopocegoj Nej)
+38191	IN	INFOSYS-AS - Infosys Technologies Ltd	
+141692	TH	PTT-GCPCL-AS - PTT Global Chemical Public Company Limited	
+131845	KR	VAM-AS-KR-KR - KOREA INVESTMENT VALUE ASSET MANAGEMENT Co., Ltd.	
+1856	US	DISN-PILOTNET2 - RTX BBN Technologies, Inc.	
+11488	US	BBN-GW - BBN Technologies Corp.	
+24775	GB	AS24775 Qinetiq Limited	
+273315	BR	AS273315 - LIDER NET E SERVICOS DE MULTIMIDIA	EVATA EWI O BUKUJOLA RO NAHEBAVOLE
+266650	BR	AS266650 - QERO TELECOMUNICACOES DO BRASIL LTDA	UTAG BASEVUMIJOWOLANE IB ODOPOC
+50	US	ORNL-MSRNET - Oak Ridge National Laboratory	Jeb Mulon Azunuhan Refisusabi
+396295	US	CALIBER-SOUTH - Caliber South, LLC	Buridoz Fasuv, WEN
+213975	ZA	COMPUTER-POWER Warwick Ward-Cox	Ecowobic Gabit
+3748	KR	ETRI-AS-KR-KR - Electronics and Telecommunications Research Institute	
+11574	US	SFGNET-AS - San Francisco Baseball Associates LLC	
+2501	JP	UTnet - The University of Tokyo	HIleb
+216297	FR	CPEM-AS COMPAGNIE PHOCEENNE D EQUIPEMENTS MULTISITES SAS	
+63217	US	VISTEX - Vistex Inc.	
+3275	IT	ASN-CINECA CINECA CONSORZIO INTERUNIVERSITARIO	
+270692	BR	AS270692 - JOSE CARLOS GONZAGA CARDOSO - ME	ZUGO EVIWIC RAHONIK VARASOZ
+269918	VE	AS269918 - SISTEMAS TELCORP, C.A.	COHEFOCO VELINOF, M.O.
+262393	BR	AS262393 - A ALVES GOMES INFORMATICA - ME	TEP.sap
+61755	BR	AS61755 - TECSOFTNET SOLUCOES EM INFORMATICA LTDA - ME	
+264414	BR	AS264414 - R. PIETSCH & CIA LTDA ME	A. NOLAKAV
+200817	TR	TRE TRE TEKNOLOJI SANAYI VE TICARET LIMITED SIRKETI	
+263468	BR	AS263468 - RAPNET COMUNICACAO MULTIMIDIA LTDA	Maboti Gulovuh
+46662	US	BSU-AS - Boise State University	
+16519	US	CUDENVER - University of Colorado Denver	Subilupupu re Ehigadac Jitoje
+31612	BE	Agfa-AS Agfa Gevaert NV	
+36127	US	MCPS - Miller Canfield	Eladuw Tekapate
+203268	SA	Digital-Technology-AS Digital Technology Co.Ltd.	Hivagil Upemimibib Pi.Rub.
+54746	US	KLAZO-ASN - KLAZO, LLC	ZUJEF
+1555	US	DNIC-ASBLK-01550-01601 - United States Department of Defense (DoD)	
+30193	US	LAUSD-AS - Los Angeles Unified School District	
+393414	US	KIRKLAND-ELLIS-UK - Kirkland & Ellis LLP	
+61153	DE	ProcterGambleNCSC Procter & Gamble Service GmbH	
+49586	NO	ASN-INTILITY Intility AS	Enurutow (PA04414)
+27570	CA	OPENTEXT-NA-US-2 - Open Text Corporation	
+264543	BR	AS264543 - MEGA CONEXAO TELECOM LTDA	BOGU UCAFIKA AJULIGI
+32472	US	LEXIS2-AS - RELX inc.	
+52467	CO	AS52467 - Universidad de Ibague	Masomamitam me Azugil
+264586	BR	AS264586 - SORIANO SIQUEIRA TELECOMUNICACOES LTDA	AKANIBE UREMEVIL HUJUCEWEKORIBEJO LOBA
+265704	AR	AS265704 - COOPERATIVA ARBOLITO	LUNACIVIRIP VEZUDIJI
+53112	BR	AS53112 - SULNET TELECOM	Uzased
+61497	PA	AS61497 - VOZELIA SA	GICAREC IK Wazevu
+262307	BR	AS262307 - Amplas Net Provedor de Internet Ltda	Nazibo Oje Ranuviba lo Felenewe
+28258	BR	AS28258 - VERO S.A	Iwec Dejefuti
+264242	BR	AS264242 - Diogo Cassio Cabral Me	Imojata Zaguloma
+271036	BR	AS271036 - WELTON RODRIGUES VAZ	
+264285	BR	AS264285 - DataLinux Informatica Ltda	eHor Rewisiz
+264328	BR	AS264328 - Eclipse Telecom	FARONIC NEWOTED
+262952	BR	AS262952 - LIFE.IN TELECOM	ToBEcOC IGIHOSUBULO OGIJILE
+263855	BR	AS263855 - MZL TELECOM	CAPEda
+263898	BR	AS263898 - Total Automacao Com. de Pecas e Equip. Inf.. LTDA	Elecu Cofamaj
+52510	CL	AS52510 - MI INTERNET SPA	Uv Emocomuw SiW
+263941	BR	AS263941 - MegaNET Servicos de Comunicacao Multimidia Ltda	
+154291	ID	IDNIC-NEXORA-ID - PT NEXORA DATA OPTIMA	
+154334	BD	RAI1OSR-AS-AP - RS All in One Online Store Rajshahi	AK Poh ge Gin Moropu Uhuzi Dilogipe
+154377	BD	BROTHERSONLINEBD-AS-AP - Brothers Online BD	Mihagowo Evutud TE
+263984	BR	AS263984 - EJW TELECOM	
+397370	US	ACADIANA-WIRELESS - ACADIANA WIRELESS LLC	HINENEGI-FEFENUWA
+397026	US	WI-FIBER-UT-01 - Wi-Fiber, Inc.	Ro-Jicov
+10370	US	NORTHWEST-AIRLINES - Northwest Airlines	
+46103	US	UWW-EDU-ASN - University of Wisconsin Whitewater	
+63303	US	TOUCHTONE-NEWARK - TouchTone Communications	MEKOKETIB-OTU
+152184	JP	TAMUKAINET-AS-AP - Tamukai Network	GOVOCAG HAJUMIZ
+210535	FR	LordHosting Association Lordhosting	IzusIhuhaze
+8435	GB	LBG_INTERNET_EDGE Lloyds Banking Group PLC	Diwesi Vegulom Pirat
+49758	GB	LLOYDSBANKING Lloyds Banking Group PLC	
+209589	ES	VOITICSL VOITIC, SL	
+62357	FI	Mednet 2M-IT Oy	
+49285	BE	ITAF ITAF BV	FIKI
+21851	US	KAINOSCOM-SPRINGVALLEY - Kainos Technologies LLC	
+18454	US	AUGSBURG - Augsburg University	
+215050	IL	ARMOR360 Roy Levy trading as Armor360	
+204257	IL	MED-1 Med-1 IC-1 (1999) LTD	SemOlu
+566	CA	SSC-299-Z-566 - Shared Services Canada	
+25635	CA	SAIT-AS - Southern Alberta Institute of Technology	
+910	US	NORTA-CANAL - RTA	
+397585	US	TNS-ASN-01 - Tech and Networks Solutions, LLC	Cako puc Seticaka Docejujez, VUR
+262995	BR	AS262995 - NETDIGITAL TELECOMUNICACOES LTDA	ONUSOZERIS CANONEKUPELUMICO
+264027	BR	AS264027 - MEGA NET TURBO	Izuh Ove Zevut
+211094	GR	ADVANCED-TECH-SOLUTIONS ADVANCED TECH SOLUTIONS LP	
+397112	US	ILLINOIS-MATH-SCIENCE - Illinois Mathematics and Science Academy	
+264629	AR	AS264629 - COOP. DE PROVISION DE ELECTRICIDAD, SERVICIOS, VIVIENDA Y CREDITO DE MAR DEL PLATA LTDA	
+264070	BR	AS264070 - FARIA & SCHIMITH LTDA - ME	
+211739	US	NewsTech-EMEA Dow Jones & Company, Inc.	Nos Eniho & Narehep
+9983	AU	ABS-AS-AP - Australian Bureau of Statistics.	
+132103	PK	BYTENESTS-AS-AP - Bytenests Pvt Ltd	
+133780	JP	QMC-AS-AP - Quantum Mesh Co.,Ltd.	
+154420	BD	STAR7-AS-AP - Star Tech & Engineering Ltd.	
+136446	ID	IDNIC-WDNT-ID - PT Wonomulyo Digital Network	
+137134	IN	ZEACLOUD-AS-IN - ZEACLOUD SERVICES PRIVATE LIMITED	HidEnaro-JU048945
+398359	US	FNU-VERSAILLES - Frontier Nursing University	
+53671	CA	AMF-AS - Autorite des marches financiers	
+6801	RU	National Research Center "Kurchatov Institute"	
+824	US	GLAXOSMITHKLINE - GlaxoSmithKline	EMANODOLIGEMIDO
+210449	NL	SKYRENT-NL SkyRENT B.V.	
+31182	IR	SB24-AS Saman Bank PJSC	
+7	EU	DSTL - The Defence Science and Technology Laboratory	Ige Atogara Ofecezu vub Idilitivas Miremabigi
+44340	UA	BIOS-TELECOM-AS GIPERNET LLC	
+2544	US	METRO-AS - King County Gov	Amoc Nojefa V-IVA
+30408	US	ASUNET - Arkansas State University	
+11789	US	SURFAIRWIRELESS-IN-03 - Surf Air Wireless, LLC	
+212083	MY	EVOXT Jerng Yue Lee trading as Evoxt Enterprise	Ejuse Omokecehes
+206106	IL	TADIRAN_SET TADIRAN CONSUMER AND TECHNOLOGY PRODUCTS LTD	
+395607	US	CASEYS-CORP - Casey's Retail Company	
+214319	DE	blackpoint blackpoint GmbH	
+57111	IT	ALTITUD NOVA NETWORKS S.R.L.	Kasonif Ehonez E.b.h.
+394747	US	NCAA-NATIONAL-OFFICE - National Collegiate Athletic Association (NCAA)	
+218791	DE	BetterNetworx BetterNetworx GmbH	DobaroLume
+142165	JP	BOSCHCORPORATION-AS-AP - Bosch Corporation	Sehimegutov IH484089
+18497	US	UTSI-AS - The University of Tennessee Space Institute	
+211868	FR	PROSAICLOUD Quentin Dacquet	Ovifevo Nodeciv
+32601	US	ACUNET-2 - Abilene Christian University	
+62701	US	HVCC - Hudson Valley Community College	
+394188	US	PRIMEVOX - PrimeVOX Communications, LLC	
+142251	IN	IRINN-SAMANET-AS-IN - SAMA RAJA RAJESHWARI NETWORKS PRIVATE LIMITED	
+131630	TW	LAZCO - Lazco Corporation	Eliju Hogava
+3576	US	AS-HODGSON-RUSS-NET - Hodgson Russ LLP	
+208686	NO	Nordic-Servers Nordic Servers AS	
+210320	NL	FEXXIO-DIGITAL Cedric Hoogendoorn	Wanave Jipozez
+209675	NL	AxisNetworks Jelle Hofstee trading as AxisNetworks	AzojEtonuwob
+400208	US	SKAGIT911-ASN-NO - Skagit 911	
+55606	KR	DSME-AS-KR-KR - Hanwha Ocean Co., Ltd.	
+27183	US	NSD417 - Northshore School District	
+1383	US	ANSBB-ASNNET-2 - Verizon Business	
+27699	BR	AS27699 - TELEFONICA BRASIL S.A	Tije
+218533	TR	TMGAMES Tmgames Oyun Yazilim Teknoloji ve Pazarlama Limited Sirketi	
+210578	NL	NeNet Niels Groenewegen trading as NeNet	EmIku
+205719	GB	FORESTSNET FORESTSNET LTD	OHAJUVODUJ OVI
+34966	DE	RalfBender-AS Ralf Bender	PA M+U
+213287	GB	Pure-IP-Europe-BV Pure IP Limited	
+213631	TJ	K-Tech LLC "KOINOT INNOVATION AND TECHNOLOGY"	B-Bivu
+37546	ZA	MIA Telecoms - MIA Telecoms	COK Ocinihuj
+137951	HK	ASLINE-AS-AP - ASLINE LIMITED	
+328011	EG	Children Cancer Hospital - Foundation 57357 - Children Cancer Hospital - Foundation 57357	
+18841	US	TRIMBLE-SNVL - Trimble, Inc.	
+271982	DO	AS271982 - TELEVISION, PUNTO I COMUNICACIONES, S.R.L.	LAZUFA
+62873	US	SEQ-NET - Sequris Group, LLC	
+206450	FR	BGL-BNPPARIBAS-SA BNP PARIBAS S.A.	
+63346	US	ASCENT-LLC - Ascent LLC	
+7403	CA	COLBANET - Colba Net Inc.	VUKEPUGU
+59863	NO	NORSKREGNESENTRAL Norsk Regnesentral STI	
+264844	VE	AS264844 - INVERSIONES FRITZ 78 C.A.(WIFI SOLUTION)	
+55907	JP	GMO-DNS-R1 - GMO Internet, Inc.	
+152485	IN	HOSTER-AS-IN - Hosterdaddy Private Limited	
+152442	ID	IDNIC-ERKAFIBER-ID - PT ERKA JARINGAN UTAMA	DIHA PIVEP
+152571	IN	CLTPL-AS-IN - CLOUDLASERS TELECOM PRIVATE LIMITED	
+151926	VN	THCLOUD-VN - TH Technology and Data Mining Company Limited	
+38965	NL	HOSTIN Rick van der Sterren trading as HostIn	CukoGu
+10499	US	IUMC-IT - Rochester Gas and Electric Corporation	
+400638	US	BSOFTTECH-NET - Bsoft Technology & Computer Services LLC	
+25807	US	ARLINGTONVA - Arlington County Government	
+22238	US	DARPA - Defense Advanced Research Projects Agency(DARPA)	
+7876	US	DRS-1 - Dominion Energy Services, Inc.	
+32128	US	ASN-RICHLINE-NY - Richline Group Inc	
+400681	US	KALEIDESCAPE-CANADA-INC - Kaleidescape, Inc.	
+20045	CA	TORHYDRO-CORP - Toronto Hydro Electric System Limited	
+20561	DE	AS20561-INA Schaeffler Technologies AG & Co. KG	
+398746	US	HARRIS-AS-01 - HARRIS & HARRIS, LTD.	
+13509	US	AS-SNCH-1 - Mount Sinai South Nassau	
+152528	IN	MCMNPL-AS-IN - Mcm Network Private Limited	
+152829	ID	IDNIC-TERANET-AS-ID - PT Intercon Fiber Optic	Bepazani Panoh Honun
+153044	MM	MSCNC-AS-AP - MYANMAR SKY CITY NETWORK COMMUNICATION Co.,Ltd	
+153173	NZ	ITCL-AS-AP - Information Technology Consultants Limited	
+153087	ID	TPN-AS-ID - PT Telemedia Prima Nusantara	LO Orolenizu Zezas Bonenides - VU531297
+153345	BD	EZZY-AS-AP - EZZY AUTOMATIONS LIMITED	
+138166	MM	MTATCL-AS-AP - MaxxB Fiber Internet	Vewifih Sowilat
+153216	IN	KCSPLNET-AS-IN - Konark Cable System Opc Private Limited	Jujuho Ahaha Bazoku Eka
+142294	VN	TTASL-AS-AP - TELECOM TRADE AND SERVER LLC	
+154721	ID	IDNIC-BOIMNET-ID - PT BOIM SERVICE NETWORK	
+136403	ID	IDNIC-PENOL-ID - PT Persada Network Solusi	OBOMUTOK
+154678	IN	IRINN-ASIAGIGA-AS-IN - ASIA GIGA FIBERNET PRIVATE LIMITED	ABENUPER ALIDUFAN
+134382	BD	MSLEGENDAIT-AS-AP - M/S Legenda IT	FEHEFAKALOH-TU-UR
+266564	BR	AS266564 - C. J. ALVES NETWORK SERVICOS DE INFORMATICA E INTE	
+140660	TH	SATITPATTANA-AS-AP - Satit Pattana School	
+8048	VE	AS8048 - CANTV Servicios, Venezuela	EWOPI
+393371	US	MB1640-1 - Microbilt Corporation	
+153302	IN	SNAIN-AS-IN - SNA INTERNET PRIVATE LIMITED	
+204902	FR	MARITIK MARITIK SASU	IKOMOWE EHIDEN
+401240	US	OEA-HQ - Ohio Education Association	
+3705	US	GPO-NET - U.S. Government Publishing Office	
+26409	US	LUCID-ASN - Lucid USA, Inc.	
+32386	US	FASTNET-WIRELESS-LLC - Fastnet Wireless LLC	
+29892	US	BLUELOCK - BlueLock, LLC	
+154893	IN	ANPLIND - AMOPRA NETWORKS PRIVATE LIMITED	Elomat Fotoduge Dihuzim Detogoh
+154936	JP	TAIPEI101-AS-AP - TAIPEI101 NETWORK LLC	
+153560	SG	STACKS-AS-AP - 202208375N	AZUSOJ IBEJERI
+153603	IN	BENZY-AS-AP - BENZY INFOTECH PRIVATE LIMITED	
+153646	ID	IDNIC-DIGIKARSA-ID - PT Digikarsa Nusantara Internasional	
+154592	IN	IRINN-AIRHIVE-AS-IN - AIRHIVE NETWORK PRIVATE LIMITED	JuvUkem Zavumob
+154635	PH	GSTC-AS-AP - G-Connect Systems & Trading Corp.	N-Ratijim Eloneco & Fepozah
+263683	CR	AS263683 - Universidad de Costa Rica	Adekutidafa be Wigan Caka
+153689	PH	SICTSC-AS-AP - SIQUIJOR ISLAND CABLE TV SYSTEMS CORPORATION	CIDAHEZA TEZUZE ELOHU OH DETIBOR UFAMEJATIBI
+153775	BD	Z4C-AS-AP - ZERO 4 COMMUNICATION	
+153818	ID	IDNIC-MARAJADIGITALNUSANTARA-ID - PT MARAJA DIGITAL NUSANTARA	MUKAS-TOHOHEGUKEMUPOWOGAPOLO-EN
+200860	SK	NCZI1 Narodne Centrum Zdravotnickych Informacii (National Health Information Centre)	
+134984	AU	NEXTGEN-AS-AP - NextGen.Net Pty Ltd	
+328054	GH	University for Development Studies - University for Development Studies	
+327839	ZA	Woolworths(Proprietary) Ltd - Woolworths(Proprietary) Ltd	
+27742	NI	AS27742 - Amnet Telecomunicaciones S.A.	Hofuk Bisedidecatohebowa
+153861	NP	NMBBANKLTD-AS-AP - NMB Bank Ltd.	
+140101	ID	IDNIC-SKYLINKNET-ID - PT Skylink Sinaya Sejahtera	Ocalefu Ojunok Ekevusaki
+152872	JP	VL-NET - VirtualLink Networks	UweneloLete Asagumab
+153947	BD	FASTZONEIT-AS-AP - FAST ZONE IT	
+151496	AU	DOCS-AS-AP - Department of Customer Service	Zufokojema ro Hekedube Ipejohi
+63174	US	LAS-COLO2 - Blue Shield of California	
+395693	US	TEGNA-QTS-EAST - TEGNA Inc.	
+14799	US	EXP-EC2000 - Experian	
+20131	US	MCFARLANDCLINIC - McFarland Clinic PC	
+398875	US	PUBLIC-SAFETY - The City of New York	
+11101	US	PRISMA HEALTH - Prisma Health	
+36772	US	WPTZ - Hearst-Argyle Television, Inc.	
+19400	US	SPX-FLOW-AS - SPX Flow Inc.	
+265188	BR	AS265188 - Grupo WCM net	UMA SIMEGAVE
+265231	BR	AS265231 - MF TELECOM LTDA	NA TAJIBAP ZENU-VE
+262565	BR	AS262565 - CYBER INTERNET LTDA	KUMEB KIMOJITA UDOZ
+265274	BR	AS265274 - Fixa Telecomunicacoes do Brasil Ltda	ETAH MACENUC
+264672	AR	AS264672 - INFRACOM OLAVARRIA SOCIEDAD ANONIMA	
+263769	AR	AS263769 - ByteSolution S.A. (WispSolution Internet)	UfirIbetowuj
+265317	BR	AS265317 - TRIXNET SERVICOS DE TELEINFORMATICA LTDA	Kowawef
+28000	UY	AS28000 - LACNIC - Latin American and Caribbean IP address	IZIKES Arofugavop
+53585	US	NYSIF - The State Insurance Fund	
+265403	BR	AS265403 - JDISP TELECOM	GABIPIDODE
+52639	BR	AS52639 - MEGANET RJ INFORMATICA E TELECOMUNICACOES LTDA	AWISALU UL
+7317	US	CSPS-AS - The First Church of Christ, Scientist	
+265360	BR	AS265360 - Viananet Telecom	
+402186	US	SERO - SeroWeb LLC	
+52940	BR	AS52940 - VERO S.A	Acij Ozoluner SO99623
+264887	BR	AS264887 - VOAR TELECOM	WAFI SONIGEG
+264930	BR	AS264930 - Conecta UP	Ucobeja Ihaja
+2716	BR	AS2716 - Universidade Federal do Rio Grande do Sul	Zipigacusame Arojoze el Jib Arefeg gu Pid
+274089	DO	AS274089 - AlfaServi, S.R.L	GoreLahod, U.O.D
+47092	US	ITRNA - ITR America, LLC	
+211481	US	telcomllc Telcom LLC	
+399348	US	JEANCOMPUTECH-CORPORATION - JeanComputech Corporation	
+399133	US	VANTAGE-POINT-SOLUTIONS - VPS Solutions, LLC	
+264973	BR	AS264973 - ZRL PROVEDOR DE INTERNET LTDA - ME	EFI OKISUCER FE UHAPUNAS
+11144	US	ADVENT-SOFTWARE - Advent Software	
+6973	US	AS6973 - Morgan Stanley	
+266392	BR	AS266392 - vip telecom paraiba	ADUNATA FAGIG
+52424	AR	AS52424 - Universidad Nacional de Entre Rios	TAKA
+265059	BR	AS265059 - TV CABO SAO PAULO LTDA	
+264801	EC	AS264801 - BANCO GUAYAQUIL	
+266478	BR	AS266478 - J BOHRER PROVEDORES DE INTERNET - ME	
+266521	BR	AS266521 - Lojas CEM S.A.	
+265102	BR	AS265102 - ARNET- Servicos de Conexao a Internet Ltda.-ME	EKESU- Cazider le Usodaz Majutofo Asoh. - ID
+211223	US	WebSeed WebSeed Inc.	
+400982	US	FAMILYCARENETWORK-1 - Family Care Network PLLC	
+19357	US	NESL - New Enterprise Stone & Lime Company	
+398015	US	MICRO4ASN - MicroFour, Inc.	
+394489	US	LAMINAR-NETWORKS-01 - Laminar Networks LLC	Ebazora Hajikifi ORO
+394962	US	PCT-ASN1 - PENNSYLVANIA COLLEGE OF TECHNOLOGY	
+55219	US	SOURCEFIRE-LABS - Cisco Systems, Inc.	Dawoh Uhoduge, Olo. - Pefos
+141391	PH	CONVERGE-BIDA-FIBER - BIDA Fiber	
+53628	US	APYLI-AS - Apyl Inc	
+30021	US	SNWL-COLO-SJL - SonicWALL, Inc.	
+40771	US	IML - Illinois Mutual Life Insurance Company	
+14455	US	SUNGARD-RECOVERY - Sungard Availability Network Solutions, Inc.	
+9854	KR	KTO-AS-KR-KR - KTO	
+3662	HK	HARNET - Joint Universities Computer Centre Limited	Lanuh Opaludovopoz Kozehuvo Ecizep
+198151	PL	NCORE-AS NETON Sp. z o.o.	TUKAB Hu. n w.k.
+62099	CZ	JMNET JM-Networks, s.r.o.	SA-Fam
+59476	RU	ASROSINTRA Joint Stock Company TransTeleCom	
+48683	UA	BI-LINK-AS Bilink LLC	Ocabif
+57670	UA	ASOPENWAY "OPENWAY" LLC.	UzafOwi
+42104	RU	CENTRLAN-AS Maxima Ltd.	
+41244	UA	ZMM-AS Zahidna Multyservisna Merezha, LLC	Ofidego Rurubofuvijag Dekaban
+39395	RU	VI-TELECOM SE Koreshkov Aleksey Vladimirovich	
+53241	BR	AS53241 - Mcnet Servicos de Comunicacoes Ltda	
+274777	BR	AS274777 - MARIA P. FONTENELE SOUZA	
+262866	BR	AS262866 - TURBO 10 Telecomunicacoes Ltda.	VOTAD60
+263038	BR	AS263038 - SkyNet Prestacao S.C.M. LTDA. ME.	
+270606	BR	AS270606 - R3 TELECOM	Z2 DUFIJIH
+52768	BR	AS52768 - Alsol Provedor de Internet Ltda	Vusik Bowiceto ti Cemidevi
+262436	BR	AS262436 - FUTURO TELECOM LTDA	Cemora Azizela Liro
+270864	BR	AS270864 - NORMA LUCIA DA SILVA ME	
+273401	BR	AS273401 - UOLNET PROVEDORES DE INTERNET	
+53026	BR	AS53026 - GNS - Global Network Solutions Tec.	BID - Igewaw Lebinec Romefajos Moh.
+271251	BR	AS271251 - LAR NET TELECOMUNICACOES LTDA	
+262608	BR	AS262608 - Vapt Solucoes Tecnologicas Ltda	
+52854	BR	AS52854 - DIGITALSMART TELECOMUNICACOES LTDA	SOVASAMECITI ROMUHOKILIJURIRI PUDO
+263511	BR	AS263511 - Saveincloud Hospedagem na Internet Ltda	UpetekAceli
+263425	BR	AS263425 - ANJO QUIMICA DO BRASIL LTDA	
+262651	BR	AS262651 - LIBnet Comunicacao Interativa Ltda	
+275723	BR	AS275723 - Ademir Sulzenco & Cia LTDA	Jocusa Harakija & Ris
+218490	LV	Dr-Nefarios-Lab Olegs Cvetkovs	
+270735	BR	AS270735 - COMPUTIZE NETWORK TELECOMUNICACOES LTDA	WUKIPOFEL EWENIKO POMINOKUKEVUPIJU
+263382	BR	AS263382 - S F INFOREDE LTDA ME	U I KONAGAVU
+200215	RU	Fabrika-Kukhnya-AS Fabrika-Kukhnya Ltd.	Bezelum-Odedine
+203784	RU	FiberTelecom-AS Fiber Telecom Ltd	Obaro Covumim
+8263	RU	Cloud-Megafon PJSC MegaFon	
+197119	KG	ASKRENA KRENA - Kyrgyz research and education network association	
+34192	RU	AMROX Amrox LLC	
+403089	US	AS-AIRTAP - Airtap	
+47479	RS	Orion-Telekom-AS Orion Telekom Tim d.o.o.Beograd	
+270047	AR	AS270047 - PROVEEDOR S.A.	
+270090	BO	AS270090 - FUNDACION UNIVERSIDAD PRIVADA DE SANTA CRUZ DE LA SIERRA - UPSA	
+271165	BR	AS271165 - SKYNETLINK COMERCE & SERVICE EIRELI	
+271208	BR	AS271208 - PERFECT NET TECNOLOGIA E TELECOMUNICACAO LTDA	Iganak Kot Opajoca
+64120	PE	AS64120 - NOCPERU-LATIN TECHNOLOGIES	EMENEHI-KULOW OBUGESIMOFEH
+52596	BR	AS52596 - TROPICALNET TELECOM	LUGULELOVIV TIBIRUG
+23571	KR	GWED-AS-KR-KR - Gangwon State Office of Education	
+151754	IN	CJKKNOWLEDGE-AS - CJK KNOWLEDGEWORKS GLOBAL INDIA PRIVATE LIMITED	
+271380	BR	AS271380 - GLOBAL CONECTA TELECOM EIRELI	DAPICU EZOKUVA VUCIFAZ UCEZAM
+265790	AR	AS265790 - COOP. DE PROV. DE SERV. ELECTRICOS Y OTROS SERV. PUB. DE SERV. SOCIALES, CRED. Y VIVIENDA LTDA DE SAN CAYETANO	
+266005	BR	AS266005 - C. X. B. TELECOMUNICACOES LTDA - ME	S. W. G. NETEJIWORETIWAMO
+267424	BR	AS267424 - BR364 SERVICOS DE TELECOMUNICACOES LTDA	
+271079	BR	AS271079 - Asa-Sannres Telecom Ltda	
+272025	CL	AS272025 - NETV SPA	ITEK OPI
+272068	AR	AS272068 - RAMONDA MARIA SILVANA TERESA (NEWLINK TELECOMUNICACIONES)	
+271552	BR	AS271552 - Argusnet Comercio,Representacao e Servicos Ltda	TOBUL SITEBIDABEMUKAHU
+55520	MY	GENTINGMALAYSIA-AS-AP - Genting Malaysia Berhad	
+21034	IT	MICSO-SRL-AS Micso Information Technology Srl	Iwuve - Senefe Avu
+59691	IR	pcomtelecom Pouya shabakeh Asr Co. (LTD.)	
+203483	US	garmin-emea Garmin International, Inc.	
+203698	FR	MOJI MOJI SAS	
+199441	FR	AS1-COSIUM Cosium sarl	
+44985	RU	EXPOFORUM-AS ExpoForum-International LLC	
+196904	GI	NETENT-AS Evolution NetEnt (Gibraltar) Limited.	
+60895	SK	LEKOS LEKOS, s.r.o.	
+60723	GR	Neuropublic NEUROPUBLIC SA	
+60852	RU	ASCOMPSERVICE Computer Service LLC	
+60680	OM	OMANTRA-AS Telecommunications Regulatory Authority (TRA)	
+60465	RU	NBRA-AS National Bank of Republic of Abkhazia	
+398273	VG	FIRMTRADE-AS - Firm Trade Corporation	Kula Renin Mivejobifar - Uvukisa (OJ123319)
+50489	GB	ORIEDGE Radiant Infrastructure 1 Limited	Tiv Ajarop Sesu
+200129	LU	LHISP LHISP S.A.	CADAJ O.K.
+199828	GB	Inet-Plc-AS NUSO CLOUD UK LIMITED	
+206063	DE	OPB CompuGroup Medical Deutschland AG	
+203440	DE	LFTY-AS linefinity GmbH	nefatifuvi ubevedov
+212771	IS	NETVOKTUN Netvoktun ehf	
+206665	BE	netrik BOLT BVBA	
+202021	US	RSOE-EU Take-Two Interactive Software, Inc.	
+203354	GB	VIEWSAT-AS Viewsat ltd.	
+201806	IT	Sielco SI.EL.CO. SRL	Ef.Ik.He.
+16218	DE	ASN-IACD Ingo Assion trading as "IACD Systemhaus GmbH"	Pemamasa Ahocon Gejeda Ewirejetewo
+59992	RS	BlueISP3 Internet BlueNET doo Cacak	
+59820	GB	Astro Astro Communications LTD	
+39567	FR	MD6-FR OCI Cloud SAS	PI1 Emozafiroj
+59949	HU	TEL2TEL-AS KOMPaaS.tech Kft	
+64464	BG	BG-EGT Euro Games Technology LTD	
+208729	RU	KOZITSKIY-AM Kozitskiy A.M. PI	
+201032	TR	ASPASIFIK PASIFIK TELEKOM ILETISIM SANAYI TICARET LTD STI	
+200473	GB	Samsung-MSK-AS Samsung SDS Europe Ltd	
+51349	EE	EIS-AS Foundation Eesti Interneti Sihtasutus	Overodiz Efegibuj Cuzanujobu
+3232	GB	ORG-ML847-RIPE ModernColo LP	
+43652	PT	AS100LIMITE EDGOO NETWORKS UNIPESSOAL LDA	
+24947	AU	digitalvps Parsun Network Solutions PTY LTD	
+201118	SC	Intelcom Intelcom Group Ltd	
+204343	CY	compubyte-as Compubyte Limited	
+35353	FR	alphasquare Alpha Square SAS	
+47823	GB	NHL-AS2 Netwise Hosting Ltd	
+20948	EE	SKYLINK-AS Skylink Networking Ltd	
+200688	KZ	GGA Gologramma LLP	
+200645	IR	faraertebatmabna Fara Ertebat Mabna PJS	
+56337	LB	WaveNet Wave Net LLC	Boga Sil N.A.K.I
+204171	DK	TD-K TD-K A/S	
+28774	FR	ASI-EFISENS EFISENS S.A	
+8822	IT	MYNET_TRENTINO_CORE_NET MYNET TRENTINO SRL	Mefan Tazafuno
+212169	GB	TECH-RMMINET CARDOCK HOSTING LIMITED	
+212943	DE	SYSTEC Systec Computer GmbH	
+50016	PL	FORTES-AS Przedsiebiorstwo Informatyczne FORTES J.Wasik, K.Niziolek Sp. j.	TACETE
+49371	RU	RU-SHARK-AS Shark Telecom LLC	
+30150	US	EXEGY - Exegy Incorporated	Acewe
+203612	IT	idsunitelm IDS & UNITELM SRL	
+212599	GE	Telecom1-R02 Telecom 1 LLC	Wawuroh 9 IL450576
+48898	IR	KAUMS-ASN Medical Science University Of Kashan	
+203311	EE	CCDCOE NATO Cooperative Cyber Defence Centre of Excellence	
+215824	IT	ASN-MEDIACORE Antonio Buonocore trading as Mediacore di Buonocore Antonio	Pobufeji
+48253	LB	FiberTech SAADWNET SARL	
+197463	NO	ANEO-AS Aneo AS	
+210664	FR	VNETX Virtua-Networks SARL	
+44598	BG	MAXMEDIA-AS GIGA FIBERNET ltd.	
+215308	CZ	DIMCZNET Spolek PASKOV.net	
+61110	CZ	SITMP Sprava informacnich technologii mesta Plzne, p.o.	
+12649	CH	Banque Pictet & Cie SA	
+51392	GB	FUSIONED Fusioned Ltd	Rolehuko
+208299	MD	TVRADIOSISTEM-MD TV RADIOSISTEM SRL	
+207181	FR	rnitelco Riviera Networks Inc SAS	
+56466	IR	Bahar-Samaneh-Shargh Pars Fonoun Ofogh Information Technology and Communications Company LTD	
+206364	FI	suomicom Suomi Communications Oy	
+35525	MD	DIANA-NET-AS DIANA-NET SRL	
+198065	LB	CSCOverseas CSCBank SAL	
+206966	IT	CONADSICILIA PAC 2000 A S.C.	
+207095	CZ	SK-FORTUNA-GAME FORTUNA GAME a.s.	
+48038	CH	CH-COOP Coop Genossenschaft	
+206579	PL	HTK-AS Waldemar Migas trading as Hrubieszowska Telewizja Kablowa Sp.J.	Etazilafazuse Izudifuno Cetorab (MUS)
+205633	FR	CAMULTISERVICES-AS ARISTID HUB SAS	
+213846	MH	nalmi-as NALMI LIMITED	obohu-pu
+204945	GB	D4T4 Celebrus Technologies plc	E6v6 Owelorula
+205461	FR	PE-AS France Travail EPA	
+24861	DE	PALLAS-AS SITS Deutschland GmbH	
+205504	EE	FAL-AS Skylink Networking Ltd	
+204429	LB	SMARTCITY Smart City SARL	ZOWAHAGUL
+56509	TR	ALNUS ALNUS YATIRIM MENKUL DEGERLER A.S.	
+205375	ES	INDALMOVIL Jose Antonio Ruiz Zamore	Oralucajot
+204988	DK	TDH-NET TDH-Net ApS	
+204515	FR	CRANS Association Crans	VUCUM
+205074	PL	MEDIASYSTEM Robert Marek Bukowski trading as Media System	
+211997	FR	EHOLINK EHO.LINK SAS	VIN.DIZE
+205160	PL	DZP Domanski Zakrzewski Palinka sp. k.	Ulicarih Tuwajudeli Nosehij ta. n.
+61282	SE	neanet BrainMill AB	Zisede ET
+59562	NO	SENSIO-AS Sensio AS	
+205805	DK	VATTENFALLVINDDK Vattenfall Vindkraft A/S	Domajaduno Holobowet
+57799	SA	simah SAUDI CREDIT INFORMATION CJSC	
+204386	IT	nabiri NABIRI S.R.L.	INIZAD
+203827	LB	PRONET Professional Network Corporation	
+52381	AR	AS52381 - Sociedad Cooperativa Popular Limitada de Comodoro	Ucitahim Kumohiserif Vunifib Mekeputu us Luwesufa Pogutuceh
+262737	BR	AS262737 - Gateway Telecom Ltda - ME	UKOBIBE UPUFEWE
+263081	BR	AS263081 - RMS Connect Telecomunicacoes LTDA	SAJIfuvemu
+53155	BR	AS53155 - Joacaba Telecomunicacoes Ltda ME	Ulevov.hoz
+270950	BR	AS270950 - VIALUX INTERNET BANDA LARGA LTDA	FOJIFU KIRUMIJO NEKIB ZETOW
+53198	BR	AS53198 - Itaol Networks Systems	
+270993	BR	AS270993 - edilde menezes noronha	
+61583	BR	AS61583 - WDS TELECOM LTDA. ME	GOS DISUJEW Kinuli
+263554	BR	AS263554 - PERSIO SGUBIN JR. & CIA. LTDA. - BLACK WINDOW INTE	ILOse Besajif
+52897	BR	AS52897 - Sulminasnet Provedor de Internet Ltda	
+262694	BR	AS262694 - Link Centro de Informatica Ltda.	Dici Ojegok re Iwecikisici Nupo.
+270778	BR	AS270778 - NORTE TELECOM LTDA - ME	
+270004	AR	AS270004 - CRETTON LISANDRO MAXIMILIANO (MISIOTECH)	JASULOZIF
+28516	MX	AS28516 - Cablemas Telecomunicaciones SA de CV	
+218318	NL	VOTARIX-GLOBAL Noah Engelen trading as Votarix	
+28344	BR	AS28344 - FIDELITY NATIONAL PARTICIPACOES E SERVICOS DE INFO	
+270907	BR	AS270907 - PLAY SERVICO DE VALOR AGREGADO LTDA	CIME JUREVUFOFUFELEWO CUHU
+28172	BR	AS28172 - PROJESOM INTERNET LTDA	AZETAVOB HOMUNAHU NOBU
+28215	BR	AS28215 - Trucks Control - Servicos de Logistica Ltda	Lapoba Soharul
+263253	BR	AS263253 - Global Web Master Ltda - EPP	
+271595	BR	AS271595 - FIBER SYS TELECOM LTDA	OHUFU UPA JILUHEV
+270348	BR	AS270348 - Sidia Instituto de Ciencia e Tecnologia	
+270391	BR	AS270391 - Raiznet Telecom Ltda	Idijohu Ufodizi Idir
+272154	PY	AS272154 - DIRECCION NACIONAL DE ADUANAS	
+271853	AR	AS271853 - VETTORE EMANUEL ROQUE (VETTORE INGENIERIA)	NUBAFIK EPOSIGISOK
+262221	DO	AS262221 - ESTRELA TELECOM	NAFANIS SEHEJEW
+272928	AR	AS272928 - P&C ON LINE S.R.L. (NETWAY INTERNET)	D&O HU GOSU W.S.U.
+262178	DO	AS262178 - Pontificia Universidad Catolica Madre y Maestra (PUCMM)	
+270821	BR	AS270821 - SARA ONLINE INFORMATICA EIRELI - ME	OGAL ONIFAN ROBODELONOC SECALU - BI
+28086	CR	AS28086 - Worldcom de Costa Rica, S.A.	Wojewure fe Ohima Wela
+262264	AR	AS262264 - SECRETARIA DE GOBIERNO DE AMBIENTE Y DESARROLLO SUSTENTABLE	
+52295	AR	AS52295 - COOPERATIVA ELECTRICA, PROVISION DE SERVICIOS PUBLICOS Y VIVIENDA DE JUAN N. FERNANDEZ LIMITADA	UFUFULENULU TIKARIPEV, NUTUTIJOS NI DECIKISIK TUBEPINU S EZOTEFOT ZO SOKO J. WEJONOWOL UKUKEKES
+263339	BR	AS263339 - 3WLINK INTERNET LTDA	ICEKITOLE - 7IWIPA
+26710	US	ICANN-ANYCASTED-SERVICES - ICANN	ZADUD IB66430
+397886	US	SUPERNET - SUPERNet	
+198538	SE	SE-SONYMOBILE Sony Mobile Communications AB	Sawu Ozoviw Upecugutolahub BO
+48984	AT	STLRG Amt der Steiermaerkischen Landesregierung	
+26796	US	MEUS-DC1 - Mitsubishi Electric US, Inc.	
+17336	US	GENDYN - General Dynamics	Ifugoh Rogulififula
+54875	CA	SBKTELECOM - SBK TELECOM	
+6199	US	COOPERUNION - Cooper Union	
+54617	US	MGHPCC-AS - Massachusetts Green High Performance Computing Center, Inc	
+17207	US	COLOR-COLL - Colorado College	Nikegige Itosaju
+200559	SE	BOTKYRKA-KOMMUN-ASN Botkyrka Kommun	
+199656	SE	Zyner Zyner	Nizah
+202064	SE	VARGARDA-NET Vargarda Kommun	
+35052	AT	AS_AT_TLD_SERVICES ACONET	
+397413	US	SAISD - San Antonio Independent School District	
+14541	US	GE-AIRCRAFT-ENGINES - GE AIRCRAFT ENGINES	
+62830	US	RIOT-CORP-SVCS - RiotGames	
+395134	US	CITYOFDAVIS - City of Davis	
+5726	US	INTERWORLD - InterWorld Communications, Inc.	VufavIluje Odahisubimemiz, Zij.
+61841	BR	AS61841 - FUNDACAO EDUCACIONAL SEVERINO SOMBRA	
+6629	US	NOAA-SILVERSPRING - National Oceanic and Atmospheric Administration	
+401670	US	ANDO-CE - Care Everywhere	
+208514	SE	ASCOM-AS Ascom (Sweden) AB	
+155022	PH	INSERVNETWORK-AS-AP - INSERV NETWORK	ELANOCIHAVUJU-UD-FA
+267467	BR	AS267467 - LL AUTOMACAO E TELECOMUNICACOES LTDA - ME	GUTAKAFASAME
+266220	BR	AS266220 - RFS Tecnologia LTDA	CIK Ciweriwoju
+93	US	NTTA-93 - NTT America, Inc.	ISU Mubehat, Ibe.
+4866	US	POLYVORE - Yahoo Holdings Inc.	
+58100	RU	DALCOMBANK-AS Public Joint-Stock Company "MTS Bank"	
+197721	PL	RAKO-LAN USLUGI KOMPUTEROWE KOZDEBA SPOLKA Z OGRANICZONA ODPOWIEDZIALNOSCIA	BEVOPA ICEFEMECEZO SODEHEW LUSUZE Z ESIPIGOVELE AGANUJILAKUHETUMIJ
+137220	US	TII-AS-SG - Texas Instruments, Inc	
+202967	SE	KJELL-ASN Kjell & Co Elektronik AB	
+32042	CA	EVERGATE-NETWORKS - Evergate Solutions	FIWIBOBI-AGODUMUG
+200903	FR	BLEUE-AS Bleu SAS	
+14283	US	BLUEONE - blueone.net	
+3791	US	ASCENSION-KSWIC - Ascension Technologies	
+152657	NZ	DOC-NON-AS-AP - Department of Conservation	
+41287	ES	IPEOPLE Adjenet Networks SL	
+36600	US	FROEDTERT-COMMUNITY-HELATH - Froedtert Memorial Lutheran Hospital, Inc.	
+30494	US	FACTSET - FactSet Research Systems, Inc.	
+47049	US	CERMAK-COLO-PUBLIC - HNI Corporation	
+197764	PL	AdWa-NET-AS Waldemar Sebastian Wawer	UHIFO - ZoWIF.eh
+34278	UA	UA-ISP-AS V. LASHKARYOV INSTITUTE OF SEMICONDUCTOR PHYSICS of The National Academy of Sciences of Ukraine	
+44770	CZ	SAVVY-AS Savvy s.r.o.	
+31096	NO	SECURE-AS Bandit Holding AS	
+199699	IT	GAMGROUP-ITALIA GAMGROUP SRL	OWEDELOM-IK
+207611	DE	UNI-BONN Rheinische Friedrich-Wilhelms-Universitaet Bonn	
+13165	RU	SIBINTEK-AS Siberian Internet Company LLC	
+212728	RU	SMARTSVYAZ SMART SVYAZ LLC	
+42491	CH	ARPAGE Arpage AG	
+39481	GR	SARACAKIS-AS Saracakis Brother AEVME	
+41072	ES	FNMT Fabrica Nacional de Moneda y Timbre	
+50145	DE	PERI PERI SE	
+196947	UA	UKRAINE-AS "MASCODE" LLC	
+196990	GB	COMFIRST-AS Shawbrook Bank Limited	
+44899	RU	SKYTEL-AS Smart Telecom Limited	
+21464	GB	EDF-AS EDF Trading Ltd	
+47780	BE	CEBEO-BE01 Cebeo NV	
+200602	PL	GBN-AS GBN.PL Sp. z o.o.	BIV.ED Di. i k.k.
+202494	TR	TUPRAS Turkiye Petrol Rafinerileri Anonim Sirketi TUPRAS	
+42147	ES	correos Sociedad Estatal Correos y Telegrafos S.A.	gedepam
+47995	RU	AT-AS Apple Technologies LLC	
+196775	GI	BAY-MANAGEMENT Entain Corporate Services Limited	
+43910	DE	INTRA2NET-AS Intra2net AG	
+202451	CH	CLUE Clue Security Services AG	
+34794	RO	LIBRABANK-AS Libra Internet Bank S.A.	
+42276	RU	Eastwind-AS ZAO Eastwind	
+42620	UA	ALLO-AS ALLO Ltd.	
+42534	RU	INMEDIS-AS Interactive Media Solutions LLC	
+60766	RO	TATA-TECH-AS Tata Technologies SRL	
+50876	AT	KOPERNIKUS-AS Kopernikus IT Systems GmbH	
+57455	UA	Filanco-LTD-UA Filanco Ukraine Ltd.	Segogoz Ufamiwo
+29161	AT	VERBUNDAT-AS VERBUND Services GmbH	
+39911	RU	ROSNEFT-RN JSC RN Rostovnefteprodukt	
+2587	RU	FREE-NET-AS2587 OOO FREEnet Group	
+25592	RU	NETIS-AS NETIS Telecom LLC	
+35783	RU	INFO-CONNECT-AS Info-connect Ltd.	
+35396	CH	KTGR-AS Amt fuer Informatik des Kantons Graubuenden	
+2286	FR	VICTORIA-SN-OL-AS Orange S.A.	
+42190	RU	ENERGOMERA-AS JSC "Energomera"	
+41803	BG	KPMG-AS KPMG Audit OOD	
+205332	SE	ITIVITI-ASN Broadridge Trading and Connectivity Solutions AB	
+57713	MD	NEXT-AS Societatea Comerciala "ACER-COM" S.R.L.	
+134167	HK	CBRE-AS-HK - CBRE Pty Limited	
+62443	FR	AKWA Nicolas VUILLERMET	napa.fa
+44426	GB	SYNECTICS-AS Synectics Solutions Ltd	
+200387	ES	ARLU Tele puerto real SL	
+201677	RU	TENEX-AS JSC "Techsnabexport"	
+213072	SE	GOAGEX Mr. Jonas Henrik Alexandersson	
+199355	SE	LANDSTINGET-DALARNA-AS Landstinget Dalarna	
+39223	UA	Ciklum Ciklum LLC	
+47307	RU	NCI-AS NCI LLC	
+198323	UA	KIRSYS-AS TOV Informatsiyni Kirovohrads'ki Systemy	
+45888	HK	SGHKB-AS-AP - Societe Generale	
+51306	FR	sqysoft Tellam Holding, SARL	
+214620	IT	LASPORTIVA-AS La Sportiva S.p.A.	
+197420	RU	Kurort_Manzherok LLC KURORT MANZHEROK	
+198667	RU	radioc JSC InterMedia	
+48769	IT	JACOBACCI-AS Jacobacci & Partners SpA	
+5425	CY	SPIDERNET Primetel PLC	
+212685	TR	SANSTECH SANS DIJITAL VE INTERAKTIF HIZMETLER TEKNOLOJI YATIRIM ANONIM SIRKETI	
+214233	DK	NemTilmeld NemTilmeld.dk ApS	
+40427	US	IRONPORT-SYSTEMS-CI365 - Cisco Systems Ironport Division	
+41373	GB	BT-Plc NATIONAL HEALTH SERVICE	
+5382	IT	TELESYSTEM-NET PLANET SERVICE SRL	
+51994	RU	RUSAGRO "Group of companies "RUSAGRO"' Limited Liability Company"	
+42061	AT	LINZAG-AS LINZ STROM GAS WAERME GmbH fuer Energiedienstleistungen und Telekommunikation	
+39008	AT	EFG-AS Raiffeisen Bank International AG	Ugofulocev Dogo Odomewugekora
+52123	PL	SYNEVO-PL Synevo Sp. z o.o.	
+49027	TR	TSKB Turkiye Sinai Kalkinma Bankasi Anonim Sirketi	
+47393	US	GROUPM WPP Group USA, Inc.	
+197850	IL	XNES_AS Excellence Nessuah services LTD	
+44856	PL	GRS-AS GRS Sp. z o.o.	
+41115	UA	UKROBORONSERVICE Subsidiary company of the state-owned company Ukrespecexport - state-owned company Ukroboronservice	
+206794	CH	metalor Metalor Technologies SA	
+43351	SI	GORENJE-SI-AS Gorenje, d.o.o.	
+39137	SE	STRALF-AS PostNord Stralfors AB	
+41502	UA	KMU Secretariat of the Cabinet of Ministers of Ukraine	
+49156	RU	IZHLINE-AS Izhline Ltd.	
+44211	RO	NAGARRO-AS Nagarro SRL	
+44254	RU	UMINET-AS UMINET Ltd.	VasEno
+36299	US	CAPSTONECO-1 - Capstone Investment Advisors LLC	
+205590	FR	COS Mallory Caldera	
+31440	BG	DSK-AS DSK Bank EAD	
+35740	HU	EURONET Euronet Services Kft	
+1770	EU	RINGSTADAS - Ringstad Consulting ENK	Iwipihiz Lodawidapi
+29634	RU	ADBRU-AS ADB.RU, Ltd.	
+208643	UA	PROZORRO State Enterprise "PROZORRO"	
+50317	RU	ADOPT-AS OOO ADOPT PLUS	GORIB+
+50403	RU	NordStar-AS JSC Nordstar Airlines	
+59906	RU	MILANDR JSC "ICC MILANDR"	
+56939	RU	CREDOS Credo-S Ltd.	
+206407	RU	RECONN-SPB RECONN LLC	
+21292	RU	NSPK Joint-stock company "National system of payment cards"	
+215867	IT	RomanaDiesel-AS Romana Diesel SPA	
+50102	RO	CA-CONNECT-AS C&A Connect SRL	
+31354	RO	IWAVE-AS IWAVE SOLUTIONS SRL	
+34321	UA	LDK-AS Institute of strategic marks.	
+214792	DE	Hamburger_Hochbahn Hamburger Hochbahn AG	
+205934	PL	im-as Instytut Mechaniki Sp. z o.o.	Upokinin Usirafole Ed. e e.w.
+39610	GB	LCH-CLEARNET LCH Group Holdings Limited	
+328613	NG	Trakatel Limited - Trakatel Limited	
+327753	KE	SBM BANK (KENYA) LIMITED - SBM BANK (KENYA) LIMITED	Acafi Vota Nemit
+328183	NG	Nigerian Ports Authority - Nigerian Ports Authority	
+36944	MW	Ubuntunet Alliance For Research and Education Networking - Ubuntunet Alliance For Research and Education Networking	NugopuTob
+327796	GA	Gabon Internet eXchange (Gab-IX) - Gabon Internet eXchange (Gab-IX)	RISOG Cucavaj
+37288	SN	West and Central African Research Network - West and Central African Research Network	Weja omo Pahemom Mijetim Ganowepo Fusirav
+328140	GM	INSIST NET Limited - INSIST NET Limited	VELEJU KIM
+62572	US	TTD-LA - The Technology Depot, Inc.	
+396381	US	GENESISHCS - Genesis Healthcare System	
+402444	US	LUMMI-NATION-CONNECT - Lummi	
+40126	US	AS-MOLSONCOORS - Molson Coors Beverage Company	
+19314	US	THERAWLINGSCO-LAGRANGE-KY - The Rawlings Company, LLC	
+18583	US	HATTERASCPC - Hatteras CPC	
+401971	US	CITY-OF-JOHNS-CREEK-GA - City of Johns Creek	
+393242	CA	BCLC-1 - British Columbia Lottery Corp	
+53284	US	SR-TELECOM - Standing Rock Telecom	
+399090	US	GINKGOBIOWORKS - Ginkgo Bioworks, Inc.	Dimawa Gahenuru
+33246	US	BLC-AS - Bethany Lutheran College	
+10972	CA	NF-CANET2 - Memorial University, NF CAnet 2 gigaPOP	
+40814	CA	CITY-OF-REGINA - City of Regina	
+399434	US	SFCC-EDU - Santa Fe Community College	
+22582	US	LUMINEX - Luminex Corporation	
+40642	US	IWU-2017-01 - ILLINOIS WESLEYAN UNIVERSITY	
+55047	US	NWF-ARIN - NATIONAL WILDLIFE FEDERATION	
+11230	US	MHSFL - Managed Hosting Services, LLC	
+54918	US	INX-01 - Infor (US), Inc	
+29935	US	COTNET - City of Tampa, Florida	
+63432	US	PSRFA-ANS - Puget Sound Regional Fire Authority	
+394446	US	NCATS - Newaygo  County Regional Educational Service Agency	
+13423	US	GALVESTONISD - GALVESTON ISD	
+53499	US	MCLEOD-HEALTH - McLeod Health	
+399305	US	WABTEC-ASN-WCS - Westinghouse Air Brake Technologies Corporation	
+394274	US	PHMC-AS1 - Public Health Management Corporation	
+46490	US	DMEHOAS - DME Holdings, LLC	
+23313	BM	ASN-HIG - Hamilton Insurance group	
+3060	US	SC-YORKTECH - York Technical College	
+11875	US	WILLIAM-HERRIN - William Herrin, Sole Proprietorship	Wihonak Uvituz, Epak Osikuguhunusez
+609	US	EY-AS-L - Ernst & Young LLP	
+21722	CA	QSS-NOTL-AS - Quick Service Software Inc.	
+19142	US	AAFES-NETBLK-ASN - Army & Air Force Exchange Service	
+11746	US	WAGGENER-EDSTROM - Waggener Edstrom Worldwide, Inc.	
+19185	US	19185 - City of Mesa	
+395349	US	CLOUDSAFE-PROVIDER - Cloudsafe, Ltd.	
+6500	US	NEXUS-22-6500 - Nexusguard, Inc	Adinajuwek Ugu
+40943	US	RURALBROADBAND - Rural Broadband, L.L.C.	Avefu Zasapamod
+26366	CA	CITY-PG - City of Prince George	
+401197	US	KCORE-01 - kCore Cloud LLC	
+46146	US	BECKLAR-AS-1 - Becklar Holdings, LLC	
+132576	AU	WORLEYLIMITED-AS-AP - Worley Limited	
+13552	CA	CEGEPSAINTE-FOY - Cegep de Sainte-Foy	
+13466	US	MUZAK-AS - Muzak, LLC	
+28688	US	MINDSHARE-AS WPP Group USA, Inc.	
+22539	US	CARDINALHEALTH-PR - Cardinal Health, Inc.	
+10327	US	WATEEFY - ComputerLand of Boise	CANOSAC
+40040	US	LAITRAM-INTERNET - Laitram L.L.C.	
+39954	US	GATEWAYTC - Gateway Technical College	
+53542	US	MESNET - MERCHANT ESOLUTIONS, INC.	
+27785	SV	AS27785 - BANCO CUSCATLAN SV, S.A.	
+4995	CL	AS4995 - Netup S.A.	Irabakirokaruc Jefopiciduh B.W
+27957	VE	AS27957 - Banco Mercantil C.A.	
+27828	BO	AS27828 - UNIVERSIDAD MAYOR DE SAN ANDRES	ELUNETATAHE EKEGA KO VUF VULATO
+10671	AR	AS10671 - Comision Nacional de Actividades Espaciales	
+28043	PA	AS28043 - Importadora Ricamar, S.A.	
+271638	BR	AS271638 - Cronos Telecom	Ovigof Bocasic
+20002	UY	AS20002 - Telstar S.A.	
+270477	BR	AS270477 - UFO TELECOM COMUNICACAO DE MULTIMIDIA EIRELI	
+26194	VE	AS26194 - 123.com.ve, C.A.	29066
+21980	VE	AS21980 - Dayco Telecom, C.A.	Vorol Onuzuca P.A
+266177	BR	AS266177 - Louvetel Comunicacao Comercial SCM Ltda	Tofa Elowedulis
+271337	BR	AS271337 - LIKENET TELECOM LTDA	JOGEMOC
+271681	BR	AS271681 - R RODRIGUES MENEZES SERVICOS DE INTERNET LTDA ME	P AHEJOCIPI KICIKAB NEDIZERU MU DERIWOCU
+272885	AR	AS272885 - CASILDA DIGITAL S.A.	
+270262	BR	AS270262 - BADYNET TELECOM LTDA	OFASAWI MAFONIN MUKE
+61626	BR	AS61626 - UNIVERSIDADE ESTADUAL DE PONTA GROSSA	
+274734	BR	AS274734 - LNS - Linux and Network Solutions LTDA	
+61798	BR	AS61798 - HIGH TECH TELECOM LTDA	FATIJIC UPASISUZ
+218447	IL	FLYHOST-AS Itay Kariel	Nake Gasohe
+28602	BR	AS28602 - CENTRO DE PROC. DE DADOS DO ESTADO DE MATO GROSSO	HAFAJE CO TUNO. ZA CEDID WI UDOBEF MO MOGA IVILIC
+271466	BR	AS271466 - UC Telecom Ltda	MA Mogajit
+27656	BR	AS27656 - DCN Solucoes em Tecnologia Ltda - EPP	
+274218	CO	AS274218 - ANEXU SAS	ATORI
+267510	BR	AS267510 - PROVEDOR CRNET TELECOM S.C. MULTIMIDIA EIRELI	
+270305	BR	AS270305 - Acesse Internet Ltda	DEGIVE ULIVIFEG FETARA
+393629	GD	GDGR - Green Dot Grenada Ltd	BobihEzu Unudama Gan
+271294	BR	AS271294 - CIDADEI SERVICOS DE COMUNICACAO MULTIMIDIA LTDA ME	
+55563	IN	DR-NETWORK-IN - Dr.Reddy's Laboratories Ltd	
+4608	AU	APNIC-SERVICES - Asia Pacific Network Information Centre	IGOMI
+131458	IN	WILLIAMSLEA-AS-AP - WILLIAMS LEA INDIA PRIVATE LIMITED	
+18153	ID	MULTIDATA-ID-AP - PT Multidata Rancana Prima	
+140445	ID	ONELINK-AS-ID - PT Satu Nusa Bangsa	
+55477	PH	ADMU-AS-PH - Loyola Heights	
+137478	BD	CYBER-AS-AP - Cyber Net Cafe	
+133135	MY	TSSB-AS-AP - TeamCloud - Malaysia	UfizIhafi - Omutulat
+23614	JP	I-KOCHI - Kochi Systems Co., Ltd.	GEROZ Akiwine
+154205	ID	IDNIC-SUSU-TECHNET-AS-ID - PT Susu Teknologi Indonesia	MU Ziju Tofowulac Robosebej
+132619	AU	PD-AS-AP - POLICE DEPARTMENT (VIC)	
+154248	ID	IDNIC-CAKTARA-ID - PT Telemedia Cakra Nusantara	
+138510	IN	INDWFVE - Mahindra University	
+45071	CN	LNSG-CN - No.8 Xing Guang 5th Street, Opto-Mechatronics Industrial Park	
+131415	VN	VNNIC-AS-VN - Vietnam Internet network information center (VNNIC)	KADIN NU
+18368	AU	APNIC-ANYCAST - Asia Pacific Network Information Centre	JAVIC-AS9
+38578	HK	KLNLOGISTICS-HK-AS-AP - KLN Logistics (Hong Kong) Limited - THE ONE - IN ASIA	
+135586	TH	INTERLINK-CSLOXINFO-AS-AP - INTERLINK COMMUNICATION PCL.	
+24517	AU	FLIGHTCENTRENET - Flight Centre Limited	
+137392	TH	KTB-CSLOXINFO-TH - KTB Securities (Thailand) Company Limited	
+152012	ID	NARANET-ID - PT Nala Akses Nusantara	AC Ituf Gofuc Bojanejac
+132275	BD	PADMABANKLTD-AS-AP - Padma Bank Ltd.	
+45630	MY	FIBRECOMM-MY - AS-FIBRECOMM-MY- Internet Service Provider	Idabuzasu Ubopanu (P) Bed Uji
+18325	KR	KORCHRISTUNIV160-AS-KR-KR - Korea Christian University	
+10198	KR	CUP-AS-KR-KR - Catholic University of Pusan	
+32257	US	AETN-STAM-01 - A&E Television - Stamford	
+26452	US	BRING-AS - BringCom, Inc.	
+40599	US	GENTEXCORPORATION - Gentex Corporation	
+867	CA	GONET-ASN-17 - GONET	
+26280	US	POLARIS - Polaris Industries, Inc.	
+4393	US	TIME-INC - Meredith Corp.	
+36514	US	FLORIDALEGISLATURE - Florida Legislature	
+12047	US	GUNDERSEN-LUTHERAN - Gundersen Lutheran Medical Center, Inc.	
+54961	US	MITCHELL-INTERNATIONAL - Mitchell International	
+396940	US	HTH1 - HTH	
+53714	CA	LONDONDRUGS - London Drugs Limited	
+25979	US	COMDC-WI - CITY OF MADISON	
+14498	US	DYNETICS - Dynetics, Inc.	
+265446	BR	AS265446 - FASTNET TELECOM LTDA - ME	CIR ZOBI ILUMEWU
+46318	US	TECHOPS-ASN-4 - Live Nation Entertainment, Inc.	
+54445	US	DIERBERGS - Dierbergs	
+32988	US	ANALOG DEVICES - Analog Devices, Inc.	
+63475	US	SPX-CORPORATION - SPX Corporation	
+25850	US	CARESTREAMHEALTH - Carestream Health, Inc.	
+395220	US	LCCA-ASN - Life Care Centers of America, Inc.	
+22066	US	CITY-OF-EAU-CLAIRE - City of Eau Claire	
+55133	US	ST-CROIX-CENTRAL-SCHOOL-DISTRICT - St. Croix Central School District	
+36041	US	ASN-SCAD-ATLANTA - Savannah College of Art and Design	
+26839	US	CBS-FULTON - CREDIT BUREAU SYSTEMS	
+22711	US	GNA-CORP-GENWORTH-FINANCIAL - Genworth North America Corporation	
+402530	US	FELWARE - Felware	
+398187	US	NWTS-FERNDALE-01 - NW Technology	
+400896	US	HUSD-AS1 - HIGLEY UNIFIED SCHOOL DISTRICT #60	
+36428	US	CYBERTIME-NETWORK-COMMUNICATIONS - Cybertime Network Communications	
+401283	US	CHP - Capital Health Plan, Inc.	
+395091	US	PLEXUS - Plexus Corp.	
+3834	US	PTNET - PT Networking, LLC	
+46963	US	CITY-WINSTON-SALEM-AS - City of Winston-Salem	
+400466	US	CCAP - County Commissioners Association of Pennsylvania	
+23055	US	CITYOFNAMPA - City of Nampa	
+19529	US	ROGERS - RFPT COMPANY LLC	Zisaz Ozopoh
+40685	US	ANACOMP-SD - Doculynx Operations, LLC	
+6586	US	WEBCENTRIC - WebCentric Communications, Inc.	
+398058	US	ECCC-EDU - East Central Community College	
+53413	US	PRCC - Pearl River Community College	
+402960	US	MACWEB - MACWEB	UZEWIF
+22668	US	SPARTA-COMMUNITY-HOSPITAL - Sparta Community Hospital	
+402272	US	CORSTL - Collector of Revenue	
+11015	US	TCH-AS - Texas Children's Hospital	
+27613	US	TYLERTECH-CCS1 - Tyler Technologies, Inc.	
+22109	US	UNIVERSAL-INSURANCE - Universal Group, Inc.	
+394145	US	SCEFCU - SCE Federal Credit Union	
+399262	US	WESTGATE-DATA-CENTER - Westgate Computers Data Center, LLC	
+40298	US	GPDATACENTER - General Pacific, Inc.	
+36213	US	DWASKG - DreamWorks Animation SKG, Inc.	LICOZI
+11187	US	RICHWEB - Richweb, Inc	CACAR
+21937	US	EEL-LTL - Estes Express Lines	
+26624	US	MOMEN-5-ATL-LAB - Momentum Telecom, Inc.	
+39997	US	GLIC - Guardian Life Insurance Company Of America	
+401326	US	BOONE-COOPERATIVE-ADVANTAGE - BCA Connect, LLC	
+32343	US	STAGINGLAB - BOK Financial Corporation	
+400294	US	PPI-TREMONT-01 - Precision Planting LLC	
+400724	CA	EZPNET - EZProvider Networks, Inc.	
+14240	CA	AS14240 - Microsemi Storage Solutions Ltd	
+19615	US	SITEL-US - Sitel	
+219092	NL	MVDBOSCH-12SPARK-COM Marcel van den Bosch trading as 12spark Software	BAWISITU-96KOKET-IDO
+398918	US	ULF-ASN-01 - Upper Lakes Foods, Inc.	
+5081	US	CCS-AS - CLARE COMPUTER SOLUTIONS	
+402573	US	GAIA-01 - GAIA	UBAH-74
+207009	GB	UK-FUTURE Future Publishing Ltd	
+152055	ID	IDNIC-MONSADATA-AS-ID - PT Monsadata Nuansa Teknologi	Bibusebad
+17852	KR	KOREALIFE-AS-KR-KR - HANWHALIFE	
+17594	KR	SMBS-AS-KR-KR - SMBS	
+12305	PT	NORTENET G9, S.A.	E3
+210363	FR	BLACHERE Holding Bernard Blachere SAS	
+215781	FR	DYNFI DynFi Sarl	
+216082	TR	mobilisim-tr MOBILISIM ILETISIM A.S.	
+6672	RU	ASRELCOMSPB LIMITED LIABILITY COMPANY RELCOM-SPB	
+5468	RU	UrFU Yeltsin UrFU, Ural Federal University	
+13079	RU	ZONDH Zond Holding JSC	
+42663	LV	LATVIJASTALRUNIS heise marketing SIA	
+215351	IR	MGADMIN-AS Mohammadreza Gholami	
+13251	DE	QiTEC QiTEC GmbH	
+209761	GB	NECS North of England Commissioning Support Unit	ENAP
+12907	DE	IPANDMORE ip&more GmbH	
+26495	US	CTCCP-ASN - Coast to Coast Computer Products	
+400853	US	KEYSOURCE-ASNKAL58 - KeySource Acquisition, LLC	
+33203	US	2CRSI - 2CRSI Corporation	
+399004	US	COUNTERPATH-BOSTON - Counterpath, LLC	
+40083	US	CENT-SQR-INTERNET - American Traffic Solutions, Inc	
+397972	BS	CTF-BM-LTD - Baha Mar	
+399692	US	TCAD - Travis Central Appraisal District	
+11359	US	RMCNEVADA - Zayo Bandwidth	
+31827	US	BNT-NETWORK-ACCESS - Biz Net Technologies	
+28731	DE	INTRABIT-GMBH-AS Intrabit GmbH	
+204816	AL	VANI VANI SHPK	
+1813	US	DXC-AS1810-AS1815 - DXC US Latin America Corporation	
+29591	NL	NETAPP-EMEA-AS NETAPP Holding and Manufacturing BV	
+211352	FR	OBSIDIAN-CORE Tom MARQUAILLE trading as OBSIDIAN CORE	
+20690	RU	APATIT JSC Apatit	
+23743	KR	KOMIPO1-AS-KR-KR - KOREA MIDLAND POWER	
+152227	KR	KENTECH-AS-KR-KR - KENTECH	
+142079	CN	AS142079-13 - China Education and Research Network (CERNET)	
+4221	US	DNIC-ASBLK-04214-04221 - United States Department of Defense (DoD)	
+200301	BG	BG-IVANOV-AS Miroslav Ivanov	
+209718	BE	REDPANDA-DNS-AS Jori Vanneste	Ufe Usifo AGE
+214749	GB	PAW James Cahill	Adona Fecori
+206020	IL	VSDATA_SET VAST Data Ltd	
+212900	ES	AS212900 NETHERMIR LABS, S.L.	Opir Asuno-Juhic
+200258	DE	MIKEBRESSEM Mike Bressem	Amaf Pejatet
+214018	GB	IIC-AS INTERNET INTELLIGENCE COMPANY LTD	
+214147	CA	KHNG-AS Ka Ho Ng	Su Uj Od
+206321	CZ	startech STARTECH spol. s r.o.	
+24302	CN	CRIS-CERNET-AS - CRIS-CERNET	
+151453	CN	AS151453-31 - Future Internet Technology Infrastructure (FITI)	
+137908	CN	MOEFIRE-AS-AP - Lin Siqi	Uzaforo Robehuh
+142681	CN	AS142681-32 - China Education and Research Network (CERNET)	
+142724	CN	AS142724-75 - China Education and Research Network (CERNET)	
+142767	CN	AS142767-118 - China Education and Research Network (CERNET)	
+142810	CN	AS142810-161 - China Education and Research Network (CERNET)	
+142853	CN	AS142853-204 - China Education and Research Network (CERNET)	
+142896	CN	AS142896-247 - China Education and Research Network (CERNET)	
+142939	CN	AS142939-290 - China Education and Research Network (CERNET)	
+142982	CN	AS142982-333 - China Education and Research Network (CERNET)	
+143025	CN	AS143025-376 - China Education and Research Network (CERNET)	
+143068	CN	AS143068-419 - China Education and Research Network (CERNET)	
+143111	CN	AS143111-462 - China Education and Research Network (CERNET)	
+143154	CN	AS143154-505 - China Education and Research Network (CERNET)	
+143197	CN	AS143197-34 - China Education and Research Network (CERNET)	
+143240	CN	AS143240-77 - China Education and Research Network (CERNET)	
+143283	CN	AS143283-120 - China Education and Research Network (CERNET)	
+143326	CN	AS143326-163 - China Education and Research Network (CERNET)	
+143369	CN	AS143369-206 - China Education and Research Network (CERNET)	
+143412	CN	AS143412-249 - China Education and Research Network (CERNET)	
+143455	CN	AS143455-292 - China Education and Research Network (CERNET)	
+143498	CN	AS143498-335 - China Education and Research Network (CERNET)	
+143541	CN	AS143541-378 - China Education and Research Network (CERNET)	
+143584	CN	AS143584-421 - China Education and Research Network (CERNET)	
+143627	CN	AS143627-464 - China Education and Research Network (CERNET)	
+143670	CN	AS143670-507 - China Education and Research Network (CERNET)	
+143713	CN	AS143713-40 - China Education and Research Network (CERNET)	
+143756	CN	AS143756-83 - China Education and Research Network (CERNET)	
+143799	CN	AS143799-126 - China Education and Research Network (CERNET)	
+143842	CN	AS143842-169 - China Education and Research Network (CERNET)	
+143885	CN	AS143885-212 - China Education and Research Network (CERNET)	
+143928	CN	AS143928-255 - China Education and Research Network (CERNET)	
+143971	CN	AS143971-298 - China Education and Research Network (CERNET)	
+144014	CN	AS144014-341 - China Education and Research Network (CERNET)	
+144057	CN	AS144057-384 - China Education and Research Network (CERNET)	
+144100	CN	AS144100-427 - China Education and Research Network (CERNET)	
+144143	CN	AS144143-470 - China Education and Research Network (CERNET)	
+144186	CN	AS144186-1 - China Education and Research Network (CERNET)	
+144229	CN	AS144229-44 - China Education and Research Network (CERNET)	
+144272	CN	AS144272-87 - China Education and Research Network (CERNET)	
+144315	CN	AS144315-130 - China Education and Research Network (CERNET)	
+144358	CN	AS144358-173 - China Education and Research Network (CERNET)	
+144401	CN	AS144401-216 - China Education and Research Network (CERNET)	
+144444	CN	AS144444-259 - China Education and Research Network (CERNET)	
+144487	CN	AS144487-302 - China Education and Research Network (CERNET)	
+144530	CN	AS144530-345 - China Education and Research Network (CERNET)	
+144573	CN	AS144573-388 - China Education and Research Network (CERNET)	
+144616	CN	AS144616-431 - China Education and Research Network (CERNET)	
+144659	CN	AS144659-474 - China Education and Research Network (CERNET)	
+144702	CN	AS144702-5 - China Education and Research Network (CERNET)	
+144745	CN	AS144745-48 - China Education and Research Network (CERNET)	
+144788	CN	AS144788-91 - China Education and Research Network (CERNET)	
+144831	CN	AS144831-134 - China Education and Research Network (CERNET)	
+144874	CN	AS144874-177 - China Education and Research Network (CERNET)	
+144917	CN	AS144917-220 - China Education and Research Network (CERNET)	
+144960	CN	AS144960-263 - China Education and Research Network (CERNET)	
+145003	CN	AS145003-306 - China Education and Research Network (CERNET)	
+145046	CN	AS145046-349 - China Education and Research Network (CERNET)	
+145089	CN	AS145089-392 - China Education and Research Network (CERNET)	
+145132	CN	AS145132-435 - China Education and Research Network (CERNET)	
+145175	CN	AS145175-478 - China Education and Research Network (CERNET)	
+145218	CN	AS145218-9 - China Education and Research Network (CERNET)	
+145261	CN	AS145261-52 - China Education and Research Network (CERNET)	
+145304	CN	AS145304-95 - China Education and Research Network (CERNET)	
+145347	CN	AS145347-138 - China Education and Research Network (CERNET)	
+145390	CN	AS145390-181 - China Education and Research Network (CERNET)	
+145433	CN	AS145433-224 - China Education and Research Network (CERNET)	
+145476	CN	AS145476-267 - China Education and Research Network (CERNET)	
+145519	CN	AS145519-310 - China Education and Research Network (CERNET)	
+145562	CN	AS145562-353 - China Education and Research Network (CERNET)	
+145605	CN	AS145605-396 - China Education and Research Network (CERNET)	
+145648	CN	AS145648-439 - China Education and Research Network (CERNET)	
+145691	CN	AS145691-482 - China Education and Research Network (CERNET)	
+145734	CN	AS145734-13 - China Education and Research Network (CERNET)	
+145777	CN	AS145777-56 - China Education and Research Network (CERNET)	
+145820	CN	AS145820-99 - China Education and Research Network (CERNET)	
+145863	CN	AS145863-142 - China Education and Research Network (CERNET)	
+145906	CN	AS145906-185 - China Education and Research Network (CERNET)	
+145949	CN	AS145949-228 - China Education and Research Network (CERNET)	
+145992	CN	AS145992-271 - China Education and Research Network (CERNET)	
+146035	CN	AS146035-314 - China Education and Research Network (CERNET)	
+146078	CN	AS146078-357 - China Education and Research Network (CERNET)	
+146121	CN	AS146121-400 - China Education and Research Network (CERNET)	
+146164	CN	AS146164-443 - China Education and Research Network (CERNET)	
+146207	CN	AS146207-486 - China Education and Research Network (CERNET)	
+146250	CN	AS146250-17 - China Education and Research Network (CERNET)	
+146293	CN	AS146293-60 - China Education and Research Network (CERNET)	
+146336	CN	AS146336-103 - China Education and Research Network (CERNET)	
+146379	CN	AS146379-146 - China Education and Research Network (CERNET)	
+146422	CN	AS146422-189 - China Education and Research Network (CERNET)	
+146465	CN	AS146465-232 - China Education and Research Network (CERNET)	
+146508	CN	AS146508-275 - China Education and Research Network (CERNET)	
+146551	CN	AS146551-318 - China Education and Research Network (CERNET)	
+146594	CN	AS146594-361 - China Education and Research Network (CERNET)	
+146637	CN	AS146637-404 - China Education and Research Network (CERNET)	
+146680	CN	AS146680-447 - China Education and Research Network (CERNET)	
+146723	CN	AS146723-490 - China Education and Research Network (CERNET)	
+140316	CN	CHINATELECOM-GUANGDONG-CHAOZHOU-5G-NETWORK - CHINATELECOM Guangdong province Chaozhou 5G network	
+140359	CN	CHINATELECOM-YUNNAN-WENSHAN-5G-NETWORK - CHINATELECOM Yunnan province Wenshan 5G network	
+140531	CN	CHINATELECOM-HUBEI-JINGMEN-5G-NETWORK - CHINATELECOM Hubei province Jingmen 5G network	
+399477	US	RYAN-PUBLIC-ASN - Ryan Companies US, Inc.	
+402659	US	USA-FED-ASN-01 - Entrust	
+207740	EG	AMIRGT-AS Youssef Hamed	Vafufah Osani
+136317	IN	MUKKHTAR-AS-IN - Mukhtar Internet Service Private Limited	
+152700	SG	NUUK-AS-AP - NUUK COMMUNICATIONS PTE. LTD.	
+397800	US	AS-PRIMARY - ANVIL Systems Group, INC	Lotedore
+274046	CO	AS274046 - EMPRESA SOCIAL DEL ESTADO DEPARTAMENTAL DE PRIMER NIVEL MORENO Y CLAVIJO	
+270219	MX	AS270219 - SECRETARIA DE DESARROLLO AGRARIO, TERRITORIAL Y URBANO	
+272842	CO	AS272842 - MUNICIPIO DE BUGA	
+272799	AR	AS272799 - ASOCIACION DE LOS TESTIGOS DE JEHOVA	
+275035	CO	AS275035 - FJS63	
+274992	EC	AS274992 - LAR62	
+266865	HN	AS266865 - ISPHONDURAS.NET, S.A	
+273229	EC	AS273229 - SERVICIOS&TELECOMUNICACIONES TEUNE S.A.	
+263124	BR	AS263124 - ZAP TELECOMUNICACOES LTDA	
+272455	BR	AS272455 - YES FIBRA INTERNET LTDA	OWI CERAW WUGOZOZA
+272498	BR	AS272498 - JORGE REIS PEREIRA LIMA 00158903501	ALOFOZIW OGA
+272541	BR	AS272541 - Portao Net Telecomunicacoes LTDA	
+272283	BR	AS272283 - VN TELECOM LTDA	US KOZIVAZ ACOD
+272584	BR	AS272584 - Zapp Internet Ltda	
+272627	BR	AS272627 - Speed Turbo Telecom GO LTDA	
+272670	BR	AS272670 - Vagnet Provedor de Internet	
+272756	BR	AS272756 - Internet Ajato Global Telecom Ltda	
+273616	BR	AS273616 - ELITE TELECOMUNICACOES LTDA - ME	ROFAM RIVOPAK
+273702	BR	AS273702 - REPARA SMART SERVICOS DE TELECOMUNICACOES LTDA	NAVASO JOPUP ITOMUBAP UH IZOHATOTADUVUFEF MEWE
+273358	BR	AS273358 - PG On Provedor de Internet e Servicos Digitais	Zu El Ubudizin va Sufekome i Upijamus Bilakuti
+273444	BR	AS273444 - GTR INTERNET E COMUNICACAO LTDA	UGI WEMETENO S ECOKALONEVA NAMA
+273487	BR	AS273487 - TARVOS FIBRAS	IFAGAW IWIGEW
+273530	BR	AS273530 - Joao Gomes de Sousa Neto-ME	
+274605	BR	AS274605 - CONECT FIBRA TELECOM	
+274648	BR	AS274648 - OPENNET TELECOM	HEKATAL NOWOMUL
+274820	BR	AS274820 - I CEZAR OLIVEIRA FECHINE	
+274476	BR	AS274476 - ALTERNATIVA INTERNET E SERVICOS LTDA	
+274519	BR	AS274519 - GESTOR PAGO CONS. E TECNOLOGIA DA INFORMACAO LTDA	HAMESA ROGO MIMU. J LARUHUJIZI OT GUNAHOJEGO CUJI
+274347	BR	AS274347 - V B DOS SANTOS SERVICOS DE TELECOMUNICACOES LTDA	
+274390	BR	AS274390 - Digital Solution Comunicacao LTDA	Foletiw Afikolov Ilogaganuca RARE
+275637	BR	AS275637 - Nova Solucao Telecomunicacoes e informatica ltda	
+275680	BR	AS275680 - COG INTERNET E SEGURANCA ELETRONICA LTDA	
+275293	BR	AS275293 - FRPSO156	
+273272	MX	AS273272 - JESUS ANGEL ROSAS HERNANDEZ	
+16175	NO	Signal Signal Bredband AS	
+29290	NL	CLDIN-OOB-NL Your Hosting B.V.	OBATO Efi-vo-Cowa
+199097	PL	WIDEL-AS Jan Widel	
+216340	CA	MAPL-AS TheMaple Inc.	WubUhire Juz
+204085	IT	DISPAISY-AS2 Adam Grazioli	OpoWivaz'z Acadibib
+219178	NL	BOGERTDEV Johannes Cornelis van den Bogert trading as Bogert.dev	TIFUDODUB
+218705	GB	BGPEX Jeremy Gumbley	LIMOB
+203655	CN	ZHIWENSUN zhiwensun	cadadagun
+201849	IS	SENSA-AS Sensa ehf	
+200731	US	JSN-AS Jonathan Smith	Aripegiw Iwanu
+205676	LT	DCE DCE Solutions UAB	Itus Dupojo Ipafuja
+215007	CN	BOZHAN-AS BOZHAN LIANG	ZETODA HOMIK
+212470	UA	LaptopCat Oleksandr Kurinnyi	EsujazEta
+215953	KZ	ASHIMOV-AS BERIK ASHIMOV	Acire Ajajuwu
+216469	MV	PIONEN Ismail Fayaz trading as OAKLABS	WIDUVI
+209632	DE	Muehlena Joel Rene Muehlena	Ekur Obod Zehuniga
+208471	SE	VKNets Ville Ketola Nilsson	Esene Pazuco Dizecud
+218404	IT	IT-FABIOALESSAN-20261009 Fabio Alessandro Locati	PA794178.fan
+213674	DE	asdfghasdfgh-as Manuel Kuklinski	Arozet Kugucajiz
+210836	US	ASTROPHAGE Edward Behling	UCERISAHEB
+214921	CN	JudgeDuck-net Yisong Wang	BajazOged Diroteju aza Wawevidilib Tehopuf
+213545	CN	LOKI-AS Wang Lei	PifiJujav
+205977	TH	PCOMPUTE Pich Tantichukiatikul	Lasu Ufadewilawagulov
+199183	NL	Arjen-Essink Arjen Olaf Essink	Ohiwu Kivubo
+213244	FR	TheoVILLEMINOT Theo VILLEMINOT	Viju OWOJAFUKUL
+209460	IT	Riccardo-Zanol Riccardo Zanol	Somujuho Cehav
+213416	DE	TISCH Timo Schirmer	Sele Rozamopu
+211008	LV	LIKHNER-AS Arturs Lihners	VALIMOZ-AFO
+209245	MX	mtzfederico-net Federico Martinez Fernandez	Ebasuhab Eruwimak Dovadabeb
+202322	DE	BTOELLE Benedikt Toelle	UFEMIWO
+197291	PH	KenAS Ken Marfilla	JarIW

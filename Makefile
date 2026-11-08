@@ -147,6 +147,17 @@ test-ui-format: tests/test_ui_format
 tests/bench_ui: tests/bench_ui.c
 	${CC} ${CFLAGS} ${CPPFLAGS} -o ${.TARGET} tests/bench_ui.c ${UI_OBJECTS} -Wl,--wrap=qsort
 
+# Layout rules every frame keeps, for generated data at many sizes.
+tests/test_ui_properties: tests/test_ui_properties.c ${UI_OBJECTS} ${UI_HEADERS}
+	${CC} ${CFLAGS} ${CPPFLAGS} -o ${.TARGET} tests/test_ui_properties.c ${UI_OBJECTS}
+
+test-ui-properties: tests/test_ui_properties
+	@./tests/test_ui_properties
+
+CLEANFILES+= tests/test_ui_properties
+test: test-ui-properties
+.PHONY: test-ui-properties
+
 test-ui-bench: tests/bench_ui
 	@./tests/bench_ui --self-test
 

@@ -290,6 +290,7 @@ kinds_places(struct ui_render_context *ctx,
 	}
 	if (regions.failed || countries.failed)
 		ctx->frame->failed = 1;
+	ctx->frame->clipped += regions.clipped + countries.clipped;
 	free(regions.data);
 	free(countries.data);
 }
@@ -432,6 +433,7 @@ kinds_beside(struct ui_render_context *ctx,
 	}
 	if (table.failed || panel.failed)
 		ctx->frame->failed = 1;
+	ctx->frame->clipped += table.clipped + panel.clipped;
 	free(table.data);
 	free(panel.data);
 	return shown;
