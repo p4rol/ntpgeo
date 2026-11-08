@@ -3,6 +3,19 @@
 What changed for people who run ntpgeo. Each release adds an entry here;
 `make test` checks that the current version has one.
 
+## 3.83.2
+
+- The database writer's job check no longer works out where a job's address
+  rows start before it knows the job is complete: undefined behaviour on a
+  job without its data, found by fuzzing. The writer only checks complete
+  jobs, so this never happened in use. No change in what ntpgeo does.
+- Every input ntpgeo decodes is now fuzzed in CI with AddressSanitizer: the
+  live view, the configuration file, the database writer's jobs and the
+  control socket join the packet, channel and reference-file targets.
+- CI uses far fewer minutes: fuzzing runs on a push only when fuzzed code
+  changes, ten minutes a target weekly, and a newer push cancels the run it
+  replaces. Starting the OpenBSD VM is retried once after a GitHub outage.
+
 ## 3.83.1
 
 - Reading registration ranges with only one family no longer hands qsort a null
