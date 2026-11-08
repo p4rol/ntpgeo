@@ -109,15 +109,17 @@ jobs:
         run: |
           target_macro=FUZZ_TARGET_$(echo "${{ matrix.target }}" | tr a-z A-Z)
           clang -g -O1 -fsanitize=fuzzer,address,undefined -fno-sanitize-recover=all \
-            -D_GNU_SOURCE -I tests/fuzz/include -I tests/fuzz/compat -include tests/fuzz/compat.h -D"$target_macro" -o fuzz_${{ matrix.target }} \
+            -D_GNU_SOURCE -DFUZZ_LIBFUZZER -I tests/fuzz/include -I tests/fuzz/compat -include tests/fuzz/compat.h -D"$target_macro" -o fuzz_${{ matrix.target }} \
             tests/fuzz/fuzz_targets.c tests/fuzz/compat.c packet_parse.c capture_record.c asn_table.c \
             ${{ matrix.extra }}
 
+      # -close_fd_mask=2: the target's own complaints go nowhere; libFuzzer
+      # and the sanitizers report on a copy of stderr kept first.
       - name: Fuzz (five minutes; ten on the weekly run)
         run: |
           mkdir -p findings
           ./fuzz_${{ matrix.target }} -max_total_time=${{ github.event_name == 'schedule' && 600 || 300 }} -artifact_prefix=findings/ \
-            -print_final_stats=1 corpus/${{ matrix.target }}
+            -close_fd_mask=2 -print_final_stats=1 corpus/${{ matrix.target }}
 
       # libFuzzer adds each input that reached new code to the corpus
       # directory; the weekly run keeps them to look at, not committed.

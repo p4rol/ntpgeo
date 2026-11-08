@@ -280,11 +280,14 @@ LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
 		close(fd);
 		atexit(conf_cleanup);
 		log_init(1, 0);
-		/* The parser's complaints are not the point. */
+#if !defined(FUZZ_LIBFUZZER)
+		/* The parser's complaints are not the point. libFuzzer silences
+		 * them with -close_fd_mask=2 instead, keeping its own reports. */
 		if ((fd = open("/dev/null", O_WRONLY)) != -1) {
 			dup2(fd, STDERR_FILENO);
 			close(fd);
 		}
+#endif
 		made = 1;
 	}
 	if ((f = fopen(path, "w")) == NULL) return 0;
