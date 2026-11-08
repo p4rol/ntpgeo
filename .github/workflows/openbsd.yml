@@ -23,8 +23,9 @@ jobs:
         uses: actions/checkout@v4
 
       # Starting the VM downloads its tools from GitHub releases, which can
-      # fail for a while (504s): one more try. The tests run in a step of
-      # their own, so they are never retried.
+      # fail for several minutes at a time (504s): one more try, five minutes
+      # later. The tests run in a step of their own, so they are never
+      # retried.
       - name: Start OpenBSD
         id: vm
         continue-on-error: true
@@ -38,6 +39,10 @@ jobs:
             id _ntpgeo >/dev/null 2>&1 || useradd -u 990 -g =uid -c "ntpgeo capture" -L daemon -d /var/empty -s /sbin/nologin _ntpgeo
             id _ntpgeodb >/dev/null 2>&1 || useradd -u 991 -g =uid -c "ntpgeo database" -L daemon -d /var/empty -s /sbin/nologin _ntpgeodb
             id ci >/dev/null 2>&1 || useradd -m -s /bin/sh ci
+
+      - name: Wait before the second try
+        if: steps.vm.outcome == 'failure'
+        run: sleep 300
 
       - name: Start OpenBSD (second try)
         if: steps.vm.outcome == 'failure'
