@@ -135,8 +135,11 @@ finish(struct registry_table *t, char *error, size_t size)
 	size_t i;
 	int n;
 
-	qsort(t->v4, t->v4_count, sizeof(*t->v4), v4_order);
-	qsort(t->v6, t->v6_count, sizeof(*t->v6), v6_order);
+	/* A family with no ranges has no array: qsort needs one even for 0. */
+	if (t->v4_count > 1)
+		qsort(t->v4, t->v4_count, sizeof(*t->v4), v4_order);
+	if (t->v6_count > 1)
+		qsort(t->v6, t->v6_count, sizeof(*t->v6), v6_order);
 	for (i = 1; i < t->v4_count; i++)
 		if (t->v4[i].first <= t->v4[i - 1].last)
 			goto overlap;

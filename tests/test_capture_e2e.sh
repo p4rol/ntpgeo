@@ -1,5 +1,5 @@
 #!/bin/sh
-# End to end through the privilege-separated pipeline, without root: a fixture
+# End to end through the privilege-separated pipeline, as any user: a fixture
 # capture file is read by the capture process, records cross the channel, the
 # main process accounts and writes a disposable database, and the reports
 # must show exactly the packets in the file.
@@ -32,6 +32,11 @@ trap finish 0
 trap 'exit 129' HUP
 trap 'exit 130' INT
 trap 'exit 143' TERM
+# As root (CI), capture refuses a directory of root's, as in use: the
+# database directory belongs to _ntpgeodb, as the package makes it.
+if [ "$(id -u)" = 0 ]; then
+	chown _ntpgeodb:_ntpgeodb "$work"
+fi
 
 requests=1000
 "$helper" --write-pcap "$work/input.pcap" "$requests"
@@ -40,6 +45,7 @@ printf '# ntpgeo-peeringdb 1\n# fetched 2026-10-27T04:17:00Z networks 2\n64500\t
 if ! (umask 022; exec "$prog" capture -F "$work/input.pcap" -D "$work/capture.db" -g "$geoip" -a off -p "$work/peeringdb.tsv") \
     >"$work/capture.stdout" 2>"$work/capture.stderr"; then
 	echo "capture from file failed" >&2
+	grep '^ntpgeo:' "$work/capture.stderr" | tail -5 >&2
 	tail -20 "$work/capture.stderr" >&2
 	exit 1
 fi

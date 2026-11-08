@@ -114,8 +114,12 @@ LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
 		struct packet_parse r;
 		memcpy(&rec, body + i * sizeof(rec), sizeof(rec));
 		capture_record_to_parse(&rec, &r);
+		/* What the parent indexes by: version and mode for every NTP
+		 * header (packet_counters.c), stratum for data only (accounting.c);
+		 * control and private packets have no stratum. */
 		if ((r.outcome == PACKET_DATA || r.outcome == PACKET_CONTROL || r.outcome == PACKET_PRIVATE) &&
-		    (r.version < 1 || r.version > 4 || r.mode > 7 || r.stratum > 16)) abort();
+		    (r.version < 1 || r.version > 4 || r.mode > 7)) abort();
+		if (r.outcome == PACKET_DATA && r.stratum > 16) abort();
 	}
 	return 0;
 }
