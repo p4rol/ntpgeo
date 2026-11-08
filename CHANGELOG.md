@@ -3,6 +3,20 @@
 What changed for people who run ntpgeo. Each release adds an entry here;
 `make test` checks that the current version has one.
 
+## 3.83.3
+
+- Networks' version and validation views size Rank for the ranks on screen,
+  as the main view has since 3.82.1: it starts at the left edge.
+- On Networks, Country now comes before the Registry name column: the name
+  shown up to 60 columns, then Country, then the registry text in its own
+  column if it fits in full. With real network names at 237 columns, Country
+  was left out by a column while the name shown took 20 columns of space.
+- A new test draws every page, view and sort column for generated snapshots,
+  and for about 2,000 real networks from public reference data, at seven
+  widths and two heights, and checks the layout rules on each frame: nothing
+  cut short from 80 columns, numbers under their headers, Rank at the left,
+  Country where there is room, one sorted header.
+
 ## 3.83.2
 
 - The database writer's job check no longer works out where a job's address

@@ -150,6 +150,7 @@ networks_detail_window(struct ui_render_context *ctx, struct live_frame *parent,
 	size_t offset = ctx->ui->asn_detail_scroll;
 	char *line = body->data, *end, first[32], last[32], all[32];
 	ctx->frame = parent;
+	parent->clipped += body->clipped;
 	if (body->failed) {
 		parent->failed = 1;
 		free(body->data);
@@ -675,10 +676,19 @@ networks_fit(struct ui_render_context *ctx, struct networks_layout *l,
 		    "without rounding.");
 		return -1;
 	}
+	/* The name to NETWORKS_NAME_MAX, then Country. */
+	networks_share_space(l,
+	    width - ui_columns_width(ctx, widths, NETWORKS_COLUMNS),
+	    NETWORKS_NAME_MAX);
 	space = width - ui_columns_width(ctx, widths, NETWORKS_COLUMNS);
+	if (widths[2] == 0 && space > country) {
+		widths[2] = country;
+		space -= country + 1;
+	}
 	/*
-	 * Wide enough for every column and both names in full: the registry
-	 * text gets its own column after the name shown (tidy names only).
+	 * Then, with every column and the name shown in full, the registry
+	 * text in a column of its own after it (tidy names only), as wide as
+	 * it is up to NETWORKS_NAME_MAX; the rest to the names.
 	 */
 	if (!l->omitted && widths[4] != 0 && ctx->ui->aliases_enabled &&
 	    l->registry_natural != 0) {
@@ -690,23 +700,12 @@ networks_fit(struct ui_render_context *ctx, struct networks_layout *l,
 		    NETWORKS_NAME_MAX :
 		    l->registry_natural;
 
-		if (name < widths[4])
-			name = widths[4];
 		if (column < 13)
 			column = 13;
-		if (space >= name - widths[4] + 1 + column) {
-			space -= name - widths[4] + 1 + column;
-			widths[4] = name;
+		if (widths[4] >= name && space >= 1 + column) {
+			space -= 1 + column;
 			l->registry = column;
 		}
-	}
-	/* Names to NETWORKS_NAME_MAX, then Country, then the rest to names. */
-	networks_share_space(l, space, NETWORKS_NAME_MAX);
-	space = width - ui_columns_width(ctx, widths, NETWORKS_COLUMNS) -
-	    (l->registry ? l->registry + 1 : 0);
-	if (widths[2] == 0 && space > country) {
-		widths[2] = country;
-		space -= country + 1;
 	}
 	networks_share_space(l, space, INT_MAX);
 	if (l->omitted)

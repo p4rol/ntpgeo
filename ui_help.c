@@ -117,7 +117,7 @@ static const char *const networks_help[] = {
     "- Share: this network's percentage of all counted packets.",
     "- Registry name: on a wide terminal, the IPtoASN name gets its own column "
     "next to the name shown, where the two differ. It appears only when every "
-    "column and both names fit in full.",
+    "column, Country included, and both names fit in full.",
     "- Networks not shown: how many more networks there are below the rows on "
     "screen.",
     "",
