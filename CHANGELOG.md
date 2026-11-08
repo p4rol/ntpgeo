@@ -15,6 +15,10 @@ What changed for people who run ntpgeo. Each release adds an entry here;
 - `make -j4 test` no longer starts the network helper test before ntpgeo is
   built; a build check now catches any test that runs ntpgeo without
   depending on it.
+- `tests/mutate.sh` tests the tests: it changes a file one small step at a
+  time and lists each change they still pass. Its first run, on the check
+  that refuses files others can change, led to tests of the descriptor
+  returned, errno, descriptors left open and, as root, other owners.
 
 ## 3.83.4
 

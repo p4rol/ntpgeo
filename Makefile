@@ -469,6 +469,13 @@ coverage:
 	@sh tests/coverage.sh
 .PHONY: coverage
 
+# Mutation testing a file at a time: sh tests/mutate.sh FILE TARGET ...
+# (docs/testing.md). make test checks what it would change.
+test-mutate: tests/mutate.sh tests/fixtures/mutate.c
+	@sh tests/test_mutate.sh
+test: test-mutate
+.PHONY: test-mutate
+
 # The whole suite, program and tests, built with UBSan in trap mode and
 # run with guard-page malloc, in a copy of the tree so the normal build is
 # untouched. Before each release; not part of make test (it doubles the
@@ -522,7 +529,7 @@ test: test-reference
 .PHONY: test-reference
 
 # Files others can change are refused.
-tests/test_filecheck: tests/test_filecheck.c filecheck.o filecheck.h
+tests/test_filecheck: tests/test_filecheck.c tests/check.h filecheck.o filecheck.h
 	${CC} ${CFLAGS} ${CPPFLAGS} -o ${.TARGET} tests/test_filecheck.c filecheck.o
 
 test-filecheck: tests/test_filecheck

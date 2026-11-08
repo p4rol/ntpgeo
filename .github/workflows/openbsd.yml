@@ -62,8 +62,9 @@ jobs:
           su ci -c "make clean && make test && make test-stress"
           # As root, the paths capture takes in use: the database owner
           # rules, the capture process's chroot and user, the whole
-          # pipeline, and the locked descriptor (skipped without root).
-          make test-privileges test-capture-channel test-capture-e2e test-bpf-lock
+          # pipeline, the locked descriptor (skipped without root), and the
+          # file checks for other owners.
+          make test-privileges test-capture-channel test-capture-e2e test-bpf-lock test-filecheck
           file ntpgeo
           sha256 ntpgeo > ntpgeo.sha256
           sha256 -c ntpgeo.sha256

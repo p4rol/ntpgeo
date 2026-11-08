@@ -24,6 +24,7 @@ What proves what, and how to add to it.
 | The whole suite under UBSan | `make test-ubsan` | each release |
 | Clang's static analyzer (llvm package), against a baseline of warnings read and found false | `make test-analyze`, `tests/analyze-baseline` | each release |
 | Line, function and branch coverage of the suite, and the functions no test reaches: see [Coverage](#coverage) | `make coverage` | before a release that touches a parser or the accounting, and monthly |
+| Mutation testing, a file at a time: each change the tests still pass is listed. See [Mutation testing](#mutation-testing) | `tests/mutate.sh` | before a major release, for the files it changes |
 
 The deterministic fuzzers build inputs from pieces of each format plus
 random bytes, from a fixed seed (`./tests/fuzz_X ITERATIONS SEED` runs
@@ -72,7 +73,8 @@ goes for a new check: undo what it checks.
 - A new page, view or column is drawn by `tests/test_ui_properties.c` once
   it is in its lists; a new layout rule goes there, proved against a break.
 - A function `make coverage` finds no test reaching gets a test, or its
-  reason under Coverage.
+  reason under Coverage; a change `tests/mutate.sh` finds surviving gets a
+  test, or a line in `tests/mutate-equivalent`.
 
 ## Coverage
 
@@ -124,6 +126,32 @@ regions in the kinds report, and loading a network file in a capture. One of
 those tests found the kinds report's Kind column too narrow for
 `satellite`; the instrumented build found `make -j4 test` starting the
 networks helper test before `ntpgeo` was linked.
+
+## Mutation testing
+
+`sh tests/mutate.sh FILE TARGET ...` makes one small change to FILE at a
+time, in a copy of the tree, and runs the make TARGETs. It lists each change
+they still pass:
+
+- comparisons flipped (`<` and `<=`, `>` and `>=`, `==` and `!=`);
+- `&&` and `||` swapped;
+- a whole number one more;
+- a returned value made 0, or 1 for 0;
+- a call or assignment left out.
+
+Each survivor is a missing test, or a harmless change: those go in
+`tests/mutate-equivalent` with the line before, the line, the line as
+changed, and why. `-l` lists the changes without running them; `-b` sets a
+time budget in seconds. Choose TARGETs that test FILE: a target that does
+not leaves its changes all surviving. `make test` checks the list of changes
+for a sample (`tests/test_mutate.sh`).
+
+The first run, on `filecheck.c` with `test-filecheck`, found 44 survivors of
+73. The test now checks that the descriptor is the file's and blocking,
+errno, that a refusal leaves nothing open, a name with no directory, and an
+unreadable directory, and as root, other owners. As an ordinary user 14
+survive: the owner rules, which CI checks as root, and a file directly in
+`/`.
 
 ## What is not covered
 

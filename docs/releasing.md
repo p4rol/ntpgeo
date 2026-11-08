@@ -40,7 +40,8 @@ script then runs, and each must pass:
 
 Not run by the script: `make coverage`, before a release that touches a parser
 or the accounting. Compare it with the baseline in [testing.md](testing.md); a
-function no test reaches gets a test or its reason there.
+function no test reaches gets a test or its reason there. Before a major
+release, `tests/mutate.sh` on the files it changes.
 
 It keeps the program, a source archive with its checksum, the logs, the new
 `expected-golden` and a `BUILD.txt` in `$HOME/ntpgeo/VERSION` (`RELEASES` moves
