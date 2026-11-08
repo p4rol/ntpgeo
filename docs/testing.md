@@ -17,6 +17,7 @@ What proves what, and how to add to it.
 | libFuzzer entry points under a deterministic driver, from generated seeds and trimmed real files (`tests/fuzz/corpus/`, `tests/fuzz/update_corpus.sh`); the control socket's drives the real dispatch | `tests/fuzz/` | `make test` (`test-fuzz-drivers`) |
 | libFuzzer, coverage-guided, with AddressSanitizer: packet, IPtoASN, channel, kinds, registration, PeeringDB, view decoder, configuration, writer, control socket (on Linux, with OpenBSD's imsg copied into `tests/fuzz/compat/`) | `.github/workflows/fuzz.yml` | each push that changes fuzzed code (5 min), and weekly (10 min) |
 | Helpers against parsers: every line a helper writes is one ntpgeo accepts | `tests/test_differential.sh` | `make test` |
+| Mutated downloads through the helpers (IPtoASN, registration, PeeringDB, kinds): no traceback; a file written is one ntpgeo's parsers accept whole; a failure leaves the old file as it was, unless the kinds helper says it kept a provider's earlier list | `tests/fuzz_helpers.py` | `make test` (20 each), `.github/workflows/helpers.yml` (40 on a push that changes a helper, 300 weekly) |
 | Hostile names on every page | `tests/test_ui_pages.c` | `make test` |
 | Layout rules on every page, view and sort column, for generated snapshots and about 2,000 real networks (`tests/fixtures/networks.tsv`, public data), at 7 widths and 2 heights: nothing cut short from 80 columns, numbers under their headers, Rank at the left, Country where there is room, one sorted header | `tests/test_ui_properties.c` | `make test` |
 | Spoofed flood through the capture path: 2,097,152 requests, the second half repeating the first's addresses, resident memory checked against the budget | `tests/test_flood.sh` | `make test-stress` |
@@ -57,7 +58,8 @@ goes for a new check: undo what it checks.
 
 - A parser gets a fuzzer in `tests/`, with an independent reference to check
   what it accepts against.
-- A helper's output goes through `tests/test_differential.sh`.
+- A helper's output goes through `tests/test_differential.sh`, and its input
+  through `tests/fuzz_helpers.py`, which needs valid seeds for it.
 - A change to report output is declared to the golden replay: see
   [releasing.md](releasing.md).
 - A test does not depend on the time it takes, except for the budgets in

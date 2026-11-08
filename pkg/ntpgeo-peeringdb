@@ -55,6 +55,14 @@ OPENER = urllib.request.build_opener(
     HttpsOnly, urllib.request.HTTPSHandler(context=CONTEXT))
 
 
+def number(value):
+    """VALUE when it is a whole number from 1 to 2^32 - 1, else None. JSON's
+    true is not one, though Python's bool counts as an int."""
+    if type(value) is int and 1 <= value <= 4294967295:
+        return value
+    return None
+
+
 def ascii_text(value, limit):
     """Printable ASCII with tabs and line breaks as single spaces and other
     control characters removed, or None when any other character is present."""
@@ -92,8 +100,8 @@ def organizations(body):
     for record in records:
         if not isinstance(record, dict) or record.get("status") != "ok":
             continue
-        org_id = record.get("id")
-        if not isinstance(org_id, int) or not 1 <= org_id <= 4294967295:
+        org_id = number(record.get("id"))
+        if org_id is None:
             continue
         names[org_id] = ascii_text(record.get("name"), TEXT_MAX) or ""
     return names
@@ -102,7 +110,7 @@ def organizations(body):
 def organization_of(org_id, orgs):
     """(id, name) as the file holds them. Without names yet, the id alone;
     with names, an organization not among them (not ok) is none."""
-    if not isinstance(org_id, int) or not 1 <= org_id <= 4294967295:
+    if number(org_id) is None:
         return ("", "")
     if not orgs:
         return (str(org_id), "")
@@ -123,10 +131,8 @@ def convert(body, minimum, orgs):
     for record in records:
         if not isinstance(record, dict) or record.get("status") != "ok":
             continue
-        asn, net_id = record.get("asn"), record.get("id")
-        if not isinstance(asn, int) or not 1 <= asn <= 4294967295:
-            continue
-        if not isinstance(net_id, int) or not 1 <= net_id <= 4294967295:
+        asn, net_id = number(record.get("asn")), number(record.get("id"))
+        if asn is None or net_id is None:
             continue
         name = ascii_text(record.get("name"), TEXT_MAX)
         aka = ascii_text(record.get("aka"), TEXT_MAX)

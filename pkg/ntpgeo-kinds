@@ -365,7 +365,8 @@ def drop(timeout):
                           (len(records), metadata.get("records")))
         stamp = metadata.get("timestamp")
         now = datetime.datetime.now(datetime.timezone.utc).timestamp()
-        if not isinstance(stamp, int) or now - stamp > DROP_MAX_AGE or \
+        # A whole number: JSON's true is not one, though bool is an int.
+        if type(stamp) is not int or now - stamp > DROP_MAX_AGE or \
                 stamp - now > 3600:
             raise Failure("timestamp %r is not recent" % stamp)
         yield from records

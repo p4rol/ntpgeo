@@ -81,6 +81,40 @@ networks_file(void)
 	return 0;
 }
 
+/*
+ * A whole kinds, registration or PeeringDB file from stdin, as ntpgeo
+ * loads it: "1", or "0" and the parser's reason.
+ */
+static int
+whole_file(const char *format)
+{
+	char error[256] = "";
+	int ok;
+
+	if (strcmp(format, "kinds-file") == 0) {
+		struct cloud_table t;
+		if ((ok = cloud_table_parse(&t, stdin, error, sizeof(error)) ==
+			0))
+			cloud_table_clear(&t);
+	} else if (strcmp(format, "registry-file") == 0) {
+		struct registry_table t;
+		if ((ok = registry_table_parse(&t, stdin, error,
+			 sizeof(error)) == 0))
+			registry_table_clear(&t);
+	} else if (strcmp(format, "peeringdb-file") == 0) {
+		struct peeringdb_table t;
+		if ((ok = peeringdb_parse(&t, stdin, error, sizeof(error)) ==
+			0))
+			peeringdb_clear(&t);
+	} else
+		return 2;
+	if (ok)
+		puts("1");
+	else
+		printf("0 %s\n", error);
+	return 0;
+}
+
 int
 main(int argc, char *argv[])
 {
@@ -89,6 +123,8 @@ main(int argc, char *argv[])
 
 	if (argc == 2 && strcmp(argv[1], "networks-file") == 0)
 		return networks_file();
+	if (argc == 2 && strstr(argv[1], "-file") != NULL)
+		return whole_file(argv[1]);
 	if (argc != 2)
 		return 2;
 	while (fgets(line, sizeof(line), stdin) != NULL) {

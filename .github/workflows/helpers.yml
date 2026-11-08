@@ -1,0 +1,69 @@
+name: Helper fuzzing
+
+# Mutated downloads through the Python helpers (tests/fuzz_helpers.py): no
+# traceback, and either a file ntpgeo's own parsers accept or the old one
+# kept. On a push that changes a helper or its parsers, 40 inputs each;
+# weekly, 300 with a new seed.
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/helpers.yml'
+      - 'pkg/ntpgeo-*'
+      - 'tests/fuzz_helpers.py'
+      - 'tests/differential_parse.c'
+      - 'asn_table.*'
+      - 'cloud_table.*'
+      - 'registry_table.*'
+      - 'peeringdb.*'
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/helpers.yml'
+      - 'pkg/ntpgeo-*'
+      - 'tests/fuzz_helpers.py'
+      - 'tests/differential_parse.c'
+      - 'asn_table.*'
+      - 'cloud_table.*'
+      - 'registry_table.*'
+      - 'peeringdb.*'
+  schedule:
+    - cron: '47 3 * * 0'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  helpers:
+    runs-on: ubuntu-latest
+    name: download helpers
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Install clang
+        run: sudo apt-get update && sudo apt-get install -y clang
+
+      # ntpgeo's parsers, as the OpenBSD build has them, with the fuzz
+      # builds' Linux shims.
+      - name: Build the parser driver
+        run: |
+          clang -O1 -D_GNU_SOURCE -I tests/fuzz/include -include tests/fuzz/compat.h \
+            -o tests/differential_parse tests/differential_parse.c tests/fuzz/compat.c \
+            asn_table.c cloud_table.c registry_table.c peeringdb.c filecheck.c
+
+      - name: Fuzz the helpers
+        run: |
+          python3 tests/fuzz_helpers.py ./tests/differential_parse \
+            ${{ github.event_name == 'schedule' && 300 || 40 }} ${{ github.run_number }}
+
+      - name: Keep failing inputs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: helper-findings
+          path: /tmp/ntpgeo-helper-findings.*

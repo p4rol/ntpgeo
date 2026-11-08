@@ -106,5 +106,19 @@ cmp -s "$work/organizations.before" "$work/organizations.tsv" || problem "a fail
 cmp -s "$work/before" "$out" || problem "a failed run changed the file"
 [ -z "$(find "$work" -name '.networks.*')" ] || problem "temporary file left behind"
 
+# JSON true is no number, though Python's bool is an int (found by
+# tests/fuzz_helpers.py): a record with a true ASN or id is left out, and
+# a true organization id is none. Without saved names the id was written
+# as "True", and ntpgeo refused the whole file.
+mkdir "$work/bools"
+printf '{"data": [{"id": true, "asn": 64501, "name": "A", "status": "ok"}, {"id": 5, "asn": true, "name": "B", "status": "ok"}, {"id": 6, "asn": 64502, "name": "C", "org_id": true, "status": "ok"}]}\n' >"$work/bools.json"
+"$python" "$helper" --input "$work/bools.json" -o "$work/bools/networks.tsv" --minimum 1 ||
+    problem "a list with true numbers refused"
+! grep -q True "$work/bools/networks.tsv" || problem "a JSON true written: $(grep True "$work/bools/networks.tsv")"
+grep -qxF "$(printf '64502\tC\t\t\t\t6\t\t')" "$work/bools/networks.tsv" ||
+    problem "the network with a true organization id: $(cat "$work/bools/networks.tsv")"
+[ "$(grep -vc '^#' "$work/bools/networks.tsv")" = 1 ] || problem "a record with a true ASN or id kept"
+"$parser" "$work/bools/networks.tsv" >/dev/null 2>&1 || [ ! -x "$parser" ] || problem "ntpgeo's parser refuses it"
+
 [ "$fail" = 0 ] || exit 1
-echo "PeeringDB helper tests passed: exact file, organizations saved apart and filled in, name cleaning, dropped records, old files kept on failure, parser accepts it"
+echo "PeeringDB helper tests passed: exact file, organizations saved apart and filled in, name cleaning, dropped records, old files kept on failure, JSON true is no number, parser accepts it"

@@ -452,6 +452,16 @@ test-helper-redirects:
 test: test-helper-redirects
 .PHONY: test-helper-redirects
 
+# Mutated downloads through the helpers: no traceback, an accepted file or
+# the old one kept. CI runs more (fuzz.yml). Skips without python3.
+test-helper-fuzz: tests/differential_parse tests/fuzz_helpers.py
+	@if command -v python3 >/dev/null; then \
+		python3 tests/fuzz_helpers.py ./tests/differential_parse 20; \
+	else echo "helper fuzzing skipped: needs python3"; fi
+
+test: test-helper-fuzz
+.PHONY: test-helper-fuzz
+
 # The whole suite, program and tests, built with UBSan in trap mode and
 # run with guard-page malloc, in a copy of the tree so the normal build is
 # untouched. Before each release; not part of make test (it doubles the
