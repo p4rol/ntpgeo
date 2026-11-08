@@ -11,18 +11,20 @@
 #include "../capture_session.h"
 
 /*
- * Who the main process becomes when started as root, checked without root:
- * root-owned directories and missing ones are refused with a fix, a private
- * directory of this user is accepted, and an open one warns.
+ * Who the main process becomes when started as root: root-owned directories
+ * and missing ones are refused with a fix, a private directory of another
+ * user is accepted, and an open one warns. Without root the directory is this
+ * user's; as root (CI) it is refused, then given to nobody.
  */
 static void
 test_database_owner(void)
 {
 	char error[2048], warning[1024],
 	    dir[] = "/tmp/ntpgeo-privileges.XXXXXXXX", path[256];
-	uid_t uid = 1;
+	uid_t uid = 1, owner = getuid();
 	gid_t gid = 1;
 	struct stat tmp;
+	struct passwd *nobody;
 	assert(stat("/tmp", &tmp) == 0);
 	if (tmp.st_uid == 0) {
 		assert(
@@ -38,9 +40,19 @@ test_database_owner(void)
 	assert(mkdtemp(dir) != NULL);
 	snprintf(path, sizeof(path), "%s/ntpgeo.db", dir);
 	assert(chmod(dir, 0700) == 0);
+	if (geteuid() == 0) {
+		assert(capture_session_database_owner(path, &uid, &gid, error,
+			   sizeof(error), warning, sizeof(warning)) == -1);
+		assert(strstr(error, "owned by root") != NULL &&
+		    strstr(error, dir) != NULL);
+		assert((nobody = getpwnam("nobody")) != NULL &&
+		    nobody->pw_uid != 0);
+		assert(chown(dir, nobody->pw_uid, nobody->pw_gid) == 0);
+		owner = nobody->pw_uid;
+	}
 	assert(capture_session_database_owner(path, &uid, &gid, error,
 		   sizeof(error), warning, sizeof(warning)) == 0);
-	assert(uid == getuid() && warning[0] == '\0');
+	assert(uid == owner && warning[0] == '\0');
 	assert(chmod(dir, 0750) == 0);
 	assert(capture_session_database_owner(path, &uid, &gid, error,
 		   sizeof(error), warning, sizeof(warning)) == 0);

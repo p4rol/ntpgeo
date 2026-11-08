@@ -43,7 +43,7 @@ jobs:
 
       - name: Generate seed corpus
         run: |
-          clang -O1 -o make_seeds tests/fuzz/make_seeds.c tests/fuzz/compat.c packet_parse.c capture_record.c
+          clang -O1 -I tests/fuzz/include -o make_seeds tests/fuzz/make_seeds.c tests/fuzz/compat.c packet_parse.c capture_record.c
           ./make_seeds corpus
           # Trimmed real files (tests/fuzz/update_corpus.sh), as on OpenBSD.
           cp -R tests/fuzz/corpus/. corpus/
@@ -52,7 +52,7 @@ jobs:
         run: |
           target_macro=FUZZ_TARGET_$(echo "${{ matrix.target }}" | tr a-z A-Z)
           clang -g -O1 -fsanitize=fuzzer,address,undefined -fno-sanitize-recover=all \
-            -D"$target_macro" -o fuzz_${{ matrix.target }} \
+            -I tests/fuzz/include -D"$target_macro" -o fuzz_${{ matrix.target }} \
             tests/fuzz/fuzz_targets.c tests/fuzz/compat.c packet_parse.c capture_record.c asn_table.c \
             ${{ matrix.extra }}
 
