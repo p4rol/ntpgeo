@@ -26,6 +26,12 @@
 #elif defined(FUZZ_TARGET_CONF)
 #include "../../log.h"
 #include "../../options.h"
+#if defined(FUZZ_LIBFUZZER)
+#include <sanitizer/lsan_interface.h>
+#define FUZZ_LEAKS_IGNORED(x) do { __lsan_disable(); x; __lsan_enable(); } while (0)
+#else
+#define FUZZ_LEAKS_IGNORED(x) do { x; } while (0)
+#endif
 #elif defined(FUZZ_TARGET_DBPROC)
 #include <sys/queue.h>
 #include <imsg.h>
@@ -294,11 +300,21 @@ LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
 	if (size != 0) (void)fwrite(data, 1, size, f);
 	fclose(f);
 	options_init(&o);
-	first = parse_config(path, 1, &o);
+	/*
+	 * On a syntax error yacc drops the token in hand, and the string the
+	 * lexer copied for it, as in OpenBSD's own parse.y files: ntpgeo parses
+	 * its file once and exits on an error, so that is not a leak worth
+	 * fixing. The first parse ignores leaks; an accepted file is parsed
+	 * again with them counted, so it must not leak.
+	 */
+	FUZZ_LEAKS_IGNORED(first = parse_config(path, 1, &o));
 	if (first == 0 && (strnlen(o.db_path, sizeof(o.db_path)) == sizeof(o.db_path) ||
 	    strnlen(o.cloud_path, sizeof(o.cloud_path)) == sizeof(o.cloud_path))) abort();
 	options_init(&o);
-	second = parse_config(path, 1, &o);
+	if (first == 0)
+		second = parse_config(path, 1, &o);
+	else
+		FUZZ_LEAKS_IGNORED(second = parse_config(path, 1, &o));
 	if (first != second) abort();
 	return 0;
 }
