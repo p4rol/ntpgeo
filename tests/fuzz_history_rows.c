@@ -135,7 +135,6 @@ queries(sqlite3 *db, uint64_t minute_base)
 	static const unsigned int windows[] = {5, 60, 360, 1440, 4320, 10080};
 	struct history_query query;
 	struct history_status_result status;
-	struct history_stats_result stats;
 	struct history_rate_result rate;
 	struct history_country_result country;
 	static struct history_countries_result all;
@@ -158,8 +157,6 @@ queries(sqlite3 *db, uint64_t minute_base)
 		assert(rc_ == 0 || rc_ == -1); \
 	} while (0)
 	RC(history_query_status(&query, &status));
-	RC(history_query_stats(&query, minute_base, minute_base + next() % 240,
-	    &stats));
 	RC(history_query_rows(&query, h, rows, sizeof(rows) / sizeof(rows[0]),
 	    &count, &total));
 	if (count > sizeof(rows) / sizeof(rows[0]))

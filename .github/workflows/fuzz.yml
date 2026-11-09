@@ -22,6 +22,14 @@ on:
       - 'log.*'
       - 'db_job.*'
       - 'db_proc.h'
+      - 'history_query.*'
+      - 'historical_stats.h'
+      - 'observability_stats.h'
+      - 'polling_stats.h'
+      - 'ui_row.h'
+      - 'analysis_types.h'
+      - 'db_value_types.h'
+      - 'tests/history_v2_schema.h'
   pull_request:
     branches: [main]
     paths:
@@ -41,6 +49,14 @@ on:
       - 'log.*'
       - 'db_job.*'
       - 'db_proc.h'
+      - 'history_query.*'
+      - 'historical_stats.h'
+      - 'observability_stats.h'
+      - 'polling_stats.h'
+      - 'ui_row.h'
+      - 'analysis_types.h'
+      - 'db_value_types.h'
+      - 'tests/history_v2_schema.h'
   schedule:
     - cron: '17 3 * * 0'
 
@@ -60,8 +76,9 @@ jobs:
     strategy:
       fail-fast: false
       # extra: what each target links beyond the shared sources, as
-      # FUZZ_EXTRA_* in the Makefile. dbproc and control take imsg from the
-      # copy of OpenBSD's in tests/fuzz/compat.
+      # FUZZ_EXTRA_* in the Makefile; libs: libraries, as FUZZ_LIBS_*.
+      # dbproc and control take imsg from the copy of OpenBSD's in
+      # tests/fuzz/compat.
       matrix:
         include:
           - target: packet
@@ -84,12 +101,15 @@ jobs:
             extra: db_job.c tests/fuzz/compat/imsg.c tests/fuzz/compat/imsg-buffer.c
           - target: control
             extra: control.c log.c tests/fuzz/compat/imsg.c tests/fuzz/compat/imsg-buffer.c
+          - target: history
+            extra: history_query.c
+            libs: -lsqlite3
     steps:
       - name: Check out source
         uses: actions/checkout@v4
 
-      - name: Install clang, libpcap headers and byacc
-        run: sudo apt-get update && sudo apt-get install -y clang libpcap-dev byacc
+      - name: Install clang, libpcap and SQLite headers, and byacc
+        run: sudo apt-get update && sudo apt-get install -y clang libpcap-dev libsqlite3-dev byacc
 
       # The configuration parser, as make generates it on OpenBSD.
       - name: Generate parse.c
@@ -111,7 +131,7 @@ jobs:
           clang -g -O1 -fsanitize=fuzzer,address,undefined -fno-sanitize-recover=all \
             -D_GNU_SOURCE -DFUZZ_LIBFUZZER -I tests/fuzz/include -I tests/fuzz/compat -include tests/fuzz/compat.h -D"$target_macro" -o fuzz_${{ matrix.target }} \
             tests/fuzz/fuzz_targets.c tests/fuzz/compat.c packet_parse.c capture_record.c asn_table.c \
-            ${{ matrix.extra }}
+            ${{ matrix.extra }} ${{ matrix.libs }}
 
       # -close_fd_mask=2: the target's own complaints go nowhere; libFuzzer
       # and the sanitizers report on a copy of stderr kept first.

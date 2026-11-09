@@ -31,16 +31,9 @@ struct history_query {
 };
 
 struct history_status_result {
-	uint64_t session_count, source_count, packet_count;
+	uint64_t session_count, source_count;
 	uint64_t traffic_rows, oldest_minute, newest_minute;
-	size_t database_bytes;
 	int schema_version;
-};
-
-struct history_stats_result {
-	uint64_t packets, sources, requests, accounted;
-	double packets_per_second, requests_per_second;
-	int complete;
 };
 
 struct history_rank_row {
@@ -63,8 +56,6 @@ const char *history_query_error(const struct history_query *);
 sqlite3 *history_query_database(struct history_query *);
 int history_query_status(struct history_query *,
     struct history_status_result *);
-int history_query_stats(struct history_query *, uint64_t start_minute,
-    uint64_t end_minute, struct history_stats_result *);
 int history_query_rows(struct history_query *, int, struct row *, size_t,
     size_t *, uint64_t *);
 int history_query_latest_minute(struct history_query *, uint64_t *);

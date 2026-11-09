@@ -3,6 +3,18 @@
 What changed for people who run ntpgeo. Each release adds an entry here;
 `make test` checks that the current version has one.
 
+## 3.83.7
+
+- The history rows that every report reads back are now fuzzed with
+  libFuzzer in CI as well as on OpenBSD. The new target runs all 13 queries,
+  including the three behind `ntpgeo countries`, `kinds` and `types` that the
+  older fuzzer never called, and checks that each leaves no statement or
+  transaction behind, never changes the file, stays within the room it was
+  given and answers the same when asked twice.
+- Removed an unused history query that could not have worked on any
+  database ntpgeo writes (it read a column the table has never had), and two
+  status fields nothing set.
+
 ## 3.83.6
 
 - The live display's title line colours only the page's name; the version

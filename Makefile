@@ -82,7 +82,6 @@ CLEANFILES+=	tests/test_diagnostics
 CLEANFILES+=	tests/test_capture_io
 CLEANFILES+=	tests/test_history_query
 CLEANFILES+=	tests/test_history_status
-CLEANFILES+=	tests/test_history_stats
 CLEANFILES+=	tests/test_history_rank
 CLEANFILES+=	tests/test_db_sql_context
 CLEANFILES+=	tests/test_source_capacity
@@ -344,12 +343,6 @@ tests/test_history_status: tests/test_history_status.c history_query.o
 test-history-status: tests/test_history_status
 	@./tests/test_history_status
 
-tests/test_history_stats: tests/test_history_stats.c history_query.o
-	${CC} ${CFLAGS} ${CPPFLAGS} -o ${.TARGET} tests/test_history_stats.c history_query.o ${LDADD}
-
-test-history-stats: tests/test_history_stats
-	@./tests/test_history_stats
-
 tests/test_history_rank: tests/test_history_rank.c history_query.o
 	${CC} ${CFLAGS} ${CPPFLAGS} -o ${.TARGET} tests/test_history_rank.c history_query.o ${LDADD}
 
@@ -395,7 +388,9 @@ test: test-faults test-soak-validation
 
 # Deterministic mutation fuzzing. OpenBSD base clang ships no libFuzzer or
 # ASan runtime; UBSan in trap mode plus guard-page malloc is the supported mix.
-FUZZ_CFLAGS= -fsanitize=undefined -fsanitize-trap=undefined -fno-sanitize-recover=all -fstack-protector-all
+# Without the function check, as in test-ubsan: it reads the bytes before an
+# indirect call's target, and program text here is execute-only.
+FUZZ_CFLAGS= -fsanitize=undefined -fsanitize-trap=undefined -fno-sanitize=function -fno-sanitize-recover=all -fstack-protector-all
 FUZZ_ITERATIONS?= 200000
 FUZZ_ROW_ITERATIONS?= 300
 packet_parse.o: packet_parse.c packet_parse.h
@@ -656,15 +651,22 @@ FUZZ_EXTRA_view= control_view.c cloud_table.c filecheck.c
 FUZZ_EXTRA_conf= parse.c options.c filecheck.c log.c
 FUZZ_EXTRA_dbproc= db_job.c
 FUZZ_EXTRA_control= control.c log.c
-FUZZ_TARGETS= packet asn channel kinds registry peeringdb view conf dbproc control
+FUZZ_EXTRA_history= history_query.c
+# Libraries and headers a target needs beyond those.
+FUZZ_LIBS_history= -L/usr/local/lib -lsqlite3
+FUZZ_HEADERS_history= history_query.h historical_stats.h tests/history_v2_schema.h
+FUZZ_TARGETS= packet asn channel kinds registry peeringdb view conf dbproc control history
 tests/fuzz_seeds: tests/fuzz/make_seeds.c tests/fuzz/compat.c packet_parse.c capture_record.c control_view.c cloud_table.c packet_parse.h capture_record.h control_view.h
 	${CC} ${CFLAGS} ${CPPFLAGS} -o ${.TARGET} tests/fuzz/make_seeds.c tests/fuzz/compat.c packet_parse.c capture_record.c control_view.c cloud_table.c filecheck.c -lutil
 .for target in ${FUZZ_TARGETS}
-tests/fuzz_driver_${target}: ${FUZZ_TARGET_SOURCES} ${FUZZ_EXTRA_${target}} packet_parse.h capture_record.h asn_table.h
-	${CC} ${CFLAGS} ${CPPFLAGS} ${FUZZ_CFLAGS} -Wno-implicit-int-conversion -DFUZZ_TARGET_${target:U} -o ${.TARGET} ${FUZZ_TARGET_SOURCES} ${FUZZ_EXTRA_${target}} -lutil
+tests/fuzz_driver_${target}: ${FUZZ_TARGET_SOURCES} ${FUZZ_EXTRA_${target}} ${FUZZ_HEADERS_${target}} packet_parse.h capture_record.h asn_table.h
+	${CC} ${CFLAGS} ${CPPFLAGS} ${FUZZ_CFLAGS} -Wno-implicit-int-conversion -DFUZZ_TARGET_${target:U} -o ${.TARGET} ${FUZZ_TARGET_SOURCES} ${FUZZ_EXTRA_${target}} ${FUZZ_LIBS_${target}} -lutil
 .endfor
+# The history seeds, through the same entry point, reach every query.
+tests/test_history_seeds: tests/test_history_seeds.c tests/fuzz/fuzz_targets.c tests/fuzz/compat.c packet_parse.c capture_record.c asn_table.c ${FUZZ_EXTRA_history} ${FUZZ_HEADERS_history}
+	${CC} ${CFLAGS} ${CPPFLAGS} ${FUZZ_CFLAGS} -Wno-implicit-int-conversion -DFUZZ_TARGET_HISTORY -o ${.TARGET} tests/test_history_seeds.c tests/fuzz/fuzz_targets.c tests/fuzz/compat.c packet_parse.c capture_record.c asn_table.c ${FUZZ_EXTRA_history} ${FUZZ_LIBS_history}
 
-test-fuzz-drivers: tests/fuzz_seeds ${FUZZ_TARGETS:S/^/tests\/fuzz_driver_/}
+test-fuzz-drivers: tests/fuzz_seeds tests/test_history_seeds ${FUZZ_TARGETS:S/^/tests\/fuzz_driver_/}
 	@seeds=$$(mktemp -d $${TMPDIR:-/tmp}/ntpgeo-fuzz-seeds.XXXXXXXX) && \
 	./tests/fuzz_seeds "$$seeds" >/dev/null && \
 	MALLOC_OPTIONS=CFGJS timeout -s KILL 600 ./tests/fuzz_driver_packet -runs 20000 "$$seeds"/packet/* && \
@@ -677,16 +679,18 @@ test-fuzz-drivers: tests/fuzz_seeds ${FUZZ_TARGETS:S/^/tests\/fuzz_driver_/}
 	MALLOC_OPTIONS=CFGJS timeout -s KILL 600 ./tests/fuzz_driver_conf -runs 3000 "$$seeds"/conf/* && \
 	MALLOC_OPTIONS=CFGJS timeout -s KILL 600 ./tests/fuzz_driver_dbproc -runs 3000 "$$seeds"/dbproc/* tests/fuzz/corpus/dbproc/* && \
 	MALLOC_OPTIONS=CFGJS timeout -s KILL 600 ./tests/fuzz_driver_control -runs 2000 "$$seeds"/control/* && \
+	MALLOC_OPTIONS=CFGJS timeout -s KILL 600 ./tests/test_history_seeds "$$seeds"/history/* && \
+	MALLOC_OPTIONS=CFGJS timeout -s KILL 600 ./tests/fuzz_driver_history -runs 300 "$$seeds"/history/* && \
 	rm -rf "$$seeds"
 
-CLEANFILES+= tests/fuzz_seeds ${FUZZ_TARGETS:S/^/tests\/fuzz_driver_/}
+CLEANFILES+= tests/fuzz_seeds tests/test_history_seeds ${FUZZ_TARGETS:S/^/tests\/fuzz_driver_/}
 test: test-fuzz-drivers
 .PHONY: test-fuzz-drivers
 
 # Fast feedback: build, guards and unit-level tests in well under a minute.
 # The full suite takes about a minute with `make -j4 test` (it is parallel
 # safe) and under three sequentially; validation adds golden replay and stress.
-QUICK_TESTS= test-docs test-conf test-control test-control-e2e test-man test-ownership test-headers test-ui-contracts test-ui-pages test-ui-layout test-ui-page-link test-capture-channel test-asn-fetch test-packet-parse test-history-query test-history-status test-history-stats test-history-rank test-history-legacy test-db-sql-context test-db-writer-sql test-analysis-runtime test-snapshot-store test-parser test-cli test-reports test-accounting test-poll-scheduler test-session-flush test-session-pump test-db-proc test-disk-trend test-source-store test-live-terminal test-sandbox test-capture-e2e
+QUICK_TESTS= test-docs test-conf test-control test-control-e2e test-man test-ownership test-headers test-ui-contracts test-ui-pages test-ui-layout test-ui-page-link test-capture-channel test-asn-fetch test-packet-parse test-history-query test-history-status test-history-rank test-history-legacy test-db-sql-context test-db-writer-sql test-analysis-runtime test-snapshot-store test-parser test-cli test-reports test-accounting test-poll-scheduler test-session-flush test-session-pump test-db-proc test-disk-trend test-source-store test-live-terminal test-sandbox test-capture-e2e
 test-quick: ${PROG} ${QUICK_TESTS}
 	@echo "quick tests passed"
 
@@ -1006,9 +1010,9 @@ test-ui-scroll: tests/bench_ui tests/test_ui_scroll.sh
 test: test-ui-scroll
 .PHONY: readme-screen test-readme test-ui-scroll
 
-test: ${PROG} test-cli test-headers test-dependencies test-stress-validation test-lifecycle test-source-capacity test-ui-output test-ui-output-pty test-diagnostics test-capture-io test-db-writer-context test-history-query test-history-status test-history-stats test-history-rank test-db-sql-context test-snapshot-store test-ui-pages test-ui-format test-ui-layout test-ui-bench test-schedule test-health test-parser test-stats test-polling test-versions test-model test-history test-shutdown test-shutdown-report test-source-history test-source-growth test-replay test-sandbox
+test: ${PROG} test-cli test-headers test-dependencies test-stress-validation test-lifecycle test-source-capacity test-ui-output test-ui-output-pty test-diagnostics test-capture-io test-db-writer-context test-history-query test-history-status test-history-rank test-db-sql-context test-snapshot-store test-ui-pages test-ui-format test-ui-layout test-ui-bench test-schedule test-health test-parser test-stats test-polling test-versions test-model test-history test-shutdown test-shutdown-report test-source-history test-source-growth test-replay test-sandbox
 
-.PHONY: test-cli test-headers test-dependencies test-stress-validation test-lifecycle test-stress test-shutdown test-shutdown-report test-ui-output test-ui-output-pty test-diagnostics test-capture-io test-db-writer-context test-history-query test-history-status test-history-stats test-history-rank test-db-sql-context test-snapshot-store test-ui-pages test-source-capacity
+.PHONY: test-cli test-headers test-dependencies test-stress-validation test-lifecycle test-stress test-shutdown test-shutdown-report test-ui-output test-ui-output-pty test-diagnostics test-capture-io test-db-writer-context test-history-query test-history-status test-history-rank test-db-sql-context test-snapshot-store test-ui-pages test-source-capacity
 
 .if defined(NTPGEO_CHARACTERIZATION_GOLDEN) && !empty(NTPGEO_CHARACTERIZATION_GOLDEN)
 test: test-characterization

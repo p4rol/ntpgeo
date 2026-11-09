@@ -494,37 +494,6 @@ history_query_status(struct history_query *query,
 }
 
 int
-history_query_stats(struct history_query *query, uint64_t start_minute,
-    uint64_t end_minute, struct history_stats_result *result)
-{
-	sqlite3_stmt *statement = NULL;
-	if (query == NULL || query->database == NULL || result == NULL ||
-	    end_minute <= start_minute)
-		return -1;
-	memset(result, 0, sizeof(*result));
-	if (sqlite3_prepare_v2(query->database,
-		"SELECT COALESCE(SUM(packets),0),COALESCE(SUM(requests),0) "
-		"FROM traffic WHERE minute>=?1 AND minute<?2",
-		-1, &statement, NULL) != SQLITE_OK)
-		return -1;
-	sqlite3_bind_int64(statement, 1, (sqlite3_int64)start_minute);
-	sqlite3_bind_int64(statement, 2, (sqlite3_int64)end_minute);
-	if (sqlite3_step(statement) == SQLITE_ROW) {
-		result->packets = (uint64_t)sqlite3_column_int64(statement, 0);
-		result->requests = (uint64_t)sqlite3_column_int64(statement, 1);
-	}
-	if (sqlite3_finalize(statement) != SQLITE_OK)
-		return -1;
-	result->accounted = result->packets;
-	result->complete = 1;
-	result->packets_per_second = (double)result->packets /
-	    ((double)(end_minute - start_minute) * 60.0);
-	result->requests_per_second = (double)result->requests /
-	    ((double)(end_minute - start_minute) * 60.0);
-	return 0;
-}
-
-int
 history_query_rows(struct history_query *query, int hours, struct row *rows,
     size_t capacity, size_t *count, uint64_t *total)
 {

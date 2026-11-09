@@ -43,15 +43,18 @@
 #include <limits.h>
 #include <poll.h>
 #include "../../control.h"
+#elif defined(FUZZ_TARGET_HISTORY)
+#include "../../history_query.h"
+#include "../history_v2_schema.h"
 #endif
 
 /* libFuzzer entry points for the decoders of untrusted input. Built with
  * -fsanitize=fuzzer,address,undefined on Linux CI, and with driver.c (a
  * deterministic standalone driver) in the OpenBSD test suite. Select one
  * target per binary with -DFUZZ_TARGET_PACKET, _ASN, _CHANNEL, _KINDS,
- * _REGISTRY, _PEERINGDB, _VIEW, _CONF, _DBPROC or _CONTROL. On Linux,
- * _CONF needs parse.c from byacc, and _DBPROC and _CONTROL the copy of
- * OpenBSD's imsg in compat/. */
+ * _REGISTRY, _PEERINGDB, _VIEW, _CONF, _DBPROC, _CONTROL or _HISTORY. On
+ * Linux, _CONF needs parse.c from byacc, _DBPROC and _CONTROL the copy of
+ * OpenBSD's imsg in compat/, and _HISTORY SQLite. */
 
 int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size);
 
@@ -501,6 +504,425 @@ LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
 	close(fd);
 	return 0;
 }
+#elif defined(FUZZ_TARGET_HISTORY)
+/* The input is a history database and the questions put to it: a schema
+ * byte, a 16-byte block of query settings, then rows, each a table byte
+ * and its columns' values (with the table byte's top bit, one byte makes
+ * a whole row of plausible values). Every query of history_query.c runs on
+ * it three times: twice on one connection, once on a copy. Each returns
+ * only 0 or -1 (coverage also 1), fills no more than it has room for and
+ * terminates its text; no statement or transaction is left behind, the
+ * file is not changed, and the three answers are the same. */
+#define HISTORY_TABLES 16
+#define HISTORY_COLUMNS 32
+#define HISTORY_ROWS 256
+
+struct history_template {
+	unsigned char *bytes;
+	sqlite3_int64 size;
+	/* The schema version its tables are: what plausible rows claim. */
+	int made, tables, version;
+	struct {
+		char name[32], column[HISTORY_COLUMNS][32], type[HISTORY_COLUMNS];
+		int columns;
+	} table[HISTORY_TABLES];
+};
+
+struct history_calls {
+	unsigned long calls, stop;
+	uint64_t sum;
+};
+
+/* Everything one pass of the queries answers, compared between passes. */
+struct history_answers {
+	int rc[13], found;
+	struct history_status_result status;
+	struct row rows[64];
+	size_t count;
+	uint64_t total, minute;
+	struct history_rate_result rate;
+	struct history_country_result country;
+	struct history_countries_result all;
+	struct historical_result historical;
+	struct source_history_result sources;
+	struct history_legacy_population_result legacy;
+	struct history_calls source_calls, asn_calls;
+};
+
+struct history_settings {
+	uint64_t base, coverage_end, population_end;
+	int hours, asn, family;
+	unsigned int window;
+	char country[3];
+	const char *session;
+	unsigned long source_stop, asn_stop;
+	size_t room;
+};
+
+struct history_bytes {
+	const uint8_t *p;
+	size_t n;
+};
+
+/* What the queries have answered with data, over every input so far: the
+ * seed check (tests/test_history_seeds.c) wants all of it. */
+unsigned int fuzz_history_reached;
+
+static struct history_template history_templates[256];
+static const char history_session[] = "0123456789abcdef0123456789abcdef";
+
+static unsigned int
+history_byte(struct history_bytes *b)
+{
+	if (b->n == 0) return 0;
+	b->n--;
+	return *b->p++;
+}
+
+static uint64_t
+history_u64(struct history_bytes *b)
+{
+	uint64_t v = 0;
+	int i;
+
+	for (i = 0; i < 8; i++) v = v << 8 | history_byte(b);
+	return v;
+}
+
+static void
+history_exec(sqlite3 *db, const char *sql)
+{
+	if (sqlite3_exec(db, sql, NULL, NULL, NULL) != SQLITE_OK) abort();
+}
+
+/* The schema byte's database, empty, made once: bits 0-1 schema 4 or 2,
+ * 2 the address tables, 3 schema 2's, 4 schema 3's run table, 5 the
+ * reader views, 6-7 the legacy tables in full or cut down. */
+static struct history_template *
+history_template(unsigned int schema)
+{
+	struct history_template *t = &history_templates[schema];
+	sqlite3 *db;
+	sqlite3_stmt *names, *info;
+	char sql[128];
+
+	if (t->made) return t;
+	t->made = 1;
+	t->version = (schema & 3) == 2 ? (schema & 16 ? 3 : 2) : (schema & 3) ? (schema & 4 ? 5 : 4) : 1;
+	if (sqlite3_open(":memory:", &db) != SQLITE_OK) abort();
+	if ((schema & 3) == 1 || (schema & 3) == 3) history_exec(db, history_schema_sql);
+	if ((schema & 3) == 2) history_exec(db, history_v2_schema_sql);
+	if (schema & 4) history_exec(db, history_source_schema_sql);
+	if (schema & 8) history_exec(db, history_v2_source_schema_sql);
+	if (schema & 16) history_exec(db, history_v3_run_schema_sql);
+	/* Fails without the per-run tables, as an old file's would. */
+	if (schema & 32) (void)sqlite3_exec(db, history_view_sql, NULL, NULL, NULL);
+	if ((schema >> 6) == 1)
+		history_exec(db, "CREATE TABLE IF NOT EXISTS traffic(minute INTEGER,country TEXT,family INTEGER,packets INTEGER);"
+		    "CREATE TABLE IF NOT EXISTS minute_stats(minute INTEGER PRIMARY KEY,packets INTEGER);"
+		    "CREATE TABLE IF NOT EXISTS source_minute(minute INTEGER,family INTEGER,source BLOB,country TEXT,asn INTEGER,"
+		    "packets INTEGER,first_seen REAL,last_seen REAL,interval_count INTEGER,interval_sum REAL,"
+		    "interval_min REAL,interval_max REAL)");
+	else if ((schema >> 6) == 2)
+		history_exec(db, "CREATE TABLE IF NOT EXISTS source_minute(minute INTEGER,family INTEGER,source BLOB)");
+	if (sqlite3_prepare_v2(db, "SELECT name FROM sqlite_master WHERE type='table' ORDER BY name", -1, &names,
+	    NULL) != SQLITE_OK) abort();
+	while (sqlite3_step(names) == SQLITE_ROW && t->tables < HISTORY_TABLES) {
+		int c = 0;
+
+		snprintf(t->table[t->tables].name, sizeof(t->table[0].name), "%s", sqlite3_column_text(names, 0));
+		snprintf(sql, sizeof(sql), "PRAGMA table_info(\"%s\")", t->table[t->tables].name);
+		if (sqlite3_prepare_v2(db, sql, -1, &info, NULL) != SQLITE_OK) abort();
+		while (sqlite3_step(info) == SQLITE_ROW && c < HISTORY_COLUMNS) {
+			const char *type = (const char *)sqlite3_column_text(info, 2);
+
+			snprintf(t->table[t->tables].column[c], sizeof(t->table[0].column[0]), "%s",
+			    sqlite3_column_text(info, 1));
+			t->table[t->tables].type[c++] = type == NULL || type[0] == '\0' ? 'B' : type[0];
+		}
+		sqlite3_finalize(info);
+		t->table[t->tables++].columns = c;
+	}
+	sqlite3_finalize(names);
+	/* NULL for a database with no pages: an empty one is made afresh. */
+	t->bytes = sqlite3_serialize(db, "main", &t->size, 0);
+	sqlite3_close(db);
+	return t;
+}
+
+/* A connection to a private copy of the bytes. */
+static sqlite3 *
+history_copy(const unsigned char *bytes, sqlite3_int64 size)
+{
+	sqlite3 *db;
+	unsigned char *copy;
+
+	if (sqlite3_open(":memory:", &db) != SQLITE_OK) abort();
+	if (bytes == NULL) return db;
+	if ((copy = sqlite3_malloc64((sqlite3_uint64)size)) == NULL) abort();
+	memcpy(copy, bytes, (size_t)size);
+	if (sqlite3_deserialize(db, "main", copy, size, size,
+	    SQLITE_DESERIALIZE_FREEONCLOSE | SQLITE_DESERIALIZE_RESIZEABLE) != SQLITE_OK) abort();
+	return db;
+}
+
+/* A value capture could have written to this column, chosen by v. */
+static void
+history_plausible(sqlite3_stmt *st, int i, const char *table, const char *name, char type, unsigned int v,
+    uint64_t base, int version)
+{
+	/* The last is a damaged file's: printers clean it, readers pass it on. */
+	static const char *const codes[] = {"US", "GB", "DE", "??", "US", "GB", "FR", "XYZ\033]0;"};
+	uint64_t minute = base + v % 180;
+	unsigned char address[16] = {0x20, 0x01, 0x0d, 0xb8};
+	unsigned char hist[2] = {3, (unsigned char)(1 + v % 100)};
+
+	if (strcmp(table, "source_hour") == 0) minute = base - base % 60 + 60 * (v % 3);
+	if (strcmp(name, "minute") == 0)
+		sqlite3_bind_int64(st, i, (sqlite3_int64)minute);
+	else if (strcmp(name, "run") == 0)
+		sqlite3_bind_int64(st, i, 1 + v % 2);
+	else if (strcmp(name, "session_id") == 0)
+		sqlite3_bind_text(st, i, v % 2 ? history_session : "fedcba9876543210fedcba9876543210", -1, SQLITE_STATIC);
+	else if (strcmp(name, "id") == 0)
+		sqlite3_bind_int64(st, i, 1);
+	else if (strcmp(name, "version") == 0)
+		sqlite3_bind_int64(st, i, version);
+	else if (strcmp(name, "duration_us") == 0)
+		sqlite3_bind_int64(st, i, 60000000);
+	else if (strlen(name) > 3 && strcmp(name + strlen(name) - 3, "_us") == 0)
+		sqlite3_bind_int64(st, i, (sqlite3_int64)((minute + (strcmp(name, "end_us") == 0)) * 60000000));
+	else if (strcmp(name, "first_seen") == 0 || strcmp(name, "last_seen") == 0 ||
+	    strcmp(name, "client_first") == 0 || strcmp(name, "client_last") == 0)
+		sqlite3_bind_double(st, i, (double)minute * 60.0 + (strstr(name, "last") ? 50.0 : 1.0));
+	else if (strcmp(name, "family") == 0)
+		sqlite3_bind_int64(st, i, v % 2 ? AF_INET : AF_INET6);
+	else if (strcmp(name, "source") == 0) {
+		if (v % 2) {
+			address[0] = 192; address[1] = 0; address[2] = 2; address[3] = (unsigned char)v;
+			sqlite3_bind_blob(st, i, address, 4, SQLITE_TRANSIENT);
+		} else {
+			address[15] = (unsigned char)v;
+			sqlite3_bind_blob(st, i, address, 16, SQLITE_TRANSIENT);
+		}
+	} else if (strcmp(name, "country") == 0)
+		sqlite3_bind_text(st, i, codes[v % 8], -1, SQLITE_STATIC);
+	else if (strcmp(name, "asn") == 0)
+		sqlite3_bind_int64(st, i, 64500 + v % 3);
+	else if (strcmp(name, "interval_hist") == 0) {
+		if (type == 'T') sqlite3_bind_text(st, i, "0,0,0,1,0,0,0,0,0,0,0", -1, SQLITE_STATIC);
+		else sqlite3_bind_blob(st, i, hist, 2, SQLITE_TRANSIENT);
+	} else if (strstr(name, "format") != NULL || strcmp(name, "complete") == 0 ||
+	    strcmp(name, "closed") == 0 || strcmp(name, "source_coverage") == 0)
+		sqlite3_bind_int64(st, i, 1);
+	else if (strcmp(name, "errors") == 0 || strcmp(name, "poll_flags") == 0 || strncmp(name, "lost", 4) == 0 ||
+	    strcmp(name, "write_failures") == 0)
+		sqlite3_bind_int64(st, i, 0);
+	else if (strcmp(name, "bin") == 0)
+		sqlite3_bind_int64(st, i, v % 11);
+	else if (strcmp(name, "version_mask") == 0)
+		sqlite3_bind_int64(st, i, 8);
+	else if (type == 'R')
+		sqlite3_bind_double(st, i, (double)(1 + v % 64));
+	else if (type == 'T')
+		sqlite3_bind_text(st, i, "x", -1, SQLITE_STATIC);
+	else
+		sqlite3_bind_int64(st, i, 1 + v % 50);
+}
+
+/* A value of any storage class, from the input. */
+static void
+history_value(sqlite3_stmt *st, int i, struct history_bytes *b, uint64_t base)
+{
+	static const sqlite3_int64 edges[] = {0, 1, -1, 2, 10, 11, 60, 255, 256, INT32_MAX, INT32_MIN,
+	    INT64_MAX, INT64_MIN, 28000000, 28000059, 1680000000000000LL};
+	unsigned char text[64];
+	uint64_t raw;
+	double real;
+	size_t length, k;
+
+	switch (history_byte(b) % 7) {
+	case 0: sqlite3_bind_null(st, i); break;
+	case 1: sqlite3_bind_int64(st, i, edges[history_byte(b) % (sizeof(edges) / sizeof(edges[0]))]); break;
+	case 2: sqlite3_bind_int64(st, i, (sqlite3_int64)(base + history_byte(b) % 180)); break;
+	case 3: sqlite3_bind_int64(st, i, (sqlite3_int64)history_u64(b)); break;
+	case 4:
+		raw = history_u64(b);
+		memcpy(&real, &raw, sizeof(real));
+		sqlite3_bind_double(st, i, real);
+		break;
+	case 5:
+		length = history_byte(b) % (sizeof(text) + 1);
+		for (k = 0; k < length; k++) text[k] = (unsigned char)history_byte(b);
+		sqlite3_bind_text(st, i, (const char *)text, (int)length, SQLITE_TRANSIENT);
+		break;
+	default:
+		length = history_byte(b) % 33;
+		for (k = 0; k < length; k++) text[k] = (unsigned char)history_byte(b);
+		sqlite3_bind_blob(st, i, text, (int)length, SQLITE_TRANSIENT);
+		break;
+	}
+}
+
+static void
+history_fill(sqlite3 *db, const struct history_template *t, struct history_bytes *b, uint64_t base)
+{
+	sqlite3_stmt *insert[HISTORY_TABLES] = {0};
+	char sql[512];
+	int rows, i, c;
+
+	if (t->tables == 0) return;
+	for (rows = 0; rows < HISTORY_ROWS && b->n != 0; rows++) {
+		unsigned int which = history_byte(b), v = 0;
+
+		i = (int)((which & 0x7f) % (unsigned int)t->tables);
+		if (insert[i] == NULL) {
+			size_t used = (size_t)snprintf(sql, sizeof(sql), "INSERT OR IGNORE INTO \"%s\" VALUES(?",
+			    t->table[i].name);
+			for (c = 1; c < t->table[i].columns; c++) used += (size_t)snprintf(sql + used, sizeof(sql) - used, ",?");
+			snprintf(sql + used, sizeof(sql) - used, ")");
+			if (sqlite3_prepare_v2(db, sql, -1, &insert[i], NULL) != SQLITE_OK) abort();
+		}
+		if (which & 0x80) v = history_byte(b);
+		for (c = 0; c < t->table[i].columns; c++) {
+			if (which & 0x80)
+				history_plausible(insert[i], c + 1, t->table[i].name, t->table[i].column[c],
+				    t->table[i].type[c], v, base, t->version);
+			else
+				history_value(insert[i], c + 1, b, base);
+		}
+		/* CHECK and NOT NULL refuse some: those rows are not there. */
+		(void)sqlite3_step(insert[i]);
+		sqlite3_reset(insert[i]);
+		sqlite3_clear_bindings(insert[i]);
+	}
+	for (i = 0; i < HISTORY_TABLES; i++) sqlite3_finalize(insert[i]);
+}
+
+static int
+history_source_row(void *context, const unsigned char *address, size_t length, uint64_t packets, uint64_t requests)
+{
+	struct history_calls *calls = context;
+
+	if (length != 4 && length != 16) abort();
+	calls->sum += packets * 31 + requests + address[length - 1];
+	return ++calls->calls == calls->stop;
+}
+
+static int
+history_asn_total(void *context, uint32_t asn, uint64_t packets, uint64_t requests)
+{
+	struct history_calls *calls = context;
+
+	calls->sum += (uint64_t)asn * 31 + packets * 7 + requests;
+	return ++calls->calls == calls->stop;
+}
+
+#define HISTORY_TERMINATED(text) (memchr((text), '\0', sizeof(text)) != NULL)
+
+/* One pass of every query, on a fresh reader of db. */
+static void
+history_ask(sqlite3 *db, const struct history_settings *s, struct history_answers *a)
+{
+	struct history_query q;
+	size_t i;
+	int n = 0;
+
+	memset(a, 0, sizeof(*a));
+	a->source_calls.stop = s->source_stop;
+	a->asn_calls.stop = s->asn_stop;
+	history_query_attach(&q, db);
+	a->rc[n++] = history_query_status(&q, &a->status);
+	a->rc[n++] = history_query_rows(&q, s->hours, a->rows, s->room, &a->count, &a->total);
+	a->rc[n++] = history_query_latest_minute(&q, &a->minute);
+	a->rc[n++] = history_query_rate(&q, s->hours, &a->rate);
+	a->rc[n++] = history_query_country(&q, s->country, &a->country);
+	a->rc[n++] = history_query_countries(&q, &a->all);
+	a->rc[n++] = history_query_historical(&q, s->window, s->country, s->asn, s->family, &a->historical);
+	a->rc[n++] = history_query_source_population(&q, s->base, s->population_end, s->country, s->asn, s->family,
+	    s->session, &a->sources);
+	a->rc[n++] = history_query_source_coverage(&q, s->base, s->coverage_end, s->session);
+	a->rc[n++] = history_query_legacy_population(&q, s->hours, s->country, s->asn, s->family, s->session,
+	    &a->legacy);
+	a->rc[n++] = history_query_has_source_history(&q, &a->found);
+	a->rc[n++] = history_query_source_rows(&q, s->base, s->population_end, history_source_row, &a->source_calls);
+	a->rc[n++] = history_query_asn_totals(&q, s->base, s->population_end, history_asn_total, &a->asn_calls);
+	for (i = 0; i < (size_t)n; i++)
+		if (a->rc[i] != 0 && a->rc[i] != -1 && !(i == 8 && a->rc[i] == 1)) abort();
+	if (!HISTORY_TERMINATED(q.error) || strlen(history_query_error(&q)) >= sizeof(q.error)) abort();
+	if (a->count > s->room || a->all.row_count > 256 ||
+	    a->legacy.hour_count > HISTORY_LEGACY_HOURS || (a->found != 0 && a->found != 1)) abort();
+	for (i = 0; i < a->count; i++)
+		if (!HISTORY_TERMINATED(a->rows[i].country)) abort();
+	/* Nothing written past the room given. */
+	for (i = s->room; i < sizeof(a->rows) / sizeof(a->rows[0]); i++)
+		if (a->rows[i].country[0] != '\0' || a->rows[i].count != 0) abort();
+	for (i = 0; i < a->all.row_count; i++)
+		if (!HISTORY_TERMINATED(a->all.rows[i].code)) abort();
+	if ((s->source_stop != 0 && a->source_calls.calls > s->source_stop) ||
+	    (s->asn_stop != 0 && a->asn_calls.calls > s->asn_stop)) abort();
+	history_query_close(&q);
+	if (sqlite3_next_stmt(db, NULL) != NULL || !sqlite3_get_autocommit(db)) abort();
+	fuzz_history_reached |= (unsigned int)((a->status.traffic_rows + a->status.session_count +
+	    a->status.source_count != 0) | (a->count != 0) << 1 | (a->minute != 0) << 2 | (a->rate.has_data != 0) << 3 |
+	    (a->country.has_data != 0) << 4 | (a->all.row_count != 0) << 5 | (a->historical.covered_minutes != 0) << 6 |
+	    (a->sources.sources != 0) << 7 | (a->rc[8] == 1) << 8 | (a->legacy.has_data != 0) << 9 |
+	    (a->found != 0) << 10 | (a->source_calls.calls != 0) << 11 | (a->asn_calls.calls != 0) << 12);
+}
+
+int
+LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
+{
+	static const int hours[] = {1, 6, 12, 24, 48, 72};
+	static const unsigned int windows[] = {5, 60, 360, 1440, 4320, 10080};
+	static const int asns[] = {-1, 0, 64500, 64501};
+	static struct history_answers first, again, copied;
+	struct history_bytes b = {data, size};
+	struct history_settings s;
+	struct history_template *t = history_template(history_byte(&b));
+	unsigned char p[16], *before, *after;
+	sqlite3_int64 before_size, after_size;
+	sqlite3 *db, *copy;
+	size_t i;
+
+	for (i = 0; i < sizeof(p); i++) p[i] = (unsigned char)history_byte(&b);
+	memset(&s, 0, sizeof(s));
+	s.base = UINT64_C(28000000) + (unsigned int)(p[0] | p[1] << 8) % 600;
+	s.hours = hours[p[2] % 6];
+	s.window = windows[p[3] % 6];
+	switch (p[4] % 5) {
+	case 0: break;
+	case 1: strlcpy(s.country, "US", sizeof(s.country)); break;
+	case 2: strlcpy(s.country, "GB", sizeof(s.country)); break;
+	case 3: strlcpy(s.country, "??", sizeof(s.country)); break;
+	default: s.country[0] = (char)p[5]; s.country[1] = (char)p[6]; break;
+	}
+	s.asn = asns[p[7] % 4];
+	s.family = p[8] % 3 == 0 ? 0 : p[8] % 3 == 1 ? AF_INET : AF_INET6;
+	s.session = p[9] % 3 == 0 ? "" : p[9] % 3 == 1 ? history_session : "x";
+	s.coverage_end = s.base + 1 + p[10] % 60;
+	s.population_end = s.base + 1 + p[11] % 180;
+	s.source_stop = p[12] % 8;
+	s.asn_stop = p[13] % 8;
+	s.room = 1 + p[14] % 64;
+
+	db = history_copy(t->bytes, t->size);
+	history_fill(db, t, &b, s.base);
+	before = sqlite3_serialize(db, "main", &before_size, 0);
+	history_ask(db, &s, &first);
+	history_ask(db, &s, &again);
+	copy = history_copy(before, before_size);
+	history_ask(copy, &s, &copied);
+	sqlite3_close(copy);
+	/* Readers change nothing in the file, and answer the same each time. */
+	after = sqlite3_serialize(db, "main", &after_size, 0);
+	if (before_size != after_size || (before_size != 0 && memcmp(before, after, (size_t)before_size) != 0)) abort();
+	if (memcmp(&first, &again, sizeof(first)) != 0 || memcmp(&first, &copied, sizeof(first)) != 0) abort();
+	sqlite3_free(before);
+	sqlite3_free(after);
+	sqlite3_close(db);
+	return 0;
+}
 #else
-#error "define FUZZ_TARGET_PACKET, _ASN, _CHANNEL, _KINDS, _REGISTRY, _PEERINGDB, _VIEW, _CONF, _DBPROC or _CONTROL"
+#error "define FUZZ_TARGET_PACKET, _ASN, _CHANNEL, _KINDS, _REGISTRY, _PEERINGDB, _VIEW, _CONF, _DBPROC, _CONTROL or _HISTORY"
 #endif
