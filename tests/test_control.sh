@@ -227,7 +227,10 @@ read(2)
 sys.stdout.write(out.decode("utf-8", "replace"))
 EOF
 	python3 "$work/drive.py" "$ctl" -f "$conf" -S "$sock" live -r 1 >"$work/kinds.out" 2>&1
-	grep -qF '| Address kinds' "$work/kinds.out" || fail "4 did not show the Kinds page attached"
+	# The title's page name is coloured: compare the text without it.
+	esc=$(printf '\033')
+	sed "s/$esc\[[0-9;]*m//g" "$work/kinds.out" | grep -qF '| Address kinds' ||
+	    fail "4 did not show the Kinds page attached"
 	grep -qF 'AWS' "$work/kinds.out" || fail "the attached Kinds page lacks the configured kinds"
 	if grep -qF 'setup-kinds' "$work/kinds.out"; then fail "the attached Kinds page asks for setup"; fi
 fi

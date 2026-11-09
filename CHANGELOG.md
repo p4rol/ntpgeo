@@ -3,6 +3,11 @@
 What changed for people who run ntpgeo. Each release adds an entry here;
 `make test` checks that the current version has one.
 
+## 3.83.6
+
+- The live display's title line colours only the page's name; the version
+  and runtime before it are in the ordinary text colour.
+
 ## 3.83.5
 
 - `ntpgeo kinds` lines up its table of kinds: the Kind column is as wide as

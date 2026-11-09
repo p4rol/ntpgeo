@@ -208,9 +208,14 @@ frame_row(struct ui_render_context *ctx, struct live_frame *out,
     const struct live_frame *frame, int rows, char *row, int colors)
 {
 	char *selected = strchr(row, '['),
-	     *close = selected != NULL ? strchr(selected, ']') : NULL;
+	     *close = selected != NULL ? strchr(selected, ']') : NULL,
+	     *name = rows == 0 ? strrchr(row, '|') : NULL;
 
-	if (rows == 1 && colors && close != NULL) {
+	if (colors && name != NULL && name[1] == ' ') {
+		/* The title: version and runtime plain, the page's name lit. */
+		live_frame_append(ctx, out, row, (size_t)(name + 2 - row));
+		live_styled_row(ctx, out, name + 2, UI_STYLE_SELECTED, colors);
+	} else if (rows == 1 && colors && close != NULL) {
 		live_frame_append(ctx, out, row, (size_t)(selected - row));
 		live_frame_append(ctx, out,
 		    ui_presentation_style(UI_STYLE_SELECTED), 7);

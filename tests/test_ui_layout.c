@@ -204,6 +204,12 @@ test_chrome(void)
 			    strstr(plain,
 				"1-6 Pages  Tab Next  ? Help  q Quit") != NULL);
 			CHECK_STR(frame.data, "\033[1;36m");
+			/* Only the page's name in the title is coloured. */
+			snprintf(heading, sizeof(heading),
+			    "ntpgeo " VERSION " | runtime 25:01:01 | "
+			    "\033[1;36m%s\033[0m\n", names[page - 1]);
+			CHECK_STR(frame.data, heading);
+			CHECK(strstr(frame.data, "\033[1;36mntpgeo") == NULL);
 			CHECK(strstr(frame.data, "\033]") == NULL);
 			CHECK(strstr(frame.data, "\033[31m") == NULL);
 			free(frame.data);
