@@ -46,15 +46,21 @@
 #elif defined(FUZZ_TARGET_HISTORY)
 #include "../../history_query.h"
 #include "../history_v2_schema.h"
+#elif defined(FUZZ_TARGET_MMDB)
+#include <fcntl.h>
+#include <limits.h>
+#include <stdarg.h>
+#include "../../geoip.h"
 #endif
 
 /* libFuzzer entry points for the decoders of untrusted input. Built with
  * -fsanitize=fuzzer,address,undefined on Linux CI, and with driver.c (a
  * deterministic standalone driver) in the OpenBSD test suite. Select one
  * target per binary with -DFUZZ_TARGET_PACKET, _ASN, _CHANNEL, _KINDS,
- * _REGISTRY, _PEERINGDB, _VIEW, _CONF, _DBPROC, _CONTROL or _HISTORY. On
- * Linux, _CONF needs parse.c from byacc, _DBPROC and _CONTROL the copy of
- * OpenBSD's imsg in compat/, and _HISTORY SQLite. */
+ * _REGISTRY, _PEERINGDB, _VIEW, _CONF, _DBPROC, _CONTROL, _HISTORY or
+ * _MMDB. On Linux, _CONF needs parse.c from byacc, _DBPROC and _CONTROL
+ * the copy of OpenBSD's imsg in compat/, _HISTORY SQLite and _MMDB
+ * libmaxminddb (built from source in CI, so libFuzzer sees inside it). */
 
 int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size);
 
@@ -923,6 +929,89 @@ LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
 	sqlite3_close(db);
 	return 0;
 }
+#elif defined(FUZZ_TARGET_MMDB)
+/* The input is 32 bytes of addresses to look up (IPv4 at bytes 0 and 8,
+ * IPv6 at 16, and that IPv6 address again with bytes 0 to 7 as its low
+ * half) and a country database file. geoip_open checks the file by name, so it is
+ * written to a private directory. A file opened gives, for each of those
+ * and five fixed addresses, two capital letters and 1, or "??" and 0, and
+ * the same again when asked twice. */
+static char mmdb_dir[PATH_MAX], mmdb_path[PATH_MAX];
+
+/* geoip.c's only log call: a broken file is the expected case here. */
+void
+log_warnx(const char *format, ...)
+{
+	(void)format;
+}
+
+static void
+mmdb_cleanup(void)
+{
+	(void)unlink(mmdb_path);
+	(void)rmdir(mmdb_dir);
+}
+
+static void
+mmdb_lookup(struct geoip *g, const struct sockaddr *sa)
+{
+	char code[3], again[3];
+	int known = geoip_country(g, sa, code);
+
+	if (known != 0 && known != 1) abort();
+	if (known && !(code[0] >= 'A' && code[0] <= 'Z' && code[1] >= 'A' && code[1] <= 'Z' && code[2] == '\0')) abort();
+	if (!known && strcmp(code, "??") != 0) abort();
+	if (geoip_country(g, sa, again) != known || strcmp(code, again) != 0) abort();
+}
+
+int
+LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
+{
+	static const char *const fixed[] = {"0.0.0.0", "1.1.1.1", "255.255.255.255", "::", "::ffff:192.0.2.1"};
+	struct sockaddr_in in;
+	struct sockaddr_in6 in6;
+	struct geoip g = {0};
+	const char *tmp;
+	size_t i;
+	int fd;
+
+	if (mmdb_dir[0] == '\0') {
+		tmp = access("/dev/shm", W_OK) == 0 ? "/dev/shm" : getenv("TMPDIR") != NULL ? getenv("TMPDIR") : "/tmp";
+		snprintf(mmdb_dir, sizeof(mmdb_dir), "%s/ntpgeo-fuzz-mmdb.XXXXXXXX", tmp);
+		if (mkdtemp(mmdb_dir) == NULL) abort();
+		snprintf(mmdb_path, sizeof(mmdb_path), "%s/fuzz.mmdb", mmdb_dir);
+		atexit(mmdb_cleanup);
+	}
+	if (size < 32) return 0;
+	if ((fd = open(mmdb_path, O_WRONLY | O_CREAT | O_TRUNC, 0600)) == -1) abort();
+	if (size > 32 && write(fd, data + 32, size - 32) != (ssize_t)(size - 32)) abort();
+	close(fd);
+	if (geoip_open(&g, mmdb_path) == -1) return 0;
+	memset(&in, 0, sizeof(in));
+	memset(&in6, 0, sizeof(in6));
+	in.sin_family = AF_INET;
+	in6.sin6_family = AF_INET6;
+	for (i = 0; i < 2; i++) {
+		memcpy(&in.sin_addr, data + 8 * i, 4);
+		mmdb_lookup(&g, (struct sockaddr *)&in);
+	}
+	memcpy(&in6.sin6_addr, data + 16, 16);
+	mmdb_lookup(&g, (struct sockaddr *)&in6);
+	/* The second IPv6 address: the first with the IPv4 ones' bytes over its
+	 * low half, so mutation of either steers it. */
+	memcpy((unsigned char *)&in6.sin6_addr + 8, data, 8);
+	mmdb_lookup(&g, (struct sockaddr *)&in6);
+	for (i = 0; i < sizeof(fixed) / sizeof(fixed[0]); i++) {
+		if (inet_pton(AF_INET, fixed[i], &in.sin_addr) == 1)
+			mmdb_lookup(&g, (struct sockaddr *)&in);
+		else if (inet_pton(AF_INET6, fixed[i], &in6.sin6_addr) == 1)
+			mmdb_lookup(&g, (struct sockaddr *)&in6);
+		else
+			abort();
+	}
+	geoip_close(&g);
+	return 0;
+}
 #else
-#error "define FUZZ_TARGET_PACKET, _ASN, _CHANNEL, _KINDS, _REGISTRY, _PEERINGDB, _VIEW, _CONF, _DBPROC, _CONTROL or _HISTORY"
+#error "define FUZZ_TARGET_PACKET, _ASN, _CHANNEL, _KINDS, _REGISTRY, _PEERINGDB, _VIEW, _CONF, _DBPROC, _CONTROL, _HISTORY or _MMDB"
 #endif

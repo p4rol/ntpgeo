@@ -3,6 +3,15 @@
 What changed for people who run ntpgeo. Each release adds an entry here;
 `make test` checks that the current version has one.
 
+## 3.83.8
+
+- The country database reader is now fuzzed with libFuzzer in CI. CI builds
+  libmaxminddb 1.14.1, the version the server runs, from MaxMind's release
+  (pinned by checksum) with the fuzzer's instrumentation, so mutation is
+  guided through the library's own parsing. The seeds come from a small
+  writer of the MaxMind format; a new test checks that the installed
+  library reads each one as intended.
+
 ## 3.83.7
 
 - The history rows that every report reads back are now fuzzed with

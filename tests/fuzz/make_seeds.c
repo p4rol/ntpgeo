@@ -1,5 +1,6 @@
 #include "../../packet_parse.h"
 #include "../../capture_record.h"
+#include "mmdb_write.h"
 
 #include <sys/types.h>
 #include <sys/stat.h>
@@ -272,6 +273,110 @@ history_seeds(const char *dir)
 	}
 }
 
+/* Country databases (the mmdb target's format): 32 bytes of addresses to
+ * look up (192.0.2.1 at 0, 198.51.100.1 at 8, 2001:db8::1 at 16), then a
+ * whole .mmdb file. tests/test_mmdb_seeds.c knows what each answers. */
+static void
+mmdb_seed(const char *dir, const char *name, const struct mmdb_write *w)
+{
+	static const unsigned char addresses[32] = {192, 0, 2, 1, 0, 0, 0, 0, 198, 51, 100, 1, 0, 0, 0, 0,
+	    0x20, 0x01, 0x0d, 0xb8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1};
+	static unsigned char b[32 + 16384];
+	size_t n;
+
+	memcpy(b, addresses, sizeof(addresses));
+	n = mmdb_write_file(w, b + 32, sizeof(b) - 32);
+	write_file(dir, "mmdb", name, b, 32 + n);
+}
+
+static void
+mmdb_countries(struct mmdb_write *w)
+{
+	static const unsigned char doc[16] = {0x20, 0x01, 0x0d, 0xb8};
+	size_t gb = mmdb_write_country(w, "GB"), de = mmdb_write_country(w, "de"),
+	    gbr = mmdb_write_country(w, "GBR");
+
+	mmdb_write_insert4(w, 0xc0000200, 24, gb);      /* 192.0.2.0/24: GB */
+	mmdb_write_insert4(w, 0xc6336400, 24, de);      /* 198.51.100.0/24: de, read as DE */
+	mmdb_write_insert4(w, 0xcb007100, 24, gbr);     /* 203.0.113.0/24: three letters, ?? */
+	if (w->ip_version == 6) mmdb_write_insert(w, doc, 32, mmdb_write_country(w, "FR"));
+}
+
+static void
+mmdb_seeds(const char *dir)
+{
+	static struct mmdb_write w;
+	size_t at, key, inner;
+
+	mmdb_write_init(&w, 4, 24);
+	mmdb_countries(&w);
+	mmdb_seed(dir, "v4-24", &w);
+	mmdb_write_init(&w, 6, 28);
+	mmdb_countries(&w);
+	mmdb_seed(dir, "v6-28", &w);
+	mmdb_write_init(&w, 6, 32);
+	mmdb_countries(&w);
+	mmdb_seed(dir, "v6-32", &w);
+
+	/* Codes of the wrong type, or missing: all unknown. */
+	mmdb_write_init(&w, 4, 24);
+	at = w.data_size;
+	mmdb_write_map(w.data, &w.data_size, 1);
+	mmdb_write_string(w.data, &w.data_size, "country");
+	mmdb_write_map(w.data, &w.data_size, 1);
+	mmdb_write_string(w.data, &w.data_size, "iso_code");
+	mmdb_write_uint(w.data, &w.data_size, 5, 0x4742);
+	mmdb_write_insert4(&w, 0xc0000200, 24, at);
+	at = w.data_size;
+	mmdb_write_map(w.data, &w.data_size, 1);
+	mmdb_write_string(w.data, &w.data_size, "country");
+	mmdb_write_map(w.data, &w.data_size, 1);
+	mmdb_write_string(w.data, &w.data_size, "iso_code");
+	mmdb_write_map(w.data, &w.data_size, 1);
+	mmdb_write_string(w.data, &w.data_size, "en");
+	mmdb_write_string(w.data, &w.data_size, "GB");
+	mmdb_write_insert4(&w, 0xc6336400, 24, at);
+	at = w.data_size;
+	mmdb_write_map(w.data, &w.data_size, 1);
+	mmdb_write_string(w.data, &w.data_size, "country");
+	mmdb_write_map(w.data, &w.data_size, 1);
+	mmdb_write_string(w.data, &w.data_size, "names");
+	mmdb_write_string(w.data, &w.data_size, "United Kingdom");
+	mmdb_write_insert4(&w, 0xcb007100, 24, at);
+	at = w.data_size;
+	mmdb_write_map(w.data, &w.data_size, 1);
+	mmdb_write_string(w.data, &w.data_size, "country");
+	mmdb_write_string(w.data, &w.data_size, "GB");
+	mmdb_write_insert4(&w, 0xe9fc0000, 24, at);     /* 233.252.0.0/24 */
+	at = w.data_size;
+	mmdb_write_map(w.data, &w.data_size, 1);
+	mmdb_write_string(w.data, &w.data_size, "country");
+	mmdb_write_map(w.data, &w.data_size, 1);
+	mmdb_write_string(w.data, &w.data_size, "iso_code");
+	mmdb_write_bytes(w.data, &w.data_size, "GB", 2);
+	mmdb_write_insert4(&w, 0xc0586300, 24, at);     /* 192.88.99.0/24: bytes that spell GB */
+	mmdb_seed(dir, "types", &w);
+
+	/* A second network sharing the first's key and country by pointer. */
+	mmdb_write_init(&w, 4, 24);
+	at = mmdb_write_country(&w, "GB");
+	key = at + 1;
+	inner = key + 1 + strlen("country");
+	mmdb_write_insert4(&w, 0xc0000200, 24, at);
+	at = w.data_size;
+	mmdb_write_map(w.data, &w.data_size, 1);
+	mmdb_write_pointer(w.data, &w.data_size, key);
+	mmdb_write_pointer(w.data, &w.data_size, inner);
+	mmdb_write_insert4(&w, 0xc6336400, 24, at);
+	mmdb_seed(dir, "pointers", &w);
+
+	/* Data that is a pointer to itself. */
+	mmdb_write_init(&w, 4, 24);
+	mmdb_write_pointer(w.data, &w.data_size, 0);
+	mmdb_write_insert4(&w, 0xc0000200, 24, 0);
+	mmdb_seed(dir, "self-pointer", &w);
+}
+
 int
 main(int argc, char **argv)
 {
@@ -321,6 +426,7 @@ main(int argc, char **argv)
 	write_file(dir, "channel", "error", b, sizeof(type) + 12);
 	text_seeds(dir);
 	history_seeds(dir);
+	mmdb_seeds(dir);
 #if defined(__OpenBSD__) || defined(FUZZ_SEEDS_IMSG)
 	binary_seeds(dir);
 #endif

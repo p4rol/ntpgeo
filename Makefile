@@ -652,11 +652,14 @@ FUZZ_EXTRA_conf= parse.c options.c filecheck.c log.c
 FUZZ_EXTRA_dbproc= db_job.c
 FUZZ_EXTRA_control= control.c log.c
 FUZZ_EXTRA_history= history_query.c
+FUZZ_EXTRA_mmdb= geoip.c filecheck.c
 # Libraries and headers a target needs beyond those.
 FUZZ_LIBS_history= -L/usr/local/lib -lsqlite3
+FUZZ_LIBS_mmdb= -L/usr/local/lib -lmaxminddb
 FUZZ_HEADERS_history= history_query.h historical_stats.h tests/history_v2_schema.h
-FUZZ_TARGETS= packet asn channel kinds registry peeringdb view conf dbproc control history
-tests/fuzz_seeds: tests/fuzz/make_seeds.c tests/fuzz/compat.c packet_parse.c capture_record.c control_view.c cloud_table.c packet_parse.h capture_record.h control_view.h
+FUZZ_HEADERS_mmdb= geoip.h country_code.h filecheck.h
+FUZZ_TARGETS= packet asn channel kinds registry peeringdb view conf dbproc control history mmdb
+tests/fuzz_seeds: tests/fuzz/make_seeds.c tests/fuzz/mmdb_write.h tests/fuzz/compat.c packet_parse.c capture_record.c control_view.c cloud_table.c packet_parse.h capture_record.h control_view.h
 	${CC} ${CFLAGS} ${CPPFLAGS} -o ${.TARGET} tests/fuzz/make_seeds.c tests/fuzz/compat.c packet_parse.c capture_record.c control_view.c cloud_table.c filecheck.c -lutil
 .for target in ${FUZZ_TARGETS}
 tests/fuzz_driver_${target}: ${FUZZ_TARGET_SOURCES} ${FUZZ_EXTRA_${target}} ${FUZZ_HEADERS_${target}} packet_parse.h capture_record.h asn_table.h
@@ -665,8 +668,11 @@ tests/fuzz_driver_${target}: ${FUZZ_TARGET_SOURCES} ${FUZZ_EXTRA_${target}} ${FU
 # The history seeds, through the same entry point, reach every query.
 tests/test_history_seeds: tests/test_history_seeds.c tests/fuzz/fuzz_targets.c tests/fuzz/compat.c packet_parse.c capture_record.c asn_table.c ${FUZZ_EXTRA_history} ${FUZZ_HEADERS_history}
 	${CC} ${CFLAGS} ${CPPFLAGS} ${FUZZ_CFLAGS} -Wno-implicit-int-conversion -DFUZZ_TARGET_HISTORY -o ${.TARGET} tests/test_history_seeds.c tests/fuzz/fuzz_targets.c tests/fuzz/compat.c packet_parse.c capture_record.c asn_table.c ${FUZZ_EXTRA_history} ${FUZZ_LIBS_history}
+# The mmdb seeds are the databases they mean to be, to the installed library.
+tests/test_mmdb_seeds: tests/test_mmdb_seeds.c tests/check.h ${FUZZ_EXTRA_mmdb} ${FUZZ_HEADERS_mmdb}
+	${CC} ${CFLAGS} ${CPPFLAGS} ${FUZZ_CFLAGS} -o ${.TARGET} tests/test_mmdb_seeds.c ${FUZZ_EXTRA_mmdb} ${FUZZ_LIBS_mmdb}
 
-test-fuzz-drivers: tests/fuzz_seeds tests/test_history_seeds ${FUZZ_TARGETS:S/^/tests\/fuzz_driver_/}
+test-fuzz-drivers: tests/fuzz_seeds tests/test_history_seeds tests/test_mmdb_seeds ${FUZZ_TARGETS:S/^/tests\/fuzz_driver_/}
 	@seeds=$$(mktemp -d $${TMPDIR:-/tmp}/ntpgeo-fuzz-seeds.XXXXXXXX) && \
 	./tests/fuzz_seeds "$$seeds" >/dev/null && \
 	MALLOC_OPTIONS=CFGJS timeout -s KILL 600 ./tests/fuzz_driver_packet -runs 20000 "$$seeds"/packet/* && \
@@ -681,9 +687,11 @@ test-fuzz-drivers: tests/fuzz_seeds tests/test_history_seeds ${FUZZ_TARGETS:S/^/
 	MALLOC_OPTIONS=CFGJS timeout -s KILL 600 ./tests/fuzz_driver_control -runs 2000 "$$seeds"/control/* && \
 	MALLOC_OPTIONS=CFGJS timeout -s KILL 600 ./tests/test_history_seeds "$$seeds"/history/* && \
 	MALLOC_OPTIONS=CFGJS timeout -s KILL 600 ./tests/fuzz_driver_history -runs 300 "$$seeds"/history/* && \
+	MALLOC_OPTIONS=CFGJS timeout -s KILL 600 ./tests/test_mmdb_seeds "$$seeds"/mmdb && \
+	MALLOC_OPTIONS=CFGJS timeout -s KILL 600 ./tests/fuzz_driver_mmdb -runs 1000 "$$seeds"/mmdb/* && \
 	rm -rf "$$seeds"
 
-CLEANFILES+= tests/fuzz_seeds tests/test_history_seeds ${FUZZ_TARGETS:S/^/tests\/fuzz_driver_/}
+CLEANFILES+= tests/fuzz_seeds tests/test_history_seeds tests/test_mmdb_seeds ${FUZZ_TARGETS:S/^/tests\/fuzz_driver_/}
 test: test-fuzz-drivers
 .PHONY: test-fuzz-drivers
 

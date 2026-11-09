@@ -30,6 +30,8 @@ on:
       - 'analysis_types.h'
       - 'db_value_types.h'
       - 'tests/history_v2_schema.h'
+      - 'geoip.*'
+      - 'country_code.h'
   pull_request:
     branches: [main]
     paths:
@@ -57,6 +59,8 @@ on:
       - 'analysis_types.h'
       - 'db_value_types.h'
       - 'tests/history_v2_schema.h'
+      - 'geoip.*'
+      - 'country_code.h'
   schedule:
     - cron: '17 3 * * 0'
 
@@ -76,9 +80,10 @@ jobs:
     strategy:
       fail-fast: false
       # extra: what each target links beyond the shared sources, as
-      # FUZZ_EXTRA_* in the Makefile; libs: libraries, as FUZZ_LIBS_*.
-      # dbproc and control take imsg from the copy of OpenBSD's in
-      # tests/fuzz/compat.
+      # FUZZ_EXTRA_* in the Makefile; libs: libraries, as FUZZ_LIBS_*;
+      # cflags: anything more the compiler needs. dbproc and control take
+      # imsg from the copy of OpenBSD's in tests/fuzz/compat; mmdb takes
+      # libmaxminddb built below.
       matrix:
         include:
           - target: packet
@@ -104,6 +109,10 @@ jobs:
           - target: history
             extra: history_query.c
             libs: -lsqlite3
+          - target: mmdb
+            extra: geoip.c filecheck.c
+            libs: mmdb/src/.libs/libmaxminddb.a
+            cflags: -I mmdb/include
     steps:
       - name: Check out source
         uses: actions/checkout@v4
@@ -115,6 +124,30 @@ jobs:
       - name: Generate parse.c
         if: matrix.target == 'conf'
         run: byacc -o parse.c parse.y
+
+      # The server's libmaxminddb version, built with the fuzzer's
+      # instrumentation so libFuzzer is guided through the library's own
+      # code, where the parsing is. Pinned by checksum: when OpenBSD's
+      # package moves to a new version, change the version, the URL, the
+      # checksum and the cache key together.
+      - name: Cache libmaxminddb
+        if: matrix.target == 'mmdb'
+        id: mmdb-cache
+        uses: actions/cache@v4
+        with:
+          path: mmdb
+          key: libmaxminddb-1.14.1-fuzzer-address-undefined-1
+
+      - name: Build libmaxminddb 1.14.1 for fuzzing
+        if: matrix.target == 'mmdb' && steps.mmdb-cache.outputs.cache-hit != 'true'
+        run: |
+          curl -fsSL -o libmaxminddb.tar.gz https://github.com/maxmind/libmaxminddb/releases/download/1.14.1/libmaxminddb-1.14.1.tar.gz
+          echo "ca5c87d41339f8bc4daabb53e8a9356b3c995f2d2419b85d7bff823b2ecc252d  libmaxminddb.tar.gz" | sha256sum -c -
+          mkdir mmdb
+          tar -xzf libmaxminddb.tar.gz -C mmdb --strip-components=1
+          cd mmdb
+          ./configure --disable-shared --disable-binaries --disable-tests CC=clang CFLAGS="-g -O1 -fsanitize=fuzzer-no-link,address,undefined -fno-sanitize-recover=all"
+          make -C src
 
       - name: Generate seed corpus
         run: |
@@ -129,7 +162,7 @@ jobs:
         run: |
           target_macro=FUZZ_TARGET_$(echo "${{ matrix.target }}" | tr a-z A-Z)
           clang -g -O1 -fsanitize=fuzzer,address,undefined -fno-sanitize-recover=all \
-            -D_GNU_SOURCE -DFUZZ_LIBFUZZER -I tests/fuzz/include -I tests/fuzz/compat -include tests/fuzz/compat.h -D"$target_macro" -o fuzz_${{ matrix.target }} \
+            -D_GNU_SOURCE -DFUZZ_LIBFUZZER -I tests/fuzz/include -I tests/fuzz/compat -include tests/fuzz/compat.h ${{ matrix.cflags }} -D"$target_macro" -o fuzz_${{ matrix.target }} \
             tests/fuzz/fuzz_targets.c tests/fuzz/compat.c packet_parse.c capture_record.c asn_table.c \
             ${{ matrix.extra }} ${{ matrix.libs }}
 

@@ -14,8 +14,8 @@ What proves what, and how to add to it.
 |---|---|---|
 | Unit and end-to-end tests | `tests/test_*.c`, `tests/test_*.sh` | `make test` |
 | Deterministic fuzzers: packets, GeoIP with accounting, a mutated DB-IP file through libmaxminddb, IPtoASN, PeeringDB, kinds, registration, configuration, view decoder, control socket, writer, history rows | `tests/fuzz_*.c` | `make test` (`test-fuzz`) |
-| libFuzzer entry points under a deterministic driver, from generated seeds and trimmed real files (`tests/fuzz/corpus/`, `tests/fuzz/update_corpus.sh`); the control socket's drives the real dispatch. The history seeds must between them get data from every query (`tests/test_history_seeds.c`) | `tests/fuzz/` | `make test` (`test-fuzz-drivers`) |
-| libFuzzer, coverage-guided, with AddressSanitizer: packet, IPtoASN, channel, kinds, registration, PeeringDB, view decoder, configuration, writer, control socket (on Linux, with OpenBSD's imsg copied into `tests/fuzz/compat/`), history rows (with the system SQLite) | `.github/workflows/fuzz.yml` | each push that changes fuzzed code (5 min), and weekly (10 min) |
+| libFuzzer entry points under a deterministic driver, from generated seeds and trimmed real files (`tests/fuzz/corpus/`, `tests/fuzz/update_corpus.sh`); the control socket's drives the real dispatch. The history seeds must between them get data from every query (`tests/test_history_seeds.c`), and the country database seeds must give the installed libmaxminddb's answers they were written for (`tests/test_mmdb_seeds.c`) | `tests/fuzz/` | `make test` (`test-fuzz-drivers`) |
+| libFuzzer, coverage-guided, with AddressSanitizer: packet, IPtoASN, channel, kinds, registration, PeeringDB, view decoder, configuration, writer, control socket (on Linux, with OpenBSD's imsg copied into `tests/fuzz/compat/`), history rows (with the system SQLite), country database (with libmaxminddb 1.14.1, the server's version, built from MaxMind's release with the same instrumentation so the fuzzer is guided through the library) | `.github/workflows/fuzz.yml` | each push that changes fuzzed code (5 min), and weekly (10 min) |
 | Helpers against parsers: every line a helper writes is one ntpgeo accepts | `tests/test_differential.sh` | `make test` |
 | Mutated downloads through the helpers (IPtoASN, registration, PeeringDB, kinds): no traceback; a file written is one ntpgeo's parsers accept whole; a failure leaves the old file as it was, unless the kinds helper says it kept a provider's earlier list | `tests/fuzz_helpers.py` | `make test` (20 each), `.github/workflows/helpers.yml` (40 on a push that changes a helper, 300 weekly) |
 | Hostile names on every page | `tests/test_ui_pages.c` | `make test` |
@@ -44,6 +44,14 @@ given, terminate its text, leave no statement or transaction behind and
 the file unchanged, and answer the same all three times. Country text from
 a damaged row is passed on as it is; the reports and screens clean it when
 they print it.
+
+The country database target's input is the addresses to look up and a
+whole `.mmdb` file. Its seeds come from a small writer of the format
+(`tests/fuzz/mmdb_write.h`), not from DB-IP's 8.5 MB file: 24-, 28- and
+32-bit records, IPv4 and IPv6 trees, codes of other types and cases, and
+pointers. Every answer must be two capitals and 1, or `??` and 0, and the
+same when asked twice. `tests/fuzz_mmdb` still mutates the real DB-IP file
+on OpenBSD.
 
 The OpenBSD fuzz builds leave out UBSan's function check, as `make
 test-ubsan` does: it reads the bytes before an indirect call's target, and
