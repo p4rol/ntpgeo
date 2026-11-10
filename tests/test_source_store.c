@@ -15,6 +15,9 @@ struct item {
 	uint32_t key;
 };
 
+/* Built with SOURCE_STORE_POISON: a damaged vacant record is counted. */
+static size_t poison_failures;
+#define SOURCE_STORE_POISON_FAILED() (poison_failures++)
 #define SOURCE_STORE_VALUE struct item
 #include "../source_store.h"
 
@@ -82,6 +85,35 @@ check(void)
 	}
 }
 
+/*
+ * A write through a pointer kept to a removed record is caught when an
+ * insert reuses its slot. After the model run, so no migration is pending.
+ */
+static void
+test_stale_write(void)
+{
+	struct item *item, *stale;
+	uint32_t key = KEYS;
+
+	while (store.old != NULL)
+		(void)source_store_step(&store, SOURCE_STORE_MIGRATE);
+	item = source_store_insert(&store, hash(key));
+	assert(item != NULL);
+	item->key = key;
+	stale = item;
+	assert(source_store_remove(&store, item) == 0);
+	assert(store.vacant == (struct source_node *)(void *)stale);
+	/* Reuse untouched is clean; a write to the removed record is not. */
+	item = source_store_insert(&store, hash(key));
+	assert(item == stale && poison_failures == 0);
+	assert(source_store_remove(&store, item) == 0);
+	stale->key = 7;
+	item = source_store_insert(&store, hash(key));
+	assert(item == stale && poison_failures == 1);
+	assert(source_store_remove(&store, item) == 0);
+	poison_failures = 0;
+}
+
 int
 main(void)
 {
@@ -143,9 +175,11 @@ main(void)
 	}
 	check();
 	assert(removed > 1000 && store.growths > 1);
+	assert(poison_failures == 0);
+	test_stale_write();
 	source_store_destroy(&store);
 	printf("source store model tests passed: %zu steps, %zu removals, "
-	       "%zu refused during migration\n",
+	       "%zu refused during migration, a stale write caught\n",
 	    (size_t)STEPS, removed, busy);
 	return 0;
 }

@@ -451,6 +451,91 @@ test_tracking_switch(void)
 	accounting_reset(&accounting);
 }
 
+/* Every kept address's 24-hour record names it back. */
+static int
+links_intact(void)
+{
+	struct source_cursor cursor =
+	    source_store_cursor(&accounting.live_source_store);
+	struct live_source *src;
+
+	while ((src = source_census_next(&cursor)) != NULL)
+		if (src->seen != NULL && src->seen->live != src)
+			return 0;
+	return 1;
+}
+
+/*
+ * Records due to expire while the 24-hour store's index migrates: the store
+ * refuses each removal until the migration is done, and nothing may be
+ * uncounted or unlinked before it is removed. 768 records is three
+ * quarters of the first index, so a day later the next new address grows
+ * it, and every record is due.
+ */
+static void
+test_seen_expiry_while_migrating(void)
+{
+	char address[32];
+	unsigned int i, n = 768, passes;
+	uint64_t expired = accounting.seen_expired; /* a running total */
+
+	accounting_dispose_sources(&accounting);
+	accounting_reset(&accounting);
+	rollover_result = 0;
+	accounting.mem_minute = (uint64_t)now / 60;
+	for (i = 0; i < n; i++) {
+		snprintf(address, sizeof(address), "10.0.%u.%u", i / 256,
+		    i % 256);
+		assert(apply(address, PACKET_DATA, 3) == PACKET_DATA);
+	}
+	assert(distinct_sources() == n &&
+	    seen_store_count(accounting.seen) == n);
+	now += SEEN_WINDOW;
+	assert(apply("10.1.0.1", PACKET_DATA, 3) == PACKET_DATA);
+	for (passes = 0; passes < 1000 && seen_store_count(accounting.seen) > 1;
+	    passes++) {
+		accounting_service_sources(&accounting);
+		assert(distinct_sources() == seen_store_count(accounting.seen));
+		assert(links_intact());
+	}
+	assert(seen_store_count(accounting.seen) == 1 &&
+	    distinct_sources() == 1 && accounting.seen_expired - expired == n);
+	/* An address whose record expired is counted again when it returns. */
+	assert(apply("10.0.0.1", PACKET_DATA, 3) == PACKET_DATA);
+	assert(distinct_sources() == 2 && links_intact());
+	accounting_dispose_sources(&accounting);
+	accounting_reset(&accounting);
+}
+
+/*
+ * Tracking on while it is on (ntpgeoctl tracking on, asked twice) changes
+ * nothing: the distinct counts stay with their 24-hour records, and a day
+ * later their expiry takes them back to zero, not below it.
+ */
+static void
+test_tracking_on_again(void)
+{
+	uint64_t gaps[5];
+
+	rollover_result = 0;
+	accounting.mem_minute = (uint64_t)now / 60;
+	assert(apply("203.0.113.21", PACKET_DATA, 3) == PACKET_DATA);
+	assert(apply("203.0.113.22", PACKET_DATA, 3) == PACKET_DATA);
+	accounting_set_tracking(&accounting, 1, now);
+	assert(distinct_sources() == 2 &&
+	    seen_store_count(accounting.seen) == 2 &&
+	    accounting.live_source_store.count == 2 && links_intact());
+	now += SEEN_WINDOW;
+	assert(apply("203.0.113.23", PACKET_DATA, 3) == PACKET_DATA);
+	accounting_service_sources(&accounting);
+	assert(distinct_sources() == 1 &&
+	    seen_store_count(accounting.seen) == 1);
+	accounting_phase4_discrepancies(&accounting, gaps);
+	assert(gaps[1] == 0);
+	accounting_dispose_sources(&accounting);
+	accounting_reset(&accounting);
+}
+
 int
 main(void)
 {
@@ -549,6 +634,8 @@ main(void)
 	test_tracking_switch();
 	test_clouds();
 	test_registry();
+	test_seen_expiry_while_migrating();
+	test_tracking_on_again();
 	puts("accounting module tests passed: hooks, attribution, tracking, "
 	     "rollover, reconciliation, memory budget");
 	return 0;

@@ -377,6 +377,37 @@ mmdb_seeds(const char *dir)
 	mmdb_seed(dir, "self-pointer", &w);
 }
 
+/*
+ * Runs of live accounting, as the accounting target reads them: an
+ * operation byte (its value modulo 8) and an argument, a packet with one
+ * byte more. 3 is a burst of argument + 1 new addresses, 4 the clock (255
+ * a day), 5 service passes, 6 a budget, 7 tracking.
+ */
+static void
+accounting_seeds(const char *dir)
+{
+	/* 768 records, three quarters of the first index; a day later a new
+	 * address grows it while every record is due. */
+	static const unsigned char growth[] = {3, 255, 3, 255, 3, 255, 4, 255,
+	    0, 0x10, 0x0e, 5, 63, 5, 63, 5, 63, 5, 63};
+	/* A budget of 8 addresses, a flood, minutes passing, catch-up. */
+	static const unsigned char budget[] = {6, 1, 3, 40, 4, 10, 0x18, 0x21,
+	    0x0e, 3, 40, 5, 10, 4, 200, 5, 63};
+	/* Tracking off with addresses kept, then on again. */
+	static const unsigned char tracking[] = {0x18, 0x01, 0x0e, 0x18, 0x72,
+	    0x0e, 0x18, 0x85, 0x0e, 7, 0, 0x18, 0x01, 0x0e, 5, 20, 7, 1, 0x18,
+	    0x01, 0x0e, 4, 255, 5, 63};
+	/* Every packet kind: client, server, control, IPv6, the US block. */
+	static const unsigned char packets[] = {0x18, 0x00, 0x0e, 0x20, 0x01,
+	    0x0d, 0xc0, 0x02, 0x00, 0x18, 0x81, 0x07, 0x18, 0x70, 0x22, 0x08,
+	    0x33, 0x45, 4, 130, 0x18, 0x00, 0x0e, 5, 1};
+
+	write_file(dir, "accounting", "growth", growth, sizeof(growth));
+	write_file(dir, "accounting", "budget", budget, sizeof(budget));
+	write_file(dir, "accounting", "tracking", tracking, sizeof(tracking));
+	write_file(dir, "accounting", "packets", packets, sizeof(packets));
+}
+
 int
 main(int argc, char **argv)
 {
@@ -427,6 +458,7 @@ main(int argc, char **argv)
 	text_seeds(dir);
 	history_seeds(dir);
 	mmdb_seeds(dir);
+	accounting_seeds(dir);
 #if defined(__OpenBSD__) || defined(FUZZ_SEEDS_IMSG)
 	binary_seeds(dir);
 #endif

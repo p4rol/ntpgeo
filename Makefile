@@ -6,6 +6,9 @@ SRCS=		ntpgeo.c capture_io.c shutdown_report.c ui_output.c diagnostics.c log_eve
 
 CFLAGS+=	-Wall -Wextra -O2
 CFLAGS+=	-Wshadow -Wconversion -Wpointer-arith -Wstrict-prototypes
+# Formats are literals or checked through their function's attribute, and
+# no variable-length arrays.
+CFLAGS+=	-Wformat=2 -Wvla
 CFLAGS+=	-I/usr/local/include
 # Compile-time lock checking (clang): a missing lock is a build error.
 # test-ubsan builds everything again with the undefined behaviour checks.
@@ -389,8 +392,9 @@ test: test-faults test-soak-validation
 # Deterministic mutation fuzzing. OpenBSD base clang ships no libFuzzer or
 # ASan runtime; UBSan in trap mode plus guard-page malloc is the supported mix.
 # Without the function check, as in test-ubsan: it reads the bytes before an
-# indirect call's target, and program text here is execute-only.
-FUZZ_CFLAGS= -fsanitize=undefined -fsanitize-trap=undefined -fno-sanitize=function -fno-sanitize-recover=all -fstack-protector-all
+# indirect call's target, and program text here is execute-only. Removed
+# address store records are junk-filled and checked (source_store.h).
+FUZZ_CFLAGS= -fsanitize=undefined -fsanitize-trap=undefined -fno-sanitize=function -fno-sanitize-recover=all -fstack-protector-all -DSOURCE_STORE_POISON
 FUZZ_ITERATIONS?= 200000
 FUZZ_ROW_ITERATIONS?= 300
 packet_parse.o: packet_parse.c packet_parse.h
@@ -482,7 +486,7 @@ test-ubsan:
 	{ git ls-files 2>/dev/null || find . -type f ! -path './.git/*'; } | \
 	    grep -v '^\.kilo/' | tar -cf - -I - | (cd "$$d" && tar -xf -) && \
 	cd "$$d" && MALLOC_OPTIONS=CFGJS ${MAKE} -j4 -k \
-	    EXTRA_CFLAGS="-fsanitize=undefined -fsanitize-trap=undefined -fno-sanitize=function" \
+	    EXTRA_CFLAGS="-fsanitize=undefined -fsanitize-trap=undefined -fno-sanitize=function -DSOURCE_STORE_POISON" \
 	    test >"$$d/ubsan.log" 2>&1; status=$$?; \
 	if [ $$status -ne 0 ] || grep -nE 'Illegal instruction|Abort trap|\*\*\* Error' "$$d/ubsan.log" >&2; then \
 		echo "UBSan suite failed; see $$d/ubsan.log" >&2; exit 1; fi; \
@@ -653,12 +657,14 @@ FUZZ_EXTRA_dbproc= db_job.c
 FUZZ_EXTRA_control= control.c log.c
 FUZZ_EXTRA_history= history_query.c
 FUZZ_EXTRA_mmdb= geoip.c filecheck.c
+FUZZ_EXTRA_accounting= accounting.c seen_store.c packet_counters.c log.c
 # Libraries and headers a target needs beyond those.
 FUZZ_LIBS_history= -L/usr/local/lib -lsqlite3
 FUZZ_LIBS_mmdb= -L/usr/local/lib -lmaxminddb
 FUZZ_HEADERS_history= history_query.h historical_stats.h tests/history_v2_schema.h
 FUZZ_HEADERS_mmdb= geoip.h country_code.h filecheck.h
-FUZZ_TARGETS= packet asn channel kinds registry peeringdb view conf dbproc control history mmdb
+FUZZ_HEADERS_accounting= accounting.h seen_store.h source_store.h analysis_types.h
+FUZZ_TARGETS= packet asn channel kinds registry peeringdb view conf dbproc control history mmdb accounting
 tests/fuzz_seeds: tests/fuzz/make_seeds.c tests/fuzz/mmdb_write.h tests/fuzz/compat.c packet_parse.c capture_record.c control_view.c cloud_table.c packet_parse.h capture_record.h control_view.h
 	${CC} ${CFLAGS} ${CPPFLAGS} -o ${.TARGET} tests/fuzz/make_seeds.c tests/fuzz/compat.c packet_parse.c capture_record.c control_view.c cloud_table.c filecheck.c -lutil
 .for target in ${FUZZ_TARGETS}
@@ -689,6 +695,7 @@ test-fuzz-drivers: tests/fuzz_seeds tests/test_history_seeds tests/test_mmdb_see
 	MALLOC_OPTIONS=CFGJS timeout -s KILL 600 ./tests/fuzz_driver_history -runs 300 "$$seeds"/history/* && \
 	MALLOC_OPTIONS=CFGJS timeout -s KILL 600 ./tests/test_mmdb_seeds "$$seeds"/mmdb && \
 	MALLOC_OPTIONS=CFGJS timeout -s KILL 600 ./tests/fuzz_driver_mmdb -runs 1000 "$$seeds"/mmdb/* && \
+	MALLOC_OPTIONS=CFGJS timeout -s KILL 600 ./tests/fuzz_driver_accounting -runs 1000 "$$seeds"/accounting/* && \
 	rm -rf "$$seeds"
 
 CLEANFILES+= tests/fuzz_seeds tests/test_history_seeds tests/test_mmdb_seeds ${FUZZ_TARGETS:S/^/tests\/fuzz_driver_/}
@@ -975,9 +982,9 @@ CLEANFILES+= tests/test_hll
 test: test-hll
 .PHONY: test-hll
 
-# The address store against a simple model.
+# The address store against a simple model, with removed records poisoned.
 tests/test_source_store: tests/test_source_store.c source_store.h
-	${CC} ${CFLAGS} ${CPPFLAGS} -o ${.TARGET} tests/test_source_store.c
+	${CC} ${CFLAGS} ${CPPFLAGS} -DSOURCE_STORE_POISON -o ${.TARGET} tests/test_source_store.c
 
 test-source-store: tests/test_source_store
 	@./tests/test_source_store

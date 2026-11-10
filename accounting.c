@@ -275,22 +275,25 @@ seen_uncount(struct accounting *a, const struct seen_record *record)
 /*
  * Expires records not seen for 24 hours, at most limit of them. An address
  * still in memory loses its record and is counted afresh if it returns.
+ * The store refuses a removal while its index migrates: nothing changes
+ * until it is out, so the same record is not uncounted on each pass.
  */
 static void
 seen_expire(struct accounting *a, time_t now, size_t limit)
 {
-	struct seen_record *record;
+	struct seen_record *record, expired;
 	size_t n;
 
 	for (n = 0; a->seen != NULL && n < limit; n++) {
 		record = seen_store_oldest(a->seen);
 		if (record == NULL || now - record->last_seen < SEEN_WINDOW)
 			return;
-		seen_uncount(a, record);
-		if (record->live != NULL)
-			record->live->seen = NULL;
+		expired = *record;
 		if (seen_store_remove(a->seen, record) == -1)
 			return;
+		seen_uncount(a, &expired);
+		if (expired.live != NULL)
+			expired.live->seen = NULL;
 		a->seen_expired++;
 	}
 }
@@ -628,6 +631,14 @@ accounting_set_tracking(struct accounting *a, int on, time_t now)
 {
 	size_t i;
 
+	/*
+	 * Asked again for the state it is in (ntpgeoctl tracking on while on):
+	 * nothing changes. On again would empty the distinct counts while the
+	 * 24-hour records stay, and each record's expiry would then take its
+	 * address from a count that no longer has it.
+	 */
+	if ((on != 0) == (a->tracking_disabled == 0))
+		return;
 	a->tracking_changed = now;
 	a->source_capacity.tracking_incomplete = 1;
 	if (on) {

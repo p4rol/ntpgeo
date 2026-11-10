@@ -51,14 +51,16 @@
 #include <limits.h>
 #include <stdarg.h>
 #include "../../geoip.h"
+#elif defined(FUZZ_TARGET_ACCOUNTING)
+#include "../../accounting.h"
 #endif
 
 /* libFuzzer entry points for the decoders of untrusted input. Built with
  * -fsanitize=fuzzer,address,undefined on Linux CI, and with driver.c (a
  * deterministic standalone driver) in the OpenBSD test suite. Select one
  * target per binary with -DFUZZ_TARGET_PACKET, _ASN, _CHANNEL, _KINDS,
- * _REGISTRY, _PEERINGDB, _VIEW, _CONF, _DBPROC, _CONTROL, _HISTORY or
- * _MMDB. On Linux, _CONF needs parse.c from byacc, _DBPROC and _CONTROL
+ * _REGISTRY, _PEERINGDB, _VIEW, _CONF, _DBPROC, _CONTROL, _HISTORY,
+ * _MMDB or _ACCOUNTING. On Linux, _CONF needs parse.c from byacc, _DBPROC and _CONTROL
  * the copy of OpenBSD's imsg in compat/, _HISTORY SQLite and _MMDB
  * libmaxminddb (built from source in CI, so libFuzzer sees inside it). */
 
@@ -1012,6 +1014,197 @@ LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
 	geoip_close(&g);
 	return 0;
 }
+#elif defined(FUZZ_TARGET_ACCOUNTING)
+/* The input is a run of live accounting over time, one operation after
+ * another: packets from a few thousand addresses, bursts of new ones,
+ * the clock moving on by seconds, hours or a day, service passes (memory
+ * budget, 24-hour expiry, index migration), a memory budget, and tracking
+ * off or on. After each operation but a packet, and at the end, every
+ * count reconciles, the 24-hour record count is the distinct count, and
+ * each kept address's record names it back. Built with SOURCE_STORE_POISON,
+ * a write to a removed record fails too. */
+static time_t acct_now;
+static uint32_t acct_burst;
+static const struct asn_range acct_networks[2] = {
+	{.family = AF_INET, .asn = 64500, .country = "US", .org = "Example"},
+	{.family = AF_INET, .asn = 64501, .country = "DE", .org = "Other"}};
+static const char acct_codes[4][CODELEN] = {"US", "DE", "??", "JP"};
+
+/* By the second byte of a 10/8 address; 192.0.2/24 is the US. */
+static int
+acct_country(void *c, const struct sockaddr *sa, char code[CODELEN])
+{
+	const unsigned char *b;
+	(void)c;
+	if (sa->sa_family != AF_INET) {
+		strlcpy(code, "??", CODELEN);
+		return 0;
+	}
+	b = (const unsigned char *)&((const struct sockaddr_in *)(const void *)sa)->sin_addr;
+	strlcpy(code, b[0] == 192 ? "US" : acct_codes[b[1] % 4], CODELEN);
+	return strcmp(code, "??") != 0;
+}
+
+static int acct_asn_on(void *c) { (void)c; return 1; }
+
+static const struct asn_range *
+acct_asn(void *c, const struct sockaddr *sa)
+{
+	const unsigned char *b;
+	(void)c;
+	if (sa->sa_family != AF_INET) return NULL;
+	b = (const unsigned char *)&((const struct sockaddr_in *)(const void *)sa)->sin_addr;
+	return b[0] == 192 ? &acct_networks[0] : b[2] % 3 == 0 ? &acct_networks[1] : NULL;
+}
+
+static int acct_tracking(void *c) { (void)c; return 1; }
+static time_t acct_wall(void *c) { (void)c; return acct_now; }
+static uint64_t acct_mono(void *c) { (void)c; return (uint64_t)acct_now * 1000000000ULL; }
+
+static int
+acct_history(void *c, const char *cc, uint32_t as, int family, enum packet_outcome o,
+    unsigned int v, unsigned int m)
+{
+	(void)c; (void)cc; (void)as; (void)family; (void)o; (void)v; (void)m;
+	return 0;
+}
+
+static int acct_rollover(void *c) { (void)c; return 0; }
+static void acct_poll(void *c, struct live_source *src) { (void)c; (void)src; }
+
+static const struct accounting_hooks acct_hooks = {.country = acct_country,
+    .asn_enabled = acct_asn_on, .asn = acct_asn, .tracking = acct_tracking,
+    .wall = acct_wall, .monotonic_ns = acct_mono, .history = acct_history,
+    .rollover = acct_rollover, .poll_client = acct_poll};
+/* Each input starts afresh: accounting_reset keeps the run's packet
+ * counters, as capture does between sessions. */
+static struct accounting fuzz_acct;
+
+static void
+acct_packet(const struct sockaddr *sa, enum packet_outcome outcome,
+    unsigned int version, unsigned int mode, unsigned int stratum)
+{
+	struct packet_parse r;
+	enum packet_outcome result;
+	memset(&r, 0, sizeof(r));
+	r.outcome = outcome;
+	r.recognized = 1;
+	if (sa->sa_family == AF_INET)
+		memcpy(&r.source.sin, sa, sizeof(r.source.sin));
+	else
+		memcpy(&r.source.sin6, sa, sizeof(r.source.sin6));
+	r.version = version;
+	r.mode = mode;
+	r.stratum = stratum;
+	accounting_begin_packet(&fuzz_acct, 0, (uint64_t)acct_now, (double)acct_now);
+	result = accounting_apply(&fuzz_acct, &r);
+	accounting_finish_packet(&fuzz_acct, result);
+}
+
+static void
+acct_check(void)
+{
+	static const int always[] = {0, 1, 2, 3, 4, 6, 7};
+	uint64_t gaps[8], extra[5], distinct = 0;
+	struct source_cursor cursor = source_store_cursor(&fuzz_acct.live_source_store);
+	struct live_source *src;
+	size_t i;
+
+	accounting_discrepancies(&fuzz_acct, gaps);
+	for (i = 0; i < sizeof(always) / sizeof(always[0]); i++)
+		if (gaps[always[i]] != 0) abort();
+	accounting_phase4_discrepancies(&fuzz_acct, extra);
+	if (extra[0] != 0 || extra[1] != 0 || extra[3] != 0 || extra[4] != 0) abort();
+	if (fuzz_acct.seen != NULL && fuzz_acct.estimate == NULL && fuzz_acct.seen_failures == 0) {
+		for (i = 0; i < NCOUNTRY; i++)
+			distinct += fuzz_acct.live_country_stats[i].sources;
+		if (distinct != seen_store_count(fuzz_acct.seen)) abort();
+	}
+	while ((src = source_census_next(&cursor)) != NULL)
+		if (src->seen != NULL && src->seen->live != src) abort();
+}
+
+int
+LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
+{
+	struct sockaddr_in in;
+	struct sockaddr_in6 in6;
+	size_t at = 0;
+	unsigned int n, x, y, z;
+	uint8_t op, arg;
+
+	acct_now = 1760000000;
+	acct_burst = 0;
+	memset(&fuzz_acct, 0, sizeof(fuzz_acct));
+	fuzz_acct.hooks = acct_hooks;
+	fuzz_acct.mem_minute = (uint64_t)acct_now / 60;
+	memset(&in, 0, sizeof(in));
+	memset(&in6, 0, sizeof(in6));
+	in.sin_family = AF_INET;
+	in6.sin6_family = AF_INET6;
+	while (at + 2 <= size) {
+		op = data[at++];
+		arg = data[at++];
+		switch (op % 8) {
+		case 0: case 1: case 2:
+			/* A packet; mode, outcome and the address from op and
+			 * arg, version and stratum from the byte after. As the
+			 * parser gives them: data is mode 1 to 5, control 6. */
+			z = at < size ? data[at++] : 0;
+			x = arg;
+			if (x & 0x80) {
+				in6.sin6_addr.s6_addr[0] = 0x20;
+				in6.sin6_addr.s6_addr[1] = 0x01;
+				in6.sin6_addr.s6_addr[14] = (uint8_t)(x & 0x7f);
+				in6.sin6_addr.s6_addr[15] = (uint8_t)z;
+			} else if (((x >> 4) & 7) == 7) {
+				in.sin_addr.s_addr = htonl(0xc0000200U | z);
+			} else {
+				in.sin_addr.s_addr = htonl(0x0a000000U |
+				    ((x >> 4) & 7) << 16 | (x & 15) << 8 | (op >> 3));
+			}
+			if (op >> 6 == 3)
+				acct_packet(x & 0x80 ? (struct sockaddr *)&in6 :
+				    (struct sockaddr *)&in, PACKET_CONTROL,
+				    1 + (z & 3), 6, 0);
+			else
+				acct_packet(x & 0x80 ? (struct sockaddr *)&in6 :
+				    (struct sockaddr *)&in, PACKET_DATA,
+				    1 + (z & 3), 1 + ((op >> 3) & 7) % 5,
+				    (z >> 2) % 17);
+			continue;
+		case 3:
+			/* A burst of new addresses, as a spoofed flood. */
+			for (n = 0; n <= arg; n++) {
+				y = acct_burst++ & 0x7fffff;
+				in.sin_addr.s_addr = htonl(0x0a800000U | y);
+				acct_packet((struct sockaddr *)&in, PACKET_DATA, 4, 3, 2);
+			}
+			break;
+		case 4:
+			acct_now += arg == 255 ? SEEN_WINDOW :
+			    arg >= 128 ? (time_t)(arg - 127) * 3600 :
+			    (time_t)(arg + 1) * 15;
+			break;
+		case 5:
+			for (n = 0; n <= (arg & 63U); n++)
+				accounting_service_sources(&fuzz_acct);
+			break;
+		case 6:
+			accounting_set_source_budget(&fuzz_acct,
+			    (uint64_t)arg * 8 * accounting_source_record_bytes());
+			break;
+		default:
+			accounting_set_tracking(&fuzz_acct, arg & 1, acct_now);
+			break;
+		}
+		acct_check();
+	}
+	acct_check();
+	accounting_dispose_sources(&fuzz_acct);
+	accounting_reset(&fuzz_acct);
+	return 0;
+}
 #else
-#error "define FUZZ_TARGET_PACKET, _ASN, _CHANNEL, _KINDS, _REGISTRY, _PEERINGDB, _VIEW, _CONF, _DBPROC, _CONTROL, _HISTORY or _MMDB"
+#error "define FUZZ_TARGET_PACKET, _ASN, _CHANNEL, _KINDS, _REGISTRY, _PEERINGDB, _VIEW, _CONF, _DBPROC, _CONTROL, _HISTORY, _MMDB or _ACCOUNTING"
 #endif

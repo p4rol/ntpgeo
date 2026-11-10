@@ -32,6 +32,12 @@ on:
       - 'tests/history_v2_schema.h'
       - 'geoip.*'
       - 'country_code.h'
+      - 'accounting.*'
+      - 'seen_store.*'
+      - 'source_store.h'
+      - 'packet_counters.*'
+      - 'hll.h'
+      - 'source_capacity.h'
   pull_request:
     branches: [main]
     paths:
@@ -61,6 +67,12 @@ on:
       - 'tests/history_v2_schema.h'
       - 'geoip.*'
       - 'country_code.h'
+      - 'accounting.*'
+      - 'seen_store.*'
+      - 'source_store.h'
+      - 'packet_counters.*'
+      - 'hll.h'
+      - 'source_capacity.h'
   schedule:
     - cron: '17 3 * * 0'
 
@@ -83,7 +95,8 @@ jobs:
       # FUZZ_EXTRA_* in the Makefile; libs: libraries, as FUZZ_LIBS_*;
       # cflags: anything more the compiler needs. dbproc and control take
       # imsg from the copy of OpenBSD's in tests/fuzz/compat; mmdb takes
-      # libmaxminddb built below.
+      # libmaxminddb built below; accounting poisons removed address
+      # records, so ASan reports a stale access to one where it happens.
       matrix:
         include:
           - target: packet
@@ -113,6 +126,9 @@ jobs:
             extra: geoip.c filecheck.c
             libs: mmdb/src/.libs/libmaxminddb.a
             cflags: -I mmdb/include
+          - target: accounting
+            extra: accounting.c seen_store.c packet_counters.c log.c
+            cflags: -DSOURCE_STORE_POISON
     steps:
       - name: Check out source
         uses: actions/checkout@v4

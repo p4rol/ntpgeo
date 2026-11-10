@@ -15,7 +15,8 @@ struct diagnostic_sink {
 
 void diagnostic_init(struct diagnostic_sink *);
 void diagnostic_destroy(struct diagnostic_sink *);
-void diagnostic_emit(struct diagnostic_sink *, const char *, ...);
+void diagnostic_emit(struct diagnostic_sink *, const char *, ...)
+    __attribute__((__format__(printf, 2, 3)));
 void diagnostic_flush(struct diagnostic_sink *, FILE *);
 
 #endif

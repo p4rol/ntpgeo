@@ -16,8 +16,10 @@
 #include "../log.h"
 #include "check.h"
 
-void __wrap_syslog(int, const char *, ...);
-void __wrap_vsyslog(int, const char *, va_list);
+void __wrap_syslog(int, const char *, ...)
+    __attribute__((__format__(printf, 2, 3)));
+void __wrap_vsyslog(int, const char *, va_list)
+    __attribute__((__format__(printf, 2, 0)));
 
 static int lines, last_priority;
 static char last[1024];

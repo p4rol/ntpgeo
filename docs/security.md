@@ -228,7 +228,10 @@ What is not defended, and what has not been tried:
 - **One architecture.** ntpgeo is tested on amd64 only. Byte order and alignment
   on other machines are unproved.
 - **No AddressSanitizer on OpenBSD.** Guard-page malloc and UBSan run there;
-  AddressSanitizer runs on Linux, in CI, against the libFuzzer targets.
+  AddressSanitizer runs on Linux, in CI, against the libFuzzer targets, live
+  accounting among them. Removed address records stay in their blocks for
+  reuse, out of malloc's sight: test builds fill them with junk and check it
+  on reuse.
 - **Wheel can stop tracking.** The control socket has no finer permission: any
   member of wheel can change settings.
 - **Evidence, not proof.** Spoofed packets are counted as sent. ntpgeo measures

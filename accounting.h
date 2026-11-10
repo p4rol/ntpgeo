@@ -248,7 +248,8 @@ size_t accounting_source_record_bytes(void);
 /*
  * Switches address tracking. Off discards every kept address and its
  * 24-hour record and empties the counts built from them; on starts again
- * from nothing. Either way address figures are marked incomplete.
+ * from nothing. Either way address figures are marked incomplete. Asking
+ * for the state it is already in changes nothing.
  */
 void accounting_set_tracking(struct accounting *, int on, time_t now);
 /* Sets the address memory budget in bytes; 0 is no budget. */

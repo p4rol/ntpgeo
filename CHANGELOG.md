@@ -3,6 +3,29 @@
 What changed for people who run ntpgeo. Each release adds an entry here;
 `make test` checks that the current version has one.
 
+## 3.83.9
+
+- Fixed the distinct address counts going wrong once a capture had run for
+  more than a day. When the 24-hour record of addresses grew while some of
+  its records were due to expire, the same record was taken off the counts
+  again on every pass until the growth finished, so the address figures by
+  country, network, kind and NTP version could wrap round to enormous
+  numbers. Anyone able to send packets the capture sees could bring it on
+  with enough new source addresses. The same record could later also cut
+  another address's link to its 24-hour record.
+- `ntpgeoctl tracking on` while tracking is already on now changes nothing.
+  It used to empty the distinct address counts while keeping the 24-hour
+  record, so a day later they fell below zero as those records expired.
+- Live accounting is now fuzzed over time, in CI under AddressSanitizer and
+  in `make test`: packets, floods of new addresses, the clock moving on by
+  up to a day, the memory budget and tracking switching, with every count
+  and link checked after each step. It found both faults above.
+- Test builds fill a removed address record with junk until its slot is
+  reused, and check the junk then, so a write through a stale pointer to
+  one is caught; AddressSanitizer catches the access itself.
+- The build now warns on format strings that are not literals and on
+  variable-length arrays.
+
 ## 3.83.8
 
 - The country database reader is now fuzzed with libFuzzer in CI. CI builds

@@ -32,6 +32,11 @@ log_setverbose(int level)
 	verbose = level;
 }
 
+static void vlog(int, const char *, va_list)
+    __attribute__((__format__(printf, 2, 0)));
+static void vlog_errno(int, const char *, va_list)
+    __attribute__((__format__(printf, 2, 0)));
+
 static void
 vlog(int priority, const char *fmt, va_list ap)
 {

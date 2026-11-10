@@ -10,6 +10,9 @@
 
 #include "capture_channel.h"
 
+static void set_error(char *, size_t, const char *, ...)
+    __attribute__((__format__(printf, 3, 4)));
+
 static void
 set_error(char *error, size_t size, const char *format, ...)
 {

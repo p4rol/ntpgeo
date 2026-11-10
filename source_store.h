@@ -29,6 +29,31 @@
 #define SOURCE_STORE_MUNMAP munmap
 #endif
 
+/*
+ * Test builds define SOURCE_STORE_POISON: a removed record is filled with
+ * junk (and poisoned for AddressSanitizer) until an insert reuses its slot,
+ * which first checks the junk is intact. A write through a stale pointer to
+ * a removed record, which no malloc check can see, then fails at reuse, and
+ * under AddressSanitizer at the access itself.
+ */
+#ifdef SOURCE_STORE_POISON
+#if defined(__has_feature)
+#if __has_feature(address_sanitizer)
+#define SOURCE_STORE_ASAN 1
+#endif
+#endif
+#if defined(__SANITIZE_ADDRESS__) && !defined(SOURCE_STORE_ASAN)
+#define SOURCE_STORE_ASAN 1
+#endif
+#ifdef SOURCE_STORE_ASAN
+#include <sanitizer/asan_interface.h>
+#endif
+#define SOURCE_STORE_JUNK 0xdf
+#ifndef SOURCE_STORE_POISON_FAILED
+#define SOURCE_STORE_POISON_FAILED() abort()
+#endif
+#endif
+
 #define SOURCE_STORE_BLOCK 32
 #define SOURCE_STORE_INITIAL 1024
 #define SOURCE_STORE_MIGRATE 64
@@ -72,6 +97,36 @@ struct source_cursor {
 	struct source_block *block;
 	size_t offset;
 };
+
+#ifdef SOURCE_STORE_POISON
+static inline void
+source_store_poison(SOURCE_STORE_VALUE *value)
+{
+	memset(value, SOURCE_STORE_JUNK, sizeof(*value));
+#ifdef SOURCE_STORE_ASAN
+	ASAN_POISON_MEMORY_REGION(value, sizeof(*value));
+#endif
+}
+
+static inline void
+source_store_unpoison(SOURCE_STORE_VALUE *value)
+{
+	const unsigned char *p = (const unsigned char *)value;
+	size_t i;
+
+#ifdef SOURCE_STORE_ASAN
+	ASAN_UNPOISON_MEMORY_REGION(value, sizeof(*value));
+#endif
+	for (i = 0; i < sizeof(*value); i++)
+		if (p[i] != SOURCE_STORE_JUNK) {
+			SOURCE_STORE_POISON_FAILED();
+			break;
+		}
+}
+#else
+#define source_store_poison(value) ((void)(value))
+#define source_store_unpoison(value) ((void)(value))
+#endif
 
 static inline struct source_cursor
 source_store_cursor(const struct source_store *store)
@@ -169,6 +224,7 @@ source_store_remove(struct source_store *store, SOURCE_STORE_VALUE *value)
 	}
 	*link = node->next[generation];
 	source_recency_unlink(store, node);
+	source_store_poison(&node->value);
 	node->vacant = 1;
 	node->newer = store->vacant;
 	store->vacant = node;
@@ -291,6 +347,7 @@ source_store_insert(struct source_store *store, uint64_t hash)
 		store->vacant_count--;
 		node->vacant = 0;
 		node->newer = NULL;
+		source_store_unpoison(&node->value);
 	} else {
 		if (store->tail == NULL ||
 		    store->tail->used == SOURCE_STORE_BLOCK) {

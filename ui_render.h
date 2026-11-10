@@ -22,7 +22,8 @@ struct protocol_table {
 	int widths[7], rows, columns;
 };
 
-int live_frame_printf(struct ui_render_context *ctx, const char *fmt, ...);
+int live_frame_printf(struct ui_render_context *ctx, const char *fmt, ...)
+    __attribute__((__format__(printf, 2, 3)));
 void live_page_header(struct ui_render_context *ctx, const char *name,
     uint64_t uptime, int available);
 void live_page_begin(struct ui_render_context *ctx, const char *name);

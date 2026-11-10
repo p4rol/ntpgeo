@@ -18,6 +18,8 @@
 #include "check.h"
 
 /* geoip.c's only log call. */
+void log_warnx(const char *, ...) __attribute__((__format__(printf, 1, 2)));
+
 void
 log_warnx(const char *format, ...)
 {

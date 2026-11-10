@@ -14,14 +14,14 @@ What proves what, and how to add to it.
 |---|---|---|
 | Unit and end-to-end tests | `tests/test_*.c`, `tests/test_*.sh` | `make test` |
 | Deterministic fuzzers: packets, GeoIP with accounting, a mutated DB-IP file through libmaxminddb, IPtoASN, PeeringDB, kinds, registration, configuration, view decoder, control socket, writer, history rows | `tests/fuzz_*.c` | `make test` (`test-fuzz`) |
-| libFuzzer entry points under a deterministic driver, from generated seeds and trimmed real files (`tests/fuzz/corpus/`, `tests/fuzz/update_corpus.sh`); the control socket's drives the real dispatch. The history seeds must between them get data from every query (`tests/test_history_seeds.c`), and the country database seeds must give the installed libmaxminddb's answers they were written for (`tests/test_mmdb_seeds.c`) | `tests/fuzz/` | `make test` (`test-fuzz-drivers`) |
-| libFuzzer, coverage-guided, with AddressSanitizer: packet, IPtoASN, channel, kinds, registration, PeeringDB, view decoder, configuration, writer, control socket (on Linux, with OpenBSD's imsg copied into `tests/fuzz/compat/`), history rows (with the system SQLite), country database (with libmaxminddb 1.14.1, the server's version, built from MaxMind's release with the same instrumentation so the fuzzer is guided through the library) | `.github/workflows/fuzz.yml` | each push that changes fuzzed code (5 min), and weekly (10 min) |
+| libFuzzer entry points under a deterministic driver, from generated seeds and trimmed real files (`tests/fuzz/corpus/`, `tests/fuzz/update_corpus.sh`); the control socket's drives the real dispatch, and the accounting one live accounting over time. The history seeds must between them get data from every query (`tests/test_history_seeds.c`), and the country database seeds must give the installed libmaxminddb's answers they were written for (`tests/test_mmdb_seeds.c`) | `tests/fuzz/` | `make test` (`test-fuzz-drivers`) |
+| libFuzzer, coverage-guided, with AddressSanitizer: packet, IPtoASN, channel, kinds, registration, PeeringDB, view decoder, configuration, writer, control socket (on Linux, with OpenBSD's imsg copied into `tests/fuzz/compat/`), history rows (with the system SQLite), country database (with libmaxminddb 1.14.1, the server's version, built from MaxMind's release with the same instrumentation so the fuzzer is guided through the library), live accounting over time (with removed address records poisoned) | `.github/workflows/fuzz.yml` | each push that changes fuzzed code (5 min), and weekly (10 min) |
 | Helpers against parsers: every line a helper writes is one ntpgeo accepts | `tests/test_differential.sh` | `make test` |
 | Mutated downloads through the helpers (IPtoASN, registration, PeeringDB, kinds): no traceback; a file written is one ntpgeo's parsers accept whole; a failure leaves the old file as it was, unless the kinds helper says it kept a provider's earlier list | `tests/fuzz_helpers.py` | `make test` (20 each), `.github/workflows/helpers.yml` (40 on a push that changes a helper, 300 weekly) |
 | Hostile names on every page | `tests/test_ui_pages.c` | `make test` |
 | Layout rules on every page, view and sort column, for generated snapshots and about 2,000 real networks (`tests/fixtures/networks.tsv`, public data), at 7 widths and 2 heights: nothing cut short from 80 columns, numbers under their headers, Rank at the left, Country where there is room, one sorted header | `tests/test_ui_properties.c` | `make test` |
 | Spoofed flood through the capture path: 2,097,152 requests, the second half repeating the first's addresses, resident memory checked against the budget | `tests/test_flood.sh` | `make test-stress` |
-| The whole suite under UBSan | `make test-ubsan` | each release |
+| The whole suite under UBSan, with removed address records poisoned (`SOURCE_STORE_POISON`) | `make test-ubsan` | each release |
 | Clang's static analyzer (llvm package), against a baseline of warnings read and found false | `make test-analyze`, `tests/analyze-baseline` | each release |
 | Line, function and branch coverage of the suite, and the functions no test reaches: see [Coverage](#coverage) | `make coverage` | before a release that touches a parser or the accounting, and monthly |
 | Mutation testing, a file at a time: each change the tests still pass is listed. See [Mutation testing](#mutation-testing) | `tests/mutate.sh` | before a major release, for the files it changes |
@@ -53,6 +53,26 @@ pointers. Every answer must be two capitals and 1, or `??` and 0, and the
 same when asked twice. `tests/fuzz_mmdb` still mutates the real DB-IP file
 on OpenBSD.
 
+The accounting target's input is a run of operations on live accounting:
+packets from a few thousand addresses, bursts of new ones as a spoofed
+flood would bring, the clock moving on by seconds, hours or a day, service
+passes (the memory budget, 24-hour expiry, index growth), a memory budget,
+and tracking off or on. After every operation but a packet, every count
+must reconcile (all of `accounting_discrepancies` but the kept-address
+check, which evictions move by design), the distinct count must be the
+24-hour record count, and each kept address's record must name it back.
+Its seeds include 768 records (three quarters of the first index) left to
+expire while the next new address grows the index: the case behind 3.83.9's
+fix.
+
+The address stores keep removed records in their blocks for reuse, so a
+stale pointer to one is invisible to malloc's checks and to
+AddressSanitizer. Built with `SOURCE_STORE_POISON` (the fuzzers, `make
+test-ubsan`, `tests/test_source_store`), a removed record is filled with
+junk and poisoned for AddressSanitizer; an insert that reuses its slot
+first checks the junk, so a write through a stale pointer fails there, and
+under AddressSanitizer at the access itself.
+
 The OpenBSD fuzz builds leave out UBSan's function check, as `make
 test-ubsan` does: it reads the bytes before an indirect call's target, and
 program text there is execute-only.
@@ -81,6 +101,9 @@ goes for a new check: undo what it checks.
 
 - A parser gets a fuzzer in `tests/`, with an independent reference to check
   what it accepts against.
+- Live state that changes over time (accounting, the address stores) gets
+  operations in the accounting target, with the invariants it must keep
+  checked after each one.
 - A helper's output goes through `tests/test_differential.sh`, and its input
   through `tests/fuzz_helpers.py`, which needs valid seeds for it.
 - A change to report output is declared to the golden replay: see
@@ -177,7 +200,9 @@ survive: the owner rules, which CI checks as root, and a file directly in
 ## What is not covered
 
 - No AddressSanitizer on OpenBSD; it runs on Linux in CI, on the libFuzzer
-  targets only.
+  targets only (live accounting among them), not the unit tests.
+- No MemorySanitizer or Valgrind: reads of uninitialised memory are found
+  only where UBSan or a check happens to.
 - Coverage counts the suite run as an ordinary user: not the root tests, nor
   a child forked after its parent's pledge.
 - One architecture: amd64.
