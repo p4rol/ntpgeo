@@ -115,7 +115,8 @@ test_settings(void)
 	assert(o.memory_budget == 16777216);
 	assert(o.no_tracking == 0);
 	assert(strcmp(o.db_path, DEFAULT_DB) == 0);
-	assert(strcmp(o.iface_name, DEFAULT_IFACE) == 0 && !o.geoip_set);
+	/* No built-in interface since 3.84.0: it depends on the setup. */
+	assert(o.iface_name[0] == '\0' && !o.geoip_set);
 
 	/* A line continued with a backslash; an empty file. */
 	assert(parse("capture \\\n  retention 1 day\n", &o) == 0 &&
@@ -140,6 +141,8 @@ test_errors(void)
 	fails("network database from \"http://example.org/a\"\n", 1,
 	    "https://");
 	fails("capture database \"\"\n", 1, "empty");
+	/* An empty name would get past capture's missing-interface check. */
+	fails("capture on \"\"\n", 1, "interface: empty");
 	fails("country database\n", 1, "syntax error");
 	fails("capture database \"/never/closed\n", 1, "quoted string");
 	/* Errors on several lines are all reported. */
@@ -194,7 +197,8 @@ test_command_line(void)
 	struct options o;
 	int status;
 
-	write_conf("capture database /tmp/from-file.db\n"
+	write_conf("capture on em0\n"
+		   "capture database /tmp/from-file.db\n"
 		   "address tracking no\n"
 		   "capture retention 2 days\n");
 	/* The file applies to every command; -D overrides it. */
@@ -209,6 +213,11 @@ test_command_line(void)
 		   NULL) == 0);
 	assert(o.no_tracking == 1 && o.retention_minutes == 36 * 60);
 	assert(o.command == COMMAND_CAPTURE);
+	assert(strcmp(o.iface_name, "em0") == 0);
+	/* -i overrides capture on. */
+	assert(run(&o, &status, "live", "-f", conf_path, "-i", "em1",
+		   NULL) == 0);
+	assert(o.command == COMMAND_LIVE && strcmp(o.iface_name, "em1") == 0);
 
 	/* -n checks the file and stops, with or without a command. */
 	assert(run(&o, &status, "-n", "-f", conf_path, NULL, NULL, NULL) ==
@@ -244,6 +253,35 @@ test_command_line(void)
 	    -1);
 }
 
+/*
+ * No built-in interface (3.84.0): capture and live stop without one; -i,
+ * -F, the reports and -n do not need the file to name one.
+ */
+static void
+test_no_interface(void)
+{
+	struct options o;
+	int status;
+
+	write_conf("capture retention 2 days\n");
+	assert(run(&o, &status, "capture", "-f", conf_path, NULL, NULL,
+		   NULL) == -1);
+	assert(status == 1);
+	assert(run(&o, &status, "live", "-f", conf_path, NULL, NULL, NULL) ==
+	    -1);
+	assert(status == 1);
+	assert(run(&o, &status, "capture", "-f", conf_path, "-i", "em0",
+		   NULL) == 0);
+	assert(run(&o, &status, "live", "-f", conf_path, "-F",
+		   "/tmp/trace.pcap", NULL) == 0);
+	assert(o.iface_name[0] == '\0');
+	assert(run(&o, &status, "status", "-f", conf_path, NULL, NULL,
+		   NULL) == 0);
+	assert(run(&o, &status, "-n", "-f", conf_path, NULL, NULL, NULL) ==
+	    -1);
+	assert(status == 0);
+}
+
 int
 main(void)
 {
@@ -258,9 +296,11 @@ main(void)
 	test_missing();
 	test_writable();
 	test_command_line();
+	test_no_interface();
 	unlink(conf_path);
 	unlink(log_path);
 	printf("configuration tests passed: keywords, errors with line "
-	       "numbers, missing file, command line precedence, -n\n");
+	       "numbers, missing file, command line precedence, -n, no "
+	       "built-in interface\n");
 	return 0;
 }

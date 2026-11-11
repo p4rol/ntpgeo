@@ -3,6 +3,27 @@
 What changed for people who run ntpgeo. Each release adds an entry here;
 `make test` checks that the current version has one.
 
+## 3.84.0
+
+- **The capture interface has no built-in default any more.** It was
+  `pppoe0`, which suits only PPPoE uplinks. `capture` and `live` now need
+  `capture on` in `/etc/ntpgeo.conf`, or `-i`, and without either they stop
+  at the start with `no capture interface: set "capture on" in
+  /etc/ntpgeo.conf, or use -i`. The reports and `-F` need no interface.
+- The example `/etc/ntpgeo.conf` now sets `capture on pppoe0`; every other
+  setting is still commented out with its default. If you never edited the
+  file, the upgrade replaces it and capture carries on as before. **If you
+  edited it, don't set `capture on`, and don't give `-i` in the rc.d
+  flags, add `capture on pppoe0` (or your interface) before upgrading.**
+  Check with `ntpgeo -n`.
+- The rc.d script, ntpgeo(8), ntpgeo.conf(5) and the README say where the
+  interface is set.
+- Tests: capture and live without an interface are refused, with the file
+  they read named in the message; `capture on` in the file and `-i` are
+  used; `-F` and the reports need no interface; `capture on ""` is refused;
+  the example sets `capture on` and nothing else; the compiled-in default
+  does not come back.
+
 ## 3.83.10
 
 - Fixed a small memory leak when a history database could not be opened for

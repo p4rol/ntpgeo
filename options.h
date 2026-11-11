@@ -23,7 +23,6 @@
 #define DEFAULT_PEERINGDB "/var/db/ntpgeo-peeringdb/networks.tsv"
 #define DEFAULT_CLOUDS "/var/db/ntpgeo-kinds/kinds.tsv"
 #define DEFAULT_REGISTRY "/var/db/ntpgeo-registry/registry.tsv"
-#define DEFAULT_IFACE "pppoe0"
 #define DEFAULT_CONF "/etc/ntpgeo.conf"
 /* ntpgeoctl's socket, made by capture and live when run as root. */
 #define DEFAULT_CONTROL "/var/run/ntpgeo.sock"
@@ -104,7 +103,6 @@ struct options {
 	    .peeringdb_path = DEFAULT_PEERINGDB,        \
 	    .cloud_path = DEFAULT_CLOUDS,               \
 	    .registry_path = DEFAULT_REGISTRY,          \
-	    .iface_name = DEFAULT_IFACE,                \
 	    .bpf_buffer_size = DEFAULT_BPF_BUFFER,      \
 	    .output_mode = OUTPUT_AUTO,                 \
 	    .update_interval = DEFAULT_UPDATE_INTERVAL, \

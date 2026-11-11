@@ -14,7 +14,7 @@ db=$(mktemp "${TMPDIR:-/tmp}/ntpgeo-test.XXXXXX")
 asn=$(mktemp "${TMPDIR:-/tmp}/ntpgeo-asn.XXXXXX")
 trap 'rm -f "$db" "$db-wal" "$db-shm" "$asn"' EXIT HUP INT TERM
 
-test "$("$prog" -V 2>/dev/null)" = "ntpgeo 3.83.10"
+test "$("$prog" -V 2>/dev/null)" = "ntpgeo 3.84.0"
 # Usage names every command once, in the man page's order, with no tabs, and
 # lists the capture-only options on the capture lines.
 usage=$("$prog" -h 2>&1 || true)
@@ -67,6 +67,26 @@ if "$prog" capture -i ntpgeo-no-such0 >/dev/null 2>"$asn.err" ||
 	echo "capture did not report a missing interface before detaching" >&2; cat "$asn.err" >&2; rm -f "$asn.err"; exit 1
 fi
 rm -f "$asn.err"
+# No built-in interface (3.84.0): capture and live say where to set one, the
+# file's capture on is used, and -F needs none.
+printf 'capture retention 2 days\n' >"$asn.conf"
+chmod 600 "$asn.conf"
+for cmd in capture live; do
+	if "$prog" "$cmd" -f "$asn.conf" >/dev/null 2>"$asn.err" ||
+	    ! grep -qF "no capture interface: set \"capture on\" in $asn.conf, or use -i" "$asn.err"; then
+		echo "$cmd without an interface was not refused" >&2; cat "$asn.err" >&2; rm -f "$asn.err" "$asn.conf"; exit 1
+	fi
+done
+"$prog" capture -f "$asn.conf" -F /no/such/capture.pcap -D /no/such/ntpgeo.db >/dev/null 2>"$asn.err" || true
+if grep -qF 'no capture interface' "$asn.err"; then
+	echo "capture -F asked for an interface" >&2; cat "$asn.err" >&2; rm -f "$asn.err" "$asn.conf"; exit 1
+fi
+printf 'capture on ntpgeo-no-such0\n' >"$asn.conf"
+if "$prog" capture -f "$asn.conf" >/dev/null 2>"$asn.err" ||
+    ! grep -qF 'interface ntpgeo-no-such0 not found' "$asn.err"; then
+	echo "capture did not use capture on from the file" >&2; cat "$asn.err" >&2; rm -f "$asn.err" "$asn.conf"; exit 1
+fi
+rm -f "$asn.err" "$asn.conf"
 if "$prog" rate -s nope >/dev/null 2>&1; then
 	echo "invalid hours accepted" >&2
 	exit 1
@@ -87,7 +107,7 @@ if "$prog" top -o plain >/dev/null 2>&1; then
 	echo "output option accepted for report mode" >&2
 	exit 1
 fi
-if "$prog" live -D "$db" -a /no/such/ip2asn.tsv >/dev/null 2>&1; then
+if "$prog" live -i lo0 -D "$db" -a /no/such/ip2asn.tsv >/dev/null 2>&1; then
 	echo "invalid ASN database path accepted" >&2
 	exit 1
 fi
@@ -117,7 +137,7 @@ if "$prog" top -u https://example.invalid/ip2asn.tsv.gz >/dev/null 2>&1; then
 fi
 printf '192.0.2.0\t192.0.2.255\t64500\tZZ\tTest ASN\n' >"$asn"
 # Never activate capture or open the production database in this smoke test.
-if "$prog" live -D "$db" -g /no/such/ntpgeo-test.mmdb -a "$asn" >/dev/null 2>&1; then
+if "$prog" live -i lo0 -D "$db" -g /no/such/ntpgeo-test.mmdb -a "$asn" >/dev/null 2>&1; then
 	echo "unavailable capture accepted" >&2
 	exit 1
 fi

@@ -1,8 +1,8 @@
 #!/bin/ksh
 #
 # ntpgeo capture detaches by itself and logs to syslog (daemon facility).
-# Without flags it captures on the default interface; set ntpgeo_flags
-# with rcctl to change it, for example: rcctl set ntpgeo flags capture -i em0
+# Without flags it captures on the interface that "capture on" names in
+# /etc/ntpgeo.conf; to use another: rcctl set ntpgeo flags capture -i em0
 
 daemon="/usr/local/sbin/ntpgeo"
 daemon_flags="capture"

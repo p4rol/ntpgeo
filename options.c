@@ -72,7 +72,7 @@ options_help(FILE *f)
 	    "error\n"
 	    "  -f FILE    configuration file (default: %s)\n"
 	    "  -n         check the configuration file and exit\n"
-	    "  -i IFACE   capture interface (default: %s)\n"
+	    "  -i IFACE   capture interface (no default; see ntpgeo.conf(5))\n"
 	    "  -F FILE    read packets from a pcap file instead of an "
 	    "interface\n"
 	    "  -b SIZE    capture buffer size, bytes or K/M/G (default: 16M)\n"
@@ -106,7 +106,7 @@ options_help(FILE *f)
 	    "digits)\n"
 	    "  -v         verbose\n"
 	    "  -V         print the version and exit\n",
-	    DEFAULT_CONF, DEFAULT_IFACE, DEFAULT_CONTROL, DEFAULT_DB,
+	    DEFAULT_CONF, DEFAULT_CONTROL, DEFAULT_DB,
 	    DEFAULT_GEOIP, DEFAULT_ASN_MODE, DEFAULT_ASN_URL,
 	    DEFAULT_PEERINGDB, DEFAULT_CLOUDS);
 }
@@ -651,6 +651,13 @@ options_command(struct options *o, const struct seen *s, const char *cmd,
 		}
 		if (optind != argc)
 			USAGE_FAIL();
+		/* No built-in interface: it depends on the setup (3.84.0). */
+		if (o->capture_file[0] == '\0' && o->iface_name[0] == '\0') {
+			log_warnx("no capture interface: set \"capture on\" in "
+				  "%s, or use -i",
+			    o->conf_path[0] ? o->conf_path : DEFAULT_CONF);
+			FAIL();
+		}
 		o->command =
 		    strcmp(cmd, "live") == 0 ? COMMAND_LIVE : COMMAND_CAPTURE;
 		return 0;

@@ -162,7 +162,7 @@ run the old binary. The schema is unchanged.
 | `@bin sbin/ntpgeoctl` | A hard link to it, as `ntpctl` is to `ntpd` |
 | `@man man/man8/ntpgeo.8` | The manual |
 | `@man man/man5/ntpgeo.conf.5`, `@man man/man8/ntpgeoctl.8` | The configuration file and `ntpgeoctl` manuals |
-| `share/examples/ntpgeo/ntpgeo.conf` | The example configuration, every setting commented out |
+| `share/examples/ntpgeo/ntpgeo.conf` | The example configuration: `capture on` set, every other setting commented out |
 | `@sample ${SYSCONFDIR}/ntpgeo.conf` | Copied to `/etc/ntpgeo.conf` when there is none; kept on upgrade and removal if changed |
 | `@rcscript ${RCDIR}/ntpgeo` | `/etc/rc.d/ntpgeo`, from `ntpgeo.rc` |
 | `libexec/ntpgeo/ntpgeo-peeringdb` | The PeeringDB names helper (python3) |

@@ -73,6 +73,9 @@ under GETTING STARTED.
 
 ## Quick start
 
+Set `capture on` in `/etc/ntpgeo.conf` to the interface that receives your
+NTP traffic; there is no default. `-i` overrides it for one run.
+
 ```sh
 doas ntpgeo live -i em0            # watch the traffic now
 ntpgeo live -F trace.pcap -D /tmp/t.db   # try it on a recorded file, no root

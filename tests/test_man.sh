@@ -49,7 +49,7 @@ for key in $listed; do
 done
 
 # Defaults in options.h appear in the page.
-for name in DEFAULT_DB DEFAULT_GEOIP DEFAULT_ASN_MODE DEFAULT_ASN_URL DEFAULT_PEERINGDB DEFAULT_IFACE DEFAULT_CONF DEFAULT_CONTROL DEFAULT_CLOUDS; do
+for name in DEFAULT_DB DEFAULT_GEOIP DEFAULT_ASN_MODE DEFAULT_ASN_URL DEFAULT_PEERINGDB DEFAULT_CONF DEFAULT_CONTROL DEFAULT_CLOUDS; do
 	value=$(sed -n "s/^#define $name \"\(.*\)\"/\1/p" options.h)
 	grep -qF -- "$value" "$man" || problem "default $name ($value) is not in the page"
 done
@@ -74,6 +74,17 @@ for pair in "capture database:DEFAULT_DB" "country database:DEFAULT_GEOIP" \
 	    problem "ntpgeo.conf.5: $keyword does not give the default $value"
 done
 grep -q '^#network database from' pkg/ntpgeo.conf && problem "pkg/ntpgeo.conf shows a deprecated setting"
+
+# The interface depends on the setup, so it has no compiled default
+# (3.84.0): the example sets it, and is the only active line there.
+grep -q 'DEFAULT_IFACE' options.h && problem "options.h has a compiled-in capture interface again"
+active=$(grep -v '^[[:space:]]*#' pkg/ntpgeo.conf | grep -v '^[[:space:]]*$' || true)
+printf '%s\n' "$active" | grep -qx 'capture on [A-Za-z0-9.]*' && [ "$(printf '%s\n' "$active" | wc -l | tr -d ' ')" = 1 ] ||
+    problem "pkg/ntpgeo.conf must set capture on and nothing else: $active"
+for f in "$man" ntpgeo.conf.5; do
+	awk '/default is$/ { d = 1; next } d && /pppoe0/ { found = 1 } { d = 0 } END { exit !found }' "$f" &&
+	    problem "$f still gives pppoe0 as the default interface"
+done
 
 # The kinds the helper writes are all named in FILES and in its own
 # description; elsewhere kinds are described, not listed, so adding one

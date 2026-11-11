@@ -61,8 +61,10 @@ for setup in pkg/setup-*.sh; do
 	case " $order " in *" ${setup%.sh} "*) ;; *) problem "deploy.sh does not run setup-$setup" ;; esac
 done
 case " $order " in *" networks "*" kinds "*) ;; *) problem "deploy.sh runs kinds before networks: $order" ;; esac
-# The example, every setting commented out, is a valid configuration.
+# The example is a valid configuration, and sets the interface, which has no
+# default (3.84.0).
 "$prog" -n -f pkg/ntpgeo.conf 2>/dev/null || problem "pkg/ntpgeo.conf does not check out"
+grep -q '^capture on ' pkg/ntpgeo.conf || problem "pkg/ntpgeo.conf does not set capture on"
 # The packaged program is this build.
 [ -f "$work/sbin/ntpgeo" ] || problem "sbin/ntpgeo not in the archive"
 [ -f "$work/sbin/ntpgeo" ] && [ "$("$work/sbin/ntpgeo" -V)" = "ntpgeo $version" ] || problem "packaged program is not $version"

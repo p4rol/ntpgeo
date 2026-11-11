@@ -1,4 +1,4 @@
-.Dd $Mdocdate: October 30 2026 $
+.Dd $Mdocdate: November 11 2026 $
 .Dt NTPGEO.CONF 5
 .Os
 .Sh NAME
@@ -13,8 +13,18 @@ setting here.
 Every command reads it: the reports take the database path from it.
 A missing
 .Nm
-is not an error, and every setting is optional; what is not set keeps its
-default.
+is not an error.
+Every setting except
+.Ic capture on
+has a default, which applies when it is not set.
+.Ic capture on
+is needed only by
+.Cm capture
+and
+.Cm live ,
+and
+.Fl i
+can give it instead.
 .Pp
 There is one setting per line.
 A line may be continued with a backslash at its end.
@@ -33,7 +43,14 @@ from starting;
 checks the file.
 .Bl -tag -width Ds
 .It Ic capture on Ar interface
-The interface to capture from; the default is
+The interface to capture from.
+There is no default, since it depends on the setup:
+.Cm capture
+and
+.Cm live
+stop with an error without this setting or
+.Fl i .
+The example file sets it to
 .Dq pppoe0 .
 The same as
 .Fl i .
@@ -132,7 +149,9 @@ The same as
 .It Pa /etc/ntpgeo.conf
 The configuration file.
 .It Pa /usr/local/share/examples/ntpgeo/ntpgeo.conf
-An example, with every setting commented out.
+An example: it sets
+.Ic capture on ,
+and shows every other setting commented out with its default.
 .El
 .Sh EXAMPLES
 Capture on em0, keep 30 days of history and at most 4 GB of addresses:

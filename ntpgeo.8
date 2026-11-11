@@ -1,4 +1,4 @@
-.Dd October 25, 2026
+.Dd November 11, 2026
 .Dt NTPGEO 8
 .Os
 .Sh NAME
@@ -248,8 +248,14 @@ when that is root.
 # ntpgeo live -i em0
 .Ed
 .Pp
-Use the interface that receives your NTP traffic; the default is
-.Dq pppoe0 .
+Use the interface that receives your NTP traffic; there is no default.
+Set it once with
+.Ic capture on
+in
+.Pa /etc/ntpgeo.conf ,
+or give
+.Fl i
+each time.
 Press
 .Ic \&?
 for help on any page and
@@ -260,9 +266,14 @@ To try
 without root, replay a recorded capture file:
 .Ql ntpgeo live -F trace.pcap .
 .Ss Collect at boot
-The package installs the service script; set the interface and start it:
+The package installs the service script, which captures on the interface
+that
+.Ic capture on
+names in
+.Pa /etc/ntpgeo.conf .
+Change that line to your interface, check the file, and start the service:
 .Bd -literal -offset indent
-# rcctl set ntpgeo flags capture -i em0
+# ntpgeo -n
 # rcctl enable ntpgeo
 # rcctl start ntpgeo
 .Ed
@@ -747,8 +758,13 @@ or
 .Pa /var/db/GeoIP/GeoLite2-Country.mmdb
 when that is missing.
 .It Fl i Ar interface
-The interface to capture from; the default is
-.Dq pppoe0 .
+The interface to capture from; there is no default.
+It overrides
+.Ic capture on
+in
+.Xr ntpgeo.conf 5 ,
+and is not needed with
+.Fl F .
 .It Fl K Ar time
 How long the database keeps its history: a number of days with a
 .Ql d
@@ -1093,7 +1109,11 @@ The configuration file, read by every command; see
 .Xr ntpgeo.conf 5 .
 The package installs a copy of
 .Pa /usr/local/share/examples/ntpgeo/ntpgeo.conf
-here, with every setting commented out.
+here; it sets
+.Ic capture on
+to
+.Dq pppoe0
+and shows every other setting commented out.
 .It Pa /var/run/ntpgeo.sock
 The control socket for
 .Xr ntpgeoctl 8 ,
@@ -1126,7 +1146,10 @@ Replay a recorded file without root, into a scratch database:
 .Pp
 .Dl $ ntpgeo live -F trace.pcap -D /tmp/test.db
 .Pp
-Collect on em0 from boot:
+Collect on em0 from boot, whatever
+.Ic capture on
+says in
+.Pa /etc/ntpgeo.conf :
 .Pp
 .Dl # rcctl set ntpgeo flags capture -i em0
 .Dl # rcctl enable ntpgeo
