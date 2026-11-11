@@ -1,0 +1,6 @@
+# LeakSanitizer suppressions for tests/linux/test_asan.sh.
+#
+# The configuration parser's strings are lost when a syntax error discards
+# them, as in OpenBSD's other parse.y grammars: OpenBSD's yacc has no
+# %destructor, and a configuration with an error ends the program.
+leak:yylex

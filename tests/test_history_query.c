@@ -10,9 +10,15 @@ main(void)
 {
 	sqlite3 *database;
 	struct history_query query;
+	sqlite3_int64 used;
+
+	/* A failed open frees the handle SQLite gave it. */
+	assert(sqlite3_initialize() == SQLITE_OK);
+	used = sqlite3_memory_used();
 	assert(history_query_open(&query, "/no/such/ntpgeo-history.db") == -1);
 	assert(!query.readonly && history_query_database(&query) == NULL);
 	history_query_close(&query);
+	assert(sqlite3_memory_used() == used);
 	database = NULL;
 	assert(sqlite3_open(":memory:", &database) == SQLITE_OK);
 	assert(sqlite3_exec(database,

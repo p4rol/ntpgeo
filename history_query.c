@@ -355,6 +355,8 @@ history_query_open(struct history_query *query, const char *path)
 {
 	char saved_error[sizeof(query->error)];
 	memset(query, 0, sizeof(*query));
+	/* A failed open still gives a handle, which closing frees. */
+	query->owned = 1;
 	if (sqlite3_open_v2(path, &query->database, SQLITE_OPEN_READONLY,
 		NULL) != SQLITE_OK) {
 		history_query_set_error(query,
@@ -368,7 +370,6 @@ history_query_open(struct history_query *query, const char *path)
 		return -1;
 	}
 	query->readonly = 1;
-	query->owned = 1;
 	/* The file is untrusted: see database_reader_defensive(). */
 	if (sqlite3_db_config(query->database, SQLITE_DBCONFIG_DEFENSIVE, 1,
 		NULL) != SQLITE_OK ||

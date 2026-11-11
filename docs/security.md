@@ -229,7 +229,9 @@ What is not defended, and what has not been tried:
   on other machines are unproved.
 - **No AddressSanitizer on OpenBSD.** Guard-page malloc and UBSan run there;
   AddressSanitizer runs on Linux, in CI, against the libFuzzer targets, live
-  accounting among them. Removed address records stay in their blocks for
+  accounting among them, and the test suite but for what tests OpenBSD
+  itself: BPF capture, the sandbox, the stress and soak runs. Removed address
+  records stay in their blocks for
   reuse, out of malloc's sight: test builds fill them with junk and check it
   on reuse.
 - **Wheel can stop tracking.** The control socket has no finer permission: any

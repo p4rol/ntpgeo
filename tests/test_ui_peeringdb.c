@@ -291,7 +291,6 @@ check_networks(void)
 	    strstr(data, "China Telecom") != NULL);
 	free(data);
 	test_view.environment.width = 160;
-	data = render(&snapshot, UI_PAGE_NETWORKS);
 	/* n: registry text everywhere, and no second column. */
 	ui_context.aliases_enabled = 0;
 	data = render(&snapshot, UI_PAGE_NETWORKS);

@@ -22,6 +22,7 @@ What proves what, and how to add to it.
 | Layout rules on every page, view and sort column, for generated snapshots and about 2,000 real networks (`tests/fixtures/networks.tsv`, public data), at 7 widths and 2 heights: nothing cut short from 80 columns, numbers under their headers, Rank at the left, Country where there is room, one sorted header | `tests/test_ui_properties.c` | `make test` |
 | Spoofed flood through the capture path: 2,097,152 requests, the second half repeating the first's addresses, resident memory checked against the budget | `tests/test_flood.sh` | `make test-stress` |
 | The whole suite under UBSan, with removed address records poisoned (`SOURCE_STORE_POISON`) | `make test-ubsan` | each release |
+| The suite under AddressSanitizer, LeakSanitizer and UBSan on Linux, with removed address records poisoned: see [On Linux](#on-linux) | `tests/linux/test_asan.sh`, `.github/workflows/asan.yml` | each push and pull request, and weekly |
 | Clang's static analyzer (llvm package), against a baseline of warnings read and found false | `make test-analyze`, `tests/analyze-baseline` | each release |
 | Line, function and branch coverage of the suite, and the functions no test reaches: see [Coverage](#coverage) | `make coverage` | before a release that touches a parser or the accounting, and monthly |
 | Mutation testing, a file at a time: each change the tests still pass is listed. See [Mutation testing](#mutation-testing) | `tests/mutate.sh` | before a major release, for the files it changes |
@@ -91,6 +92,37 @@ Run it with `doas ./tests/test_bpf_lock` during validation.
   `tests/test_docs_broken.sh` proves each of its checks on a broken copy.
 - `tests/test_help.sh`: every help page has the same sections, and explains
   every column, count and key on it; it proves each check on a broken copy.
+
+## On Linux
+
+OpenBSD's clang cannot build AddressSanitizer, so `tests/linux/test_asan.sh`
+runs the suite under it on Linux, with LeakSanitizer and UBSan: each `test-`
+target on its own, in a copy of the tree. It needs clang, bmake, byacc and
+the libpcap, libmaxminddb and SQLite headers; on Ubuntu 26.04, as CI uses:
+
+    sudo apt-get install clang llvm bmake byacc libpcap-dev libsqlite3-dev libmaxminddb-dev
+    sh tests/linux/test_asan.sh                 # every target it runs
+    sh tests/linux/test_asan.sh test-accounting # or some
+
+bmake reads the OpenBSD Makefile unchanged through the two files in
+`tests/linux/mk/`. `tests/linux/compat.h`, `tests/linux/stubs.c` and
+`tests/linux/include/` stand in
+for what Linux lacks, with the fuzzers' `tests/fuzz/compat.c` and imsg copy.
+`pledge` and `unveil` succeed there and restrict nothing, `sysctl` fails, as
+do the BPF ioctls. None of it is built on OpenBSD.
+
+The script leaves out, and lists with reasons, the targets that test
+OpenBSD itself (BPF, the sandbox, uvm memory figures), that run OpenBSD's
+tools (`stat -f`, `md5`, `sha256`, `mandoc`, `make`) or check glibc's
+`getopt` messages against OpenBSD's, that have a time budget the
+sanitizers slow, or that only run other targets. A new target runs there
+unless it is added to that list.
+
+`tests/linux/lsan.supp` holds the one accepted leak: the configuration
+parser's strings when a syntax error discards them, as in OpenBSD's other
+`parse.y` grammars, since OpenBSD's yacc has no `%destructor`. A leak fixed
+gets a test that fails on OpenBSD as well where it can, as
+`tests/test_history_query.c` does by counting SQLite's memory.
 
 ## Adding a test
 
@@ -199,8 +231,9 @@ survive: the owner rules, which CI checks as root, and a file directly in
 
 ## What is not covered
 
-- No AddressSanitizer on OpenBSD; it runs on Linux in CI, on the libFuzzer
-  targets only (live accounting among them), not the unit tests.
+- No AddressSanitizer on OpenBSD; it runs on Linux (see [On Linux](#on-linux)),
+  without the targets that test OpenBSD itself, so not the capture path
+  through BPF, the sandbox, the stress and soak runs or the root tests.
 - No MemorySanitizer or Valgrind: reads of uninitialised memory are found
   only where UBSan or a check happens to.
 - Coverage counts the suite run as an ordinary user: not the root tests, nor

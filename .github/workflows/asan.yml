@@ -1,0 +1,36 @@
+name: Tests under AddressSanitizer
+
+# The test suite under ASan, LeakSanitizer and UBSan on Linux
+# (tests/linux/test_asan.sh), which OpenBSD's clang cannot build: on every
+# push and pull request, and weekly. Ubuntu 26.04, as on the Linux test
+# host, so a failure here can be run again there.
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  schedule:
+    - cron: '17 4 * * 0'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  asan:
+    runs-on: ubuntu-26.04
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      # llvm for llvm-symbolizer: names and lines in the reports.
+      - name: Install clang, bmake, byacc and the library headers
+        run: >
+          sudo apt-get update && sudo apt-get install -y clang llvm bmake
+          byacc libpcap-dev libsqlite3-dev libmaxminddb-dev
+
+      - name: Run the tests
+        run: sh tests/linux/test_asan.sh

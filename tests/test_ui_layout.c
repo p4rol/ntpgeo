@@ -2454,6 +2454,9 @@ test_narrow_review_regressions(void)
 	struct analysis_result snapshot = {0}, before;
 	struct live_source sources[2] = {{0}}, sources_before[2];
 	struct live_asn asns[2] = {{0}}, asns_before[2];
+	/* The context's own cache, put back after borrowing asns as it. */
+	struct live_asn *cache = ui_context.sort_cache;
+	size_t cache_count = ui_context.sort_cache_count;
 	struct capture_schedule schedule_before = capture_schedule;
 	struct phase4_stats protocol = {0}, protocol_before;
 	uint64_t diagnostics[10] = {0};
@@ -2759,8 +2762,8 @@ test_narrow_review_regressions(void)
 	}
 	ui_context.asn_detail_visible = ui_context.traffic_detail_view = 0;
 	ui_context.asn_detail_scroll = ui_context.traffic_detail_scroll = 0;
-	ui_context.sort_cache = NULL;
-	ui_context.sort_cache_count = 0;
+	ui_context.sort_cache = cache;
+	ui_context.sort_cache_count = cache_count;
 	CHECK(ui_presentation_row_style(UI_PAGE_HEALTH,
 		   "Capture   BPF drops 0 of 1 received") == UI_STYLE_HEALTHY);
 	CHECK(ui_presentation_row_style(UI_PAGE_HEALTH,

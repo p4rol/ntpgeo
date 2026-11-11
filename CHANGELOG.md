@@ -3,6 +3,17 @@
 What changed for people who run ntpgeo. Each release adds an entry here;
 `make test` checks that the current version has one.
 
+## 3.83.10
+
+- Fixed a small memory leak when a history database could not be opened for
+  reading. No command uses that path yet.
+- The test suite now also runs under AddressSanitizer, LeakSanitizer and
+  UBSan on Linux, in CI on every push and with `tests/linux/test_asan.sh` by
+  hand, apart from the tests of OpenBSD itself: BPF capture, the sandbox and
+  the stress and soak runs. It found the leak above, and two in the tests.
+- The fuzzers' Linux builds now treat a missing error pointer to `strtonum`
+  as OpenBSD does.
+
 ## 3.83.9
 
 - Fixed the distinct address counts going wrong once a capture had run for
