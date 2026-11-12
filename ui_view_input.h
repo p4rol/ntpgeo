@@ -61,7 +61,8 @@ struct ui_health_view {
 	uint64_t seen_count, seen_bytes, seen_expired;
 	/* With tracking off: the estimate of the last 24 hours' addresses. */
 	uint64_t seen_estimate;
-	uint64_t gaps[8], phase4_gaps[5], bpf_recv, bpf_drop, bpf_delta;
+	/* BPF's counters start with the capture: drops are this run's. */
+	uint64_t gaps[8], phase4_gaps[5], bpf_recv, bpf_drop;
 	uint64_t blocks, index_bytes, retired_bytes, growth_backlog,
 	    growth_units, callback_units;
 	uint64_t block_bytes, node_bytes, record_bytes;

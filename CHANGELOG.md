@@ -3,6 +3,34 @@
 What changed for people who run ntpgeo. Each release adds an entry here;
 `make test` checks that the current version has one.
 
+## 3.85.0
+
+Corrections to how the live display labels its figures. No count changes.
+
+- **The loss and disk warnings send you to the right page.** The header on
+  every page said `see 5 Health`; Health is page 6. The help's search said
+  Protocol, Health and Kinds were pages 4, 5 and 6; they are 5, 6 and 4.
+  Page numbers now come from the tabs, so they cannot drift again.
+- **Networks: "Packets 5m" is now "Active 5m"**, which is what it always
+  counted: the network's addresses that sent a packet in the last five
+  minutes, not their packets. The help and the sort list say so.
+- **Health: the "Drops since start" row is gone.** With `-v`, every
+  periodic report reset it, so it showed drops since the last report.
+  BPF drops above it already counts this run's drops.
+- **A search keeps ranks.** On Country, Networks and Sources a row found by
+  `/` shows its rank in the whole table, not its place among the matches.
+- Kinds with address tracking off: a provider's Addresses is marked `~` as
+  an estimate, as on Country, and its regions and countries show N/A
+  instead of 0.
+- Protocol detail's version population is headed as the addresses of the
+  last 24 hours, which it is; the rates view's "Addresses kept this
+  session" is "Addresses kept now", since the memory budget drops old ones.
+- Tests: the warnings and the help's search name the page their tab shows;
+  Active 5m counts one address sending 100 packets once and two addresses
+  twice, and is labelled so; the technical view has no row a report can
+  reset; a searched row keeps its rank on all three pages and in every
+  Country table; Kinds marks estimates and shows N/A when tracking is off.
+
 ## 3.84.0
 
 - **The capture interface has no built-in default any more.** It was

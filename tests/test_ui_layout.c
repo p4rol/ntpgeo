@@ -119,7 +119,7 @@ test_header_widths(void)
 		snprintf(heading, sizeof(heading),
 		    "ntpgeo " VERSION " | runtime 25:01:01 | %s\n", titles[i]);
 		CHECK(strstr(plain, heading) == plain);
-		CHECK(strstr(plain, "! disk nearly full: see 5 Health | "
+		CHECK(strstr(plain, "! disk nearly full: see 6 Health | "
 				     "addresses off\n") != NULL);
 		free(frame.data);
 	}
@@ -1234,7 +1234,7 @@ test_loss_marker(void)
 			CHECK(decode_frame(plain, sizeof(plain), frame.data,
 				   80) == 23);
 			marked = strstr(plain,
-				     "! capture loss: see 5 Health") != NULL;
+				     "! capture loss: see 6 Health") != NULL;
 			CHECK(marked == (loss && page != UI_PAGE_HEALTH));
 			if (marked)
 				CHECK_STR(frame.data, "\033[31m");
@@ -1338,7 +1338,7 @@ test_page2(void)
 	    {160, 45}, {200, 60}, {237, 62}};
 	static const uint32_t ids[] = {64498, 64505, 64504, 64503, 64497, 64496,
 	    64499, UINT32_MAX};
-	/* Addresses, Packets, Share, Packets 5m, Pkts/addr */
+	/* Addresses, Packets, Share, Active 5m, Pkts/addr */
 	static const int sorts[] = {5, 7, 13, 6, 12};
 	struct analysis_result snapshot = {0}, before;
 	struct live_asn asns[8] = {{0}}, asns_before[8], cache_before[8];
@@ -2334,7 +2334,7 @@ test_page4_scroll_coverage(void)
 	view.dlt = 1;
 	view.wait_ms = 100;
 	view.bpf_available = view.analysis_available = 1;
-	view.bpf_recv = view.bpf_drop = view.bpf_delta = UINT32_MAX;
+	view.bpf_recv = view.bpf_drop = UINT32_MAX;
 	view.seen = view.recognized = view.retained_sources = view.blocks =
 	    UINT64_MAX;
 	view.accounting_failed = view.source_failures = view.commits_failed =
@@ -2376,7 +2376,12 @@ test_page4_scroll_coverage(void)
 		 */
 		CHECK(strstr(reference.data, "IPv4 non-UDP") != NULL &&
 		    strstr(reference.data, "Unrouted rows") != NULL);
-		CHECK_STR(reference.data, "Drops since start");
+		/*
+		 * One drop count, the run's: "Drops since start" was reset by
+		 * every verbose periodic report.
+		 */
+		CHECK_STR(reference.data, "BPF drops");
+		CHECK(strstr(reference.data, "Drops since start") == NULL);
 		ui_format_count(number, sizeof(number), UINT32_MAX);
 		CHECK(strstr(reference.data, number) != NULL);
 		for (char *line = reference.data, *end;

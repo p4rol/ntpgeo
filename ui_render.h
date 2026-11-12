@@ -24,6 +24,8 @@ struct protocol_table {
 
 int live_frame_printf(struct ui_render_context *ctx, const char *fmt, ...)
     __attribute__((__format__(printf, 2, 3)));
+/* "6 Health": a page's key and name, as its tab shows them. */
+const char *ui_page_label(int page, char *out, size_t size);
 void live_page_header(struct ui_render_context *ctx, const char *name,
     uint64_t uptime, int available);
 void live_page_begin(struct ui_render_context *ctx, const char *name);

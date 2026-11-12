@@ -103,6 +103,52 @@ test_isolation(void)
 	ui_context_destroy(&b);
 }
 
+/*
+ * The Networks column of addresses active in the last five minutes says
+ * so, in the table and in detail; it was headed "Packets 5m".
+ */
+static void
+test_network_active_label(void)
+{
+	uint64_t total;
+	struct ui_context ui;
+	struct ui_view_input view = {0};
+	struct analysis_result snapshot = {0};
+	struct live_asn asns[1] = {{.asn = 64500, .country = "US",
+	    .org = "Example", .sources = 3, .packets = 900, .active5 = 2}};
+	struct live_frame frame = {0};
+
+	ui_context_init(&ui);
+	ui.page = UI_PAGE_NETWORKS;
+	view.environment = (struct ui_environment){.width = 237,
+	    .height = 40,
+	    .version = "test",
+	    .monotonic_now = 1000000000};
+	view.health = (struct ui_health_view){.health = "OK",
+	    .ipv6 = "enabled",
+	    .filter = "udp dst 123",
+	    .wait_mode = "timer"};
+	snapshot.asns = asns;
+	snapshot.asn_count = snapshot.asn_total = 1;
+	snapshot.requests = 900;
+	view.analysis = &snapshot;
+	view.phase4 = &snapshot.phase4;
+	ui_context_prepare_networks(&ui, &snapshot, &total);
+	view.networks = (struct ui_networks_view){ui.sort_cache, 1, total, 0,
+	    0};
+	render(&ui, &view, &frame);
+	CHECK_STR(frame.data, "Active 5m");
+	CHECK(strstr(frame.data, "Packets 5m") == NULL);
+	free(frame.data);
+	frame = (struct live_frame){0};
+	ui.asn_detail_visible = 1;
+	render(&ui, &view, &frame);
+	CHECK_STR(frame.data, "Active 5m 2");
+	CHECK(strstr(frame.data, "Packets 5m") == NULL);
+	free(frame.data);
+	ui_context_destroy(&ui);
+}
+
 static void
 test_precedence_and_failure(void)
 {
@@ -253,6 +299,38 @@ test_search(void)
 	CHECK_STR(frame.data, "/ Search");
 	free(frame.data);
 	frame = (struct live_frame){0};
+	/*
+	 * A search hides rows without renumbering the rest: the United States
+	 * is second, alone or not, in every country table.
+	 */
+	strlcpy(ui.search[UI_PAGE_COUNTRY], "united", sizeof(ui.search[1]));
+	for (view_index = 0; view_index <= 2; view_index++) {
+		static const char *const second[] = {"   2 US ", "   2 US ",
+		    "   1 US "};
+
+		ui.country_view = view_index;
+		if (view_index == 2) {
+			/* The validation table ranks by Invalid: US first. */
+			snapshot.countries[0] = (struct mem_country){
+			    .code = "CN", .v4 = 30, .total = 30};
+			snapshot.countries[1] = (struct mem_country){
+			    .code = "US", .v4 = 10, .total = 10};
+			snapshot.country_stats[1].validation.outcomes[3] = 50;
+			snapshot.requests = 40;
+		}
+		CHECK(ui_page_dispatch(&ctx) == 0);
+		live_frame_finish(&ctx, &frame);
+		CHECK_STR(frame.data, second[view_index]);
+		CHECK(strstr(frame.data, "   1 US ") == NULL ||
+		    view_index == 2);
+		free(frame.data);
+		frame = (struct live_frame){0};
+	}
+	ui.country_view = 0;
+	memset(snapshot.countries, 0, sizeof(snapshot.countries));
+	memset(snapshot.country_stats, 0, sizeof(snapshot.country_stats));
+	snapshot.requests = 0;
+	strlcpy(ui.search[UI_PAGE_COUNTRY], "China", sizeof(ui.search[1]));
 
 	/* Each searchable page keeps its own text: Sources starts empty. */
 	ui.page = UI_PAGE_SOURCES;
@@ -265,6 +343,9 @@ test_search(void)
 		   "192.0.2.1") == 0);
 	CHECK(strcmp(live_source_text(filtered[1], shown, sizeof(shown)),
 		   "2001:db8::9") == 0);
+	/* The second address kept is the third busiest. */
+	CHECK(ui_context_source_rank(&ui, 0) == 1 &&
+	    ui_context_source_rank(&ui, 1) == 3);
 	CHECK(ui_page_dispatch(&ctx) == 0);
 	live_frame_finish(&ctx, &frame);
 	CHECK(strstr(frame.data, "Filter \"china\": 2 of 3 sources match") !=
@@ -314,6 +395,16 @@ test_search(void)
 	strlcpy(ui.search[2], "15169", sizeof(ui.search[2]));
 	ui_context_prepare_networks(&ui, &snapshot, &total);
 	CHECK(ui.sort_cache_count == 1 && ui.sort_cache[0].asn == 15169);
+	/* Still the second busiest network, and drawn as such. */
+	CHECK(ui_context_network_rank(&ui, 0) == 2);
+	view.networks = (struct ui_networks_view){ui.sort_cache,
+	    (int)ui.sort_cache_count, total, 0, 0};
+	CHECK(ui_page_dispatch(&ctx) == 0);
+	live_frame_finish(&ctx, &frame);
+	CHECK(strstr(frame.data, "\n   2 ") != NULL &&
+	    strstr(frame.data, "\n   1 ") == NULL);
+	free(frame.data);
+	frame = (struct live_frame){0};
 	strlcpy(ui.search[2], "united states", sizeof(ui.search[2]));
 	ui_context_prepare_networks(&ui, &snapshot, &total);
 	CHECK(ui.sort_cache_count == 1);
@@ -1033,6 +1124,48 @@ test_help_search_visits(struct ui_context *ui, struct ui_view_input *view)
 	view->environment.width = 80;
 }
 
+/*
+ * The page a help match is on is named as its tab names it: 4 Kinds,
+ * 5 Protocol and 6 Health were each given another page's number.
+ */
+static void
+test_help_search_place(struct ui_context *ui, struct ui_view_input *view)
+{
+	char tab[32], status[64];
+	const char *open, *close;
+	struct live_frame frame;
+	int page, i, colors = view->environment.colors;
+
+	/* Plain, so that the first [ is the selected tab's. */
+	view->environment.colors = 0;
+	view->environment.width = 120;
+	for (page = 1; page <= UI_PAGE_COUNT; page++) {
+		ui->page = page;
+		ui->help_visible = 1;
+		type(ui, "/");
+		type(ui, "share");
+		type(ui, "\r");
+		for (i = 0; i < 12; i++) {
+			frame = (struct live_frame){0};
+			render(ui, view, &frame);
+			CHECK((open = strchr(frame.data, '[')) != NULL &&
+			    (close = strchr(open, ']')) != NULL &&
+			    (size_t)(close - open) < sizeof(tab));
+			memcpy(tab, open + 1, (size_t)(close - open - 1));
+			tab[close - open - 1] = '\0';
+			snprintf(status, sizeof(status), " of %zu, %s ",
+			    help_total("share"), tab);
+			CHECK(strstr(frame.data, status) != NULL);
+			free(frame.data);
+			CHECK(ui_context_key(ui, 'n'));
+		}
+		CHECK(ui_context_key(ui, 0x1b) && ui_context_key(ui, 0x1b) &&
+		    !ui->help_visible);
+	}
+	view->environment.width = 80;
+	view->environment.colors = colors;
+}
+
 /* Typing is text, and a search leaves tables and pages alone. */
 static void
 test_help_search_keys(struct ui_context *ui, struct ui_view_input *view)
@@ -1130,6 +1263,7 @@ test_help_search(void)
 	CHECK(help_total("STRATUM") == help_total("stratum") &&
 	    help_total("what this page") >= 6);
 	test_help_search_visits(&ui, &view);
+	test_help_search_place(&ui, &view);
 	test_help_search_keys(&ui, &view);
 	test_help_keys_stay(&ui);
 	ui_context_destroy(&ui);
@@ -1155,6 +1289,48 @@ kinds_traffic(struct analysis_result *snapshot)
 	snapshot->registry_loaded = 1;
 	snapshot->registry_checked = 8000;
 	snapshot->registry_unallocated = 40;
+}
+
+/*
+ * Tracking off: the provider's addresses are an estimate, marked as on
+ * Country; regions and countries keep none, so N/A, not 0. In detail.
+ */
+static void
+test_kinds_estimates(struct ui_context *ui, struct ui_view_input *view,
+    struct analysis_result *snapshot)
+{
+	struct live_frame frame = {0};
+
+	ui->tracking_off = 1;
+	snapshot->cloud_regions[0].stats.sources = 0;
+	snapshot->cloud_countries[CLOUD_AWS][0].sources = 0;
+	render(ui, view, &frame);
+	CHECK_STR(frame.data, "~12");
+	{
+		static const char *const places[] = {"eu-west-1", "Germany"};
+		size_t p;
+
+		/*
+		 * Each row up to the end of its line, or to the countries
+		 * table when the two sit side by side.
+		 */
+		for (p = 0; p < 2; p++) {
+			const char *at = strstr(frame.data, places[p]),
+				   *end = at != NULL ? strchr(at, '\n') : NULL;
+			const char *next = p == 0 && at != NULL ?
+			    strstr(at, "Germany") :
+			    NULL;
+			const char *na = at != NULL ? strstr(at, "N/A") : NULL;
+
+			if (next != NULL && end != NULL && next < end)
+				end = next;
+			CHECK(end != NULL && na != NULL && na < end);
+		}
+	}
+	free(frame.data);
+	ui->tracking_off = 0;
+	snapshot->cloud_regions[0].stats.sources = 12;
+	snapshot->cloud_countries[CLOUD_AWS][0].sources = 10;
 }
 
 static void
@@ -1215,6 +1391,7 @@ test_kinds_page(void)
 	    strstr(frame.data, "europe-west1") == NULL &&
 	    strstr(frame.data, "Germany") != NULL);
 	free(frame.data);
+	test_kinds_estimates(&ui, &view, &snapshot);
 	ui.kinds_detail_visible = 0;
 	test_protocol_drop(&ui, &view, &snapshot);
 	/* Without ranges the page says how to get them. */
@@ -1558,6 +1735,7 @@ int
 main(void)
 {
 	test_isolation();
+	test_network_active_label();
 	test_precedence_and_failure();
 	test_search();
 	test_scroll_every_view();

@@ -594,7 +594,8 @@ protocol_detail(struct ui_render_context *ctx,
 	    "Reason counters are not in this protocol snapshot; see "
 	    "Page 6. No sums.");
 	live_text(ctx, "");
-	live_text(ctx, "VERSION POPULATION (retained addresses, not devices)");
+	live_text(ctx,
+	    "VERSION POPULATION (addresses in the last 24 hours, not devices)");
 	for (v = 1; v < NTP_VERSION_MAX; v++) {
 		snprintf(line, sizeof(line), "Only NTPv%d addresses", v);
 		ui_format_count(value, sizeof(value),

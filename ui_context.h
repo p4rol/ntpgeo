@@ -132,6 +132,13 @@ struct ui_context {
 	 * snapshot (its time, rows and count) or cache_generation changes.
 	 */
 	const struct live_source **source_order;
+	/*
+	 * Each shown row's rank in its table before the search: a search hides
+	 * rows without renumbering the rest. Parallel to source_order and
+	 * sort_cache; rank_keys is the Networks lookup they are made from.
+	 */
+	size_t *source_ranks, *network_ranks;
+	struct ui_rank_key *rank_keys;
 	size_t source_order_count, source_order_capacity, source_order_input;
 	const struct live_source *source_order_base;
 	uint64_t source_order_stamp, source_order_generation;
@@ -179,6 +186,12 @@ const char *ui_context_row_name(const struct ui_context *,
     const struct live_asn *);
 /* How many networks the Networks row holds: 1 unless grouped. */
 uint32_t ui_context_group_size(const struct ui_context *, size_t row);
+/*
+ * The rank of a shown Networks or Sources row (from 1): its place in the
+ * table without the search.
+ */
+size_t ui_context_network_rank(const struct ui_context *, size_t row);
+size_t ui_context_source_rank(const struct ui_context *, size_t row);
 /* Whether the Networks search (if any) keeps the network. */
 int ui_context_network_shown(const struct ui_context *,
     const struct live_asn *);

@@ -569,7 +569,7 @@ static void
 check_numbers(const struct case_info *c, const struct frame_lines *l, int h,
     int networks, const char *data)
 {
-	static const char *const right[] = {"Packets", "Packets 5m", "Share",
+	static const char *const right[] = {"Packets", "Active 5m", "Share",
 	    "Addresses", "NTPv1", "NTPv2", "NTPv3", "NTPv4", "Reqs/addr",
 	    "Pkts/addr", "Requests", "ASN"};
 	size_t r;

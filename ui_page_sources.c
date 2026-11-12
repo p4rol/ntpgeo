@@ -296,7 +296,8 @@ sources_rows(struct ui_render_context *ctx,
 		const struct live_source *source =
 		    sources[ctx->ui->source_row_offset + (size_t)i];
 		ui_format_count(rank, sizeof(rank),
-		    (uint64_t)ctx->ui->source_row_offset + (uint64_t)i + 1);
+		    ui_context_source_rank(ctx->ui,
+			ctx->ui->source_row_offset + (size_t)i));
 		traffic_source_cells(ctx, source, total, cells);
 		ui_format_count(requests, sizeof(requests),
 		    source->requests_mode3);

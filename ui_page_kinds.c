@@ -118,7 +118,12 @@ kinds_cells(const struct ui_context *ui, const struct kinds_row *row,
 	    cloud_kind_name(ui->clouds, row->provider));
 	ui_format_count(cells[3], 128, s->packets);
 	ui_format_count(cells[4], 128, s->requests);
-	ui_format_count(cells[5], 128, s->sources);
+	/* With tracking off the count is an estimate (hll.h), as on Country. */
+	if (ui->tracking_off && s->sources != 0) {
+		cells[5][0] = '~';
+		ui_format_count(cells[5] + 1, 127, s->sources);
+	} else
+		ui_format_count(cells[5], 128, s->sources);
 	ui_format_ratio(cells[6], 128,
 	    s->sources ? (double)s->requests / (double)s->sources : 0.0,
 	    s->sources != 0);
@@ -158,7 +163,11 @@ kinds_regions(struct ui_render_context *ctx,
 		    r->name[0] != '\0' ? r->name : "-");
 		ui_format_count(cells[n][1], 64, r->stats.packets);
 		ui_format_count(cells[n][2], 64, r->stats.requests);
-		ui_format_count(cells[n][3], 64, r->stats.sources);
+		/* Not estimated per region: no addresses are kept. */
+		if (ctx->ui->tracking_off)
+			strlcpy(cells[n][3], "N/A", 64);
+		else
+			ui_format_count(cells[n][3], 64, r->stats.sources);
 		ui_format_percent(cells[n][4], 64,
 		    total ? 100.0 * (double)r->stats.packets / (double)total :
 			    0.0,
@@ -209,7 +218,10 @@ kinds_countries(struct ui_render_context *ctx,
 		ui_format_sanitize(cells[i][0], 64, ui_country_name(code));
 		ui_format_sanitize(cells[i][1], 64, code);
 		ui_format_count(cells[i][2], 64, by[order[i]].packets);
-		ui_format_count(cells[i][3], 64, by[order[i]].sources);
+		if (ctx->ui->tracking_off)
+			strlcpy(cells[i][3], "N/A", 64);
+		else
+			ui_format_count(cells[i][3], 64, by[order[i]].sources);
 	}
 	live_text(ctx, "Countries the addresses are located in:");
 	if (n == 0)

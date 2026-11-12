@@ -494,7 +494,7 @@ main(void)
 	    .sources = 1,
 	    .packets = 60,
 	    .active5 = 2};
-	/* Pkts/addr (column 12) and Packets 5m (6) order the Networks table. */
+	/* Pkts/addr (column 12) and Active 5m (6) order the Networks table. */
 	ui_context.page = UI_PAGE_NETWORKS;
 	ui_context.asn_view = 0;
 	ui_context.sort_column[UI_TABLE_NETWORKS] = 12;

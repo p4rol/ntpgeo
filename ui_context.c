@@ -17,6 +17,12 @@
  * Packets where it is a column, the packet ranking (-1) in the version
  * tables, Invalid in the validation tables.
  */
+/* A Networks row before the search, and its rank then. */
+struct ui_rank_key {
+	uint64_t key;
+	size_t rank;
+};
+
 static const int table_columns[UI_TABLES] = {11, 12, 11, 14, 14, 13, 10, 8};
 static const int table_default[UI_TABLES] = {3, -1, 7, 7, -1, 9, 6, 3};
 
@@ -86,7 +92,7 @@ ui_context_table(const struct ui_context *c)
 
 /*
  * Network columns: 1 CC, 2 Country, 3 ASN, 4 Network, then per table: main
- * 5 Addresses, 6 Packets 5m, 7 Packets, 8-11 NTPv1-4 packets, 12 Pkts/addr,
+ * 5 Addresses, 6 Active 5m, 7 Packets, 8-11 NTPv1-4 packets, 12 Pkts/addr,
  * 13 Share; versions 5-13 the version keys; validation 5-12 its keys.
  */
 static void
@@ -210,6 +216,23 @@ ui_context_row_name(const struct ui_context *c, const struct live_asn *a)
 	return ui_context_network_name(c, a->asn, a->org);
 }
 
+size_t
+ui_context_network_rank(const struct ui_context *c, size_t row)
+{
+	return c->network_ranks != NULL && row < c->sort_cache_count ?
+	    c->network_ranks[row] :
+	    row + 1;
+}
+
+size_t
+ui_context_source_rank(const struct ui_context *c, size_t row)
+{
+	return c->source_order_valid && c->source_ranks != NULL &&
+		row < c->source_order_count ?
+	    c->source_ranks[row] :
+	    row + 1;
+}
+
 uint32_t
 ui_context_group_size(const struct ui_context *c, size_t row)
 {
@@ -291,7 +314,9 @@ static int
 grow_cache(struct ui_context *c, size_t count)
 {
 	struct live_asn *rows;
+	struct ui_rank_key *keys;
 	uint32_t *sizes;
+	size_t *ranks;
 	size_t capacity =
 	    c->sort_cache_capacity == 0 ? 64 : c->sort_cache_capacity;
 
@@ -316,32 +341,106 @@ grow_cache(struct ui_context *c, size_t count)
 		 2 * sizeof(*sizes))) == NULL)
 		return -1;
 	c->group_sizes = sizes;
+	if ((ranks = reallocarray(c->network_ranks, capacity,
+		 sizeof(*ranks))) == NULL)
+		return -1;
+	c->network_ranks = ranks;
+	if ((keys = reallocarray(c->rank_keys, capacity, sizeof(*keys))) ==
+	    NULL)
+		return -1;
+	c->rank_keys = keys;
 	c->sort_cache_capacity = capacity;
 	return 0;
+}
+
+/* A Networks row's identity across a search: its organization or ASN. */
+static uint64_t
+network_rank_key(const struct ui_context *c, const struct live_asn *a)
+{
+	uint32_t org =
+	    c->asn_groups_shown ? ui_context_network_org(c, a->asn) : 0;
+
+	return org != 0 ? (UINT64_C(1) << 32) | org : a->asn;
+}
+
+static int
+rank_key_order(const void *a, const void *b)
+{
+	const struct ui_rank_key *x = a, *y = b;
+
+	return x->key < y->key ? -1 : x->key > y->key;
+}
+
+static size_t networks_build(struct ui_context *,
+    const struct analysis_result *, int);
+
+/*
+ * The shown rows' ranks: their places in the table built without the
+ * search, looked up by network or organization.
+ */
+static void
+network_ranks(struct ui_context *c, const struct analysis_result *snapshot)
+{
+	struct ui_rank_key want, *found;
+	size_t i, all;
+
+	if (ui_context_search(c, UI_PAGE_NETWORKS) == NULL) {
+		for (i = 0; i < c->sort_cache_count; i++)
+			c->network_ranks[i] = i + 1;
+		return;
+	}
+	all = networks_build(c, snapshot, 0);
+	for (i = 0; i < all; i++) {
+		c->rank_keys[i].key = network_rank_key(c, &c->sort_cache[i]);
+		c->rank_keys[i].rank = i + 1;
+	}
+	qsort(c->rank_keys, all, sizeof(*c->rank_keys), rank_key_order);
+	c->sort_cache_count = networks_build(c, snapshot, 1);
+	for (i = 0; i < c->sort_cache_count; i++) {
+		want.key = network_rank_key(c, &c->sort_cache[i]);
+		found = bsearch(&want, c->rank_keys, all, sizeof(want),
+		    rank_key_order);
+		c->network_ranks[i] = found != NULL ? found->rank : i + 1;
+	}
 }
 
 void
 ui_context_prepare_networks(struct ui_context *c,
     const struct analysis_result *snapshot, uint64_t *total)
 {
-	int table;
-	size_t count;
 	c->asn_groups_shown = 0;
 	if (snapshot == NULL) {
 		*total = 0;
 		c->sort_cache_count = 0;
 		return;
 	}
-	count = snapshot->asn_count;
 	*total = snapshot->requests;
-	if (grow_cache(c, count) == -1) {
+	if (grow_cache(c, snapshot->asn_count) == -1) {
 		c->sort_cache_count = 0;
 		return;
 	}
+	c->sort_cache_count = networks_build(c, snapshot, 1);
+	network_ranks(c, snapshot);
+	c->cache_generation++;
+}
+
+/*
+ * The snapshot's networks into sort_cache, through the search when
+ * SEARCHED, grouped by organization when asked, and in the shown table's
+ * order: the number of rows.
+ */
+static size_t
+networks_build(struct ui_context *c, const struct analysis_result *snapshot,
+    int searched)
+{
+	int table;
+	size_t count = snapshot->asn_count;
+
+	c->asn_groups_shown = 0;
 	if (count != 0)
 		memcpy(c->sort_cache, snapshot->asns,
 		    count * sizeof(*c->sort_cache));
-	if (ui_context_search(c, UI_PAGE_NETWORKS) != NULL) {
+	if (searched && ui_context_search(c, UI_PAGE_NETWORKS) != NULL) {
 		size_t i;
 		size_t kept = 0;
 		for (i = 0; i < count; i++)
@@ -379,7 +478,7 @@ ui_context_prepare_networks(struct ui_context *c,
 			memcpy(c->group_sizes, sizes, count * sizeof(*sizes));
 		}
 	}
-	c->cache_generation++;
+	return count;
 }
 
 /* Case-insensitive substring match; an empty needle matches everything. */
@@ -545,37 +644,44 @@ ui_context_order_sources(struct ui_context *c, uint64_t stamp,
 	if (n > c->source_order_capacity) {
 		const struct live_source **order =
 		    reallocarray(c->source_order, n, sizeof(*order));
+		size_t *ranks;
 		if (order == NULL)
 			return -1;
 		c->source_order = order;
+		if ((ranks = reallocarray(c->source_ranks, n,
+			 sizeof(*ranks))) == NULL)
+			return -1;
+		c->source_ranks = ranks;
 		c->source_order_capacity = n;
 	}
+	/* Every address in the table's order, then the search's. */
 	for (i = 0; i < n; i++)
-		if (needle == NULL || source_match(c, needle, &sources[i]))
-			c->source_order[kept++] = &sources[i];
+		c->source_order[i] = &sources[i];
 	column = c->sort_column[UI_TABLE_SOURCES];
-	if (kept > 1 &&
+	if (n > 1 &&
 	    ((column != 6 && column != 7) ||
 		c->sort_reverse[UI_TABLE_SOURCES])) {
 		const struct live_source **scratch;
-		if (reserve_entries(c, kept) == -1)
+		if (reserve_entries(c, n) == -1)
 			return -1;
-		for (i = 0; i < kept; i++)
+		for (i = 0; i < n; i++)
 			source_key(c, c->source_order[i], i,
 			    &c->sort_entries[i]);
-		ui_sort_entries(c->sort_entries, kept);
-		/*
-		 * Entries hold positions in the filtered list: permute in
-		 * place.
-		 */
-		scratch = malloc(kept * sizeof(*scratch));
+		ui_sort_entries(c->sort_entries, n);
+		scratch = malloc(n * sizeof(*scratch));
 		if (scratch == NULL)
 			return -1;
-		for (i = 0; i < kept; i++)
+		for (i = 0; i < n; i++)
 			scratch[i] = c->source_order[c->sort_entries[i].index];
-		memcpy(c->source_order, scratch, kept * sizeof(*scratch));
+		memcpy(c->source_order, scratch, n * sizeof(*scratch));
 		free(scratch);
 	}
+	for (i = 0; i < n; i++)
+		if (needle == NULL ||
+		    source_match(c, needle, c->source_order[i])) {
+			c->source_order[kept] = c->source_order[i];
+			c->source_ranks[kept++] = i + 1;
+		}
 	c->source_order_count = kept;
 	c->source_order_stamp = stamp;
 	c->source_order_base = sources;
@@ -875,6 +981,9 @@ ui_context_destroy(struct ui_context *c)
 	free(c->group_sizes);
 	free(c->sort_entries);
 	free(c->source_order);
+	free(c->source_ranks);
+	free(c->network_ranks);
+	free(c->rank_keys);
 	ui_context_init(c);
 }
 

@@ -11,7 +11,7 @@
 #include "log.h"
 #include "log_events.h"
 
-#define VERSION "3.84.0"
+#define VERSION "3.85.0"
 
 struct coordinator_clock coordinator_clock = {clock_gettime, time};
 const char coordinator_version[] = VERSION;
@@ -1276,10 +1276,6 @@ health_capture(struct ui_health_view *v)
 	    capture_io_stats(io, &ps) == 0;
 	v->bpf_recv = v->bpf_available ? ps.ps_recv : 0;
 	v->bpf_drop = v->bpf_available ? ps.ps_drop : 0;
-	v->bpf_delta = v->bpf_available &&
-		ps.ps_drop >= capture_state.stats_last_bpf_drop ?
-	    ps.ps_drop - capture_state.stats_last_bpf_drop :
-	    0;
 	v->bpf_locked = capture_io_locked(io);
 	v->ipv6 = dlt == DLT_PPP_ETHER || dlt == DLT_PPP || dlt == DLT_LOOP ||
 		dlt == DLT_EN10MB ?

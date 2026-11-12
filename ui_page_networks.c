@@ -14,7 +14,7 @@ enum {
 	NETWORKS_SORT_NUMERIC = 0x1 | 0x8 | (0x1ffU << 5)
 };
 static const char *const network_labels[] = {"Rank", "CC", "Country", "ASN",
-    "Network", "Addresses", "Packets 5m", "Packets", "NTPv1", "NTPv2",
+    "Network", "Addresses", "Active 5m", "Packets", "NTPv1", "NTPv2",
     "NTPv3", "NTPv4", "Pkts/addr", "Share"};
 
 /* The name column says whose name it is showing: n, the registry's. */
@@ -48,7 +48,7 @@ static void
 networks_ids(struct ui_render_context *ctx, const struct live_asn *asn,
     size_t index, char cells[UI_VERSION_IDS][128])
 {
-	ui_format_count(cells[0], 128, (uint64_t)index + 1);
+	ui_format_count(cells[0], 128, ui_context_network_rank(ctx->ui, index));
 	ui_format_sanitize(cells[1], 128,
 	    asn->multi_country  ? "MIXED" :
 		asn->country[0] ? asn->country :
@@ -63,7 +63,7 @@ networks_cells(struct ui_render_context *ctx, const struct live_asn *asn,
     size_t rank, uint64_t total, char cells[NETWORKS_CELLS][128])
 {
 	int v;
-	ui_format_count(cells[0], 128, rank + 1);
+	ui_format_count(cells[0], 128, ui_context_network_rank(ctx->ui, rank));
 	ui_format_integer(cells[1], 128, asn->asn, 0);
 	ui_format_sanitize(cells[2], 128,
 	    asn->multi_country  ? "MIXED" :
@@ -276,7 +276,7 @@ networks_detail(struct ui_render_context *ctx,
 	if (ctx->ui->aliases_enabled)
 		ui_pair(ctx, "Shown as", cells[3], NULL, NULL);
 	ui_peeringdb_rows(ctx, asn->asn);
-	ui_pair(ctx, "Addresses", cells[4], "Packets 5m", cells[5]);
+	ui_pair(ctx, "Addresses", cells[4], "Active 5m", cells[5]);
 	ui_pair(ctx, "Packets", cells[6], "Share", cells[8]);
 	ui_pair(ctx, "Pkts/addr", cells[7], NULL, NULL);
 	networks_kinds(ctx, asn);
@@ -583,7 +583,7 @@ networks_measure(struct ui_render_context *ctx, uint64_t total,
 	char cells[NETWORKS_CELLS][128], registry_cell[128];
 	const char *text;
 	int c, i, count = ctx->view->networks.count;
-	size_t last;
+	size_t first, last;
 
 	memcpy(l->widths, widths, sizeof(l->widths));
 	l->name_natural = l->registry_natural = 0;
@@ -615,13 +615,17 @@ networks_measure(struct ui_render_context *ctx, uint64_t total,
 	}
 	if (l->widths[2] > NETWORKS_COUNTRY_MAX)
 		l->widths[2] = NETWORKS_COUNTRY_MAX;
-	last = count == 0 ? 0 : ctx->ui->asn_row_offset % (size_t)count +
-	    (size_t)(height > 0 ? height : 0);
+	/* Rank as wide as the ranks a screen from the offset can show. */
+	first = count == 0 ? 0 : ctx->ui->asn_row_offset % (size_t)count;
+	last = first + (size_t)(height > 0 ? height : 0);
 	if (last > (size_t)count)
 		last = (size_t)count;
-	ui_format_count(cells[0], sizeof(cells[0]), last);
-	if ((int)strlen(cells[0]) > l->widths[0])
-		l->widths[0] = (int)strlen(cells[0]);
+	for (; first < last; first++) {
+		ui_format_count(cells[0], sizeof(cells[0]),
+		    ui_context_network_rank(ctx->ui, first));
+		if ((int)strlen(cells[0]) > l->widths[0])
+			l->widths[0] = (int)strlen(cells[0]);
+	}
 }
 
 /* What is left goes to the names still cut, Network first, up to CAP. */

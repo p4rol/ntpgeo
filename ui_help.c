@@ -35,7 +35,8 @@ static const char *const country_help[] = {
     "# What's on screen",
     "One row per country, busiest first. Packets that could not be placed in a "
     "country are on the Unknown row, shown as ??.",
-    "- Rank: position in the current order.",
+    "- Rank: position in the current order. A search hides rows but keeps "
+    "their ranks.",
     "- CC: the two-letter country code, for example CN for China or US for the "
     "United States.",
     "- Country: the country's name.",
@@ -99,7 +100,8 @@ static const char *const networks_help[] = {
     "",
     "# What's on screen",
     "One row per network, busiest first.",
-    "- Rank: position in the current order.",
+    "- Rank: position in the current order. A search hides rows but keeps "
+    "their ranks.",
     "- CC: where the network is registered. This is not necessarily where its "
     "users or devices are.",
     "- Country: the name of that country, where there is room for it.",
@@ -107,8 +109,8 @@ static const char *const networks_help[] = {
     "- Network: the name of the organisation that runs the network.",
     "- Addresses: how many different addresses from this network sent packets "
     "in the last 24 hours.",
-    "- Packets 5m: packets in the last five minutes, which shows who is active "
-    "right now.",
+    "- Active 5m: how many of its addresses sent a packet in the last five "
+    "minutes, which shows who is active right now.",
     "- Packets: all counted packets from this network since ntpgeo started.",
     "- NTPv1 to NTPv4: how many of those packets used each NTP version, oldest "
     "first.",
@@ -175,7 +177,8 @@ static const char *const sources_help[] = {
     "# What's on screen",
     "One row per address. Narrow terminals hide Last seen, Requests and Rank "
     "first; press d to see every field for one address.",
-    "- Rank: position in the current order.",
+    "- Rank: position in the current order. A search hides rows but keeps "
+    "their ranks.",
     "- CC: the two-letter country code of the address.",
     "- Country: the name of that country, where there is room for it.",
     "- Address: the sender's IPv4 or IPv6 address.",
@@ -460,12 +463,11 @@ static const char *const health_help[] = {
     "never saved, so missing from the reports.",
     "- Enqueue rejections: times the queue was full.",
     "## Capture",
-    "- BPF drops: packets the operating system threw away because ntpgeo did "
-    "not take them in time. The counts on the other pages are then lower than "
-    "reality; NTP itself is not affected. Not zero means LOSS/FAILURE; raise "
-    "the capture buffer with -b.",
+    "- BPF drops: packets the operating system threw away during this run "
+    "because ntpgeo did not take them in time. The counts on the other pages "
+    "are then lower than reality; NTP itself is not affected. Not zero means "
+    "LOSS/FAILURE; raise the capture buffer with -b.",
     "- BPF received: packets that passed the kernel filter.",
-    "- Drops since start: drops during this run only.",
     "- Filter: the kernel filter, normally udp dst 123.",
     "- Direction: inbound means only packets arriving at this host; all means "
     "not limited.",
@@ -570,7 +572,7 @@ static const char *const health_help[] = {
     "- Session average: requests a second since capture started.",
     "- Peak 1m: the busiest minute so far, and when it came, counted from the "
     "start.",
-    "- Addresses kept this session: addresses held with full detail, as on "
+    "- Addresses kept now: addresses held with full detail, as on "
     "Sources.",
     "- The Window table: for each window, Active addresses sent packets in "
     "it, New were first seen in it, and Returning were seen before it.",
@@ -617,7 +619,9 @@ static const char *const kinds_help[] = {
     "- Provider: the company or list the addresses come from.",
     "- Packets: counted packets from the provider's addresses.",
     "- Requests: how many of those were time requests (mode 3).",
-    "- Addresses: how many of its addresses sent packets in the last 24 hours.",
+    "- Addresses: how many of its addresses sent packets in the last 24 hours. "
+    "With address tracking off, \"~\" and an estimate, and N/A for regions "
+    "and countries.",
     "- Reqs/addr: the average number of time requests per address.",
     "- Share: the provider's percentage of all counted packets.",
     "- Kinds not shown: how many more providers there are below the rows on "
@@ -690,7 +694,7 @@ static const char *const words_help[] = {
     "- Pkts/addr and Reqs/addr: packets or requests per address.",
     "- Share: percentage of all counted packets. Addr share is a percentage of "
     "addresses.",
-    "- Packets 5m: packets in the last five minutes.",
+    "- Active 5m: addresses that sent a packet in the last five minutes.",
     "- Old ver%: share of packets sent with NTP versions 1 to 3.",
     "- UDP 123: every packet sent to the NTP port, valid or not. Invalid% is "
     "the share of those that were invalid.",

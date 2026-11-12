@@ -105,6 +105,12 @@ attempt(const struct ui_context *initial, const struct ui_view_input *view,
 	/* Orders and sort keys the frame allocated belong to the context. */
 	if (ui.source_order != initial->source_order)
 		free(ui.source_order);
+	if (ui.source_ranks != initial->source_ranks)
+		free(ui.source_ranks);
+	if (ui.network_ranks != initial->network_ranks)
+		free(ui.network_ranks);
+	if (ui.rank_keys != initial->rank_keys)
+		free(ui.rank_keys);
 	if (ui.sort_entries != initial->sort_entries)
 		free(ui.sort_entries);
 	if (ui.sort_scratch != initial->sort_scratch)

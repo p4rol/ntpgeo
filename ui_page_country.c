@@ -100,15 +100,33 @@ country_sort(struct ui_render_context *ctx, int table, const struct row *rows,
 }
 
 /*
+ * Every row in the table's order with its rank, then the rows the search
+ * keeps: a search hides rows, it does not renumber the rest.
+ */
+static int
+country_ranked(struct ui_render_context *ctx, int table, const struct row *rows,
+    int nrows, struct row *out)
+{
+	struct row sorted[NCOUNTRY];
+	int i;
+
+	if (nrows > NCOUNTRY)
+		nrows = NCOUNTRY;
+	country_sort(ctx, table, rows, nrows, sorted);
+	for (i = 0; i < nrows; i++)
+		sorted[i].rank = (size_t)i + 1;
+	return ui_context_filter_rows(ctx->ui, sorted, nrows, out);
+}
+
+/*
  * Every country with packets or validation outcomes, from the snapshot:
  * the validation table also lists countries that sent only bad packets.
  */
 static int
 country_validation_rows(struct ui_render_context *ctx,
-    const struct analysis_result *snapshot, struct row rows[NCOUNTRY])
+    const struct analysis_result *snapshot, struct row all[NCOUNTRY])
 {
 	int i;
-	struct row all[NCOUNTRY];
 	int count = 0;
 	for (i = 0; i < NCOUNTRY; i++) {
 		const struct obs_country *country = &snapshot->country_stats[i];
@@ -128,7 +146,7 @@ country_validation_rows(struct ui_render_context *ctx,
 						      0.0;
 		count++;
 	}
-	return ui_context_filter_rows(ctx->ui, all, count, rows);
+	return count;
 }
 
 /* The search status line shared by the ranking and the version table. */
@@ -297,7 +315,7 @@ country_open_detail(struct ui_render_context *ctx, const struct row *rows,
 		nrows = country_validation_rows(ctx, ctx->view->analysis,
 		    listed),
 		rows = listed;
-	country_sort(ctx, table, rows, nrows, sorted);
+	nrows = country_ranked(ctx, table, rows, nrows, sorted);
 	country_detail(ctx, sorted, nrows, total, sources_complete);
 }
 
@@ -398,8 +416,7 @@ country_table_rows(struct ui_render_context *ctx, const struct row *rows,
 		const char *name;
 		const struct row *row =
 		    &rows[ctx->ui->traffic_row_offset + (size_t)i];
-		ui_format_count(rank, sizeof(rank),
-		    (uint64_t)ctx->ui->traffic_row_offset + (uint64_t)i + 1);
+		ui_format_count(rank, sizeof(rank), row->rank);
 		traffic_country_cells(ctx, row, total, sources_complete, cells);
 		name = ui_country_name(cells[0]);
 		country_version_cells(row, versions);
@@ -436,7 +453,7 @@ render_country_page(struct ui_render_context *ctx, const struct row *rows,
 		country_open_detail(ctx, rows, nrows, total, sources_complete);
 		return;
 	}
-	country_sort(ctx, UI_TABLE_COUNTRY, rows, nrows, sorted);
+	nrows = country_ranked(ctx, UI_TABLE_COUNTRY, rows, nrows, sorted);
 	rows = sorted;
 	for (c = 0; c < 11; c++) {
 		ui_sort_header(ctx, UI_TABLE_COUNTRY, c, country_headers[c],
@@ -465,7 +482,7 @@ country_version_identity(struct ui_render_context *ctx, const void *data,
 	const struct row *row;
 	(void)ctx;
 	row = (const struct row *)data + index;
-	ui_format_count(cells[0], 128, (uint64_t)index + 1);
+	ui_format_count(cells[0], 128, row->rank);
 	ui_format_sanitize(cells[1], 128, row->country);
 	strlcpy(cells[2], ui_country_name(cells[1]), 128);
 	*stats = &row->versions;
@@ -485,9 +502,8 @@ render_country_versions(struct ui_render_context *ctx, const struct row *rows,
 	    "NTPv1", "NTPv2", "NTPv3", "NTPv4", "Old ver%", "v1 Pkts/addr",
 	    "v2 Pkts/addr", "v3 Pkts/addr", "v4 Pkts/addr"};
 	struct row sorted[NCOUNTRY];
-	if (nrows > NCOUNTRY)
-		nrows = NCOUNTRY;
-	country_sort(ctx, UI_TABLE_COUNTRY_VERSIONS, rows, nrows, sorted);
+	nrows = country_ranked(ctx, UI_TABLE_COUNTRY_VERSIONS, rows, nrows,
+	    sorted);
 	const struct ui_version_layout layout = {.table =
 						     UI_TABLE_COUNTRY_VERSIONS,
 	    .headers = headers,
@@ -528,7 +544,7 @@ country_validation_identity(struct ui_render_context *ctx, const void *data,
 	const struct row *row;
 	(void)ctx;
 	row = (const struct row *)data + index;
-	ui_format_count(cells[0], 128, (uint64_t)index + 1);
+	ui_format_count(cells[0], 128, row->rank);
 	ui_format_sanitize(cells[1], 128, row->country);
 	strlcpy(cells[2], ui_country_name(cells[1]), 128);
 	*stats = &row->validation;
@@ -553,7 +569,8 @@ render_country_alternate(struct ui_render_context *ctx,
 		return;
 	}
 	count = country_validation_rows(ctx, snapshot, rows);
-	country_sort(ctx, UI_TABLE_COUNTRY_VALIDATION, rows, count, sorted);
+	count = country_ranked(ctx, UI_TABLE_COUNTRY_VALIDATION, rows, count,
+	    sorted);
 	ctx->ui->traffic_row_count = (size_t)count;
 	country_search_status(ctx, count);
 	/*
@@ -603,18 +620,12 @@ int
 ui_page_country_render(struct ui_render_context *ctx)
 {
 	const struct ui_traffic_view *v = &ctx->view->traffic;
-	struct row filtered[NCOUNTRY];
 	const struct row *rows = v->rows;
 	int nrows = v->nrows;
 	/*
-	 * / search narrows the ranking; totals and shares stay whole-capture.
+	 * / search narrows each table after it is ranked (country_ranked);
+	 * totals and shares stay whole-capture.
 	 */
-	if (ui_context_search(ctx->ui, UI_PAGE_COUNTRY) != NULL &&
-	    nrows <= NCOUNTRY) {
-		nrows = ui_context_filter_rows(ctx->ui, v->rows, v->nrows,
-		    filtered);
-		rows = filtered;
-	}
 	if (ctx->ui->traffic_detail_view == 0 && ctx->ui->country_view == 1)
 		render_country_versions(ctx, rows, nrows,
 		    source_tracking_complete(v->diagnostics[4],

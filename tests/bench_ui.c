@@ -362,7 +362,7 @@ select_view(const struct bench_view *view)
 	    ui_context.health_row_offset = 0;
 	if (view->page == UI_PAGE_NETWORKS && view->view >= 4 &&
 	    view->view <= 7) {
-		/* Packets, Share, Packets 5m, Pkts/addr */
+		/* Packets, Share, Active 5m, Pkts/addr */
 		static const int sorts[] = {7, 13, 6, 12};
 		ui_context.sort_column[UI_TABLE_NETWORKS] =
 		    sorts[view->view - 4];

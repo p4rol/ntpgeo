@@ -25,19 +25,31 @@ live_frame_printf(struct ui_render_context *ctx, const char *fmt, ...)
 	return rc;
 }
 
+/* Each page's name; its number is its key, from the enum's order. */
+static const char *const page_names[UI_PAGE_COUNT + 1] = {
+    [UI_PAGE_COUNTRY] = "Country",
+    [UI_PAGE_NETWORKS] = "Networks",
+    [UI_PAGE_SOURCES] = "Sources",
+    [UI_PAGE_PROTOCOL] = "Protocol",
+    [UI_PAGE_KINDS] = "Kinds",
+    [UI_PAGE_HEALTH] = "Health"};
+
+const char *
+ui_page_label(int page, char *out, size_t size)
+{
+	if (page < 1 || page > UI_PAGE_COUNT)
+		page = UI_PAGE_COUNTRY;
+	snprintf(out, size, "%d %s", page, page_names[page]);
+	return out;
+}
+
 void
 live_page_header(struct ui_render_context *ctx, const char *name,
     uint64_t uptime, int available)
 {
 	int page;
-	static const char *const tabs[UI_PAGE_COUNT + 1] = {[UI_PAGE_COUNTRY] =
-								"Country",
-	    [UI_PAGE_NETWORKS] = "Networks",
-	    [UI_PAGE_SOURCES] = "Sources",
-	    [UI_PAGE_PROTOCOL] = "Protocol",
-	    [UI_PAGE_KINDS] = "Kinds",
-	    [UI_PAGE_HEALTH] = "Health"};
-	char elapsed[40] = "N/A", line[256], tab[32], requests[32], rate[32];
+	char elapsed[40] = "N/A", line[256], tab[32], requests[32], rate[32],
+	    health_page[32], warning[64];
 	const struct analysis_result *snapshot = ctx->view->analysis;
 	const char *health = ctx->view->health.health;
 	if (available)
@@ -50,7 +62,7 @@ live_page_header(struct ui_render_context *ctx, const char *name,
 	for (page = 1; page <= UI_PAGE_COUNT; page++) {
 		snprintf(tab, sizeof(tab),
 		    page == ctx->ui->page ? "[%d %s]" : " %d %s ", page,
-		    tabs[page]);
+		    page_names[page]);
 		strlcat(line, tab, sizeof(line));
 	}
 	live_frame_printf(ctx, "%s\n", line);
@@ -67,12 +79,18 @@ live_page_header(struct ui_render_context *ctx, const char *name,
 		snapshot->asof_ns / 1000000000ULL >
 		    (snapshot->start_ns + 999999999ULL) / 1000000000ULL);
 	snprintf(line, sizeof(line), "Requests %s | %s", requests, rate);
+	ui_page_label(UI_PAGE_HEALTH, health_page, sizeof(health_page));
 	if (ctx->ui->page != UI_PAGE_HEALTH && health != NULL &&
-	    strcmp(health, "LOSS/FAILURE") == 0)
-		strlcat(line, " | ! capture loss: see 5 Health", sizeof(line));
-	else if (ctx->ui->page != UI_PAGE_HEALTH && ctx->view->health.disk_low)
-		strlcat(line, " | ! disk nearly full: see 5 Health",
-		    sizeof(line));
+	    strcmp(health, "LOSS/FAILURE") == 0) {
+		snprintf(warning, sizeof(warning),
+		    " | ! capture loss: see %s", health_page);
+		strlcat(line, warning, sizeof(line));
+	} else if (ctx->ui->page != UI_PAGE_HEALTH &&
+	    ctx->view->health.disk_low) {
+		snprintf(warning, sizeof(warning),
+		    " | ! disk nearly full: see %s", health_page);
+		strlcat(line, warning, sizeof(line));
+	}
 	if (ctx->ui->tracking_off)
 		strlcat(line, " | addresses off", sizeof(line));
 	live_frame_printf(ctx, "%s\n", line);
@@ -96,17 +114,11 @@ live_help_page(struct ui_render_context *ctx)
 	/*
 	 * The frame keeps height - 2 rows; the page header uses three of them.
 	 */
-	static const char *const places[UI_PAGE_COUNT + 1] = {
-	    [UI_PAGE_COUNTRY] = "1 Country",
-	    [UI_PAGE_NETWORKS] = "2 Networks",
-	    [UI_PAGE_SOURCES] = "3 Sources",
-	    [UI_PAGE_PROTOCOL] = "4 Protocol",
-	    [UI_PAGE_HEALTH] = "5 Health",
-	    [UI_PAGE_KINDS] = "6 Kinds"};
 	struct ui_help_search search;
+	char place[32];
 
 	ui_context_help_search(ctx->ui, &search);
-	search.place = places[ctx->ui->page];
+	search.place = ui_page_label(ctx->ui->page, place, sizeof(place));
 	ui_help_render(ctx->frame, ctx->ui->page, ctx->view->environment.width,
 	    height > 6 ? height - 5 : 1, &ctx->ui->help_scroll, &search);
 }

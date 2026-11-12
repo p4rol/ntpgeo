@@ -180,7 +180,9 @@ check_disk_and_sections(void)
 							       in Status */
 	free(data);
 	data = render_page(UI_PAGE_COUNTRY, 0);
-	CHECK_STR(data, "| ! disk nearly full: see 5 Health");
+	/* The page the warning names is the number on Health's tab. */
+	CHECK_STR(data, "| ! disk nearly full: see 6 Health");
+	CHECK_STR(data, " 6 Health ");
 	free(data);
 	/* Capture loss outranks the disk warning in the header. */
 	test_view.health.health = "LOSS/FAILURE";

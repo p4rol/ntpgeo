@@ -536,6 +536,38 @@ test_tracking_on_again(void)
 	accounting_reset(&accounting);
 }
 
+/*
+ * A network's five-minute activity counts its addresses, not their
+ * packets: the Networks page labelled it "Packets 5m" until 3.85.0.
+ */
+static void
+test_active_five_minutes(void)
+{
+	struct live_asn *as64500;
+	int i;
+
+	rollover_result = 0;
+	accounting.mem_minute = (uint64_t)now / 60;
+	for (i = 0; i < 100; i++)
+		assert(apply("192.0.2.20", PACKET_DATA, 3) == PACKET_DATA);
+	assert(apply("192.0.2.21", PACKET_DATA, 3) == PACKET_DATA);
+	as64500 = accounting_asn(&accounting, 64500);
+	assert(as64500 != NULL && as64500->packets == 101);
+	assert(obs_bin_sum(as64500->activity, OBS_ASN_SLOTS, (uint64_t)now,
+		   300) == 2);
+	/* Still two a minute later, and none once five minutes pass. */
+	now += 60;
+	assert(apply("192.0.2.20", PACKET_DATA, 3) == PACKET_DATA);
+	as64500 = accounting_asn(&accounting, 64500);
+	assert(obs_bin_sum(as64500->activity, OBS_ASN_SLOTS, (uint64_t)now,
+		   300) == 2);
+	now += 300;
+	assert(obs_bin_sum(as64500->activity, OBS_ASN_SLOTS, (uint64_t)now,
+		   300) == 0);
+	accounting_dispose_sources(&accounting);
+	accounting_reset(&accounting);
+}
+
 int
 main(void)
 {
@@ -636,6 +668,7 @@ main(void)
 	test_registry();
 	test_seen_expiry_while_migrating();
 	test_tracking_on_again();
+	test_active_five_minutes();
 	puts("accounting module tests passed: hooks, attribution, tracking, "
 	     "rollover, reconciliation, memory budget");
 	return 0;

@@ -787,9 +787,6 @@ health_section_capture(struct ui_render_context *ctx,
 		ui_format_count(value, sizeof(value), view->bpf_recv);
 		health_value_row(cells[n++], "BPF received", value,
 		    "matched");
-		ui_format_count(value, sizeof(value), view->bpf_delta);
-		health_value_row(cells[n++], "Drops since start", value,
-		    "this run");
 	} else
 		health_value_row(cells[n++], "BPF drops", "N/A",
 		    "no stats");
@@ -1566,7 +1563,7 @@ render_live_rates_page(struct ui_render_context *ctx,
 	rates_summary(ctx, snapshot, elapsed);
 	live_text(ctx, "");
 	ui_format_count(number, sizeof(number), snapshot->source_total);
-	ui_pair(ctx, "Addresses kept this session", number, NULL, NULL);
+	ui_pair(ctx, "Addresses kept now", number, NULL, NULL);
 	if (!analysis_sources_complete(snapshot))
 		live_text(ctx,
 		    "N/A: address tracking incomplete; activity covers only "

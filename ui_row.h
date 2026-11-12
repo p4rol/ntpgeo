@@ -15,6 +15,8 @@ struct row {
 	double pct;
 	/* UDP 123 packets by validation outcome */
 	struct validation_stats validation;
+	/* Its place in the table before the search; 0 until it is sorted. */
+	size_t rank;
 };
 
 /* Larger counts first, then country code: the order of every country table. */
