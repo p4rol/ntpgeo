@@ -2,7 +2,6 @@
 #define NTPGEO_DB_WRITER_SQL_H
 
 #include <sqlite3.h>
-#include <stdatomic.h>
 #include <stddef.h>
 #include <stdint.h>
 
@@ -16,8 +15,8 @@ struct db_writer_sql_losses {
 };
 
 struct db_writer_sql_runtime {
-	const atomic_int *cancel_requested;
-	const atomic_int *history_tainted;
+	const int *cancel_requested;
+	const int *history_tainted;
 	/* The callback snapshots all counters. */
 	void (*snapshot_losses)(void *, struct db_writer_sql_losses *);
 	void *loss_context;

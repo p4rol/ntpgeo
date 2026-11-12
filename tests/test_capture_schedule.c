@@ -57,7 +57,7 @@ test_retained_packets(void)
 {
 	struct capture_schedule s;
 	uint64_t now = SECOND;
-	const int retained[] = {512, 512, 17};
+	const int retained[] = {CAPTURE_BATCH, CAPTURE_BATCH, 17};
 	capture_schedule_init(&s, now, 0);
 	assert(service(&s, &now, 1, retained, 3, MS) == 3);
 	assert(!s.capture_pending);
@@ -77,7 +77,8 @@ test_work_limits(void)
 {
 	struct capture_schedule s;
 	uint64_t now = SECOND;
-	const int full[] = {512, 512, 512, 512};
+	const int full[] = {CAPTURE_BATCH, CAPTURE_BATCH, CAPTURE_BATCH,
+	    CAPTURE_BATCH};
 	const int tail[] = {23};
 	capture_schedule_init(&s, now, 0);
 	assert(service(&s, &now, 0, full, 4, MS) == 4);
@@ -100,7 +101,7 @@ test_work_limits(void)
 	assert(!s.capture_pending);
 	assert(capture_schedule_timeout(&s, now, 0, 0) > 0);
 
-	capture_schedule_result(&s, 512);
+	capture_schedule_result(&s, CAPTURE_BATCH);
 	assert(!capture_schedule_continue(&s, 1, now, now + 5 * MS));
 	assert(s.capture_pending);
 	capture_schedule_result(&s, -1);

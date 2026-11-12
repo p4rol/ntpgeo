@@ -413,7 +413,7 @@ static int
 db_writer_sql_tainted(const struct db_writer_sql *sql)
 {
 	return sql->runtime.history_tainted != NULL &&
-	    atomic_load(sql->runtime.history_tainted) != 0;
+	    *sql->runtime.history_tainted != 0;
 }
 
 int
@@ -423,7 +423,7 @@ db_writer_sql_cancel_progress(void *context)
 	if (sql == NULL)
 		return 0;
 	if (sql->runtime.cancel_requested != NULL &&
-	    atomic_load(sql->runtime.cancel_requested) != 0)
+	    *sql->runtime.cancel_requested != 0)
 		return 1;
 	return sql->runtime.cancel_poll != NULL &&
 	    sql->runtime.cancel_poll(sql->runtime.cancel_context);

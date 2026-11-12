@@ -59,16 +59,16 @@ fresh(void)
 		    workers_stop = 0;
 	history_session.db_writer_context.queue.busy =
 	    history_session.inflight_set = 0;
-	atomic_store(&history_session.db_writer_context.queue.stop_requested,
-	    0);
-	atomic_store(&history_session.db_writer_context.queue.cancel_requested,
-	    0);
+	history_session.db_writer_context.queue.stop_requested = 0;
+	history_session.db_writer_context.queue.cancel_requested = 0;
 	history_session.db_writer_context.queue.head =
 	    history_session.db_writer_context.queue.tail =
 		history_session.db_writer_context.queue.count = 0;
 	history_session.db_jobs_dropped = history_session.db_packets_lost =
 	    history_session.db_write_failures =
 		history_session.flush_successes = 0;
+	history_session.db_jobs_unqueued = history_session.db_packets_unqueued =
+	    0;
 }
 
 static struct live_source

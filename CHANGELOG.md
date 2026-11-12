@@ -3,6 +3,38 @@
 What changed for people who run ntpgeo. Each release adds an entry here;
 `make test` checks that the current version has one.
 
+## 3.87.0
+
+- **The shutdown report counts every lost minute.** A minute that could not
+  be queued for the database (the queue full, or the writer stopped) was
+  counted while capture ran, but the shutdown report, the line in syslog
+  and the exit status said nothing was lost. They now add it in.
+- **When the capture process stops, its reason is logged.** It sends its
+  error and exits; ntpgeo treated the hang-up as its own poll error,
+  stopped with "capture poll descriptor error", and never read the reason.
+  It now reads the channel first, so the capture process's message, or
+  "exited unexpectedly", is what you see.
+- **Full batches count.** Health's Full batches compared each batch with
+  512 records, but the capture process sends at most 256 at a time, so it
+  was always 0, and a full batch did not ask for the next one at once.
+  The two limits are now the same, and the build checks it.
+- `make test-quick` runs again: since 3.52.0 it named a test that no longer
+  existed and stopped. The document checks now catch that.
+- The program uses no atomic types any more: every process has one thread
+  and shares nothing, as the documents say. A test keeps them out.
+- Tests: a minute refused at the final handoff is reported lost; a
+  hang-up, with or without data, reads the channel; a full message is a
+  full batch; no atomics in the program. Each fails on 3.86.0. A further
+  check that the capture process's message is read before end of file
+  pins what the channel already did.
+- The developer documents are rewritten: `docs/storage.md` and
+  `docs/measurement.md` describe this release only, page by page and table
+  by table, with what changed listed at the end. Wrong statements are
+  corrected (the Protocol page's number, how often retention runs, address
+  records said to last the whole run, the batch size), and the document
+  checks now catch page numbers written in any form, the batch size, make
+  targets that do not exist and retired column names.
+
 ## 3.86.0
 
 - **Reqs/addr and Pkts/addr no longer grow with uptime.** They divided

@@ -2,7 +2,6 @@
 #define NTPGEO_SESSION_FLUSH_H
 
 #include <poll.h>
-#include <stdatomic.h>
 #include <stdint.h>
 #include <time.h>
 
@@ -72,11 +71,16 @@ struct session_flush {
 	uint64_t db_flush_highwater_ms, db_queue_rejections, db_packets_lost;
 	size_t db_payload_highwater;
 	uint64_t db_payload_rejections, db_write_failures;
-	atomic_int db_history_tainted;
+	/*
+	 * Minutes discarded before the queue took them, and their packets:
+	 * the queue's own counts never see them (session_flush_shutdown).
+	 */
+	uint64_t db_jobs_unqueued, db_packets_unqueued;
+	int db_history_tainted;
 	/* From the writer after each minute, for Health. */
-	_Atomic uint64_t db_oldest_minute;
-	atomic_int db_purge_behind;
-	_Atomic uint64_t flush_successes, flush_failures;
+	uint64_t db_oldest_minute;
+	int db_purge_behind;
+	uint64_t flush_successes, flush_failures;
 };
 
 /* Database */

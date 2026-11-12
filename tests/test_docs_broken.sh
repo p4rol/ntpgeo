@@ -7,7 +7,7 @@ trap 'rm -rf "$work"' EXIT HUP INT TERM
 fail() { printf 'documentation test failed: %s\n' "$*" >&2; exit 1; }
 
 mkdir "$work/tree" "$work/tree/tests" "$work/tree/tests/fuzz"
-cp ./*.c ./*.h ./*.y ./*.md ntpgeo.8 "$work/tree/"
+cp ./*.c ./*.h ./*.y ./*.md ntpgeo.8 Makefile "$work/tree/"
 cp tests/*.c tests/*.h tests/*.sh tests/*.py "$work/tree/tests/"
 cp tests/fuzz/*.sh tests/fuzz/*.h tests/fuzz/*.c "$work/tree/tests/fuzz/"
 cp -R docs pkg "$work/tree/"
@@ -54,4 +54,21 @@ broken "a development phase" "describe something that is gone" docs/storage.md \
     'echo "Added in Phase 3." >>docs/storage.md'
 broken "something gone, in a comment" "comments describe something that is gone" log.c \
     'echo "/* the worker thread */" >>log.c'
-echo "documentation test passed: 13 kinds of wrong statement noticed"
+broken "a page number in a heading" "documents say page 4 is Protocol" \
+    docs/measurement.md \
+    'sed "s/### 5 Protocol/### 4 Protocol/" "$work/saved" >docs/measurement.md'
+broken "a page number in brackets" "documents say page 4 is Protocol" \
+    docs/testing.md 'echo "the Protocol page (4)" >>docs/testing.md'
+broken "the batch size" "does not give the batch size" docs/measurement.md \
+    'sed "s/at most 256/at most 512/" "$work/saved" >docs/measurement.md'
+broken "a make target that is not there" \
+    "make test-nothing is named but does not exist" docs/testing.md \
+    'echo "make test-nothing" >>docs/testing.md'
+broken "a failure without its test" "capture failure row names no test" \
+    docs/security.md \
+    'sed "s/make test-ui-integration/make test-docs/" "$work/saved" >docs/security.md'
+broken "a retired column name" "describe something that is gone" \
+    docs/testing.md 'echo "Packets 5m" >>docs/testing.md'
+broken "a quick test that is gone" "test-quick needs test-gone" Makefile \
+    'sed "s/^QUICK_TESTS= /QUICK_TESTS= test-gone /" "$work/saved" >Makefile'
+echo "documentation test passed: 20 kinds of wrong statement noticed"

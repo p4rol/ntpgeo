@@ -168,11 +168,41 @@ test_capture_output_poll(void)
 	diagnostic_destroy(&diagnostic_events);
 }
 
+/*
+ * The capture process exits after its last message: a hang-up, with or
+ * without data, means the channel is read, so that message is logged.
+ * Before 3.87.0 a hang-up ended capture with "capture poll descriptor
+ * error" and the capture process's own reason was never read. Only a
+ * descriptor that is not open is an error here.
+ */
+static void
+test_capture_hangup_read(void)
+{
+	static const short readable[] = {POLLHUP, POLLIN | POLLHUP, POLLERR,
+	    POLLIN};
+	int original_capture_fd = capture_state.io.selectable_fd;
+	size_t i;
+
+	terminal.output_disabled = terminal.tty_enabled = stop_requested = 0;
+	capture_state.io.selectable_fd = 99;
+	capture_schedule_init(&capture_schedule, clock_ns, 0);
+	poll_output_events = 0;
+	for (i = 0; i < sizeof(readable) / sizeof(readable[0]); i++) {
+		poll_capture_events = readable[i];
+		CHECK(capture_poll_ready(0) == 1);
+	}
+	poll_capture_events = POLLNVAL;
+	CHECK(capture_poll_ready(0) == -1);
+	poll_capture_events = 0;
+	capture_state.io.selectable_fd = original_capture_fd;
+}
+
 int
 main(void)
 {
 	coordinator_clock.gettime = ui_test_clock_gettime;
 	test_capture_output_poll();
+	test_capture_hangup_read();
 	puts("ntpgeo capture-loop readiness tests passed (live output and "
 	     "capture poll)");
 	return 0;

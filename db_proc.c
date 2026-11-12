@@ -8,7 +8,6 @@
 #include <imsg.h>
 #include <poll.h>
 #include <signal.h>
-#include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -307,7 +306,7 @@ db_proc_stop(struct db_proc *p)
 
 static int writer_fd = -1;
 static struct db_writer_sql_losses writer_losses;
-static atomic_int writer_tainted;
+static int writer_tainted;
 
 static void
 writer_loss_snapshot(void *context, struct db_writer_sql_losses *losses)
@@ -399,7 +398,7 @@ writer_run(struct db_writer_sql *sql, struct writer_job *w)
 	    NULL;
 	job.sources = NULL; /* the main process's pointers mean nothing here */
 	writer_losses = w->header.losses;
-	atomic_store(&writer_tainted, w->header.history_tainted);
+	writer_tainted = w->header.history_tainted;
 	w->pending = 0;
 	return db_writer_sql_process(sql, &job);
 }

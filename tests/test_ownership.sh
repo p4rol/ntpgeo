@@ -104,6 +104,11 @@ fi
 # or locks, in the program and its tests.
 guard 'no threads or mutexes: separate processes talk over imsg' \
     '\bpthread_[a-z_]+\(|<pthread\.h>' *.c *.h tests/*.c tests/*.h
+# Nor atomics (3.87.0): nothing in the program is shared, so plain types say
+# so. Two tests keep their own, for memory shared between their processes.
+guard 'no atomics in the program: one thread per process, nothing shared' \
+    '<stdatomic\.h>|\b_Atomic\b|\batomic_(load|store|init|int|uint|fetch)' \
+    *.c *.h
 if grep -nE '(^|[[:space:]])-pthread([[:space:]]|$)|thread-safety' Makefile; then
 	printf 'ownership guard failed: the Makefile builds with threads\n' >&2
 	fail=1

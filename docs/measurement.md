@@ -1,392 +1,218 @@
 # Measurement
 
-What each number ntpgeo shows means, and what it cannot prove. For how to
-read the display, use the manual; this is for whoever has to trust the
-figures.
+What each number ntpgeo shows means, over what period, and what it cannot
+prove. For how to read the display, use `?` on any page or the manual; this is
+for whoever has to trust the figures. It describes the current release; what
+changed, and when, is at the end.
 
 ## Admission
 
-The capture filter selects UDP destination port 123, not exclusively client
-requests. Capture uses a 512-byte snaplen and distinguishes captured bytes
-(`caplen`) from the reported wire frame length (`len`). Declared IP/UDP/PPPoE
-lengths must fit their wire envelope. Missing captured header/payload bytes are
-capture truncation, not proof of malformed wire traffic. Incomplete UDP payloads
-are not admitted, even if the base NTP header is visible; missing harmless
-link-layer padding after a complete UDP payload does not prevent admission.
+The kernel filter passes UDP to destination port 123: client requests, and
+anything else sent to that port. Capture takes 512 bytes of each packet and
+keeps the captured length apart from the length on the wire. Declared IP, UDP
+and PPPoE lengths must fit what was on the wire; bytes missing from the capture
+are capture truncation, not evidence of a malformed packet. A UDP payload that
+is incomplete is not admitted, even when the 48-byte NTP header is visible.
 
-Only structurally valid data headers in modes 1-5 enter country, family, source,
-and inter-arrival accounting. Versions 1-4 and data strata 0-16 are supported.
-Shared mode labels are 0 reserved, 1 symmetric-active, 2 symmetric-passive,
-3 client, 4 server, 5 broadcast, 6 control, and 7 private. Data stratum 0 means
-unspecified (or KoD in an appropriate server response), 1 primary, 2-15 secondary,
-and 16 unsynchronised. Stratum 16 is a structurally supported header, not a
-claim of a usable time source.
+`packet_parse.c` gives each packet exactly one outcome:
 
-Mode 6 needs its own 12-byte control header and a count that fits the UDP wire
-payload. Mode 7 uses the ntpd private-format eight-byte header, 12-bit item count
-and size, and zero reserved size bits; the declared item body must fit the wire
-payload. Control/private flags, opcodes, and implementation IDs are not decoded
-as data stratum or assumed to identify client requests. These packets are
-classified separately and never enter source/inter-arrival inference. Admission
-is structural only: checksums, authentication, extensions, opcode semantics,
-and full protocol validity are not verified.
+| Outcome | Meaning |
+|---|---|
+| Rejected | Unusable before NTP: bad link, IP or UDP framing, an unknown link type. |
+| Capture truncated | Cut short by the capture before the UDP header. |
+| Ignored | Valid, but not UDP to port 123, or an IP fragment. |
+| Data | NTP version 1-4, mode 1-5, stratum 0-16, header complete. |
+| Control | Mode 6, with its 12-byte header and a count that fits the payload. |
+| Private | Mode 7, ntpd's format: 12-bit item count and size, reserved bits zero, items that fit. |
+| Invalid | Port 123, but a field the NTP header cannot hold. |
+| Truncated | Port 123 and valid so far, but cut short by the capture. |
 
-Page 6 (Health) prioritises monotonic capture uptime, exclusive outcome counts, valid/
-invalid/truncated percentages (denominator: recognised UDP123), and absolute
-reconciliation gaps. Its equations are:
+The last five are "UDP 123". A visible invalid field outranks truncation.
+Admission is structural only: checksums, authentication, extension fields and
+the meaning of opcodes are not checked. Stratum 0 means unspecified (or a
+kiss-o'-death reply), 1 primary, 2-15 secondary, 16 unsynchronised: a header
+ntpgeo can read, not a usable time source. Control and private packets enter
+only the version and mode tables, never the stratum, address or polling ones.
 
-- `seen = pre-NTP reject + pre-NTP capture truncated + ignored + UDP123`
-- `UDP123 = valid data + control + private + invalid + truncated`
-- `valid data = accounted + accounting failed`
+The PPPoE decoder expects the layout seen on `pppoe0` (OpenBSD 7.9, unchanged
+on 8.0): version and type, code, session, payload length, PPP protocol, then
+the IP packet.
 
-Country, family, source, mode/version, and data-stratum totals are checked separately. Zero gaps
-do not establish DB durability or absence of BPF loss. Source allocation failures
-can produce a source gap while country accounting succeeds. Detailed reasons
-are shown when terminal height permits; reasons may overlap but are not added
-to exclusive outcomes. Visible invalid fields or impossible declared wire
-lengths take precedence over capture truncation; the separate capture-short
-diagnostic records every callback with `caplen < len`.
+The capture process sends records to the main process in batches, in
+messages of at most 256 records; a full message is a full batch on Health.
 
-`Requests (mode 3)` is a new session-only count of valid client headers before
-accounting, distinct from admitted data packets and their packet-rate display.
-**Legacy SQLite rows are
-untyped**: older collectors could account invalid/truncated/control/private
-traffic. Historical packet counts and intervals cannot be reinterpreted as
-validated data, mode-3 requests, or verified polling; reports may mix old and new
-semantics in the same reporting window.
+## Counting a packet
 
-## PPPoE decoding
+Each data packet is accounted once: its country is looked up once (`geoip.c`),
+its network from the kept address or the ranges (`asn_table.c`), and then its
+kind and registration. It counts in its country, network, kind, NTP version
+and mode, and in the address's own record (`source_store.h`). A packet whose
+country slot cannot be made is an accounting failure, counted, and in no
+total.
 
-The PPP_ETHER decoder expects the OpenBSD 7.9 layout observed on pppoe0:
+Three periods, and every figure belongs to one:
 
-```text
-0..1   PPPoE version/type + code
-2..3   session ID
-4..5   payload length
-6..7   PPP protocol
-8..    IP packet
-```
+| Period | Figures |
+|---|---|
+| Since capture started | Packets, Requests, the NTP version and mode columns, Share, validation outcomes, Seen and Tracked on Protocol |
+| The last 24 hours | Addresses (distinct), and both sides of Reqs/addr and Pkts/addr |
+| The last 5 minutes | Active 5m on Networks |
 
-The kernel BPF filter is `udp dst port 123`.
+- **Addresses** are distinct source addresses with a packet in the last 24
+  hours, from the 24-hour record (`seen_store.c`): counted once when first
+  seen, under the country, network and kind they had then, and subtracted 24
+  hours after their last packet, by packet time. They are exact even when the
+  memory budget drops full records. An address is not a device: NAT merges
+  devices, and one device can use several addresses.
+- **Reqs/addr and Pkts/addr** divide the last 24 hours' requests or packets,
+  kept by the hour in `day_ring.h`, by the last 24 hours' addresses. The ring
+  covers the current hour and the 23 before it, so the two sides agree to
+  within an hour.
+- **Share** is a part of all accounted data packets, unknown country and
+  unknown network included.
+- **Tracking off** (`-N`, `i`): no address is kept. Country, kind and total
+  address counts are estimated with HyperLogLog (`hll.h`, about 3% error) and
+  shown with `~`; other address figures are N/A. Every packet still counts in
+  every other total, networks included.
+- **Incomplete tracking**: when the record limit or memory refuses an address,
+  its packets still count, and pages say address figures are a retained
+  subset.
 
-## Session statistics
+## The pages
 
-Live metrics use callback-delivery monotonic time, not packet timestamps or wall
-clock. The Health page rates view (`r`) shows separate lanes for valid mode-3 client requests (before
-accounting) and successfully accounted data packets (modes 1-5). Each lane has
-1/5/15-minute rolling counts and rates, session totals/rate, and an observed
-peak trailing-minute count/rate with its monotonic session-relative ending time.
-Rolling rates use exact counts in completed one-second buckets, ending at the
-snapshot's second boundary; the current partial second contributes only to
-session totals/rates. Rates are N/A until the full window consists of captured
-complete seconds. Peak windows at capture startup may have partial collector
-coverage; peaks count observed traffic, not an assertion about traffic before
-capture. Session rates use actual nanosecond elapsed time. All metrics carry
-one immutable snapshot as-of time and age; idle refresh still expires windows.
+### 1 Country
 
-Activity windows of 1/5/15/30/60 minutes count retained data-source addresses.
-They are exact at one-second resolution, include the current observed second,
-and use `[asof - W + 1, asof]`. New means first retained observation in that
-window. Departed means the latest observation is in the preceding W-second
-window, with none in the current window; it does not mean permanently gone.
-The displayed churn fraction is `(new + departed) / (active + departed)` and is
-N/A until two activity windows have been observed. It does not count
-returning old addresses as new. Observed returning is `active - new`, not a
-survival cohort. Survival remains deferred. First-seen tags use 3,601 slots and last-seen
-tags 7,201 slots, retaining two hours for the 60-minute departed comparison.
-Updating a source removes its previous last-seen contribution only when the
-slot's tag still matches. No 4,096-source expiration scan remains.
+One row per country with accounted data, busiest first. `??` is packets with
+no country in the database; it is a row and part of every share, but not
+counted among countries.
 
-`ntpgeo population` reports the request and lifetime buckets. Request/source
-buckets use successfully accounted, retained **mode-3 requests**, not all data:
-1, 2-5, 6-20, 21-100, 101-1000, 1001-10000, and >10000. Each row shows source,
-mode-3 request, and data-packet counts with percentages. Their denominators are
-respectively all retained mode-3 sources, all retained mode-3 requests, and all
-accounted data packets. Sources with zero mode-3 requests are shown separately.
-Nine observed-lifetime buckets use monotonic second-tick last-seen minus first-seen:
-<1m, 1-5m, 5-15m, 15-30m, 30-60m, 1-6h, 6-12h, 12-24h, and >24h.
-Exactly 24 hours belongs to 12-24h; longer buckets are N/A when capture is too
-young. These are observed lifetimes, not source survival.
+- The **versions** view (`v`): for each country, the addresses that used each
+  NTP version (one address can use several, so they overlap), Old ver% (the
+  country's packets sent as NTPv1 to NTPv3), and on a wide terminal packets
+  per address for each version.
+- The **validation** view: each country's UDP 123 packets by outcome, with
+  Invalid% of all its UDP 123 packets. Data packets take the country found
+  when accounted; control, private, invalid and truncated ones take a kept
+  address's country, or a fresh lookup. Packets that get none are counted
+  as not attributed, not blamed on `??`.
+- **Detail** (`d`) adds the requests of the last 24 hours, the share from
+  address kinds, and how much is registered in another country.
 
-Country rows show insertion-only retained unique sources and successfully
-accounted mode-3 requests/source (`M3/src`), N/A with zero sources. Country count
-and top-2/top-5 packet shares exclude the `??` bucket from country ranking,
-but use all accounted data as share denominator. ASN rows add exact
-five-minute activity and data packets/source; `a` sorts active5 and `r` sorts
-packets/source, preserving `s`, `P`, and `S`. Packet/source ordering uses exact
-integer-ratio comparison. Known-ASN top-3/top-5/top-10 shares use all accounted
-data as denominator, including traffic without a known ASN. Each ASN allocates
-one 301-slot activity ring on first insertion, not per packet.
+### 2 Networks
 
-Source concentration uses the exact top-1,024 heap at one immutable as-of stamp,
-with no source tracking allocation loss. Top 10/100/1,000 shares remain exact
-for large populations. A rank containing the whole population has 100% share.
-Top 1% is available when ceil(N/100) fits in the heap; bottom 90% is the exact
-complement of the top ceil(N/10) when that rank fits. Only unavailable ranks
-show N/A, including top 10,000 for populations larger than 10,000. No sampled
-rank or missing tail is invented. Percentile ranks use ceil(N/100) and
-floor(0.9*N); concentration describes accounted data, not qualified mode-3 QPS.
-Activity/unique-source metrics describe retained addresses, not devices; source
-allocation failures explicitly disclose incomplete tracking.
+One row per network (AS number) seen, from the IPtoASN ranges. CC is where the
+range is registered, or MIXED when its addresses' ranges name several; it is
+not where the users are.
 
-Page 6 (Health) reports IPv6 decoder availability, DLT, filter installation, and observed
-IPv6 data separately. Zero observed IPv6 packets does not mean IPv6 is disabled.
-The BPF filter remains `udp dst port 123`; IPv6 extension-header inclusion in the
-filter is not guaranteed even when the decoder supports those headers.
-These statistics are session-only and are not stored. Historical reports carry
-the legacy-data caveat above. No device estimator has been implemented.
-The legacy hourly first-seen column is labelled `preexisting`, not a returning
-cohort; its SQL calculation is unchanged.
+- **Packets** count every accounted packet from the network's ranges, whether
+  or not its addresses are kept.
+- **Active 5m**: the network's addresses that sent a packet in the last five
+  minutes, each once however many packets it sent.
+- `g` groups networks by their PeeringDB organisation; the sums are exact,
+  since an address is in one network.
+- The versions and validation views and detail work as on Country.
 
-`make test-stats` runs pure ring and real callback/snapshot integration tests,
-including long idle gaps, tag reuse, bucket edges, 100,000 synthetic source
-histogram updates and a 20,003-source capture-free integration population.
+### 3 Sources
 
-## Client polling evidence
+The busiest addresses by packets, from a heap of the top 1,024, exact for
+every address it holds. Requests are mode-3 packets; Last seen is the time
+since the address's last packet. The list stops at 1,024 rows; "Listed
+(partial)" means it is shorter than the addresses kept for another reason,
+such as memory.
 
-`ntpgeo population` reports **observed client intervals** and **inferred source
-polling cohorts**.
-Only structurally admitted, successfully accounted, retained **mode-3 client
-observations** contribute intervals. Modes 1/2/4/5 do not change the client's
-previous timestamp, and control/private/invalid/truncated packets do not enter
-inference. The packet's capture timestamp defines the interval; dedicated
-monotonic first/last client ticks define cohort observation span.
+### 4 Kinds
 
-The eleven explicit second bins are <8, 8-16, 16-32, 32-64, 64-128, 128-256,
-256-512, 512-1024, 1024-2048, 2048-3600, and >=3600. Interior ranges include their
-lower bound and exclude their upper bound. The last bin is labelled overflow
-and accepts long SNTP intervals through **24h inclusive**; intervals over 24h
-are explicitly excluded and rebase the next comparison. Session count/sum/hist
-and each source's cumulative count/sum/11-bin histogram never reset or subtract
-at minute rollover. Separate minute counters/histograms are persisted, assigning
-a cross-minute interval to the later client observation's minute.
+Traffic from addresses in the ranges clouds, CDNs, relays, crawlers, Tor and
+Spamhaus DROP publish ([reference-data.md](reference-data.md)): per kind,
+packets, requests, addresses, Reqs/addr and Share. Detail shows the kind's
+busiest regions, in its own names, and the countries its addresses are
+located in.
 
-Polling exclusions have explicit counters. Timestamp reversal is rejected while
-retaining the previous high-water timestamp. Delivery lag over five seconds
-excludes that observation and breaks the previous-timestamp chain, preventing a
-bridge across late observations. Changed BPF/interface drop counters, sampled
-outside callbacks once per second, advance a known-capture-gap epoch; the next
-client comparison across a changed epoch is excluded and rebased. Loss detection
-is delayed and does not retroactively repair previously accepted intervals.
-Known gap epochs remain visible, so a current analysis is not a losslessness
-claim. Subsecond/equal-timestamp intervals are accepted but explicitly flagged
-low-confidence. Traffic admission, request rates and data accounting do not
-depend on these polling exclusions.
+### 5 Protocol
 
-Observed quantiles are **containing bucket ranges**, using the lower ordinal
-quantile, never the old millisecond-doubling midpoint. Each eligible source gets
-one median-bucket vote in every qualifying cohort. Eligibility requires at
-least five retained mode-3 requests and four accepted intervals; additional
-cohorts require a client observation span of >=5m with >=5 requests, >=15m with
->=5, >=30m with >=10, or >=1h with >=10. Idle time alone does not qualify a
-source. These are cumulative session cohorts, not estimates of currently active
-devices. The packet-weighted comparison uses **all accepted client intervals**
-and has a different denominator from qualified-source votes.
+Three tables, VERSION, MODE and STRATUM:
 
-Common 16/32/64/128/256/512/1024/2048-second candidates use +/-10% tolerance on
-the mean of the source's median-containing bin. This is an explicitly
-**approximate median representative**, not an exact median or protocol
-fingerprint. Per-bin sums make constant 64/128/1024-second clients represent
-their observed cadence rather than an arbitrary bin midpoint.
+- **Seen**: every header with that version or mode, control and private
+  included.
+- **Packets**: admitted data, before accounting.
+- **Tracked**: of those, from kept addresses.
+- **Addresses** and **Pkts/addr**: as above, by version.
 
-No median, cohort vote, or nominal matching is computed in a packet callback.
-A fixed 4,096-key dirty queue feeds up to eight 256-source analysis batches per
-analysis pass. Minimal inputs are copied first; inference runs on the
-copies. Address keys survive source-table rehashing, and revisions requeue
-sources that change during computation. Queue overflow triggers bounded
-2,048-slot recovery scans, never a silent dropped vote or full-table copy per
-render. Backlog, overflow events, recovery scan state/passes, analysed sources,
-latest copied-input age, observed as-of time, exclusion counters and confidence
-counts are in immutable snapshots. Inference is labelled **PARTIAL/stale** while
-work remains; mixed source-copy ages are not claimed to be one complete as-of.
+`v` shows the cross-tables (version by mode, stratum by mode, stratum by
+version) of admitted data; `[` and `]` page their columns. Detail adds the
+version population (addresses that used only one version, or several) and
+attribution of UDP 123 outcomes to a country and a network.
 
-SQLite adds `source_minute.interval_format` transactionally. Existing rows remain
-format **0**, with their old histogram text unchanged. New minute writes use
-format **1**: these eleven second bins, mode-3-only accepted intervals. A shape
-constraint rejects a legacy 16-bin writer overwriting a tagged row. The row's
-`packets` field still means accounted data, not mode-3 requests. Historical
-polling/quantiles/cohorts remain **N/A without compatible session-keyed client rows**; old or mixed histograms are
-never interpreted as the new format. No physical device counts are inferred;
+### 6 Health
 
-`make test-polling` exercises the real callback/analysis/persistence/UI paths with
-explicit clock/country/capture-stat stubs, dead pcap, and in-memory SQLite.
+Whether ntpgeo itself is keeping up. The status is LOSS/FAILURE on any kernel
+drop, accounting failure, lost minute or failed write, tracking failure, or a
+reconciliation gap; DISK LOW when the disk is nearly full or will be within a
+day. The technical view (`d`) checks that counts add up:
 
-## Polling queue
+- `seen = rejected + capture truncated + ignored + UDP 123`
+- `UDP 123 = data + control + private + invalid + truncated`
+- `data = accounted + accounting failed`
 
-Median, cohort, and nominal matching run outside callbacks, on copies. The fixed dirty queue holds 4096 stable address keys. Each analysis pass processes up to eight batches of 256 minimal copied inputs. Revisions requeue sources that change during computation. Overflow triggers bounded 2048-slot recovery scans; votes are not silently lost. There is no full source-table copy per render. Snapshots include observed as-of time, latest analysed-input age, pending work, overflows, scan state/passes, source eligibility, errors, and confidence counts. Inference is marked PARTIAL/stale while work remains; mixed copy ages are not claimed to be one complete as-of.
+and that countries, families, versions, modes and strata each sum to their
+totals. A zero gap does not prove that nothing was dropped by the kernel or
+lost on the way to the database: those have their own rows.
 
-## Versions and validation
+The **rates** view (`r`):
 
-On the Protocol page (4), `v` cycles the original vertical version/mode/stratum summary,
-version x mode, stratum x mode, and stratum x version views. The cross-tabs are
-fixed `uint64_t` arrays of 5x8, 17x8 and 17x5 cells. They count **structurally
-admitted data modes 1-5 before accounting**. Reserved version 0 and mode 0, and
-control/private columns, stay zero; control/private traffic has no data stratum.
-All 17 stratum rows fit the alternate views at 80x24. The main view retains
-the three vertical tables, compacting them when height requires it. On a
-terminal of 49 rows or more, where every table fits whole, it shows the three
-cross-tabs as well, without v0, m0, m6 and m7, which data cannot reach.
+- Request rates over completed seconds: the last second, 1, 5 and 15 minute
+  averages (N/A until the capture is that old), the run's average, and the
+  busiest minute.
+- Activity: addresses active, new and returning in the last 1, 5, 15, 30 and
+  60 minutes. New means first seen in the window; returning means active but
+  seen before it. These are addresses, not devices, and not survival.
 
-Version rows explicitly separate header counts (including valid control/private),
-admitted data, tracked data, distinct retained sources and packets/source.
-Every per-address ratio (Reqs/addr, Pkts/addr) divides the last 24 hours'
-requests or packets, kept by the hour in `day_ring.h`, by the addresses of the
-last 24 hours: both sides cover the same day, to within the hour. Until 3.86.0
-the numerator counted since capture started, so the ratio grew with uptime.
-A network's packets count whether or not its addresses are kept (3.86.0).
-A source stores one lower-four-bit observed-data version mask, never a per-source
-version counter array. Only successfully accounted **and tracked valid data**
-updates that mask. Global only-v1/only-v2/only-v3/only-v4 and mixed counts form an
-exclusive partition of retained sources; distinct-per-version counts overlap.
-An address becoming mixed is not evidence of multiple or changing physical
-devices: NAT, spoofing, software changes and observation history are caveats.
+Delivery lag is the time from a packet's timestamp to its processing, clamped
+to 0-60 seconds; clock changes distort it, and it never steers scheduling.
 
-On the Country (1) and Networks (2) pages, `v` cycles the primary table, the
-NTP versions table (one row per country or network: addresses per version, Old
-ver% and, when wide, packets per address) and validation detail. The Health
-page's `r` view shows the completed-second request rate and the
-rolling/session/peak and activity windows.
-ASN `s/P/S/a/r` still orders all views by its selected
-primary source/data/share/active5/data-packets-per-source metric. Country order
-remains the primary accounted-data ranking. Version distributions show packets,
-distinct retained sources and packets/source. Country version packets count
-accounted data, while country version uniques belong to the source's insertion
-country. ASN version packets count all accounted data with a known network, kept address or not; ASN version uniques count retained addresses. Uniques across
-versions overlap; they are not a partition or a device count.
+## Computed, but not on screen
 
-Validation rows contain exclusive recognised-UDP123 data/control/private/
-invalid/truncated outcomes. `Invalid%` uses **all recognised UDP destination 123
-traffic** as denominator, not accounted data. Data validation outcomes include
-admitted headers whose subsequent accounting failed, so they need not equal
-version-distribution packet totals. Attribution occurs only after a safely parsed
-IP source and UDP destination are available. Unsafe/bad IP framing and pre-UDP
-capture truncation remain pre-NTP outcomes and never acquire country/ASN blame.
+Each analysis pass also computes, from the live addresses, client polling
+cohorts, source concentration and an experimental model that relates request
+rate to polling interval. No page shows them yet. `ntpgeo population` computes
+the same from stored history, and is where they can be read:
 
-Non-data attribution reuses a tracked source's known country/ASN where available,
-otherwise uses local MMDB/range lookups. No source is inserted or touched for
-invalid, truncated, control or private traffic: its version mask, activity,
-polling timestamps and dirty-analysis queue are unchanged. Aggregate-only
-country/ASN rows may be created, including countries with zero accounted data;
-their slots are reserved so later traffic cannot overwrite validation counters.
-The valid-data path performs exactly one MMDB lookup and reuses that result.
-ASN lookup uses the existing source cache or already loaded local ranges;
-there is no internet request, refresh or IXP enrichment in attribution.
+- **Polling intervals** come only from mode-3 requests from kept addresses: the
+  time between one request and the next, in eleven bins from under 8 seconds
+  to an hour and over (intervals over 24 hours are dropped). An interval is
+  excluded, and counted, when timestamps go backwards, when a packet arrived
+  over five seconds late, or when kernel drops happened between the two.
+- **Cohorts** are addresses with at least 5 requests and 4 intervals, and
+  then by how long their requests spanned: 5, 15, 30 minutes or an hour, the
+  last two with at least 10 requests. Each casts one vote: the bin holding
+  its median interval.
+- **The model** needs 30 qualifying addresses and 15 minutes of capture, and
+  is N/A on any loss, low-confidence evidence or unfinished analysis. Its
+  ranges are scenarios, not confidence intervals or device counts.
+- **Concentration** (the share of the busiest 10, 100, 1,000 addresses) is
+  exact where the top 1,024 cover the rank, and N/A where they do not.
 
-Failed attribution is counted separately by outcome in `UNATTR`, including
-missing GeoIP, ASN off/unrouted/not-found and aggregate allocation failure.
-Unknown-country accounted version traffic still belongs to the `??` accounting
-bucket, but unknown geographic validation attribution remains in `UNATTR`.
-These are attribution limitations, not proof of a malformed or bad source.
-Snapshot cross-tabs, version populations and country/ASN tables are immutable
-and share one as-of stamp. Reconciliation separately checks cross-tab totals,
-the source partition, tracked version packets and per-outcome attribution.
-ASN polling means/churn are explicitly **N/A**, not inferred from unavailable
-ASN polling cohorts. Stored source history allows reconstruction (see
-[storage.md](storage.md)); the live model below stays cumulative for the session.
+## Stored history
 
-`make test-versions` runs 1,059 production-callback fixtures with synthetic
-IPv4/IPv6 ASN ranges and explicit local country/clock stubs, including every
-cross-tab cell, mixed masks, validation-only countries/ASNs, accounting failure,
-unattributable traffic, immutable snapshots and 80x24 layouts. All earlier
-parser, activity and polling gates remain in normal `make test`.
+What the database keeps, and how reports select windows and coverage, is in
+[storage.md](storage.md). Rows written before version 2 are untyped: they may
+include packets that today are invalid, control or private, and are never
+read as mode-3 requests or polling evidence.
 
-## Source concentration
+## Limits
 
-Source concentration uses the exact top-1024 heap at one immutable as-of stamp, with no source tracking allocation loss or capacity rejection. Top-10/100/1000 shares remain exact for large populations. A rank covering every source has 100 percent share. Top one percent is available when ceil(N/100) fits in the heap; bottom 90 percent is the exact complement of the top ceil(N/10) when that rank fits. Unavailable ranks are N/A, including top 10000 above 10000 sources. Percentile ranks use ceil(N/100) and floor(0.9*N). No sampled rank or missing tail is invented. Tracking allocation failures disclose incomplete source observation.
+- Countries come from a database and are a best guess for the address, not
+  the device or person.
+- Packets can be forged: a source address, and so its country and network,
+  is what the packet says. Unallocated addresses (Health) are a sign of it.
+- The figures describe what reached this host's interface. Kernel drops are
+  counted and shown, never estimated back.
 
-## Experimental association scenarios
+## What changed, and when
 
-`ntpgeo population` prints the model. The output is explicitly **EXPERIMENTAL traffic-association
-scenarios**, not confidence intervals or finite physical-device bounds.
-**Physical devices are not identifiable.** There is no central point device
-estimate. ASN polling/churn models remain unavailable. Historical scenarios use
-the separate same-window reconstruction in [storage.md](storage.md).
-
-The primary cohort is the existing >=15-minute observed client-span cohort:
-each retained source has >=5 structurally valid, successfully accounted mode-3
-requests and >=4 accepted intervals. At least **30 qualified sources** and a
-capture session of at least **900 seconds** are required. Thirty is a documented
-operational minimum, **not statistical proof**. The optional >=30m/10-request
-comparison is not rendered; only one consistently defined cohort is modeled.
-
-Analysis caches two scalar contributions per source, requests and
-accepted intervals, alongside its analysed cohort membership. Shared totals for
-all five existing cohorts are updated by subtracting the previous analysed
-contribution and adding the copied input's contribution in the same update
-as the source's median vote. A newly qualified source contributes its **whole
-session request total**, including requests before qualification, not just the
-request that crossed the threshold. No per-source model array, source scan per
-render, raw interval list, new persistence schema or packet-callback model
-calculation is added.
-
-The scenario QPS is exactly `currently qualified cohort's cumulative retained
-mode-3 requests / capture-session elapsed monotonic seconds`, at the immutable
-snapshot's as-of stamp. The denominator is the entire observed session, not the
-sum of source lifetimes or a rolling window. Non-client modes, other data
-traffic and unqualified sources never enter the numerator. Median votes and
-request totals use **the same as-of cohort membership and session window**.
-These are cumulative historical-within-session cohorts, not currently active
-populations. First requests, late joining and finite-window boundaries can bias
-the stationarity interpretation even when the bookkeeping is exact.
-
-Source-weighted P25/P50/P90 select containing buckets from one median-bucket vote
-per qualified source. For each selected interval bucket `[L,U)`, the displayed
-traffic-association scenario is `[qualified QPS * L, qualified QPS * U)`.
-There is no within-bucket central point interpolation. The >=3600-second
-overflow bucket produces `[QPS * 3600, open)`, **not a finite upper association
-or device bound**, even though observed interval admission is limited to 24h.
-Derived QPS/time output uses at most three significant figures and association
-endpoints two; exact observed source/request/interval counters are separate.
-
-The model is N/A with an explicit reason for missing/inconsistent snapshots,
-capture age below 15m, fewer than 30 qualified sources, insufficient qualified
-request/interval coverage, source-tracking loss, any known capture-loss epoch,
-or low-confidence evidence in the selected cohort. **Any pending dirty work or
-reanalysis makes it PARTIAL/stale and suppresses all scenarios.** A snapshot
-older than five seconds is also N/A. Complete idle snapshots remain usable for
-their explicitly cumulative session interpretation; idle time alone never makes
-a source qualify.
-
-Interpretation assumes stationary cadence and cohort membership. Churn,
-outages, NAT/spoofing, mixed clients at one address, and high-volume outliers can
-invalidate that interpretation. Source weighting prevents an outlier from
-dominating the median votes but does **not** stop it dominating qualified QPS.
-Top-1% exclusion is **not applied**. When concentration is unavailable it cannot
-be excluded; even an available all-data concentration snapshot is not a
-qualified-mode-3 trimming population. No trimmed result is fabricated.
-
-Historical scenarios stay **N/A without same-window, version-aware client cohort
-reconstruction**. Stored history holds that evidence for new capture runs; legacy
-interval histograms are not reinterpreted and no physical device count is claimed.
-
-`make test-model` runs pure policy/boundary/rounding tests and real callback,
-async-delta, snapshot, model-view and 80x24 fixtures through the existing C
-polling harness with explicit clock/country/capture-stat stubs and dead pcap.
-
-## Capture scheduling and BPF diagnostics
-
-Capture uses libpcap and installs the filter "udp dst port 123". The PPPoE decoder supports the OpenBSD 7.9 packet layout used by "pppoe0". The account running capture must be permitted to access the BPF device. After activation, libpcap nonblocking mode is enabled and verified; startup fails if nonblocking capture is unavailable. Capture is serviced on descriptor readiness and every 50 milliseconds using monotonic time, even without a selectable descriptor. A full 512-packet dispatch continues without requiring another readiness event. Each event-loop iteration allows at most four batches and a cooperative 5-millisecond work budget checked between batches; a single batch may exceed the budget. Pending work survives either limit, while an empty or smaller batch clears continuation so idle capture waits without spinning. Poll waits for the earliest capture service, redraw, or rate sample deadline. On OpenBSD, before sandboxing, capture requests a 100-millisecond BPF partial-buffer wait timeout with BIOCSWTIMEOUT and reads the effective buffer size with BIOCGBLEN. Failed ioctls warn but do not stop capture. Capture health, verbose periodic diagnostics, and unconditional shutdown diagnostics report nonblocking poll/timer mode, requested/effective buffer, effective wait timeout, dispatch/full-batch counts, maximum dispatch-start gap, last/maximum dispatch duration, and last/maximum timestamp delivery lag. Effective buffer 0 or wait timeout -1 means unknown or unsupported. Delivery lag is realtime callback time minus the packet timestamp, clamped to 0--60 seconds; clock changes and differing timestamp sources can distort it. This diagnostic never controls scheduling or traffic accounting. Polling excludes evidence with delivery lag above five seconds.
-
-## Live refresh and terminal handling
-
-Refresh deadlines use monotonic time independently of wall-clock minute persistence. Instantaneous QPS samples accounted packets on an independent one-second monotonic timer using actual elapsed time; navigation and resize redraws reuse the last sample and do not reset sampling.
-
-Terminal size is read with TIOCGWINSZ and SIGWINCH is handled without performing unsafe work in the signal handler.
-
-## Live display formatting and colour
-
-The footer includes context controls only when they fit. Foreground colour is disabled for plain output, redirected stdout, TERM=dumb, or any present NO_COLOR value, including an empty value. Original stdin status flags are restored on exit. ASCII display aliases replace controls and non-ASCII bytes with ?; stored organisation bytes are unchanged. Live formatting is centralized and locale-independent. Detailed integer values use thousands separators and remain exact. Existing percentages use one decimal at one percent and above, two below one percent, and less than 0.01 percent for a smaller positive value. Unknown denominators are N/A, not zero. Timings retain supplied precision with readable units; byte summaries use IEC units. Shortened fields have visible markers, with full addresses and original organisation bytes available in detail views. Counts, sampling and model calculations are unchanged. Styles change foreground colours only, leaving the terminal background and palette in the user's control. Selected navigation and sort headings use cyan and bold; known healthy status is green, existing warning states amber, and existing capture failures red. No new loss threshold or health predicate is introduced. Monochrome retains literal statuses and the selected-sort marker. The standard ANSI subset also works on 256-colour terminals. Plain and redirected output contain no colour or cursor-control sequences. Presentation tests cover all six pages and their views at 80x24, 100x30, 120x40, 160x45 and 200x60, plus narrower detail-recovery cases. The UI benchmark uses immutable fixture values and a mock write sink, including existing ASN copy/sorting, but no packet acquisition, database or external lookups. Small samples do not establish live BPF loss or terminal/network tail latency. Capture and statistical calculations are unchanged.
-
-## Startup and live data refresh
-
-Capture and live report each preparation stage on stderr, then print
-`startup complete; starting capture in 1 second` before the capture loop. Top
-source rows are cached and refreshed less often than scalar counters; network
-rows are refreshed on every Networks render. An ASN is marked MIXED when the TSV
-range countries of its observed sources differ; that is range metadata,
-separate from GeoIP source country.
-
-## ASN lookups
-
-Lookups use sorted in-memory IPv4 and IPv6 ranges and perform no DNS or other
-I/O.
+- 3.29.0: distinct counts from the 24-hour record.
+- 3.85.0: the Networks column of active addresses is named for what it
+  counts; a search keeps ranks.
+- 3.86.0: Reqs/addr and Pkts/addr over the last 24 hours on both sides;
+  network packets counted whether or not addresses are kept.
+- 3.87.0: a full batch is a full message of 256 records.

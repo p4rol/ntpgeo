@@ -1,7 +1,6 @@
 #ifndef NTPGEO_DB_WRITER_H
 #define NTPGEO_DB_WRITER_H
 
-#include <stdatomic.h>
 #include <stddef.h>
 #include <stdint.h>
 
@@ -60,7 +59,7 @@ struct db_writer_queue {
 	struct flush_job jobs[DB_QUEUE_CAPACITY];
 	size_t head, tail, count;
 	int busy; /* a job taken and not yet answered */
-	atomic_int stop_requested, cancel_requested;
+	int stop_requested, cancel_requested;
 	size_t queued_bytes, active_bytes, payload_highwater;
 	struct db_writer_result result;
 };

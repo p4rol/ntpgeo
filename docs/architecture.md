@@ -82,7 +82,10 @@ control clients, the writer's queue, and one short analysis pass a second.
    `registry_table.c` what the address is, and counts the packet: by country,
    network, kind, version and mode, and in the address's own record
    (`source_store.h`, `seen_store.c`). `poll_scheduler.c` notes the interval
-   since that address's last request, as evidence of how it polls.
+   since that address's last request, as evidence of how it polls. The
+   packet is also added to its hour in `day_ring.h`, for the country, the
+   network, the kind and in all: the last 24 hours that per-address ratios
+   divide by the 24-hour address counts.
 6. When a minute ends, `session_flush.c` freezes its counters as a job, and
    queues it for the writer.
 7. `db_proc.c` sends the job over imsg. The writer checks it (`db_job.c`),

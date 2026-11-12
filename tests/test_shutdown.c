@@ -106,8 +106,12 @@ child_shutdown(enum shutdown_case scenario)
 		    result.lost_packets == 9);
 		assert(result.flush_successes == 0 && stored_packets() == 0);
 	} else if (scenario == HANDOFF_REJECTED) {
-		assert(result.write_failures == 0 && result.lost_jobs == 0 &&
-		    result.lost_packets == 0);
+		/*
+		 * The final minute never reached the queue: lost, and said
+		 * so (3.87.0; it was reported as nothing lost).
+		 */
+		assert(result.write_failures == 0 && result.lost_jobs == 1 &&
+		    result.lost_packets == 9);
 		assert(result.flush_successes == 0 && stored_packets() == 0);
 	} else {
 		assert(result.write_failures == 0 &&

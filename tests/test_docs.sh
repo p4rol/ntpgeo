@@ -63,6 +63,38 @@ for named in $(grep -ohE 'Page [0-9] \([A-Z][a-z]+\)' $docs | sed 's/Page \([0-9
 	    problem "documents say page $number is ${named#*:}"
 done
 
+# Other ways of naming a page: "6 Health" (tabs, headings) and "the Health
+# page (6)". "The Protocol page (4)" passed the check above unseen (3.87.0).
+# No \b with grep -o: OpenBSD's ignores it there.
+for named in $(grep -ohE '(^|[^0-9A-Za-z])[1-9] (Country|Networks|Sources|Kinds|Protocol|Health)([^a-z]|$)' $docs |
+    sed -E 's/^[^1-9]*([1-9]) ([A-Za-z]+).*/\1:\2/' | sort -u) $(grep -ohE '(Country|Networks|Sources|Kinds|Protocol|Health) page \([0-9]\)' $docs |
+    sed 's/\(.*\) page (\([0-9]\))/\2:\1/' | sort -u); do
+	number=${named%%:*}
+	name=$(printf '%s' "${named#*:}" | tr 'a-z' 'A-Z')
+	printf '%s\n' "$pages" | grep -qx "$number $name" ||
+	    problem "documents say page $number is ${named#*:}"
+done
+
+# A full batch is a full message from the capture process.
+batch=$(sed -n 's/^#define CAPTURE_BATCH \([0-9]*\).*/\1/p' capture_schedule.h)
+grep -q "messages of at most $batch" docs/measurement.md ||
+    problem "measurement.md does not give the batch size $batch"
+
+# Every make target the documents name exists.
+for target in $(grep -ohE 'make (test|bench)-[a-z0-9-]+' $docs | sed 's/^make //' | sort -u); do
+	grep -qE "^$target:" Makefile || problem "make $target is named but does not exist"
+done
+
+# make test-quick, which the README recommends, runs: every target it needs
+# exists. It named test-asn-fetch from 3.52.0, when that test went, to 3.87.0.
+for target in $(sed -n 's/^QUICK_TESTS=//p' Makefile); do
+	grep -qE "^$target:" Makefile || problem "test-quick needs $target, which does not exist"
+done
+
+# The capture process's failure: the row names what proves it.
+grep -F '| Capture process dies |' docs/security.md | grep -qF 'make test-ui-integration' ||
+    problem "security.md's capture failure row names no test"
+
 # Every helper, in its document and in the package's description.
 for helper in pkg/ntpgeo-*; do
 	for document in reference-data releasing; do
@@ -92,7 +124,7 @@ if grep -nE 'rganiz|ecogniz|ynchroniz|ehavior' $docs ntpgeo.8 |
 fi
 
 # Things that are gone.
-if grep -nE 'lock map|thread-safety|asn_fetch|libcurl|Three threads|analysis worker|writer thread|on a thread|ip2asn\.lock|pthread|mutex|Phase [0-9]|\bworkers?\b' $docs >&2; then
+if grep -nE 'lock map|thread-safety|asn_fetch|libcurl|Three threads|analysis worker|writer thread|on a thread|ip2asn\.lock|pthread|mutex|Phase [0-9]|\bworkers?\b|M3/src|active5|Packets 5m|Drops since start|process lifetime|insertion-only|512-packet' $docs >&2; then
 	problem "the documents describe something that is gone"
 fi
 if grep -nE 'worker thread|[Cc]apture thread|any thread|under (the )?lock|take[s]? the lock|Phase [0-9]' ./*.c ./*.h >&2; then

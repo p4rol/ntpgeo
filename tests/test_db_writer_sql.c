@@ -17,7 +17,7 @@
 struct fixture {
 	struct database database;
 	struct db_writer_sql sql;
-	atomic_int cancel, taint;
+	int cancel, taint;
 	struct db_writer_sql_losses losses;
 	struct live_source legacy_source;
 	unsigned int snapshots, projections;
@@ -44,9 +44,9 @@ loss_snapshot(void *context, struct db_writer_sql_losses *losses)
 	f->snapshots++;
 	*losses = f->losses;
 	if (f->taint_on_snapshot)
-		atomic_store(&f->taint, 1);
+		f->taint = 1;
 	if (f->cancel_on_snapshot)
-		atomic_store(&f->cancel, 1);
+		f->cancel = 1;
 }
 
 static int
@@ -65,8 +65,8 @@ fixture_open(struct fixture *f)
 {
 	struct db_writer_sql_runtime runtime;
 	memset(f, 0, sizeof(*f));
-	atomic_init(&f->cancel, 0);
-	atomic_init(&f->taint, 0);
+	f->cancel = 0;
+	f->taint = 0;
 	database_init(&f->database, ":memory:");
 	assert(database_open(&f->database) == 0);
 	db_writer_sql_attach(&f->sql, f->database.handle, &f->database.status);
@@ -282,7 +282,7 @@ test_runtime_and_legacy(void)
 	assert(scalar(f.database.handle,
 		   "SELECT count(*) FROM minute_stats WHERE minute=12") == 0);
 	assert(db_writer_sql_cancel_progress(&f.sql));
-	atomic_store(&f.cancel, 0);
+	f.cancel = 0;
 	f.cancel_on_snapshot = 0;
 	db_writer_sql_set_runtime(&f.sql, NULL);
 	job.persist_rows = NULL;
@@ -310,7 +310,7 @@ taint_during_prepare(void *context, int action, const char *table,
 	(void)trigger;
 	if (action == SQLITE_INSERT && table != NULL &&
 	    strcmp(table, "capture_minute") == 0)
-		atomic_store(&f->taint, 1);
+		f->taint = 1;
 	return SQLITE_OK;
 }
 
@@ -391,7 +391,7 @@ test_failures(void)
 	assert(scalar(f.database.handle,
 		   "SELECT length(interval_hist) FROM source_hour WHERE "
 		   "minute=0") == 121);
-	atomic_store(&f.cancel, 1);
+	f.cancel = 1;
 	assert(db_writer_sql_process(&f.sql, &job) == -1);
 	assert(f.database.status.last_error == SQLITE_INTERRUPT);
 	/*
@@ -400,7 +400,7 @@ test_failures(void)
 	assert(scalar(f.database.handle,
 		   "WITH RECURSIVE n(x) AS (VALUES(1) UNION ALL SELECT x+1 "
 		   "FROM n WHERE x<10000) SELECT max(x) FROM n") == 10000);
-	atomic_store(&f.cancel, 0);
+	f.cancel = 0;
 	assert(sqlite3_get_autocommit(f.database.handle));
 	assert(scalar(f.database.handle,
 		   "SELECT count(*) FROM minute_stats WHERE minute=11") == 0);

@@ -17,6 +17,7 @@
 #include "../capture_channel.h"
 #include "../capture_child.h"
 #include "../capture_io.h"
+#include "../capture_schedule.h"
 #include "../packet_parse.h"
 
 #ifdef NDEBUG
@@ -452,6 +453,54 @@ write_pcap(const char *path, int count)
 	return 0;
 }
 
+/*
+ * A full message from the capture process is a full batch to the schedule:
+ * it counts on Health and asks for another batch at once. Before 3.87.0
+ * the schedule waited for 512 records, more than a message holds, so
+ * neither ever happened.
+ */
+static void
+test_full_batch(void)
+{
+	static unsigned char
+	    m[CAPTURE_CHANNEL_MAX_RECORDS * sizeof(struct capture_record)];
+	static struct capture_record full[CAPTURE_CHANNEL_MAX_RECORDS];
+	struct capture_hello hello = {1, 100, 4096, 1};
+	struct capture_schedule s;
+	struct capture_channel ch;
+	int sv[2], rc;
+	size_t i;
+
+	for (i = 0; i < CAPTURE_CHANNEL_MAX_RECORDS; i++)
+		full[i] = valid_record();
+	open_pair(sv, &ch);
+	send_msg(CAPTURE_MSG_HELLO, &hello, sizeof(hello));
+	assert(capture_channel_dispatch(&ch, apply, NULL) == 0);
+	send_msg(CAPTURE_MSG_RECORDS, m,
+	    records_message(m, full, CAPTURE_CHANNEL_MAX_RECORDS));
+	rc = capture_channel_dispatch(&ch, apply, NULL);
+	assert(rc == CAPTURE_CHANNEL_MAX_RECORDS);
+	capture_schedule_init(&s, 1, 0);
+	capture_schedule_result(&s, rc);
+	assert(rc == CAPTURE_BATCH && s.capture_pending);
+	capture_schedule_result(&s, rc - 1);
+	assert(!s.capture_pending);
+	close_pair(sv, &ch);
+	/*
+	 * The capture process's last words, then it exits: the first read
+	 * gives its reason, not "exited unexpectedly".
+	 */
+	open_pair(sv, &ch);
+	send_msg(CAPTURE_MSG_HELLO, &hello, sizeof(hello));
+	send_msg(CAPTURE_MSG_ERROR, "boom", 5);
+	close(sv[1]);
+	sv[1] = -1;
+	assert(capture_channel_dispatch(&ch, apply, NULL) == 0);
+	assert(capture_channel_dispatch(&ch, apply, NULL) == -1 &&
+	    strcmp(ch.error, "capture process: boom") == 0);
+	close_pair(sv, &ch);
+}
+
 int
 main(int argc, char **argv)
 {
@@ -460,6 +509,7 @@ main(int argc, char **argv)
 	test_round_trip();
 	test_validation();
 	test_dispatch();
+	test_full_batch();
 	test_child_end_to_end();
 	puts("capture channel tests passed: record round trip, strict "
 	     "validation, protocol order, read-ahead, END/EOF, oversized, real "

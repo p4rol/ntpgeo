@@ -2,8 +2,10 @@
 
 What proves what, and how to add to it.
 
-- `make test-quick`: build, guards and unit tests, well under a minute.
-- `make -j4 test`: the full suite, about a minute; it is parallel safe.
+- `make test-quick`: build, guards and unit tests, about 40 seconds once
+  built.
+- `make -j4 test`: the full suite, about 12 minutes from a clean tree and 5
+  once built (on the build host, 2026-11-12); it is parallel safe.
 - `make test-man`: the manual lints clean and matches options, commands, keys,
   pages and defaults.
 - `make test-docs`: these documents match the code.

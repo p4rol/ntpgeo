@@ -35,10 +35,8 @@ reset_db(void)
 		    history_session.db_history_tainted = 0;
 	history_session.db_writer_context.queue.busy =
 	    history_session.inflight_set = 0;
-	atomic_store(&history_session.db_writer_context.queue.stop_requested,
-	    0);
-	atomic_store(&history_session.db_writer_context.queue.cancel_requested,
-	    0);
+	history_session.db_writer_context.queue.stop_requested = 0;
+	history_session.db_writer_context.queue.cancel_requested = 0;
 	history_session.db_writer_context.queue.head =
 	    history_session.db_writer_context.queue.tail =
 		history_session.db_writer_context.queue.count = 0;
@@ -49,6 +47,8 @@ reset_db(void)
 	    history_session.db_write_failures =
 		history_session.db_queue_rejections = 0;
 	history_session.db_payload_rejections = 0;
+	history_session.db_jobs_unqueued = history_session.db_packets_unqueued =
+	    0;
 	memset(&accounting.source_capacity, 0,
 	    sizeof(accounting.source_capacity));
 	accounting.source_tracking_alloc_failures =

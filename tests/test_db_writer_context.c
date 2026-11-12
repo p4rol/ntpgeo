@@ -42,7 +42,7 @@ main(void)
 	    context.queue.active_bytes == 0 &&
 	    context.queue.result.submitted == DB_QUEUE_CAPACITY + 1);
 	/* Stopped: no more jobs. */
-	atomic_store(&context.queue.stop_requested, 1);
+	context.queue.stop_requested = 1;
 	pressure.groups = NULL;
 	assert(db_writer_queue_enqueue(&context.queue, &pressure) ==
 	    DB_SUBMIT_STOPPED);

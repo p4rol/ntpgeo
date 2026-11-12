@@ -174,7 +174,7 @@ in it with its own.
 
 | Event | Behaviour |
 |---|---|
-| Capture process dies | The main process sees the channel close, reports it, makes its final flush and exits non-zero. |
+| Capture process dies | The main process reads what it sent last, logs its error or "capture process exited unexpectedly", makes its final flush and exits non-zero (`make test-ui-integration`, `make test-capture-channel`). |
 | Writer dies | The main process logs it once and goes on counting. Minutes from then on are not saved, are counted as lost, and the exit status says so. |
 | Writer stuck | The main process shuts down its sending side, and the writer's SQLite progress handler sees the socket readable and interrupts the job. If it is stuck in kernel I/O, the main process stops waiting and counts its minute lost; the writer exits by itself when the I/O returns. |
 | Main process dies | The capture process and the writer see end of file on their sockets and exit. |

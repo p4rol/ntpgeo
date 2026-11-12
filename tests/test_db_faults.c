@@ -47,7 +47,7 @@ static struct {
 struct fixture {
 	struct database database;
 	struct db_writer_sql sql;
-	atomic_int cancel, taint;
+	int cancel, taint;
 	struct db_writer_sql_losses losses;
 };
 
@@ -243,8 +243,8 @@ fixture_open(struct fixture *f, const char *path)
 {
 	assert(!fault.armed);
 	memset(f, 0, sizeof(*f));
-	atomic_init(&f->cancel, 0);
-	atomic_init(&f->taint, 0);
+	f->cancel = 0;
+	f->taint = 0;
 	database_init(&f->database, path);
 	assert(database_open(&f->database) == 0);
 	attach(f);
@@ -748,7 +748,7 @@ cancel_at_step(unsigned int event, void *context, void *statement, void *text)
 	assert(event == SQLITE_TRACE_STMT);
 	sql = sqlite3_sql(statement);
 	if (sql != NULL && strncmp(sql, "INSERT INTO traffic", 19) == 0)
-		atomic_store(&f->cancel, 1);
+		f->cancel = 1;
 	return 0;
 }
 
@@ -776,7 +776,7 @@ test_cancellation(void)
 				   SQLITE_TRACE_STMT, cancel_at_step,
 				   &f) == SQLITE_OK);
 		} else
-			atomic_store(&f.cancel, 1);
+			f.cancel = 1;
 		before = fault.real_interrupts;
 		/*
 		 * No handler in the direct path: cancellation must reach the
@@ -795,7 +795,7 @@ test_cancellation(void)
 			assert(scalar(f.database.handle,
 				   "SELECT count(*) FROM fault_work") == 0);
 		}
-		assert(atomic_load(&f.cancel) == 1);
+		assert(f.cancel == 1);
 		assert_rolled_back(&f, 1);
 		/*
 		 * While still cancelled, >1000 VM operations prove process
@@ -807,7 +807,7 @@ test_cancellation(void)
 		    10000);
 		assert_failed(&f, SQLITE_INTERRUPT,
 		    progress ? SQLITE_ERROR : SQLITE_INTERRUPT);
-		atomic_store(&f.cancel, 0);
+		f.cancel = 0;
 		if (progress)
 			assert(database_exec(&f.database,
 				   "DROP TRIGGER fault_work_insert;") == 0);

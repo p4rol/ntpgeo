@@ -7,8 +7,8 @@ void
 db_writer_context_init(struct db_writer_context *context)
 {
 	memset(context, 0, sizeof(*context));
-	atomic_init(&context->queue.stop_requested, 0);
-	atomic_init(&context->queue.cancel_requested, 0);
+	context->queue.stop_requested = 0;
+	context->queue.cancel_requested = 0;
 	context->initialized = 1;
 }
 
@@ -57,7 +57,7 @@ db_writer_queue_enqueue(struct db_writer_queue *queue,
 {
 	if (queue == NULL || job == NULL)
 		return DB_SUBMIT_INVALID;
-	if (atomic_load(&queue->stop_requested))
+	if (queue->stop_requested)
 		return DB_SUBMIT_STOPPED;
 	if (job->payload_bytes > DB_WRITER_PAYLOAD_LIMIT)
 		return DB_SUBMIT_OVERSIZE;

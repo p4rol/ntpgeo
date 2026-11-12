@@ -4,7 +4,8 @@
 #include <limits.h>
 #include <stdint.h>
 
-#define CAPTURE_BATCH 512
+/* A full message from the capture process (CAPTURE_CHANNEL_MAX_RECORDS). */
+#define CAPTURE_BATCH 256
 #define CAPTURE_MAX_BATCHES 4U
 #define CAPTURE_SERVICE_NS 50000000ULL
 #define CAPTURE_BUDGET_NS 5000000ULL

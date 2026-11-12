@@ -11,7 +11,7 @@
 #include "log.h"
 #include "log_events.h"
 
-#define VERSION "3.86.0"
+#define VERSION "3.87.0"
 
 struct coordinator_clock coordinator_clock = {clock_gettime, time};
 const char coordinator_version[] = VERSION;
@@ -49,6 +49,8 @@ uint64_t capture_start_ns;
 struct options options = OPTIONS_INITIALIZER;
 _Static_assert(OPTIONS_COUNTRY_LEN == CODELEN, "country code length");
 _Static_assert(OPTIONS_LIMIT_MAX == NCOUNTRY, "report limit");
+/* A full batch is a full message from the capture process. */
+_Static_assert(CAPTURE_BATCH == CAPTURE_CHANNEL_MAX_RECORDS, "batch size");
 struct geoip geoip;
 struct asn_table asn_table;
 /* PeeringDB names for the live display; read-only after startup. */
@@ -638,12 +640,17 @@ capture_poll_service(struct capture_polls *p)
 		return 0;
 	if (capture_channel_pending(&capture_state.channel))
 		return 1;
-	if (fds[p->pcap_index].revents & (POLLERR | POLLHUP | POLLNVAL)) {
-		log_warnx("capture poll descriptor error: revents=0x%x",
+	/*
+	 * Only a descriptor that is not open is our own error. On a hang-up
+	 * or error the channel is read: the capture process's last message
+	 * (its ERROR) comes first, then "exited unexpectedly" at end of file.
+	 */
+	if (fds[p->pcap_index].revents & POLLNVAL) {
+		log_warnx("capture poll descriptor not open: revents=0x%x",
 		    (unsigned int)fds[p->pcap_index].revents);
 		return -1;
 	}
-	return (fds[p->pcap_index].revents & POLLIN) != 0;
+	return (fds[p->pcap_index].revents & (POLLIN | POLLHUP | POLLERR)) != 0;
 }
 
 /* Service output readiness independently of the redraw deadline. */
@@ -1307,7 +1314,7 @@ health_disk(struct ui_health_view *v, time_t now)
 {
 	static struct disk_trend disk_trend;
 	struct database_usage usage;
-	uint64_t oldest_minute = atomic_load(&history_session.db_oldest_minute);
+	uint64_t oldest_minute = history_session.db_oldest_minute;
 	double disk_rate = 0;
 	time_t disk_window = 0;
 	int disk_low;
@@ -1338,7 +1345,7 @@ health_disk(struct ui_health_view *v, time_t now)
 	    oldest_minute != 0 && (uint64_t)now / 60 > oldest_minute ?
 	    (uint64_t)now / 60 - oldest_minute :
 	    0;
-	v->purge_behind = atomic_load(&history_session.db_purge_behind);
+	v->purge_behind = history_session.db_purge_behind;
 	v->retention_minutes = retention_minutes();
 }
 

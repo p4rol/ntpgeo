@@ -107,9 +107,8 @@ session_flush_write_here(struct session_flush *s, struct flush_job *job)
 	    db_writer_sql_process(&s->db_writer_sql_state, job);
 	if (s->db_writer_sql_state.database != NULL)
 		db_writer_sql_oldest(&s->db_writer_sql_state);
-	atomic_store(&s->db_oldest_minute,
-	    s->db_writer_sql_state.oldest_minute);
-	atomic_store(&s->db_purge_behind, s->db_writer_sql_state.purge_behind);
+	s->db_oldest_minute = s->db_writer_sql_state.oldest_minute;
+	s->db_purge_behind = s->db_writer_sql_state.purge_behind;
 	return result;
 }
 
@@ -121,8 +120,8 @@ session_flush_complete(struct session_flush *s, int result)
 	struct flush_job *job = &s->inflight;
 
 	if (s->proc != NULL) {
-		atomic_store(&s->db_oldest_minute, s->proc->oldest_minute);
-		atomic_store(&s->db_purge_behind, s->proc->purge_behind);
+		s->db_oldest_minute = s->proc->oldest_minute;
+		s->db_purge_behind = s->proc->purge_behind;
 	}
 	session_flush_account(s, job, &s->inflight_start, result);
 	if (result == 0)
@@ -163,7 +162,7 @@ session_flush_pump(struct session_flush *s)
 	struct db_writer_sql_losses losses;
 
 	while (!s->inflight_set) {
-		if (atomic_load(&q->cancel_requested) ||
+		if (q->cancel_requested ||
 		    db_writer_queue_take(q, &s->inflight) == -1)
 			return;
 		s->inflight_set = 1;
@@ -175,7 +174,7 @@ session_flush_pump(struct session_flush *s)
 		}
 		session_loss_snapshot(s, &losses);
 		if (db_proc_submit(s->proc, &s->inflight, &losses,
-			atomic_load(&s->db_history_tainted)) == -1) {
+			s->db_history_tainted) == -1) {
 			db_proc_broken(s->proc);
 			session_flush_complete(s, -1);
 		}
@@ -200,7 +199,7 @@ session_flush_events(struct session_flush *s, short revents)
 		return;
 	if ((n = db_proc_events(s->proc, revents, &result)) == -1) {
 		/* Gone: the minute in flight and every later one fail. */
-		if (!atomic_load(&s->db_writer_context.queue.cancel_requested))
+		if (!s->db_writer_context.queue.cancel_requested)
 			log_warnx("database writer exited; minutes are not "
 				  "saved");
 		db_proc_broken(s->proc);
@@ -430,13 +429,20 @@ session_flush_shutdown(struct session_flush *s, unsigned int timeout_ms,
 	else {
 		/* Written here, each in turn; nothing to time out. */
 		cancelled = 0;
-		if (atomic_load(&s->db_writer_context.queue.cancel_requested))
+		if (s->db_writer_context.queue.cancel_requested)
 			session_flush_discard_queued(s);
 		else
 			session_flush_pump(s);
 	}
-	s->db_jobs_dropped = s->db_writer_context.queue.result.discarded;
-	s->db_packets_lost = s->db_writer_context.queue.result.lost_packets;
+	/*
+	 * The queue's losses (failed writes and minutes it dropped), and the
+	 * minutes that never reached it. Before 3.87.0 the latter were
+	 * overwritten here, and the report said nothing was lost.
+	 */
+	s->db_jobs_dropped = s->db_writer_context.queue.result.discarded +
+	    s->db_jobs_unqueued;
+	s->db_packets_lost = s->db_writer_context.queue.result.lost_packets +
+	    s->db_packets_unqueued;
 	s->db_writer_context.queue.result.worker_stopped = 1;
 	s->db_writer_context.queue.result.drain_complete =
 	    !cancelled && s->db_writer_context.queue.count == 0;
@@ -725,6 +731,8 @@ session_flush_discard(struct session_flush *s)
 		packets += s->accounting->mem[i].total;
 	s->db_jobs_dropped++;
 	s->db_packets_lost += packets;
+	s->db_jobs_unqueued++;
+	s->db_packets_unqueued += packets;
 	s->session_history.errors |= 16;
 	log_limited(&limit, flush_now(s),
 	    "LOST minute=%llu unsaved accounted packets=%llu; no complete "
