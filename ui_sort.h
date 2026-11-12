@@ -47,10 +47,11 @@ struct version_stats;
 struct validation_stats;
 /*
  * Keys of the NTP version columns: 0-3 addresses using NTPv1-4, 4 Old ver%,
- * 5-8 packets per address for NTPv1-4.
+ * 5-8 packets per address for NTPv1-4, from DAY (the last 24 hours'
+ * packets by version, day_ring.h) over the 24-hour addresses.
  */
 void ui_sort_version_key(struct ui_sort_entry *, const struct version_stats *,
-    uint64_t packets, int column);
+    const uint64_t *day, uint64_t packets, int column);
 /*
  * Keys of the validation columns: 0 UDP 123, 1-5 Data, Control, Private,
  * Invalid, Truncated, 6 Invalid%, 7 Valid%. Invalid% ranks rows with at

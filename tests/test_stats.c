@@ -111,8 +111,7 @@ snapshot(uint64_t tick)
 	(accounting_phase4_copy)(&accounting, &r->phase4);
 	memcpy(copy, &accounting.live_observation, sizeof(*copy));
 	memcpy(r->countries, accounting.live_mem, sizeof(r->countries));
-	memcpy(r->country_stats, accounting.live_country_stats,
-	    sizeof(r->country_stats));
+	accounting_country_copy(&accounting, r->country_stats);
 	memcpy(r->request_buckets, accounting.live_request_buckets,
 	    sizeof(r->request_buckets));
 	memcpy(r->bucket_requests, accounting.live_bucket_requests,
@@ -130,7 +129,10 @@ snapshot(uint64_t tick)
 		r->asns[i].active5 =
 		    obs_bin_sum(accounting.live_asns[i].activity, OBS_ASN_SLOTS,
 			tick, 300);
+		day_ring_sums(accounting.live_asns[i].ring,
+		    accounting_day_hour(&accounting), r->asns[i].day);
 		r->asns[i].activity = NULL;
+		r->asns[i].ring = NULL;
 	}
 	analysis_observability_finish(r, copy, ANALYSIS_SOURCE_PREFIX_CAPACITY);
 	free(copy);
@@ -347,9 +349,12 @@ test_capacity_quality(int limited)
 			test_render.frame = NULL;
 			assert(!frame.failed &&
 			    strstr(frame.data, "ASN 100") != NULL);
-			check_version_row(frame.data,
-			    "By NTP version:", limited ? "3" : "5",
-			    limited ? "2" : "3", limited ? "1.50" : "1.67");
+			/*
+			 * All five packets, kept addresses or not (3 before
+			 * 3.86.0 with the limit), over the addresses kept.
+			 */
+			check_version_row(frame.data, "By NTP version:", "5",
+			    limited ? "2" : "3", limited ? "2.50" : "1.67");
 			ui_context.asn_detail_visible = 0;
 			ui_context.asn_row_offset = 0;
 			free(frame.data);
@@ -388,6 +393,41 @@ test_capacity_quality(int limited)
 	}
 	assert(waitpid(child, &status, 0) == child && WIFEXITED(status) &&
 	    WEXITSTATUS(status) == 0);
+}
+
+/*
+ * One real analysis pass: the published snapshot carries every country's,
+ * network's and the whole capture's last 24 hours (the numerators of
+ * Reqs/addr and Pkts/addr), and no pointer into live state. Every packet
+ * so far came within the day, from a network in the table.
+ */
+static void
+test_published_day(void)
+{
+	struct analysis_result *published;
+	uint64_t requests = 0, packets = 0;
+	size_t i;
+
+	assert(analysis_bridge_prepare(&analysis_state) == 0 &&
+	    analysis_runtime_iteration(
+		&analysis_state.analysis_runtime_state) == 0);
+	published = analysis_bridge_acquire(&analysis_state);
+	assert(published != NULL && published->asn_count != 0);
+	for (i = 0; i < NCOUNTRY; i++)
+		requests += published->country_stats[i].day[DAY_RING_REQUESTS];
+	for (i = 0; i < published->asn_count; i++) {
+		assert(published->asns[i].ring == NULL &&
+		    published->asns[i].activity == NULL);
+		packets += day_ring_packets(published->asns[i].day);
+	}
+	assert(requests == accounting.packet_counts.requests &&
+	    published->phase4.day[DAY_RING_REQUESTS] == requests);
+	assert(packets == accounting.packets_accounted &&
+	    day_ring_packets(published->phase4.day) == packets);
+	analysis_bridge_release(published);
+	(void)analysis_snapshot_publish(&analysis_state.analysis_publication,
+	    NULL);
+	analysis_runtime_destroy(&analysis_state.analysis_runtime_state);
 }
 
 int
@@ -458,6 +498,7 @@ main(void)
 	}
 	assert(active == 2 && packets == accounting.packets_accounted);
 	analysis_result_free(r);
+	test_published_day();
 	r = snapshot(4002);
 	/* entire population expires, not a 4096-source slice */
 	assert(r->active_windows[1] == 0);
@@ -486,13 +527,19 @@ main(void)
 		    1]
 		    .sources == 10003);
 	analysis_result_free(r);
+	/*
+	 * Pkts/addr sorts on the last 24 hours' packets: a's long run counts
+	 * for nothing against its day.
+	 */
 	struct live_asn a = {.asn = 1,
 	    .sources = 2,
-	    .packets = 100,
+	    .packets = 1000000,
+	    .day = {0, 0, 0, 0, 100},
 	    .active5 = 1};
 	struct live_asn b = {.asn = 2,
 	    .sources = 1,
 	    .packets = 60,
+	    .day = {0, 0, 0, 0, 60},
 	    .active5 = 2};
 	/* Pkts/addr (column 12) and Active 5m (6) order the Networks table. */
 	ui_context.page = UI_PAGE_NETWORKS;
@@ -502,9 +549,9 @@ main(void)
 	ui_context.sort_column[UI_TABLE_NETWORKS] = 6;
 	assert(ui_context_network_order(&ui_context, &a, &b) > 0);
 	/* Ratios compare exactly, even at the 64-bit limits. */
-	a.packets = UINT64_MAX;
+	a.day[4] = UINT64_MAX;
 	a.sources = UINT64_MAX;
-	b.packets = UINT64_MAX - 1;
+	b.day[4] = UINT64_MAX - 1;
 	b.sources = UINT64_MAX - 2;
 	ui_context.sort_column[UI_TABLE_NETWORKS] = 12;
 	assert(ui_context_network_order(&ui_context, &a, &b) > 0);
@@ -543,8 +590,10 @@ main(void)
 	live_source_dispose();
 	free(asn_table.ranges);
 	free(accounting.live_asn_index);
-	for (size_t i = 0; i < accounting.live_asn_count; i++)
+	for (size_t i = 0; i < accounting.live_asn_count; i++) {
 		free(accounting.live_asns[i].activity);
+		free(accounting.live_asns[i].ring);
+	}
 	free(accounting.live_asns);
 	return 0;
 }

@@ -537,8 +537,10 @@ main(void)
 	live_source_dispose();
 	free(asn_table.ranges);
 	free(accounting.live_asn_index);
-	for (size_t i = 0; i < accounting.live_asn_count; i++)
+	for (size_t i = 0; i < accounting.live_asn_count; i++) {
 		free(accounting.live_asns[i].activity);
+		free(accounting.live_asns[i].ring);
+	}
 	free(accounting.live_asns);
 	pcap_close(capture_state.io.handle);
 	capture_state.io.handle = NULL;

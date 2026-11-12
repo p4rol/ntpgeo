@@ -17,6 +17,8 @@ struct row {
 	struct validation_stats validation;
 	/* Its place in the table before the search; 0 until it is sorted. */
 	size_t rank;
+	/* The last 24 hours: requests, then packets by version (day_ring.h). */
+	uint64_t day[DAY_RING_LANES];
 };
 
 /* Larger counts first, then country code: the order of every country table. */

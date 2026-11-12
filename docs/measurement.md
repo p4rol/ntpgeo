@@ -228,7 +228,12 @@ terminal of 49 rows or more, where every table fits whole, it shows the three
 cross-tabs as well, without v0, m0, m6 and m7, which data cannot reach.
 
 Version rows explicitly separate header counts (including valid control/private),
-admitted data, tracked data, distinct retained sources and tracked packets/source.
+admitted data, tracked data, distinct retained sources and packets/source.
+Every per-address ratio (Reqs/addr, Pkts/addr) divides the last 24 hours'
+requests or packets, kept by the hour in `day_ring.h`, by the addresses of the
+last 24 hours: both sides cover the same day, to within the hour. Until 3.86.0
+the numerator counted since capture started, so the ratio grew with uptime.
+A network's packets count whether or not its addresses are kept (3.86.0).
 A source stores one lower-four-bit observed-data version mask, never a per-source
 version counter array. Only successfully accounted **and tracked valid data**
 updates that mask. Global only-v1/only-v2/only-v3/only-v4 and mixed counts form an
@@ -246,7 +251,7 @@ primary source/data/share/active5/data-packets-per-source metric. Country order
 remains the primary accounted-data ranking. Version distributions show packets,
 distinct retained sources and packets/source. Country version packets count
 accounted data, while country version uniques belong to the source's insertion
-country. ASN version packets/uniques count assigned tracked data. Uniques across
+country. ASN version packets count all accounted data with a known network, kept address or not; ASN version uniques count retained addresses. Uniques across
 versions overlap; they are not a partition or a device count.
 
 Validation rows contain exclusive recognised-UDP123 data/control/private/

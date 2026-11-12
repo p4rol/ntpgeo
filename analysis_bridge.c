@@ -103,8 +103,9 @@ copy_cloud_regions(struct analysis_bridge *b, struct analysis_result *r)
 static void
 copy_clouds(struct analysis_bridge *b, struct analysis_result *r)
 {
-	const struct accounting *a = b->accounting;
-	size_t kinds = a->cloud_kinds;
+	struct accounting *a = b->accounting;
+	size_t kinds = a->cloud_kinds, p;
+	uint64_t day[DAY_RING_LANES], hour = accounting_day_hour(a);
 
 	r->cloud_kinds = 0;
 	if (kinds == 0)
@@ -127,6 +128,10 @@ copy_clouds(struct analysis_bridge *b, struct analysis_result *r)
 		return;
 	}
 	memcpy(r->clouds, a->live_clouds, kinds * sizeof(*r->clouds));
+	for (p = 0; p < kinds && a->cloud_day != NULL; p++) {
+		day_ring_sums(&a->cloud_day[p], hour, day);
+		r->clouds[p].day_requests = day[DAY_RING_REQUESTS];
+	}
 	memcpy(r->cloud_nondata, a->live_cloud_nondata,
 	    kinds * sizeof(*r->cloud_nondata));
 	memcpy(r->cloud_countries, a->live_cloud_countries,
@@ -181,6 +186,7 @@ copy_adapter(void *context, struct analysis_result *r,
     size_t asn_capacity)
 {
 	size_t i;
+	uint64_t hour;
 	struct timespec asof;
 	struct analysis_bridge *b = context;
 	if (b->accounting->live_top_heap_count > source_buffer_capacity ||
@@ -197,8 +203,7 @@ copy_adapter(void *context, struct analysis_result *r,
 	memcpy(observation, &b->accounting->live_observation,
 	    sizeof(*observation));
 	memcpy(r->countries, b->accounting->live_mem, sizeof(r->countries));
-	memcpy(r->country_stats, b->accounting->live_country_stats,
-	    sizeof(r->country_stats));
+	accounting_country_copy(b->accounting, r->country_stats);
 	copy_clouds(b, r);
 	copy_registry(b->accounting, r);
 	accounting_phase4_copy(b->accounting, &r->phase4);
@@ -234,12 +239,16 @@ copy_adapter(void *context, struct analysis_result *r,
 		r->sources[i] = *b->accounting->live_top_heap[i];
 	r->asn_total = b->accounting->live_asn_count;
 	r->asn_count = r->asns == NULL ? 0 : b->accounting->live_asn_count;
+	hour = accounting_day_hour(b->accounting);
 	for (i = 0; i < r->asn_count; i++) {
 		r->asns[i] = b->accounting->live_asns[i];
 		r->asns[i].active5 =
 		    obs_bin_sum(b->accounting->live_asns[i].activity,
 			OBS_ASN_SLOTS, r->asof_ns / 1000000000ULL, 300);
+		day_ring_sums(b->accounting->live_asns[i].ring, hour,
+		    r->asns[i].day);
 		r->asns[i].activity = NULL;
+		r->asns[i].ring = NULL;
 	}
 	return ANALYSIS_COPY_OK;
 }

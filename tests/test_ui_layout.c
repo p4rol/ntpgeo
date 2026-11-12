@@ -482,7 +482,12 @@ traffic_fixture_state(struct traffic_fixture *f, int state)
 			    UINT64_MAX :
 			    state == 0 || (i == 2 && v == 1) ? 0 :
 							       addresses[v];
+			/* All of it within the last 24 hours. */
+			f->countries[i].day[v] =
+			    f->countries[i].versions.packets[v];
 		}
+		f->countries[i].day[DAY_RING_REQUESTS] =
+		    f->countries[i].requests_mode3;
 		f->countries[i].pct = s->requests ?
 		    ((double)f->countries[i].count * 100.0) /
 			(double)s->requests :
@@ -2488,6 +2493,7 @@ test_narrow_review_regressions(void)
 	for (v = 1; v < NTP_VERSION_MAX; v++) {
 		asns[0].versions.packets[v] = UINT64_MAX;
 		asns[0].versions.sources[v] = v == 1 ? 1 : UINT64_MAX;
+		asns[0].day[v] = UINT64_MAX;
 	}
 	memcpy(&before, &snapshot, sizeof(before));
 	memcpy(sources_before, sources, sizeof(sources));
@@ -2732,7 +2738,9 @@ test_narrow_review_regressions(void)
 		int found = 0, ratio = 0;
 		struct row detail_row = {.country = "US",
 		    .count = UINT64_MAX,
-		    .versions = asns[0].versions};
+		    .versions = asns[0].versions,
+		    .day = {0, UINT64_MAX, UINT64_MAX, UINT64_MAX,
+			UINT64_MAX}};
 		ui_context.page = mode ? UI_PAGE_NETWORKS : UI_PAGE_COUNTRY;
 		ui_context.asn_view = ui_context.country_view = 0;
 		ui_context.asn_detail_visible = mode;

@@ -66,9 +66,10 @@ protocol_tables(struct ui_render_context *ctx, const struct phase4_stats *stats,
 		ui_format_count(cells[3], 64,
 		    stats->population.tracked_packets[v]);
 		ui_format_count(cells[4], 64, stats->population.distinct[v]);
+		/* Both of the last 24 hours. */
 		ui_format_ratio(cells[5], 64,
 		    stats->population.distinct[v] ?
-			(double)stats->population.tracked_packets[v] /
+			(double)stats->day[v] /
 			    (double)stats->population.distinct[v] :
 			0.0,
 		    stats->population.distinct[v] != 0);
@@ -669,8 +670,8 @@ render_page3(struct ui_render_context *ctx, const struct phase4_stats *stats,
 	    "s1: primary context; s16: unsynchronised. Modes 6/7 have no data "
 	    "stratum.");
 	live_text(ctx,
-	    "Pkts/addr = tracked packets / addresses using that version; an "
-	    "address can use several.");
+	    "Pkts/addr = packets / addresses using that version, both of the "
+	    "last 24 hours; an address can use several.");
 	if (ctx->ui->ntp_detail_visible)
 		protocol_detail(ctx, stats);
 	protocol_window(ctx, parent, &body);

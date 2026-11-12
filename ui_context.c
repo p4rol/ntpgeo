@@ -128,7 +128,8 @@ network_key(const struct ui_context *c, int table, const struct live_asn *a,
 		return;
 	}
 	if (table == UI_TABLE_NETWORK_VERSIONS) {
-		ui_sort_version_key(e, &a->versions, a->packets, column - 5);
+		ui_sort_version_key(e, &a->versions, a->day, a->packets,
+		    column - 5);
 		return;
 	}
 	if (table == UI_TABLE_NETWORK_VALIDATION) {
@@ -143,7 +144,7 @@ network_key(const struct ui_context *c, int table, const struct live_asn *a,
 	else if (column >= 8 && column <= 11)
 		e->count = a->versions.packets[column - 7];
 	else if (column == 12)
-		ui_sort_ratio(e, a->packets, a->sources);
+		ui_sort_ratio(e, day_ring_packets(a->day), a->sources);
 	else
 		e->count = a->packets;
 }
@@ -274,7 +275,10 @@ group_add(struct live_asn *to, const struct live_asn *from)
 	}
 	for (i = 0; i < VALIDATION_OUTCOMES; i++)
 		to->validation.outcomes[i] += from->validation.outcomes[i];
+	for (i = 0; i < DAY_RING_LANES; i++)
+		to->day[i] += from->day[i];
 	to->activity = NULL;
+	to->ring = NULL;
 }
 
 /*

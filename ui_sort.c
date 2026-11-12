@@ -85,7 +85,8 @@ ui_sort_ratio(struct ui_sort_entry *entry, uint64_t numerator,
 
 void
 ui_sort_version_key(struct ui_sort_entry *entry,
-    const struct version_stats *stats, uint64_t packets, int column)
+    const struct version_stats *stats, const uint64_t *day, uint64_t packets,
+    int column)
 {
 	if (column < 4) {
 		entry->kind = UI_SORT_COUNT;
@@ -98,7 +99,7 @@ ui_sort_version_key(struct ui_sort_entry *entry,
 		ui_sort_ratio(entry, old, packets);
 	} else {
 		int v = column - 4;
-		ui_sort_ratio(entry, stats->packets[v], stats->sources[v]);
+		ui_sort_ratio(entry, day[v], stats->sources[v]);
 	}
 }
 

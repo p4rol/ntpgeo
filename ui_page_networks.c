@@ -73,9 +73,11 @@ networks_cells(struct ui_render_context *ctx, const struct live_asn *asn,
 	ui_format_count(cells[4], 128, asn->sources);
 	ui_format_count(cells[5], 128, asn->active5);
 	ui_format_count(cells[6], 128, asn->packets);
+	/* The last 24 hours' packets over the last 24 hours' addresses. */
 	ui_format_ratio(cells[7], 128,
-	    asn->sources != 0 ? (double)asn->packets / (double)asn->sources :
-				0.0,
+	    asn->sources != 0 ?
+		(double)day_ring_packets(asn->day) / (double)asn->sources :
+		0.0,
 	    asn->sources != 0);
 	ui_format_percent(cells[8], 128,
 	    total != 0 ? 100.0 * (double)asn->packets / (double)total : 0.0,
@@ -282,11 +284,11 @@ networks_detail(struct ui_render_context *ctx,
 	networks_kinds(ctx, asn);
 	networks_registry_share(ctx, asn);
 	live_text(ctx,
-	    "Pkts/addr = tracked packets / addresses; Share = part of all "
-	    "counted packets.");
+	    "Pkts/addr = packets / addresses, both of the last 24 hours; Share "
+	    "= part of all counted packets.");
 	if (networks > 1)
 		networks_members(ctx, snapshot, asn, total);
-	ui_version_rows(ctx, "By NTP version:", &asn->versions, 1);
+	ui_version_rows(ctx, "By NTP version:", &asn->versions, asn->day, 1);
 	if (networks < 2)
 		networks_original(ctx, asn->org);
 	ui_outcome_rows(ctx,
@@ -315,11 +317,12 @@ networks_search_status(struct ui_render_context *ctx,
 
 static void
 networks_version_identity(struct ui_render_context *ctx, const void *data,
-    size_t index, char cells[UI_VERSION_IDS][128],
+    size_t index, char cells[UI_VERSION_IDS][128], const uint64_t **day,
     const struct version_stats **stats, uint64_t *total)
 {
 	const struct live_asn *asn = (const struct live_asn *)data + index;
 	networks_ids(ctx, asn, index, cells);
+	*day = asn->day;
 	*stats = &asn->versions;
 	*total = asn->packets;
 }

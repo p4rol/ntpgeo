@@ -90,6 +90,14 @@ struct accounting {
 	struct obs_observation live_observation;
 	struct obs_country live_country_stats[NCOUNTRY];
 	/*
+	 * The last 24 hours by the hour (day_ring.h), for ratios over the
+	 * 24-hour address counts: in all, per live country slot, and per kind
+	 * (cloud_kinds of them, or NULL).
+	 */
+	struct day_ring live_day;
+	struct day_ring live_country_day[NCOUNTRY];
+	struct day_ring *cloud_day;
+	/*
 	 * Per cloud provider; sources as the 24-hour record counts them.
 	 * packet_cloud is the packet being accounted's provider.
 	 */
@@ -275,6 +283,11 @@ void accounting_reset(struct accounting *);
 
 /* Views */
 void accounting_phase4_copy(struct accounting *, struct phase4_stats *);
+/* The wall-clock hour the 24-hour rings are read at. */
+uint64_t accounting_day_hour(struct accounting *);
+/* The live country stats, with their last 24 hours filled in. */
+void accounting_country_copy(struct accounting *,
+    struct obs_country out[NCOUNTRY]);
 /* Counter reconciliation gaps (all zero when consistent). */
 void accounting_discrepancies(struct accounting *, uint64_t gaps[8]);
 void accounting_phase4_discrepancies(struct accounting *, uint64_t gaps[5]);

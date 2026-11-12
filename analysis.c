@@ -310,7 +310,7 @@ runtime_copy(struct analysis_runtime *runtime, struct analysis_result *r,
 		return RUNTIME_FAILED;
 	}
 	for (i = 0; i < r->asn_count; i++)
-		if (r->asns[i].activity != NULL) {
+		if (r->asns[i].activity != NULL || r->asns[i].ring != NULL) {
 			status->errors |= ANALYSIS_ERROR_INPUT;
 			return RUNTIME_FAILED;
 		}

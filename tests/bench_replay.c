@@ -1617,6 +1617,7 @@ main(int argc, char **argv)
 	for (size_t i = 0; i < accounting.live_asn_count; i++) {
 #ifndef BENCH_BASELINE
 		free(accounting.live_asns[i].activity);
+		free(accounting.live_asns[i].ring);
 #endif
 	}
 	pcap_close(capture_state.io.handle);

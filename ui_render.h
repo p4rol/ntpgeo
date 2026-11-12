@@ -56,8 +56,14 @@ void ui_outcome_rows(struct ui_render_context *ctx, const char *label,
 void ui_validation_summary(struct ui_render_context *ctx,
     const char *const labels[], const struct validation_stats *const stats[],
     int rows);
+/*
+ * DAY: the last 24 hours' requests and packets by version (day_ring.h), the
+ * numerators of packets per address, whose addresses are the last 24
+ * hours'.
+ */
 void ui_version_rows(struct ui_render_context *ctx, const char *label,
-    const struct version_stats *stats, int ratio_available);
+    const struct version_stats *stats, const uint64_t day[DAY_RING_LANES],
+    int ratio_available);
 /*
  * Network detail: what PeeringDB says about asn, or that it is off or not
  * listed.
@@ -74,10 +80,11 @@ int ui_country_rows(const struct mem_country countries[NCOUNTRY],
 #define UI_VERSION_IDS 5
 #define UI_VERSION_CELLS (2 * (NTP_VERSION_MAX - 1) + 1)
 void ui_version_cells(struct ui_render_context *ctx,
-    const struct version_stats *stats, uint64_t total, int sources_complete,
-    char cells[UI_VERSION_CELLS][32]);
+    const struct version_stats *stats, const uint64_t day[DAY_RING_LANES],
+    uint64_t total, int sources_complete, char cells[UI_VERSION_CELLS][32]);
 typedef void ui_version_identity(struct ui_render_context *ctx,
     const void *data, size_t row, char cells[UI_VERSION_IDS][128],
+    const uint64_t **day,
     const struct version_stats **stats, uint64_t *total);
 /*
  * Ranked tables (version and validation views): rows already in the

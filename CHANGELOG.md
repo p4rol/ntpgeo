@@ -3,6 +3,28 @@
 What changed for people who run ntpgeo. Each release adds an entry here;
 `make test` checks that the current version has one.
 
+## 3.86.0
+
+- **Reqs/addr and Pkts/addr no longer grow with uptime.** They divided
+  every request or packet since capture started by the addresses of the
+  last 24 hours, so after a month they read about 30 times too high. Both
+  sides now cover the last 24 hours: the counts are kept by the hour for
+  every country, network and kind, and in all. This applies on Country,
+  Networks, Kinds, Protocol, the version tables and the detail views, and
+  to sorting by those columns. Country detail also shows the requests of
+  the last 24 hours. Each network costs about 600 bytes more.
+- **A network's packets are counted whether or not its addresses are
+  kept.** With address tracking off (`-N` or `i`), or for an address the
+  memory budget refused, the network's Packets, NTP versions and Share
+  stood still while the total grew.
+- Packets, Requests and the NTP version columns still count the whole run.
+- Tests: the 24-hour counts' window, idle hours, reuse and limits; ten
+  addresses asking hourly for 30 days give 24 requests per address, not
+  720, on every page that shows the ratios; one real analysis pass
+  publishes the 24-hour figures and no live pointer; a network counts its
+  packets with tracking off and past the budget; a kind's requests leave
+  its ratio a day later.
+
 ## 3.85.0
 
 Corrections to how the live display labels its figures. No count changes.

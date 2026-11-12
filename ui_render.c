@@ -657,7 +657,8 @@ ui_peeringdb_rows(struct ui_render_context *ctx, uint32_t asn)
  */
 void
 ui_version_rows(struct ui_render_context *ctx, const char *label,
-    const struct version_stats *stats, int ratio_available)
+    const struct version_stats *stats, const uint64_t day[DAY_RING_LANES],
+    int ratio_available)
 {
 	int v;
 
@@ -672,7 +673,7 @@ ui_version_rows(struct ui_render_context *ctx, const char *label,
 		ui_format_count(cells[v - 1][2], 128, stats->sources[v]);
 		ui_format_ratio(cells[v - 1][3], 128,
 		    stats->sources[v] ?
-			(double)stats->packets[v] / (double)stats->sources[v] :
+			(double)day[v] / (double)stats->sources[v] :
 			0.0,
 		    ratio_available && stats->sources[v] != 0);
 		for (c = 1; c < 4; c++)
@@ -724,6 +725,7 @@ ui_country_rows(const struct mem_country countries[NCOUNTRY],
 		rows[nrows].requests_mode3 = stats[i].requests_mode3;
 		rows[nrows].versions = stats[i].versions;
 		rows[nrows].validation = stats[i].validation;
+		memcpy(rows[nrows].day, stats[i].day, sizeof(rows[nrows].day));
 		rows[nrows].pct = total != 0 ?
 		    ((double)rows[nrows].count * 100.0) / (double)total :
 		    0.0;
@@ -735,8 +737,8 @@ ui_country_rows(const struct mem_country countries[NCOUNTRY],
 
 void
 ui_version_cells(struct ui_render_context *ctx,
-    const struct version_stats *stats, uint64_t total, int sources_complete,
-    char cells[UI_VERSION_CELLS][32])
+    const struct version_stats *stats, const uint64_t day[DAY_RING_LANES],
+    uint64_t total, int sources_complete, char cells[UI_VERSION_CELLS][32])
 {
 	double old;
 	int v;
@@ -755,9 +757,9 @@ ui_version_cells(struct ui_render_context *ctx,
 		} else {
 			ui_format_count(addresses, 32, stats->sources[v]);
 			ui_format_ratio(ratio, 32,
-			    stats->sources[v] != 0 ? (double)stats->packets[v] /
-				    (double)stats->sources[v] :
-						     0.0,
+			    stats->sources[v] != 0 ?
+				(double)day[v] / (double)stats->sources[v] :
+				0.0,
 			    sources_complete && stats->sources[v] != 0);
 		}
 		if (v < NTP_VERSION_MAX - 1)
@@ -959,9 +961,11 @@ version_row(struct ui_render_context *ctx, const void *data, size_t index,
 	const struct ui_version_layout *layout = data;
 	char ids[UI_VERSION_IDS][128], versions[UI_VERSION_CELLS][32];
 	const struct version_stats *stats;
+	const uint64_t *day;
 	uint64_t total;
-	layout->identity(ctx, layout->data, index, ids, &stats, &total);
-	ui_version_cells(ctx, stats, total, layout->sources_complete, versions);
+	layout->identity(ctx, layout->data, index, ids, &day, &stats, &total);
+	ui_version_cells(ctx, stats, day, total, layout->sources_complete,
+	    versions);
 	for (c = 0; c < layout->ids; c++)
 		strlcpy(cells[c], ids[c], 128);
 	for (c = 0; c < UI_VERSION_CELLS; c++)

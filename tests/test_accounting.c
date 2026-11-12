@@ -281,6 +281,7 @@ static void
 test_clouds(void)
 {
 	static const uint8_t providers[] = {CLOUD_AWS, CLOUD_GOOGLE};
+	uint64_t day[DAY_RING_LANES];
 	int slot;
 
 	rollover_result = 0;
@@ -310,10 +311,18 @@ test_clouds(void)
 	assert(accounting.live_clouds[CLOUD_GOOGLE].packets == 1 &&
 	    accounting.live_clouds[CLOUD_GOOGLE].requests == 0 &&
 	    accounting.live_cloud_regions[1].sources == 1);
+	/* Reqs/addr's requests are the last 24 hours', as its addresses. */
+	day_ring_sums(&accounting.cloud_day[CLOUD_AWS],
+	    accounting_day_hour(&accounting), day);
+	assert(day[DAY_RING_REQUESTS] == 3);
 	/* A day later the records expire; the packets stay counted. */
 	now += SEEN_WINDOW;
 	assert(apply("198.51.100.2", PACKET_DATA, 3) == PACKET_DATA);
 	accounting_service_sources(&accounting);
+	day_ring_sums(&accounting.cloud_day[CLOUD_AWS],
+	    accounting_day_hour(&accounting), day);
+	assert(day[DAY_RING_REQUESTS] == 0 &&
+	    accounting.live_clouds[CLOUD_AWS].requests == 3);
 	assert(accounting.live_clouds[CLOUD_AWS].sources == 0 &&
 	    accounting.live_clouds[CLOUD_AWS].packets == 3 &&
 	    accounting.live_cloud_regions[0].sources == 0 &&
@@ -568,6 +577,93 @@ test_active_five_minutes(void)
 	accounting_reset(&accounting);
 }
 
+/*
+ * A network's packets count whether or not its address is kept: with
+ * tracking off, and for an address the memory budget refuses. Before
+ * 3.86.0 both left the network's Packets behind while Share's total grew.
+ */
+static void
+test_network_untracked(void)
+{
+	struct live_asn *as64500;
+	uint64_t accounted;
+
+	rollover_result = 0;
+	accounting.mem_minute = (uint64_t)now / 60;
+	accounted = accounting.packets_accounted;
+	assert(apply("192.0.2.30", PACKET_DATA, 3) == PACKET_DATA);
+	accounting_set_tracking(&accounting, 0, now);
+	assert(apply("192.0.2.30", PACKET_DATA, 3) == PACKET_DATA);
+	assert(apply("192.0.2.31", PACKET_DATA, 4) == PACKET_DATA);
+	as64500 = accounting_asn(&accounting, 64500);
+	assert(as64500 != NULL && as64500->packets == 3 &&
+	    as64500->versions.packets[4] == 3 &&
+	    accounting.live_source_store.count == 0);
+	accounting_set_tracking(&accounting, 1, now);
+	/* A budget of one address, both new this minute: .33 is not kept. */
+	accounting_set_source_budget(&accounting,
+	    accounting_source_record_bytes());
+	assert(apply("192.0.2.32", PACKET_DATA, 3) == PACKET_DATA);
+	assert(apply("192.0.2.33", PACKET_DATA, 3) == PACKET_DATA);
+	assert(!kept("192.0.2.33") && accounting.source_budget_refused != 0);
+	as64500 = accounting_asn(&accounting, 64500);
+	assert(as64500->packets == 5 &&
+	    accounting.packets_accounted - accounted == 5);
+	accounting_set_source_budget(&accounting, 0);
+	accounting_dispose_sources(&accounting);
+	accounting_reset(&accounting);
+}
+
+/*
+ * Ten addresses, each sending one request an hour for 30 days: the ratios
+ * stay at 24 requests per address, as the last day's are. Before 3.86.0
+ * they divided every request since the start by the last day's addresses
+ * and reached 720.
+ */
+static void
+test_day_ratios(void)
+{
+	char address[32];
+	struct obs_country countries[NCOUNTRY];
+	struct phase4_stats copy;
+	uint64_t day[DAY_RING_LANES];
+	int hour, i, us;
+
+	rollover_result = 0;
+	accounting.mem_minute = (uint64_t)now / 60;
+	for (hour = 0; hour < 30 * 24; hour++) {
+		for (i = 0; i < 10; i++) {
+			snprintf(address, sizeof(address), "192.0.2.%d",
+			    40 + i);
+			assert(apply(address, PACKET_DATA, 3) == PACKET_DATA);
+		}
+		accounting_service_sources(&accounting);
+		now += 3600;
+	}
+	now -= 3600;
+	us = accounting.live_country_index[accounting_country_key("US")];
+	assert(us != 0);
+	accounting_country_copy(&accounting, countries);
+	assert(countries[us - 1].sources == 10 &&
+	    countries[us - 1].requests_mode3 == 7200);
+	assert(countries[us - 1].day[DAY_RING_REQUESTS] == 240 &&
+	    countries[us - 1].day[4] == 240);
+	day_ring_sums(accounting_asn(&accounting, 64500)->ring,
+	    accounting_day_hour(&accounting), day);
+	assert(day_ring_packets(day) == 240 &&
+	    accounting_asn(&accounting, 64500)->sources == 10);
+	accounting_phase4_copy(&accounting, &copy);
+	assert(copy.day[4] == 240 && copy.population.distinct[4] == 10);
+	/* A day without traffic empties the window. */
+	now += SEEN_WINDOW;
+	accounting_country_copy(&accounting, countries);
+	assert(countries[us - 1].day[DAY_RING_REQUESTS] == 0);
+	accounting_dispose_sources(&accounting);
+	accounting_reset(&accounting);
+	accounting_country_copy(&accounting, countries);
+	assert(countries[us - 1].day[4] == 0);
+}
+
 int
 main(void)
 {
@@ -669,6 +765,8 @@ main(void)
 	test_seen_expiry_while_migrating();
 	test_tracking_on_again();
 	test_active_five_minutes();
+	test_network_untracked();
+	test_day_ratios();
 	puts("accounting module tests passed: hooks, attribution, tracking, "
 	     "rollover, reconciliation, memory budget");
 	return 0;

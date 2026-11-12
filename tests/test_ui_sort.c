@@ -218,9 +218,9 @@ test_version_columns(void)
 		rows[i].versions.sources[3] = i;
 	rows[3].versions.sources[3] = 50;
 	rows[2].versions.packets[1] = 300; /* 300 of Brazil's 400: 75% */
-	rows[1].versions.packets[2] = 90;
+	rows[1].versions.packets[2] = rows[1].day[2] = 90;
 	rows[1].versions.sources[2] = 1;
-	rows[4].versions.packets[2] = 10;
+	rows[4].versions.packets[2] = rows[4].day[2] = 10;
 	rows[4].versions.sources[2] = 5;
 	ui.country_view = 1;
 	for (i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {

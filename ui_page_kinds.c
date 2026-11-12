@@ -73,7 +73,7 @@ kinds_key(const struct ui_context *ui, const struct kinds_row *row,
 	else if (column == 5)
 		e->count = row->stats->sources;
 	else if (column == 6)
-		ui_sort_ratio(e, row->stats->requests, row->stats->sources);
+		ui_sort_ratio(e, row->stats->day_requests, row->stats->sources);
 	else
 		e->count = row->stats->packets;
 }
@@ -124,8 +124,9 @@ kinds_cells(const struct ui_context *ui, const struct kinds_row *row,
 		ui_format_count(cells[5] + 1, 127, s->sources);
 	} else
 		ui_format_count(cells[5], 128, s->sources);
+	/* The last 24 hours' requests over the last 24 hours' addresses. */
 	ui_format_ratio(cells[6], 128,
-	    s->sources ? (double)s->requests / (double)s->sources : 0.0,
+	    s->sources ? (double)s->day_requests / (double)s->sources : 0.0,
 	    s->sources != 0);
 	ui_format_percent(cells[7], 128,
 	    total ? 100.0 * (double)s->packets / (double)total : 0.0,

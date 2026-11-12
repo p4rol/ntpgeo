@@ -40,6 +40,7 @@ enum attribution_kind {
 };
 
 #include "cloud_table.h"
+#include "day_ring.h"
 #include "db_value_types.h"
 #include "observability_stats.h"
 #include "polling_stats.h"
@@ -72,6 +73,8 @@ struct phase4_stats {
 	    data_strata[17];
 	uint64_t seen, recognized, accounted, data, control, private, invalid,
 	    truncated, mode3, ipv4, ipv6;
+	/* The last 24 hours (day_ring.h): requests, then packets by version. */
+	uint64_t day[DAY_RING_LANES];
 };
 
 struct seen_record;
@@ -135,6 +138,12 @@ struct live_asn {
 	char org[ASN_ORG_LEN];
 	uint64_t sources, packets;
 	struct obs_bin *activity;
+	/*
+	 * Its last 24 hours by the hour; in a snapshot NULL, and day holds
+	 * the sums: requests, then packets by version.
+	 */
+	struct day_ring *ring;
+	uint64_t day[DAY_RING_LANES];
 	uint64_t active5;
 	uint64_t cloud_packets; /* from addresses in a cloud provider's range */
 	/* Located packets whose registration is known, and is elsewhere. */
@@ -158,6 +167,11 @@ struct obs_country {
 	uint64_t sources, requests_mode3;
 	struct version_stats versions;
 	struct validation_stats validation;
+	/*
+	 * The last 24 hours, as the 24-hour address count: requests, then
+	 * packets by version. Filled when copied (accounting_country_copy).
+	 */
+	uint64_t day[DAY_RING_LANES];
 };
 
 #endif

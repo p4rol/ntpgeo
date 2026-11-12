@@ -18,8 +18,10 @@ traffic_country_cells(struct ui_render_context *ctx, const struct row *row,
 		ui_format_count(cells[2] + 1, 127, row->sources);
 	} else
 		ui_format_count(cells[2], 128, row->sources);
+	/* The last 24 hours' requests over the last 24 hours' addresses. */
 	ui_format_ratio(cells[3], 128,
-	    row->sources ? (double)row->requests_mode3 / (double)row->sources :
+	    row->sources ? (double)row->day[DAY_RING_REQUESTS] /
+		    (double)row->sources :
 			   0.0,
 	    sources_complete && row->sources != 0);
 	ui_format_percent(cells[4], 128, row->pct, total != 0);
@@ -65,7 +67,8 @@ country_key(const struct ui_context *ui, int table, const struct row *row,
 		return;
 	}
 	if (table == UI_TABLE_COUNTRY_VERSIONS) {
-		ui_sort_version_key(e, &row->versions, row->count, column - 3);
+		ui_sort_version_key(e, &row->versions, row->day, row->count,
+		    column - 3);
 		return;
 	}
 	if (table == UI_TABLE_COUNTRY_VALIDATION) {
@@ -78,7 +81,7 @@ country_key(const struct ui_context *ui, int table, const struct row *row,
 	else if (column == 8)
 		e->count = row->sources;
 	else if (column == 9)
-		ui_sort_ratio(e, row->requests_mode3, row->sources);
+		ui_sort_ratio(e, row->day[DAY_RING_REQUESTS], row->sources);
 	else
 		e->count = row->count;
 }
@@ -141,6 +144,7 @@ country_validation_rows(struct ui_render_context *ctx,
 		all[count].requests_mode3 = country->requests_mode3;
 		all[count].versions = country->versions;
 		all[count].validation = country->validation;
+		memcpy(all[count].day, country->day, sizeof(all[count].day));
 		all[count].pct = snapshot->requests ? 100.0 *
 			(double)all[count].count / (double)snapshot->requests :
 						      0.0;
@@ -282,13 +286,16 @@ country_detail(struct ui_render_context *ctx, const struct row *rows, int nrows,
 		ui_pair(ctx, fields[i - 1], cells[i], NULL, NULL);
 	ui_format_count(number, sizeof(number), country->requests_mode3);
 	ui_pair(ctx, "Requests", number, NULL, NULL);
+	ui_format_count(number, sizeof(number),
+	    country->day[DAY_RING_REQUESTS]);
+	ui_pair(ctx, "Requests, last 24 hours", number, NULL, NULL);
 	live_text(ctx,
-	    "Reqs/addr = requests / addresses; Share = part of all counted "
-	    "packets.");
+	    "Reqs/addr = requests / addresses, both of the last 24 hours; "
+	    "Share = part of all counted packets.");
 	country_kinds(ctx, country->country);
 	country_registry(ctx, country->country);
 	ui_version_rows(ctx, "By NTP version:", &country->versions,
-	    sources_complete);
+	    country->day, sources_complete);
 	ui_outcome_rows(ctx,
 	    "By validation outcome (UDP 123 packets):", &country->validation);
 done:
@@ -476,7 +483,7 @@ render_country_page(struct ui_render_context *ctx, const struct row *rows,
 
 static void
 country_version_identity(struct ui_render_context *ctx, const void *data,
-    size_t index, char cells[UI_VERSION_IDS][128],
+    size_t index, char cells[UI_VERSION_IDS][128], const uint64_t **day,
     const struct version_stats **stats, uint64_t *total)
 {
 	const struct row *row;
@@ -485,6 +492,7 @@ country_version_identity(struct ui_render_context *ctx, const void *data,
 	ui_format_count(cells[0], 128, row->rank);
 	ui_format_sanitize(cells[1], 128, row->country);
 	strlcpy(cells[2], ui_country_name(cells[1]), 128);
+	*day = row->day;
 	*stats = &row->versions;
 	*total = row->count;
 }

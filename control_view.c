@@ -241,6 +241,7 @@ control_view_rewire(struct control_view *view, struct control_view_head *head,
 	r->heap_owned = 0;
 	for (i = 0; i < head->asn_count; i++) {
 		asns[i].activity = NULL;
+		asns[i].ring = NULL;
 		asns[i].org[sizeof(asns[i].org) - 1] = '\0';
 		asns[i].country[sizeof(asns[i].country) - 1] = '\0';
 	}

@@ -9,7 +9,7 @@
 #include "../ui_render.h"
 #include "check.h"
 
-#define VERSION "3.85.0"
+#define VERSION "3.86.0"
 enum output_mode {
 	OUTPUT_AUTO,
 	OUTPUT_FULL,
@@ -25,10 +25,10 @@ static struct ui_render_context test_render
     __attribute__((unused)) = {NULL, &ui_context, &test_view};
 
 _Static_assert(sizeof(struct live_source) == 576, "source footprint changed");
-_Static_assert(sizeof(struct live_asn) == 320, "ASN footprint changed");
-_Static_assert(sizeof(struct phase4_stats) == 2704,
+_Static_assert(sizeof(struct live_asn) == 368, "ASN footprint changed");
+_Static_assert(sizeof(struct phase4_stats) == 2744,
     "protocol footprint changed");
-_Static_assert(sizeof(struct analysis_result) == 62016,
+_Static_assert(sizeof(struct analysis_result) == 72296,
     "snapshot footprint changed");
 
 static inline void

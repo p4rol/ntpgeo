@@ -3,6 +3,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "../day_ring.h"
 #include "../observability_stats.h"
 
 static void
@@ -133,12 +134,58 @@ test_buckets(void)
 	assert(strcmp(obs_lifetime_labels[8], ">24h") == 0);
 }
 
+/*
+ * The 24-hour rings: the window is this hour and the 23 before, an idle
+ * stretch empties it, a slot is reused when its hour comes round, a full
+ * count stays full, and hour 0 means unused.
+ */
+static void
+test_day_ring(void)
+{
+	struct day_ring r;
+	uint64_t sums[DAY_RING_LANES], h = 490000;
+	int i;
+
+	memset(&r, 0, sizeof(r));
+	day_ring_sums(&r, h, sums);
+	assert(day_ring_packets(sums) == 0 && sums[0] == 0);
+	day_ring_sums(NULL, h, sums);
+	assert(sums[0] == 0);
+	for (i = 0; i < 48; i++) {
+		day_ring_add(&r, h + (uint64_t)i, 4);
+		day_ring_add(&r, h + (uint64_t)i, DAY_RING_REQUESTS);
+	}
+	day_ring_sums(&r, h + 47, sums);
+	assert(sums[4] == 24 && sums[DAY_RING_REQUESTS] == 24 && sums[1] == 0);
+	/* An hour later one fewer; a day later none, nor any in the future. */
+	day_ring_sums(&r, h + 48, sums);
+	assert(sums[4] == 23);
+	day_ring_sums(&r, h + 47 + 24, sums);
+	assert(sums[4] == 0);
+	day_ring_sums(&r, h + 20, sums);
+	assert(sums[4] == 0);
+	/* A slot's next use forgets its last day's count. */
+	day_ring_add(&r, h + 48, 2);
+	day_ring_sums(&r, h + 48, sums);
+	assert(sums[2] == 1 && sums[4] == 23 && day_ring_packets(sums) == 24);
+	/* Saturated, not wrapped; hour 0, a bad lane or NULL change nothing. */
+	r.count[(h + 48) % DAY_RING_HOURS][2] = UINT32_MAX;
+	day_ring_add(&r, h + 48, 2);
+	assert(r.count[(h + 48) % DAY_RING_HOURS][2] == UINT32_MAX);
+	day_ring_add(&r, 0, 1);
+	day_ring_add(&r, h + 48, DAY_RING_LANES);
+	day_ring_add(NULL, h, 1);
+	day_ring_sums(&r, h + 48, sums);
+	assert(sums[1] == 0 && sums[2] == UINT32_MAX);
+}
+
 int
 main(void)
 {
 	test_rates();
 	test_activity();
 	test_buckets();
+	test_day_ring();
 	puts("ntpgeo observability ring tests passed (10000 rate ticks, 100000 "
 	     "sources, idle/rollover/bucket edges)");
 	return 0;

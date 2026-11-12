@@ -47,7 +47,8 @@ static const char *const country_help[] = {
     "old devices or software.",
     "- Addresses: how many different addresses in that country sent them in "
     "the last 24 hours.",
-    "- Reqs/addr: the average number of time requests per address. A high "
+    "- Reqs/addr: the average number of time requests per address in the "
+    "last 24 hours, the same day the addresses are counted over. A high "
     "number means each address asks very often.",
     "- Share: that country's percentage of all counted packets.",
     "- Countries not shown: how many more countries there are below the rows "
@@ -114,8 +115,8 @@ static const char *const networks_help[] = {
     "- Packets: all counted packets from this network since ntpgeo started.",
     "- NTPv1 to NTPv4: how many of those packets used each NTP version, oldest "
     "first.",
-    "- Pkts/addr: the average number of packets per address. It is high when a "
-    "few addresses send a lot.",
+    "- Pkts/addr: the average number of packets per address in the last 24 "
+    "hours. It is high when a few addresses send a lot.",
     "- Share: this network's percentage of all counted packets.",
     "- Registry name: on a wide terminal, the IPtoASN name gets its own column "
     "next to the name shown, where the two differ. It appears only when every "
@@ -250,7 +251,7 @@ static const char *const protocol_help[] = {
     "- Addresses: addresses that used that version in the last 24 hours. One "
     "address can use several versions, so these can add up to more than the "
     "total.",
-    "- Pkts/addr: tracked packets per address.",
+    "- Pkts/addr: packets per address in the last 24 hours.",
     "- Share: the version's share of all counted packets.",
     "MODE lists what the sender is doing. Seen counts every packet in that "
     "mode, and Seen% is its share of the valid modes 1 to 7.",
@@ -622,7 +623,8 @@ static const char *const kinds_help[] = {
     "- Addresses: how many of its addresses sent packets in the last 24 hours. "
     "With address tracking off, \"~\" and an estimate, and N/A for regions "
     "and countries.",
-    "- Reqs/addr: the average number of time requests per address.",
+    "- Reqs/addr: the average number of time requests per address in the "
+    "last 24 hours.",
     "- Share: the provider's percentage of all counted packets.",
     "- Kinds not shown: how many more providers there are below the rows on "
     "screen.",
@@ -691,7 +693,8 @@ static const char *const words_help[] = {
     "recognised but did not count, such as management messages.",
     "- Addresses: different source IP addresses. An address is not a device.",
     "- Requests: time requests from clients (NTP mode 3).",
-    "- Pkts/addr and Reqs/addr: packets or requests per address.",
+    "- Pkts/addr and Reqs/addr: packets or requests per address, both counted "
+    "over the last 24 hours.",
     "- Share: percentage of all counted packets. Addr share is a percentage of "
     "addresses.",
     "- Active 5m: addresses that sent a packet in the last five minutes.",

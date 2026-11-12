@@ -194,7 +194,7 @@ tests/test_parser: tests/test_parser.c
 test-parser: tests/test_parser
 	@./tests/test_parser
 
-tests/test_observability: tests/test_observability.c observability_stats.h
+tests/test_observability: tests/test_observability.c observability_stats.h day_ring.h
 	${CC} ${CFLAGS} ${CPPFLAGS} -o ${.TARGET} tests/test_observability.c
 
 tests/test_stats: tests/test_stats.c

@@ -11,7 +11,7 @@
 #include "log.h"
 #include "log_events.h"
 
-#define VERSION "3.85.0"
+#define VERSION "3.86.0"
 
 struct coordinator_clock coordinator_clock = {clock_gettime, time};
 const char coordinator_version[] = VERSION;
@@ -1463,8 +1463,7 @@ live_sample_collect(struct live_view_sample *sample)
 	sample->asn_unrouted = asn_table.unrouted;
 	memcpy(sample->countries, accounting.live_mem,
 	    sizeof(sample->countries));
-	memcpy(sample->country_stats, accounting.live_country_stats,
-	    sizeof(sample->country_stats));
+	accounting_country_copy(&accounting, sample->country_stats);
 	sample->capture_start_ns = capture_start_ns;
 	sample->uptime = capture_uptime();
 	sample->data_sample = capture_schedule.instant_qps;

@@ -45,9 +45,9 @@ static int asn_index_rehash(struct accounting *a, size_t new_capacity);
 static int asn_index_ensure_capacity(struct accounting *a);
 static struct live_asn *live_asn_get_or_add(struct accounting *a, uint32_t asn,
     const char *country, const char *org);
-static void attribute_udp123(struct accounting *a, const struct sockaddr *sa,
-    enum packet_outcome outcome, int known_country, const char *country,
-    unsigned int version, unsigned int mode);
+static uint32_t attribute_udp123(struct accounting *a,
+    const struct sockaddr *sa, enum packet_outcome outcome, int known_country,
+    const char *country, unsigned int version, unsigned int mode);
 static void attribute_nondata(struct accounting *a, const struct sockaddr *sa,
     enum packet_outcome outcome, unsigned int version, unsigned int mode);
 static void track_source_version(struct accounting *a, struct live_source *src,
@@ -340,9 +340,11 @@ accounting_cloud_kinds(struct accounting *a, size_t kinds)
 	free(a->live_clouds);
 	free(a->live_cloud_nondata);
 	free(a->live_cloud_countries);
+	free(a->cloud_day);
 	a->live_clouds = NULL;
 	a->live_cloud_nondata = NULL;
 	a->live_cloud_countries = NULL;
+	a->cloud_day = NULL;
 	a->cloud_kinds = 0;
 	if (a->estimate != NULL) {
 		free(a->estimate->cloud);
@@ -356,6 +358,7 @@ accounting_cloud_kinds(struct accounting *a, size_t kinds)
 		 sizeof(*a->live_cloud_nondata))) == NULL ||
 	    (a->live_cloud_countries = calloc(kinds,
 		 sizeof(*a->live_cloud_countries))) == NULL ||
+	    (a->cloud_day = calloc(kinds, sizeof(*a->cloud_day))) == NULL ||
 	    (a->estimate != NULL &&
 		(a->estimate->cloud = calloc(kinds,
 		     sizeof(*a->estimate->cloud))) == NULL)) {
@@ -509,6 +512,8 @@ accounting_cloud_packet(struct accounting *a, const struct sockaddr *sa,
 	if (request) {
 		a->live_clouds[p].requests++;
 		a->live_cloud_regions[region - 1].requests++;
+		day_ring_add(&a->cloud_day[p], accounting_day_hour(a),
+		    DAY_RING_REQUESTS);
 	}
 }
 
@@ -886,6 +891,11 @@ live_asn_get_or_add(struct accounting *a, uint32_t asn, const char *country,
 	entry->activity = calloc(OBS_ASN_SLOTS, sizeof(*entry->activity));
 	if (entry->activity == NULL)
 		return NULL;
+	if ((entry->ring = calloc(1, sizeof(*entry->ring))) == NULL) {
+		free(entry->activity);
+		entry->activity = NULL;
+		return NULL;
+	}
 	entry->asn = asn;
 	strlcpy(entry->country, country, sizeof(entry->country));
 	strlcpy(entry->org, org, sizeof(entry->org));
@@ -921,8 +931,10 @@ accounting_source_for(struct accounting *a, const struct sockaddr *sa)
 /*
  * Called only after safe IP/UDP destination recognition. Aggregate attribution
  * is separate from successful source accounting; it never inserts a source.
+ * Returns the packet's network, 0 for none: its number, since a later new
+ * network can move the table.
  */
-static void
+static uint32_t
 attribute_udp123(struct accounting *a, const struct sockaddr *sa,
     enum packet_outcome outcome, int known_country, const char *country,
     unsigned int version, unsigned int mode)
@@ -930,7 +942,7 @@ attribute_udp123(struct accounting *a, const struct sockaddr *sa,
 	int index;
 	index = (int)outcome - (int)PACKET_DATA;
 	if (index < 0 || index >= VALIDATION_OUTCOMES)
-		return;
+		return 0;
 	int slot = known_country ? country_slot_live(a, country) : -1;
 	if (slot >= 0) {
 		a->live_country_stats[slot].validation.outcomes[index]++;
@@ -960,6 +972,7 @@ attribute_udp123(struct accounting *a, const struct sockaddr *sa,
 		a->live_phase4.unattributable[ATTR_ASN].outcomes[index]++;
 	(void)a->hooks.history(a->hooks.context, known_country ? country : "??",
 	    asn ? asn->asn : 0, sa->sa_family, outcome, version, mode);
+	return asn != NULL ? asn->asn : 0;
 }
 
 static void
@@ -976,7 +989,7 @@ attribute_nondata(struct accounting *a, const struct sockaddr *sa,
 		known = a->hooks.country(a->hooks.context, sa, country);
 	if (outcome == PACKET_CONTROL || outcome == PACKET_PRIVATE)
 		accounting_cloud_nondata(a, sa);
-	attribute_udp123(a, sa, outcome, known, country, version, mode);
+	(void)attribute_udp123(a, sa, outcome, known, country, version, mode);
 }
 
 static void
@@ -1031,6 +1044,26 @@ accounting_phase4_copy(struct accounting *a, struct phase4_stats *copy)
 	copy->mode3 = a->packet_counts.requests;
 	copy->ipv4 = a->packets_ipv4;
 	copy->ipv6 = a->packets_ipv6;
+	day_ring_sums(&a->live_day, accounting_day_hour(a), copy->day);
+}
+
+uint64_t
+accounting_day_hour(struct accounting *a)
+{
+	time_t now = a->hooks.wall(a->hooks.context);
+
+	return now > 0 ? (uint64_t)now / 3600 : 0;
+}
+
+void
+accounting_country_copy(struct accounting *a, struct obs_country out[NCOUNTRY])
+{
+	uint64_t hour = accounting_day_hour(a);
+	size_t i;
+
+	memcpy(out, a->live_country_stats, sizeof(a->live_country_stats));
+	for (i = 0; i < NCOUNTRY; i++)
+		day_ring_sums(&a->live_country_day[i], hour, out[i].day);
 }
 
 static int
@@ -1281,10 +1314,13 @@ source_minute_packet(struct accounting *a, struct live_source *src,
 	}
 }
 
-/* The packet in its network's figures. */
+/*
+ * The address in its network's five-minute activity. Its packets are
+ * counted by network_packet, kept address or not.
+ */
 static void
 source_asn_packet(struct accounting *a, const struct live_source *src,
-    unsigned int version, int new_source)
+    int new_source)
 {
 	struct live_asn *asn = accounting_asn(a, src->asn);
 
@@ -1293,12 +1329,30 @@ source_asn_packet(struct accounting *a, const struct live_source *src,
 	if (!new_source)
 		obs_bin_remove(asn->activity, OBS_ASN_SLOTS, src->last_tick);
 	obs_bin_add(asn->activity, OBS_ASN_SLOTS, a->packet_mono_tick, 1);
+}
+
+/*
+ * The packet in its network's figures, whether or not its address is kept:
+ * before 3.86.0 only kept addresses counted, so with tracking off, or past
+ * the memory budget, a network's packets stopped while Share's total grew.
+ */
+static void
+network_packet(struct accounting *a, uint32_t number, int request,
+    unsigned int version, uint64_t hour)
+{
+	struct live_asn *asn = number != 0 ? accounting_asn(a, number) : NULL;
+
+	if (asn == NULL)
+		return;
 	asn->packets++;
 	if (a->packet_cloud != CLOUD_NONE)
 		asn->cloud_packets++;
 	asn->registry_known += a->packet_registry != 0;
 	asn->registry_elsewhere += a->packet_registry == 2;
 	asn->versions.packets[version]++;
+	day_ring_add(asn->ring, hour, version);
+	if (request)
+		day_ring_add(asn->ring, hour, DAY_RING_REQUESTS);
 }
 
 void
@@ -1354,7 +1408,7 @@ accounting_track_source(struct accounting *a, const struct sockaddr *sa,
 	if (request)
 		a->hooks.poll_client(a->hooks.context, src);
 	if (src->asn != 0)
-		source_asn_packet(a, src, version, new_source);
+		source_asn_packet(a, src, new_source);
 	src->last_tick = a->packet_mono_tick;
 	live_top_update(a, src);
 }
@@ -1415,6 +1469,8 @@ account_packet(struct accounting *a, const struct sockaddr *sa, int request,
 	int family = sa->sa_family;
 	struct sockaddr_storage ss;
 	int slot, live_slot, known_country;
+	uint32_t network;
+	uint64_t hour;
 
 	if (a->mem_minute == 0)
 		a->mem_minute = accounting_minute(a);
@@ -1436,8 +1492,8 @@ account_packet(struct accounting *a, const struct sockaddr *sa, int request,
 		a->packets_unknown++;
 		a->live_unknown++;
 	}
-	attribute_udp123(a, sa, PACKET_DATA, known_country, country, version,
-	    mode);
+	network = attribute_udp123(a, sa, PACKET_DATA, known_country, country,
+	    version, mode);
 
 	if (account_rollover(a) == -1 ||
 	    account_slots(a, country, &slot, &live_slot) == -1)
@@ -1451,6 +1507,15 @@ account_packet(struct accounting *a, const struct sockaddr *sa, int request,
 	    request);
 	accounting_registry_packet(a, (const struct sockaddr *)&ss, country,
 	    live_slot);
+	hour = accounting_day_hour(a);
+	network_packet(a, network, request, version, hour);
+	day_ring_add(&a->live_day, hour, version);
+	day_ring_add(&a->live_country_day[live_slot], hour, version);
+	if (request) {
+		day_ring_add(&a->live_day, hour, DAY_RING_REQUESTS);
+		day_ring_add(&a->live_country_day[live_slot], hour,
+		    DAY_RING_REQUESTS);
+	}
 	a->live_mem[live_slot].total++;
 	a->live_country_stats[live_slot].versions.packets[version]++;
 	if (request)
@@ -1638,8 +1703,14 @@ accounting_reset(struct accounting *a)
 		memset(a->live_cloud_regions, 0,
 		    a->cloud_region_count * sizeof(*a->live_cloud_regions));
 	memset(&a->live_phase4, 0, sizeof(a->live_phase4));
-	for (i = 0; i < a->live_asn_count; i++)
+	memset(&a->live_day, 0, sizeof(a->live_day));
+	memset(a->live_country_day, 0, sizeof(a->live_country_day));
+	if (a->cloud_day != NULL)
+		memset(a->cloud_day, 0, a->cloud_kinds * sizeof(*a->cloud_day));
+	for (i = 0; i < a->live_asn_count; i++) {
 		free(a->live_asns[i].activity);
+		free(a->live_asns[i].ring);
+	}
 	free(a->live_asns);
 	a->live_asns = NULL;
 	a->live_asn_capacity = 0;

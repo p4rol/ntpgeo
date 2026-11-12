@@ -33,6 +33,8 @@
 /* Counts for one provider or region: packets, mode-3 requests, addresses. */
 struct cloud_stats {
 	uint64_t packets, requests, sources;
+	/* A kind's requests in the last 24 hours, when copied; else 0. */
+	uint64_t day_requests;
 };
 
 /* A provider's packets and addresses located in one country. */

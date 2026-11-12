@@ -149,6 +149,101 @@ test_network_active_label(void)
 	ui_context_destroy(&ui);
 }
 
+/* test_day_ratios_shown's network detail and Protocol's version table. */
+static void
+day_ratios_elsewhere(struct ui_context *ui, const struct ui_view_input *view)
+{
+	struct live_frame frame = {0};
+	const char *v4, *end, *ratio;
+
+	ui->asn_detail_visible = 1;
+	render(ui, view, &frame);
+	CHECK_STR(frame.data, "Pkts/addr 24.00\n");
+	CHECK(strstr(frame.data, "720") == NULL);
+	free(frame.data);
+	frame = (struct live_frame){0};
+	ui->asn_detail_visible = 0;
+	ui->page = UI_PAGE_PROTOCOL;
+	render(ui, view, &frame);
+	v4 = strstr(frame.data, "\nv4 ");
+	end = v4 != NULL ? strchr(v4 + 1, '\n') : NULL;
+	ratio = v4 != NULL ? strstr(v4, " 24.00") : NULL;
+	CHECK(end != NULL && ratio != NULL && ratio < end);
+	free(frame.data);
+}
+
+/*
+ * Thirty days of ten addresses each asking once an hour: the ratios show 24
+ * a day, from the last 24 hours' counts, never the 720 that whole-run
+ * totals over a day's addresses gave before 3.86.0.
+ */
+static void
+test_day_ratios_shown(void)
+{
+	uint64_t total;
+	struct ui_context ui;
+	struct ui_view_input view = {0};
+	struct analysis_result snapshot = {0};
+	struct row rows[1] = {{.country = "US", .count = 7200, .sources = 10,
+	    .requests_mode3 = 7200, .pct = 100.0,
+	    .versions = {.packets = {0, 0, 0, 0, 7200},
+		.sources = {0, 0, 0, 0, 10}},
+	    .day = {240, 0, 0, 0, 240}}};
+	struct live_asn asns[1] = {{.asn = 64500, .country = "US",
+	    .org = "Example", .sources = 10, .packets = 7200,
+	    .versions = {.packets = {0, 0, 0, 0, 7200},
+		.sources = {0, 0, 0, 0, 10}},
+	    .day = {240, 0, 0, 0, 240}}};
+	struct live_frame frame = {0};
+
+	ui_context_init(&ui);
+	view.environment = (struct ui_environment){.width = 120,
+	    .height = 50,
+	    .version = "test",
+	    .monotonic_now = 1000000000};
+	view.health = (struct ui_health_view){.health = "OK",
+	    .ipv6 = "enabled",
+	    .filter = "udp dst 123",
+	    .wait_mode = "timer"};
+	snapshot.asns = asns;
+	snapshot.asn_count = snapshot.asn_total = 1;
+	snapshot.requests = 7200;
+	snapshot.phase4.population.distinct[4] = 10;
+	snapshot.phase4.population.tracked_packets[4] = 7200;
+	snapshot.phase4.data = 7200;
+	snapshot.phase4.day[4] = 240;
+	view.analysis = &snapshot;
+	view.phase4 = &snapshot.phase4;
+	view.sources_complete = 1;
+	view.traffic = (struct ui_traffic_view){.rows = rows,
+	    .nrows = 1,
+	    .total = 7200};
+	/* Country detail: Reqs/addr, and Pkts/addr by version. */
+	ui.page = UI_PAGE_COUNTRY;
+	ui.traffic_detail_view = 1;
+	render(&ui, &view, &frame);
+	CHECK_STR(frame.data, "Reqs/addr 24.00\n");
+	CHECK_STR(frame.data, "Requests, last 24 hours 240");
+	CHECK(strstr(frame.data, "720") == NULL);
+	free(frame.data);
+	frame = (struct live_frame){0};
+	/* The versions table, wide enough for Pkts/addr. */
+	ui.traffic_detail_view = 0;
+	ui.country_view = 1;
+	view.environment.width = 160;
+	render(&ui, &view, &frame);
+	CHECK(strstr(frame.data, " 24.00") != NULL &&
+	    strstr(frame.data, "720") == NULL);
+	free(frame.data);
+	ui.country_view = 0;
+	ui.page = UI_PAGE_NETWORKS;
+	ui_context_prepare_networks(&ui, &snapshot, &total);
+	view.networks = (struct ui_networks_view){ui.sort_cache, 1, total, 0,
+	    0};
+	day_ratios_elsewhere(&ui, &view);
+	ui_context_destroy(&ui);
+}
+
 static void
 test_precedence_and_failure(void)
 {
@@ -1275,13 +1370,14 @@ kinds_traffic(struct analysis_result *snapshot)
 {
 	kinds_arrays(snapshot);
 	snapshot->requests = 10000;
-	snapshot->clouds[CLOUD_AWS] = (struct cloud_stats){300, 200, 12};
-	snapshot->clouds[CLOUD_GOOGLE] = (struct cloud_stats){100, 50, 4};
+	/* AWS: 24 of its 200 requests in the last day, from 12 addresses. */
+	snapshot->clouds[CLOUD_AWS] = (struct cloud_stats){300, 200, 12, 24};
+	snapshot->clouds[CLOUD_GOOGLE] = (struct cloud_stats){100, 50, 4, 50};
 	snapshot->cloud_region_rows = 2;
 	snapshot->cloud_regions[0] = (struct cloud_region_row){CLOUD_AWS,
-	    "eu-west-1", {300, 200, 12}};
+	    "eu-west-1", {300, 200, 12, 0}};
 	snapshot->cloud_regions[1] = (struct cloud_region_row){CLOUD_GOOGLE,
-	    "europe-west1", {100, 50, 4}};
+	    "europe-west1", {100, 50, 4, 0}};
 	strlcpy(snapshot->countries[0].code, "DE", CODELEN);
 	snapshot->countries[0].total = 5000;
 	snapshot->cloud_countries[CLOUD_AWS][0] =
@@ -1372,6 +1468,10 @@ test_kinds_page(void)
 	    strstr(frame.data, "Spamhaus Project") == NULL);
 	/* Busiest first: AWS's row comes before Google's. */
 	CHECK(strstr(frame.data, "AWS") < strstr(frame.data, "Google Cloud"));
+	/* Reqs/addr is the last day's: 24 / 12, not 200 / 12. */
+	CHECK(strstr(frame.data, "16.67") == NULL &&
+	    (strstr(frame.data, "Reqs/addr") == NULL ||
+		strstr(frame.data, " 2.00 ") != NULL));
 	CHECK(ui.kinds_row_count == 2);
 	free(frame.data);
 	test_kinds_table_first(&ui, &view);
@@ -1657,7 +1757,7 @@ hostile_view(struct ui_view_input *view)
 	memcpy(s->countries[0].code, "\x1b[", 3);
 	s->countries[0].total = 100;
 	kinds_arrays(s);
-	s->clouds[CLOUD_AWS] = (struct cloud_stats){50, 40, 2};
+	s->clouds[CLOUD_AWS] = (struct cloud_stats){50, 40, 2, 40};
 	s->cloud_region_rows = 1;
 	s->cloud_regions[0].provider = CLOUD_AWS;
 	strlcpy(s->cloud_regions[0].name, hostile_name,
@@ -1736,6 +1836,7 @@ main(void)
 {
 	test_isolation();
 	test_network_active_label();
+	test_day_ratios_shown();
 	test_precedence_and_failure();
 	test_search();
 	test_scroll_every_view();
