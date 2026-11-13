@@ -89,7 +89,14 @@ Run it with `doas ./tests/test_bpf_lock` during validation.
   stays small.
 - `tests/test_style.sh`: style(9), with a ratchet on long lines per file and a
   limit of 80 lines on a function outside `tests/`.
-- `tests/test_man.sh`: the manual matches the program.
+- `tests/test_man.sh`: the manual matches the program. Its numbered steps are
+  one short instruction each, its DIAGNOSTICS agree with
+  `tests/diagnostics.list` and the program's messages, and DIAGNOSTICS,
+  CAVEATS and the two companion pages keep their sentences short.
+- The writing rules in [writing.md](writing.md): `tests/sentence_check.awk`
+  counts the words for the manual, help and CHANGELOG checks,
+  `tests/man_prose.awk` gives it the manual's prose, and
+  `tests/test_docs.sh` keeps the retired words out.
 - `tests/test_docs.sh`: these documents match the program, and
   `tests/test_docs_broken.sh` proves each of its checks on a broken copy.
 - `tests/test_help.sh`: every help page has the same sections, and explains

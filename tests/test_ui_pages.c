@@ -443,7 +443,7 @@ test_search(void)
 	    ui_context_source_rank(&ui, 1) == 3);
 	CHECK(ui_page_dispatch(&ctx) == 0);
 	live_frame_finish(&ctx, &frame);
-	CHECK(strstr(frame.data, "Filter \"china\": 2 of 3 sources match") !=
+	CHECK(strstr(frame.data, "Filter \"china\": 2 of 3 addresses match") !=
 	    NULL);
 	CHECK(strstr(frame.data, "198.51.100.7") == NULL &&
 	    strstr(frame.data, "2001:db8::9") != NULL);

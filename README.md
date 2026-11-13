@@ -44,32 +44,52 @@ Press `?` on any page for a plain-English guide to it.
 
 ## Install
 
-You need libmaxminddb and sqlite3 from packages, and python3 for the helpers. The country
-database is DB-IP's free country file, fetched and kept current monthly by
-`setup-dbip.sh` after installing the package (IP geolocation by
-[DB-IP](https://db-ip.com), CC BY 4.0); a MaxMind GeoLite2 file kept by
-`geoipupdate` also works. `setup-kinds.sh` fetches the address kinds
-(the ranges clouds, CDNs, relays and crawlers publish, Tor, Spamhaus DROP,
-and scanners' and hosting companies' networks) daily, for the Kinds page, and `setup-registry.sh` the regional
-registries' delegations, to compare where addresses are located with where
-they are registered. The package installs these scripts, with
-`setup-peeringdb.sh`, in `/usr/local/share/ntpgeo/` (`pkg/` in the source
-tree); run each once with `doas sh`, or let `pkg/deploy.sh` run them after
-it installs. A file still fresh is not fetched again.
-
-```sh
-doas pkg_add libmaxminddb sqlite3 python3
-make package
-doas pkg_add -D unsigned ./ntpgeo-VERSION.tgz
-```
-
 The package installs `/usr/local/sbin/ntpgeo`, its manual and the rc.d
-script, and creates the users `_ntpgeo` and `_ntpgeodb` and the database
-directory `/var/db/ntpgeo`. To upgrade, stop ntpgeo, `pkg_delete ntpgeo`,
-then `pkg_add` the new package; the database and users stay. Signing the
-package, so that `-D unsigned` is not needed, is described in
-[docs/releasing.md](docs/releasing.md). `man ntpgeo` has the full setup
-under GETTING STARTED.
+script. It creates the users `_ntpgeo` and `_ntpgeodb` and the database
+directory `/var/db/ntpgeo`. `man ntpgeo` has the full setup under GETTING
+STARTED.
+
+1. Install the libraries, and python3 for the helpers:
+   ```sh
+   doas pkg_add libmaxminddb sqlite3 python3
+   ```
+2. Build the package:
+   ```sh
+   make package
+   ```
+3. Add the package. If you sign your packages, leave out `-D unsigned`;
+   [docs/releasing.md](docs/releasing.md) describes signing.
+   ```sh
+   doas pkg_add -D unsigned ./ntpgeo-VERSION.tgz
+   ```
+4. Fetch the reference data. Run each setup script once:
+   ```sh
+   cd /usr/local/share/ntpgeo
+   doas sh setup-networks.sh
+   doas sh setup-dbip.sh
+   doas sh setup-peeringdb.sh
+   doas sh setup-kinds.sh
+   doas sh setup-registry.sh
+   ```
+
+Each script adds itself to the crontab of `_ntpgeo`, to keep its file
+current. A file that is still fresh is not fetched again. `pkg/deploy.sh`
+runs all five after it installs. The scripts are in `pkg/` in the source
+tree.
+
+- `setup-networks.sh`: the IPtoASN ranges, for network lookups.
+- `setup-dbip.sh`: DB-IP's free country database, refreshed monthly (IP
+  geolocation by [DB-IP](https://db-ip.com), CC BY 4.0). A MaxMind
+  GeoLite2 file kept by `geoipupdate` also works.
+- `setup-peeringdb.sh`: the network names and types from PeeringDB.
+- `setup-kinds.sh`: the address kinds for the Kinds page, refreshed daily.
+  These are the ranges that clouds, CDNs, relays and crawlers publish, Tor,
+  Spamhaus DROP, and the networks of scanners and hosting companies.
+- `setup-registry.sh`: the delegations of the regional registries. They
+  show where addresses are registered, beside where they are located.
+
+To upgrade, stop ntpgeo, then run `doas pkg_delete ntpgeo` and add the new
+package. The database and the users stay.
 
 ## Quick start
 

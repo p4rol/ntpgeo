@@ -472,7 +472,7 @@ test_population_filters(void)
 	size_t length = fread(text, 1, sizeof(text) - 1, output);
 	text[length] = '\0';
 	fclose(output);
-	assert(strstr(text, "packets 4, sources 1") != NULL);
+	assert(strstr(text, "packets 4, addresses 1") != NULL);
 	assert(strstr(text, "top10=4 (100.00%)") != NULL);
 	assert(strstr(text, "/2/") == NULL); /* hourly active/source counts
 						never include GB/IPv6 */

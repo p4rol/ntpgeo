@@ -168,7 +168,7 @@ sources_summary(struct ui_render_context *ctx,
 		    (uint64_t)nsources);
 		ui_format_count(all_rows, sizeof(all_rows),
 		    (uint64_t)ctx->view->traffic.nsources);
-		snprintf(summary, sizeof(summary), "%s of %s sources match",
+		snprintf(summary, sizeof(summary), "%s of %s addresses match",
 		    shown_rows, all_rows);
 		ui_search_status(ctx, summary);
 	}

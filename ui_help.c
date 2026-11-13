@@ -56,12 +56,12 @@ static const char *const country_help[] = {
     "",
     "# Other views",
     "- NTP versions table (v): for each country, how many addresses used NTPv1 "
-    "to NTPv4 (- means none), and Old ver%: the share of its packets sent with "
+    "to NTPv4 (- means none). Old ver% is the share of its packets sent with "
     "versions 1 to 3. On a wide terminal it also shows packets per address for "
     "each version.",
     "- Validation table (v again): every packet each country sent to port 123, "
-    "split into data, control, private, invalid and truncated packets, with "
-    "Invalid%: the share that was invalid. It starts with the countries "
+    "split into data, control, private, invalid and truncated packets. "
+    "Invalid% is the share that was invalid. It starts with the countries "
     "sending the most invalid packets. Sorting on Invalid% puts countries with "
     "at least 100 packets first, so one bad packet from a tiny sender does not "
     "top the list.",
@@ -130,13 +130,14 @@ static const char *const networks_help[] = {
     "- Validation table (v again): each network's packets to port 123 by "
     "outcome, with Invalid%.",
     "- Organisations (g): one row per organisation, as PeeringDB records it, "
-    "with its figures summed (each address is in one network, so the sums are "
-    "exact), named by the organisation with how many networks it has; ASN is "
-    "its busiest network. Networks not in PeeringDB stay alone.",
+    "with its figures summed. The sums are exact, because each address is in "
+    "one network. A row is named by the organisation, with how many networks "
+    "it has, and ASN is its busiest network. Networks not in PeeringDB stay "
+    "alone.",
     "- Detail (d): every detail for the selected network, including its full "
-    "original name and what PeeringDB says about it: its name, also-known-as, "
-    "type, scope and page, or that it is not listed. For an organisation, its "
-    "networks with their packets.",
+    "original name. It also shows what PeeringDB says about the network: its "
+    "name, also-known-as, type, scope and page, or that it is not listed. For "
+    "an organisation, its networks with their packets.",
     "",
     "# Good to know",
     "- A network is an organisation, not a person or a device. One cloud "
@@ -171,8 +172,8 @@ static const char *const sources_help[] = {
     "",
     "# A little background",
     "Every packet carries the address of its sender. An address is usually a "
-    "router or a shared gateway rather than one computer, so a single line "
-    "here can stand for a whole household or office. Addresses can also be "
+    "router or a shared gateway rather than one computer. A single line here "
+    "can stand for a whole household or office. Addresses can also be "
     "forged, so a line here shows what the packets claim.",
     "",
     "# What's on screen",
@@ -218,9 +219,9 @@ static const char *const sources_help[] = {
 static const char *const protocol_help[] = {
     "# What this page shows",
     "What kind of NTP packets are arriving: which version of the protocol they "
-    "use, what role the sender is playing, and how close to an accurate clock "
-    "the sender says it is. Use it to see whether your traffic is what a time "
-    "server should expect.",
+    "use, and what role the sender is playing. It also shows how close to an "
+    "accurate clock the sender says it is. Use it to see whether your traffic "
+    "is what a time server should expect.",
     "",
     "# A little background",
     "Every NTP packet starts with a short header holding three small numbers. "
@@ -237,8 +238,8 @@ static const char *const protocol_help[] = {
     "- INVALID: packets to port 123 with a header that is not valid NTP.",
     "- TRUNCATED: packets too short to hold a whole header.",
     "- DROP control+private and DROP data: with the address kinds loaded, the "
-    "packets from networks on the Spamhaus DROP list, a list of hijacked and "
-    "criminal networks, with the management packets first.",
+    "packets from networks on the Spamhaus DROP list, management packets "
+    "first. DROP is a list of hijacked and criminal networks.",
     "- PACKETS counted: packets added to the totals on the other pages.",
     "- PACKETS admitted: data packets that passed validation.",
     "Three tables follow. VERSION lists each NTP revision. Versions 3 and 4 "
@@ -278,11 +279,12 @@ static const char *const protocol_help[] = {
     "# Other views",
     "- Combination tables: version by mode, stratum by mode and stratum by "
     "version. On a big terminal they are on the page itself, without the rows "
-    "and columns that are always zero; v shows them one at a time on any "
-    "terminal. A cell counts the data packets with both values, so a table's "
+    "and columns that are always zero. On any terminal, v shows them one at a "
+    "time. A cell counts the data packets with both values, so a table's "
     "rows add up.",
-    "- Detail (d): what happened to each packet, the addresses using only one "
-    "version, and how many packets could be placed in a country and a network.",
+    "- Detail (d): what happened to each packet, and the addresses using only "
+    "one version. It also shows how many packets could be placed in a country "
+    "and a network.",
     "",
     "# Good to know",
     "- ntpgeo only checks that packets are well formed. It does not check that "
@@ -317,32 +319,33 @@ static const char *const health_help[] = {
     "",
     "# What's on screen",
     "The summary view, one line for each part of ntpgeo:",
-    "- Status: OK; WAITING/UNKNOWN until the first capture statistics and "
-    "analysis are in; DISK LOW when less than 1 GB or less than 10% of the "
-    "disk is free; LOSS/FAILURE when any of these is not zero: BPF drops, "
-    "Writes failed, Jobs dropped, Accounting failures, Network allocation, "
-    "Rejected (addresses over the limit), address tracking failures, or one "
-    "of the first eight checks. LOSS/FAILURE and DISK LOW also appear at the "
+    "- Status: OK, or one of the states below. WAITING/UNKNOWN: the first "
+    "capture statistics and analysis are not in yet. DISK LOW: less than 1 GB "
+    "or less than 10% of the disk is free. LOSS/FAILURE: a count above zero "
+    "in BPF drops, Writes failed, Jobs dropped, Accounting failures, "
+    "Network allocation, Rejected (addresses over the limit) or address "
+    "tracking failures. LOSS/FAILURE also shows when one of the first eight "
+    "checks is not zero. LOSS/FAILURE and DISK LOW also appear at the "
     "top of every other page.",
     "- Capture: BPF drops of the packets received, whether the IPv6 decoder "
-    "is on, the link type (DLT), and \"inbound, locked\" when the packet "
-    "filter sees only packets arriving at this host and cannot be changed or "
-    "used to send. CAPTURE below explains each.",
-    "- Database: the size of the database file and of its WAL, the free space "
-    "on its disk, and when the disk will be full at the current rate. "
-    "\"directory readable by others\" means the database directory's "
-    "permissions are too open.",
+    "is on, and the link type (DLT). It shows \"inbound, locked\" when the "
+    "packet filter sees only packets arriving at this host and cannot be "
+    "changed or used to send. CAPTURE below explains each.",
+    "- Database: the size of the database file and of its WAL, and the free "
+    "space on its disk. It also shows when the disk will be full at the "
+    "current rate. \"directory readable by others\" means the database "
+    "directory's permissions are too open.",
     "- The line under Database: minutes saved (OK) and not saved (failed), "
-    "the backlog of minutes waiting to be written and its peak, and jobs "
-    "dropped: minutes given up because the queue was full.",
+    "and the backlog of minutes waiting to be written, with its peak. It also "
+    "shows jobs dropped: minutes given up because the queue was full.",
     "- Memory: how many addresses ntpgeo keeps with full detail and the "
     "memory they take, with the limit when one is set. This is the address "
     "storage only, not all the memory ntpgeo uses. When address tracking is "
     "incomplete a line says so; the packet totals are still complete.",
-    "- Lookups: each reference file, how many entries it holds and its date: "
-    "the country database, the IPtoASN ranges, the PeeringDB names, the "
-    "address kinds and the registration ranges. LOOKUPS below explains stale "
-    "and when each is refreshed.",
+    "- Lookups: each reference file, how many entries it holds and its date. "
+    "The files are the country database, the IPtoASN ranges, the PeeringDB "
+    "names, the address kinds and the registration ranges. LOOKUPS below "
+    "explains stale and when each is refreshed.",
     "- Checks: \"all clear\" when the eight checks, accounting failures and "
     "address tracking failures are all zero; otherwise each one that is not, "
     "with its gap. Anything listed is an internal mismatch worth reporting. "
@@ -362,7 +365,7 @@ static const char *const health_help[] = {
     "## Packets",
     "Two tables, and every packet seen is in exactly one row of each. Stage "
     "names the row, Packets is its count and Share its part of the table's "
-    "total: in the first table of Seen, in the second of UDP 123.",
+    "total. That total is Seen in the first table and UDP 123 in the second.",
     "- Seen: every packet the packet filter handed to ntpgeo (each one it "
     "delivered, not the raw BPF received count).",
     "- Rejected before NTP: could not be decoded as an IPv4 or IPv6 UDP "
@@ -446,9 +449,9 @@ static const char *const health_help[] = {
     "- Disk free, Disk size: the file system holding the database. DISK LOW "
     "means less than 1 GB or less than 10% is free: make room, or ntpgeo will "
     "soon be unable to save.",
-    "- Disk: \"measuring growth\" for the first hour; then when the disk will "
-    "be full at the current rate and how fast free space falls, or \"not "
-    "growing\".",
+    "- Disk: \"measuring growth\" for the first hour. Then it shows when the "
+    "disk will be full at the current rate and how fast free space falls, or "
+    "\"not growing\".",
     "- Oldest data: the age of the oldest minute kept, beside how much "
     "history is kept.",
     "- Old data deletion: minutes older than that are deleted, for about a "
@@ -555,9 +558,9 @@ static const char *const health_help[] = {
     "- Observed IPv6: IPv6 packets seen, before validation.",
     "In the second, Reference data, State is each file's size or date and "
     "Detail where it comes from. Stale means older than 45 days for the "
-    "country database or 3 days for the files refreshed daily; changed is how "
-    "much a file differs from the one before. Files are read when ntpgeo "
-    "starts: restart it to load newer ones.",
+    "country database, or older than 3 days for the files refreshed daily. "
+    "Changed is how much a file differs from the one before. Files are read "
+    "when ntpgeo starts: restart it to load newer ones.",
     "- Country database, Country data built: the database's type and when it "
     "was built; ntpgeo-dbip refreshes it monthly.",
     "- IPtoASN ranges: the network ranges, with the file's date.",
@@ -638,8 +641,8 @@ static const char *const kinds_help[] = {
     "",
     "# Good to know",
     "- Regions and countries come from different places. A region is the "
-    "provider's own label, taken as it is from its list, so it may be a city, "
-    "a data centre or a code. A country is where the country database puts "
+    "provider's own label, taken as it is from its list. It may be a city, a "
+    "data centre or a code. A country is where the country database puts "
     "each address, so the two can disagree. Each table keeps its busiest 20.",
     "- Tor's lists change hourly, so its figures are approximate.",
     "- Packets from addresses no regional registry has delegated are counted "
@@ -670,9 +673,9 @@ static const char *const top_help[] = {
 static const char *const sorting_help[] = {
     "# Sorting a table",
     "On pages 1, 2, 3 and 4, s sorts the table on the next column to the "
-    "right, S on the next to the left, and r reverses the order. The sorted "
-    "column is marked * in its natural order (largest numbers, A to Z, newest "
-    "first) and ^ when reversed. Each table remembers its own sort.",
+    "right. S sorts on the one to the left, and r reverses the order. "
+    "The sorted column is marked * in its natural order (largest numbers, A to "
+    "Z, newest first) and ^ when reversed. Each table remembers its own sort.",
     NULL};
 
 static const char *const searching_help[] = {

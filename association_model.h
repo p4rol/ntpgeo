@@ -38,7 +38,7 @@ struct association_result {
 static const char *const association_reasons[] = {"ready",
     "waiting for a post-start snapshot", "PARTIAL/stale inference backlog",
     "stale observed snapshot (>5s)", "inconsistent snapshot epoch",
-    "capture session younger than 15m", "fewer than 30 qualified sources",
+    "capture session younger than 15m", "fewer than 30 qualified associations",
     "source tracking loss: cohort coverage incomplete",
     "known capture-loss epoch",
     "qualified cohort has low-confidence interval evidence",

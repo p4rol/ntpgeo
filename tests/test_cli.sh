@@ -14,7 +14,7 @@ db=$(mktemp "${TMPDIR:-/tmp}/ntpgeo-test.XXXXXX")
 asn=$(mktemp "${TMPDIR:-/tmp}/ntpgeo-asn.XXXXXX")
 trap 'rm -f "$db" "$db-wal" "$db-shm" "$asn"' EXIT HUP INT TERM
 
-test "$("$prog" -V 2>/dev/null)" = "ntpgeo 3.88.0"
+test "$("$prog" -V 2>/dev/null)" = "ntpgeo 3.89.0"
 # Usage names every command once, in the man page's order, with no tabs, and
 # lists the capture-only options on the capture lines.
 usage=$("$prog" -h 2>&1 || true)
@@ -44,6 +44,18 @@ fi
 # Every release has a changelog entry, and the README uses the glossary terms.
 version=$("$prog" -V | awk '{print $2}')
 grep -qxF "## $version" CHANGELOG.md || { echo "CHANGELOG.md has no entry for $version" >&2; exit 1; }
+# That entry's sentences have at most 25 words (docs/writing.md), but for its
+# "Tests:" bullet. Older entries stay as they were written.
+long=$(awk -v want="## $version" '
+	$0 == want { on = 1; next }
+	on && /^## / { exit }
+	on && /^- / { if (item != "") print item; item = $0; next }
+	on && /^  / { sub(/^ +/, ""); item = item " " $0; next }
+	on && item != "" { print item; item = "" }
+	END { if (item != "") print item }' CHANGELOG.md |
+    grep -v '^- Tests:' | sed 's/\*\*//g' |
+    awk -v limit=25 -v name="CHANGELOG $version" -f tests/sentence_check.awk)
+[ -z "$long" ] || { echo "$long" >&2; exit 1; }
 if grep -nE 'DataPkts|Data pkts|Pkt/src|Pkts/src|M3/src|Data%|Src%|ACTIVE5|SOURCES \(retained\)|Phase [0-9]' README.md; then
 	echo "README.md uses retired labels or development phases" >&2
 	exit 1
@@ -213,7 +225,7 @@ done
 "$prog" population -s 1 -D "$db" >/dev/null
 "$prog" population -s 1 -D "$db" -c US -A 64500 -4 -l 5 >/dev/null
 for window in 5m 1h 6h 24h 72h 7d; do
-	"$prog" stats "$window" -D "$db" -c US -A 64500 -4 | grep -F 'Request QPS: N/A' >/dev/null
+	"$prog" stats "$window" -D "$db" -c US -A 64500 -4 | grep -F 'Requests/sec: N/A' >/dev/null
 done
 if "$prog" stats 15m -D "$db" >/dev/null 2>&1; then
 	echo "unsupported historical window accepted" >&2

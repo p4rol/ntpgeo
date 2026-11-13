@@ -161,6 +161,13 @@ check()
 	if grep -nE '"[^"]*(rganiz|ynchroniz|ecogniz|ehavior)[^"]*"' ui_*.c reports.c >&2; then
 		echo "a string on screen is spelt the American way"
 	fi
+
+	# Sentences of at most 25 words (docs/writing.md), in every help array.
+	for name in $(grep -oE '^static const char \*const [a-z_]+_help\[\]' ui_help.c |
+	    sed -E 's/.* ([a-z_]+)\[\]$/\1/'); do
+		entries "$name" | grep -v '^#' |
+		    awk -v limit=25 -v name="$name" -f tests/sentence_check.awk
+	done
 	return 0
 }
 
@@ -169,7 +176,7 @@ problems=$(check)
 
 mkdir "$work/tree" "$work/tree/tests"
 cp ./*.c ./*.h "$work/tree/"
-cp tests/test_help.sh "$work/tree/tests/"
+cp tests/test_help.sh tests/sentence_check.awk "$work/tree/tests/"
 cd "$work/tree"
 
 broken()
@@ -218,4 +225,6 @@ broken "American spelling" "American way" ui_help.c \
     'echo "/* organization */" >>ui_help.c'
 broken "American on screen" "American way" ui_page_protocol.c \
     'sed "s/unsynchronised/unsynchronized/" "$work/saved" >ui_page_protocol.c'
-echo "help checks passed: sections, columns, counts, keys, pages, shared text, retired words, every Health row, page order, Status causes; 17 kinds of wrong help noticed"
+broken "a long sentence" "kinds_help: 27 words (limit 25)" ui_help.c \
+    'sed "s/data centre or a code\./data centre, a code or anything else the provider chose, or a name that only its own staff and tools understand./" "$work/saved" >ui_help.c'
+echo "help checks passed: sections, columns, counts, keys, pages, shared text, retired words, every Health row, page order, Status causes, sentence length; 18 kinds of wrong help noticed"

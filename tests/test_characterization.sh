@@ -161,15 +161,15 @@ for run in 1 2 3; do
 			rm db.after
 			case $scenario in
 			schema-v2)
-				grep -F 'Source coverage: complete;' population.stdout >/dev/null
-				grep -F 'mode3 requests=121' population-filter.stdout >/dev/null
-				grep -F 'mode3 requests=180' population-v6.stdout >/dev/null ;;
+				grep -F 'Address coverage: complete;' population.stdout >/dev/null
+				grep -F 'requests=121' population-filter.stdout >/dev/null
+				grep -F 'requests=180' population-v6.stdout >/dev/null ;;
 			legacy|legacy-migrated)
 				grep -F 'Legacy fallback:' population.stdout >/dev/null
-				grep -F 'packets 120, sources 1' population-filter.stdout >/dev/null ;;
+				grep -F 'packets 120, addresses 1' population-filter.stdout >/dev/null ;;
 			partial)
 				grep -F 'complete=2 partial/overlap=2 missing=1' stats.stdout >/dev/null
-				grep -F 'Source coverage: N/A incomplete' population.stdout >/dev/null ;;
+				grep -F 'Address coverage: N/A incomplete' population.stdout >/dev/null ;;
 			esac
 		)
 	done

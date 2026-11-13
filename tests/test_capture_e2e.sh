@@ -76,8 +76,8 @@ if grep -F 'capture process exited with status' "$work/capture.stderr" >/dev/nul
 	exit 1
 fi
 "$prog" stats 1h -D "$work/capture.db" >"$work/stats.stdout" 2>"$work/stats.stderr"
-grep -F "Observed mode3 requests: $requests" "$work/stats.stdout" >/dev/null || {
-	echo "stats did not report $requests mode3 requests" >&2; cat "$work/stats.stdout" >&2; exit 1; }
+grep -F "Observed requests: $requests" "$work/stats.stdout" >/dev/null || {
+	echo "stats did not report $requests requests" >&2; cat "$work/stats.stdout" >&2; exit 1; }
 grep -F "Recognised UDP123: data=$((requests + 1)) control=1 private=0 invalid=1 truncated=0" "$work/stats.stdout" >/dev/null || {
 	echo "stats outcome counts differ" >&2; cat "$work/stats.stdout" >&2; exit 1; }
 expect()
@@ -107,12 +107,12 @@ run_report top top -s 1 -l 5
 expect top 'Total packets: 1001'
 run_report rate rate -s 1
 expect rate 'Total packets (legacy rows untyped): 1001'
-expect rate 'Peak req/min:     1001'
+expect rate 'Peak packets/min:    1001'
 expect stats 'Valid structural versions v1..4: 0/0/0/1002'
 expect stats 'Valid modes m1..7: 0/0/1000/1/0/1/0'
 run_report population population -s 1
-expect population 'Observed address uniques=11 run-specific associations=11 runs=1 data packets=1001 mode3 requests=1000'
-expect population 'Validated mode3 interval evidence: count=990'
+expect population 'Observed addresses=11 run-specific associations=11 runs=1 data packets=1001 requests=1000'
+expect population 'Validated request interval evidence: count=990'
 run_report countries countries
 expect countries 'Recorded minutes:           1'
 [ "$(sha256 -q "$work/capture.db")" = "$before" ] || { echo "a report modified the database" >&2; exit 1; }
@@ -123,5 +123,5 @@ expect countries 'Recorded minutes:           1'
     >"$work/second.stdout" 2>"$work/second.stderr" || {
 	echo "second capture failed" >&2; tail -20 "$work/second.stderr" >&2; exit 1; }
 run_report population2 population -s 1
-expect population2 'Observed address uniques=11 run-specific associations=22 runs=2'
+expect population2 'Observed addresses=11 run-specific associations=22 runs=2'
 printf 'capture end-to-end passed: %s requests per session through the capture process, all reports, two sessions, into %s\n' "$requests" "$(basename "$geoip")"

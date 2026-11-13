@@ -131,5 +131,40 @@ if grep -nE 'worker thread|[Cc]apture thread|any thread|under (the )?lock|take[s
 	problem "comments describe something that is gone"
 fi
 
+# The README's install steps name every setup script the package installs:
+# until 3.89.0 they left out setup-networks.sh.
+for script in pkg/setup-*.sh; do
+	grep -qF "doas sh $(basename "$script")" README.md ||
+	    problem "README.md does not run $(basename "$script")"
+done
+
+# Retired words (docs/writing.md) stay out of what operators read: the code's
+# string literals, the man pages and the README. Comments, identifiers and
+# the developer documents may keep them.
+retired=$(awk '/^## Retired words/ { on = 1; next } /^## / { on = 0 }
+    on && /^\| `/ { sub(/^\| `/, ""); sub(/`.*/, ""); print }' docs/writing.md)
+[ "$(printf '%s\n' "$retired" | grep -c .)" -ge 10 ] ||
+    problem "retired words not read from writing.md: $retired"
+readable="README.md ntpgeo.8 ntpgeoctl.8 ntpgeo.conf.5"
+set --
+while IFS= read -r retired_word; do
+	[ -n "$retired_word" ] && set -- "$@" -e "$retired_word"
+done <<EOF
+$retired
+EOF
+# shellcheck disable=SC2086
+found=$( { grep -noE '"([^"\\]|\\.)*"' ./*.c ./*.h; grep -n '' $readable; } |
+    grep -iF "$@" || true)
+[ -z "$found" ] || problem "retired words (docs/writing.md): $found"
+
+# The limits writing.md gives are the limits the checks use.
+for pair in 20:tests/test_man.sh 25:tests/test_man.sh 25:tests/test_help.sh \
+    25:tests/test_cli.sh; do
+	grep -qF "limit=${pair%%:*} " "${pair#*:}" ||
+	    problem "${pair#*:} does not check the limit of ${pair%%:*} words"
+	grep -qF "at most ${pair%%:*} words" docs/writing.md ||
+	    problem "writing.md does not give the limit of ${pair%%:*} words"
+done
+
 [ "$fail" = 0 ] || exit 1
-echo "documentation checks passed: files, links, modules, schema $schema, promises, $word processes, pages, helpers, sources, credits, retired words"
+echo "documentation checks passed: files, links, modules, schema $schema, promises, $word processes, pages, helpers, sources, credits, retired words, writing limits"

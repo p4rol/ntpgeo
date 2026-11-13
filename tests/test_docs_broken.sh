@@ -7,7 +7,7 @@ trap 'rm -rf "$work"' EXIT HUP INT TERM
 fail() { printf 'documentation test failed: %s\n' "$*" >&2; exit 1; }
 
 mkdir "$work/tree" "$work/tree/tests" "$work/tree/tests/fuzz"
-cp ./*.c ./*.h ./*.y ./*.md ntpgeo.8 Makefile "$work/tree/"
+cp ./*.c ./*.h ./*.y ./*.md ntpgeo.8 ntpgeoctl.8 ntpgeo.conf.5 Makefile "$work/tree/"
 cp tests/*.c tests/*.h tests/*.sh tests/*.py "$work/tree/tests/"
 cp tests/fuzz/*.sh tests/fuzz/*.h tests/fuzz/*.c "$work/tree/tests/fuzz/"
 cp -R docs pkg "$work/tree/"
@@ -71,4 +71,13 @@ broken "a retired column name" "describe something that is gone" \
     docs/testing.md 'echo "Packets 5m" >>docs/testing.md'
 broken "a quick test that is gone" "test-quick needs test-gone" Makefile \
     'sed "s/^QUICK_TESTS= /QUICK_TESTS= test-gone /" "$work/saved" >Makefile'
-echo "documentation test passed: 20 kinds of wrong statement noticed"
+broken "a retired word on screen" "retired words (docs/writing.md)" reports.c \
+    'echo "static const char *x = \"Average req/sec\";" >>reports.c'
+broken "a retired word in the manual" "retired words (docs/writing.md)" ntpgeoctl.8 \
+    'echo "The reports call them address uniques." >>ntpgeoctl.8'
+broken "a limit the checks do not use" "does not give the limit of 20 words" \
+    docs/writing.md \
+    'sed "s/at most 20 words/at most 30 words/" "$work/saved" >docs/writing.md'
+broken "a setup script the README does not run" "README.md does not run setup-new.sh" \
+    pkg/setup-new.sh 'touch pkg/setup-new.sh'
+echo "documentation test passed: 24 kinds of wrong statement noticed"

@@ -146,7 +146,7 @@ except for `population`, which uses a private directory (mode 0700).
 - **Address rows are hourly.** A row counts in a window when it overlaps it
   and its first and last packets fall inside, so address figures work in
   whole hours.
-- **Runs stay apart.** Address uniques combine runs; request buckets,
+- **Runs stay apart.** Address counts combine runs; request buckets,
   lifetimes and polling keep each run separate, and an interval never
   bridges a restart.
 

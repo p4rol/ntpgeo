@@ -147,157 +147,210 @@ gives up root once capture has started, as described in
 .Sx SECURITY CONSIDERATIONS .
 .Sh GETTING STARTED
 .Ss Install
-Install the libraries, then build a package and install it:
-.Bd -literal -offset indent
-# pkg_add libmaxminddb sqlite3
-$ make package
-# pkg_add ./ntpgeo-VERSION.tgz
-.Ed
-.Pp
 The package installs
 .Pa /usr/local/sbin/ntpgeo ,
-this manual and
-.Pa /etc/rc.d/ntpgeo ,
-creates the users
+this manual and the service script
+.Pa /etc/rc.d/ntpgeo .
+It creates the user
 .Dq _ntpgeo
-(uid 990, for the capture and download processes) and
+(uid 990) for the capture and download processes, and the user
 .Dq _ntpgeodb
-(uid 991, for the main process), and creates
-.Pa /var/db/ntpgeo
+(uid 991) for the main process.
+It creates the database directory
+.Pa /var/db/ntpgeo ,
 owned by
 .Dq _ntpgeodb
 with mode 700.
 .Ql make package
 signs the package when the key
 .Pa ~/.ntpgeo-signing/ntpgeo-local-pkg.sec
-exists; copy its public half to
+exists.
+.Bl -enum
+.It
+Install the libraries:
+.Dl # pkg_add libmaxminddb sqlite3
+.It
+Build the package:
+.Dl $ make package
+.It
+If the package is signed, copy the matching public key to
 .Pa /etc/signify/ntpgeo-local-pkg.pub
 so that
 .Xr pkg_add 1
-checks it.
-An unsigned package needs
-.Ql pkg_add -D unsigned .
+checks the signature.
+.It
+Add the package:
+.Dl # pkg_add ./ntpgeo-VERSION.tgz
 .Pp
-To install a new version, stop
-.Nm ,
-then remove the old package and add the new one:
-.Bd -literal -offset indent
-# pkg_delete ntpgeo
-# pkg_add ./ntpgeo-VERSION.tgz
-.Ed
+If the package is not signed, add
+.Fl D Ar unsigned
+to the command.
+.El
 .Pp
-Removing the package keeps the users, the database directory and its
-files.
 Without a package,
 .Ql make install
-installs the program, manual and service script, and the users and
-directory are created by hand as below.
-.Pp
-The package installs four setup scripts in
+installs the program, the manual and the service script.
+Then create the users and the directory by hand, as in
+.Sx Create the users and the database directory .
+.Ss Upgrade
+Removing the package keeps the users, the database directory and its
+files.
+.Bl -enum
+.It
+Stop
+.Nm .
+.It
+Remove the old package:
+.Dl # pkg_delete ntpgeo
+.It
+Add the new package:
+.Dl # pkg_add ./ntpgeo-VERSION.tgz
+.El
+.Ss Get the reference data
+The package installs five setup scripts in
 .Pa /usr/local/share/ntpgeo :
+.Pa setup-networks.sh ,
 .Pa setup-dbip.sh ,
 .Pa setup-peeringdb.sh ,
 .Pa setup-kinds.sh
 and
 .Pa setup-registry.sh .
-Each fetches its file as
+Each script fetches its file as
 .Dq _ntpgeo
-and adds its line to that user's crontab; a file still fresh is not
-fetched again, and
+and adds a line to that user's crontab to keep the file current.
+A script does not fetch a file that is still fresh;
 .Fl f
-fetches anyway.
+fetches it anyway.
 .Pa pkg/deploy.sh
-runs them after every install, and at startup
+runs all five after every install.
+At startup,
 .Nm
-warns, naming the script, when a default file is missing or old.
-.Ss Get a country database
-Run
-.Ql doas sh /usr/local/share/ntpgeo/setup-dbip.sh
-once after installing the package: it downloads DB-IP's free country
-database to
+names the script to run when a default file is missing or old.
+.Bl -enum
+.It
+Fetch the network ranges once after you install the package:
+.Dl # doas sh /usr/local/share/ntpgeo/setup-networks.sh
+.Pp
+Without them there are no network lookups.
+.It
+Fetch the country database once after you install the package:
+.Dl # doas sh /usr/local/share/ntpgeo/setup-dbip.sh
+.Pp
+This downloads DB-IP's free country database to the default path,
 .Pa /var/db/ntpgeo-dbip/dbip-country-lite.mmdb ,
-the default path, and keeps it current every month.
+and keeps it current every month.
 No account is needed.
 IP geolocation by DB-IP
 .Pq Lk https://db-ip.com ,
 licensed CC BY 4.0.
-Without that file
+.El
+.Pp
+Without that file,
 .Nm
 uses
 .Pa /var/db/GeoIP/GeoLite2-Country.mmdb
-if present, for example one kept by MaxMind's
+if it is present, for example one kept by MaxMind's
 .Sy geoipupdate
 with a MaxMind account.
-Another file in the same format can be given with
+To use another file in the same format, give it with
 .Fl g .
 .Ss Create the users and the database directory
 The package does this.
-Without it:
+Do these steps only if you installed without a package.
+Capture runs as the owner of the database directory, and does not start
+when that owner is root.
+.Bl -enum
+.It
+Create the capture user:
 .Bd -literal -offset indent
 # useradd -u 990 -g =uid -c "ntpgeo capture" -L daemon \e
     -d /var/empty -s /sbin/nologin _ntpgeo
+.Ed
+.It
+Create the database user:
+.Bd -literal -offset indent
 # useradd -u 991 -g =uid -c "ntpgeo database" -L daemon \e
     -d /var/empty -s /sbin/nologin _ntpgeodb
-# install -d -o _ntpgeodb -g _ntpgeodb -m 700 /var/db/ntpgeo
 .Ed
-.Pp
-Capture runs as the owner of the database directory, and refuses to start
-when that is root.
+.It
+Create the database directory:
+.Dl # install -d -o _ntpgeodb -g _ntpgeodb -m 700 /var/db/ntpgeo
+.El
 .Ss Watch the traffic
-.Bd -literal -offset indent
-# ntpgeo live -i em0
-.Ed
+There is no default interface.
+Use the interface that receives your NTP traffic, for example
+.Ql em0 .
+.Bl -enum
+.It
+Start the live display:
+.Dl # ntpgeo live -i em0
 .Pp
-Use the interface that receives your NTP traffic; there is no default.
-Set it once with
+To give the interface only once, set
 .Ic capture on
 in
-.Pa /etc/ntpgeo.conf ,
-or give
-.Fl i
-each time.
+.Pa /etc/ntpgeo.conf
+and leave out
+.Fl i .
+.It
 Press
 .Ic \&?
-for help on any page and
+for help on any page.
+.It
+Press
 .Ic q
 to quit.
+.El
+.Pp
 To try
 .Nm
 without root, replay a recorded capture file:
 .Ql ntpgeo live -F trace.pcap .
 .Ss Collect at boot
-The package installs the service script, which captures on the interface
-that
+The package installs the service script.
+It captures on the interface that
 .Ic capture on
 names in
 .Pa /etc/ntpgeo.conf .
-Change that line to your interface, check the file, and start the service:
-.Bd -literal -offset indent
-# ntpgeo -n
-# rcctl enable ntpgeo
-# rcctl start ntpgeo
-.Ed
+.Bl -enum
+.It
+Change the
+.Ic capture on
+line in
+.Pa /etc/ntpgeo.conf
+to your interface.
+.It
+Check the file:
+.Dl # ntpgeo -n
+.It
+Enable the service:
+.Dl # rcctl enable ntpgeo
+.It
+Start the service:
+.Dl # rcctl start ntpgeo
+.El
+.Pp
+To stop it, run
+.Ql rcctl stop ntpgeo .
+It saves the current minute before it exits.
 .Pp
 Messages go to syslog
 .Pq Pa /var/log/daemon :
 what was loaded at the start, warnings, one line when it stops, and the
 changes listed under
 .Sx DIAGNOSTICS .
-Start-up progress and the full reports at exit go out at debug priority,
-which syslog discards unless
+Start-up progress and the full reports at exit go out at debug priority.
+Syslog discards them unless
 .Xr syslog.conf 5
 asks for
 .Ql daemon.debug .
-Stop it with
-.Ql rcctl stop ntpgeo ;
-it saves the current minute before exiting.
 .Ss When the reports show data
 .Cm status
 shows new minutes within a minute or two.
 Rates, country windows and
 .Cm stats
-need complete windows: for example, the 1 hour reports need 60 consecutive
-minutes, so expect them after about an hour of collection.
+need complete windows.
+For example, the 1 hour reports need 60 consecutive minutes, so expect
+them after about an hour of collection.
 .Sh COMMANDS
 .Bl -tag -width Ds
 .It Cm capture
@@ -913,24 +966,26 @@ wrong for mobile, VPN and cloud addresses.
 An address is not a device; see
 .Sx CAVEATS .
 .Ss Words used
-The live display and the reports use these terms:
+The live display, the help and the reports use these terms, each with
+this one meaning only.
 .Bl -tag -width "Pkts/addr"
 .It Packets
 NTP packets that were well formed and counted, including replies.
-The reports call them packets or data packets.
+The Protocol page and some reports call them data packets, to set them
+apart from control and private packets.
 .Cm rate
-labels its rates
-.Dq req/sec ,
-but counts all of these packets.
+gives their rate in packets per second.
 .It Seen
 On the Protocol page, every recognised NTP packet, including management
 messages that are not counted.
 .It Requests
 Time requests from clients, NTP mode 3.
-The reports call them mode3 requests.
 .It Addresses
 Different source IP addresses.
-The reports call them sources or address uniques.
+The Sources page lists them.
+.It Association
+One address in one session.
+The same address in two sessions is two associations.
 .It Pkts/addr , Reqs/addr
 Packets or requests per address, both counted over the last 24 hours,
 by the hour.
@@ -1198,83 +1253,164 @@ Run
 with
 .Fl d
 to see them on the terminal.
-Common ones:
+Common ones, each with its cause and what to do:
 .Bl -tag -width Ds
 .It No complete reporting windows available yet
 Not enough continuous data has been collected.
-Wait an hour, and check with
+Wait an hour.
+Then check with
 .Cm status
 that new minutes keep arriving.
-.It cannot read database
+.It cannot read database , reading a WAL database needs its \-wal and \-shm files
 The report cannot open the database.
 A database in use needs its
 .Pa \-wal
 and
 .Pa \-shm
-files to be readable, or its directory to be writable; run reports as
-root or as the directory's owner.
+files to be readable, or its directory to be writable.
+Run reports as root or as the directory's owner.
+.It vacuum needs free space beside the database
+.Cm vacuum
+writes a compact copy of the database on the same file system.
+Free space there, then run
+.Cm vacuum
+again.
+.It is in use by a capture; stop it first
+.Cm vacuum
+cannot run while a capture uses the database.
+Stop the capture with
+.Ql rcctl stop ntpgeo ,
+then run
+.Cm vacuum
+again.
+.It unsupported schema_version , unsupported/corrupt schema_version
+The database was written by a newer version of
+.Nm ,
+or it is damaged.
+Install that newer version again, or give another database with
+.Fl D .
 .It database directory is owned by root , is not owned by the owner of
 Capture does not keep root: the database directory and its files must
 belong to one unprivileged user.
 The message gives the
 .Xr chown 8
-command; for the package's layout:
+command.
+For the package's layout, run
 .Ql chown -R _ntpgeodb:_ntpgeodb /var/db/ntpgeo .
-.It user _ntpgeo does not exist
+.It user _ntpgeo does not exist , no _ntpgeo or nobody user to run as
 The capture process runs only as
 .Dq _ntpgeo .
 Install the package, or create the user as in
 .Sx GETTING STARTED .
 .It can be read by other users , directory readable by others
-The database directory lets other users read the client addresses; run
+The database directory lets other users read the client addresses.
+Run
 .Ql chmod 700
 on it.
-.It BIOCSDIRFILT , BIOCSETWF , BIOCLOCK
-The packet filter could not be limited to inbound packets, made
-read-only, or locked; capture does not start without all three.
-.It cannot open GeoIP database
-The country file is missing or unreadable.
+.It no capture interface
+Neither
+.Fl i
+nor the
+.Ic capture on
+line in
+.Pa /etc/ntpgeo.conf
+names an interface.
+Set
+.Ic capture on ,
+or give
+.Fl i .
+.It interface em0 not found
+No interface on this host has that name.
 Run
-.Sy geoipupdate ,
-or pass the right path with
-.Fl g .
-.It PeeringDB names
-At startup capture prints how many networks were loaded.
-A broken default file gives a warning naming the line, and network names
-come from IPtoASN until it is fixed; the helper writes a new one every
-night.
-.It warning: no IPtoASN networks
-The default network database is missing: there are no network lookups
-until
-.Ql doas sh /usr/local/share/ntpgeo/setup-networks.sh
-has fetched it.
+.Xr ifconfig 8
+to list the interfaces, then give the right name.
 .It permission denied on the BPF device
 Capture from an interface needs root.
 Replays with
 .Fl F
 do not.
+.It BIOCSDIRFILT , BIOCSETWF , BIOCLOCK
+The packet filter could not be limited to inbound packets, made
+read-only, or locked.
+Capture does not start without all three.
+.It control socket is in use , answers for another capture
+Another capture is running and holds the control socket
+.Pa /var/run/ntpgeo.sock .
+Stop the other capture, or give this one its own socket with
+.Fl S .
+.It cannot open GeoIP database
+The country file is missing or unreadable.
+Run
+.Ql doas sh /usr/local/share/ntpgeo/setup-dbip.sh ,
+or give the right path with
+.Fl g .
+.It warning: no IPtoASN networks
+A default reference file is missing.
+The message names the setup script that fetches it.
+Until the script has run, the lookups that need the file are off.
+Run the script as root, for example
+.Ql doas sh /usr/local/share/ntpgeo/setup-networks.sh .
+.It days old; is its refresh running?
+A reference file is older than it should be: 45 days for the country
+database, 3 days for the files refreshed daily.
+Check that the crontab of
+.Dq _ntpgeo
+still runs the script the message names, with
+.Ql doas crontab -l -u _ntpgeo .
+Then run the script once by hand.
+.It ASN database contains no valid ranges
+The network file is empty or damaged.
+Fetch it again with
+.Ql doas sh /usr/local/share/ntpgeo/setup-networks.sh -f .
+.It PeeringDB names
+At startup capture prints how many networks were loaded.
+A broken default file gives a warning naming the line.
+Network names then come from IPtoASN until the file is fixed; the helper
+writes a new one every night.
+.It address memory budget reduced
+The data size limit of the login class is smaller than the address memory
+that
+.Fl M
+asks for, so
+.Nm
+uses less.
+To keep more addresses, raise
+.Cm datasize
+for the class in
+.Xr login.conf 5 .
 .It An empty live display
 The interface receives no NTP traffic, or the firewall drops it before
 the packet filter sees it.
 Check the interface with
 .Fl i .
+.It capture process exited with status , database writer exited
+A process of
+.Nm
+stopped.
+The message before it says why.
+Fix that cause, then start
+.Nm
+again.
 .It database shutdown timed out
 Some minutes could not be saved when stopping; the exit status is 1.
 Look for disk or permission problems.
-.It upgrading database to schema 4
+.It upgrading database to schema 4 , database upgrade to schema 4 failed
 The first start of 3.9.0 on an older database rebuilds the per-run tables,
 which takes seconds.
 If that fails, nothing changes and capture does not start; the message
 before it says why.
 A database from before 3.8.0 also has its address history moved into a
-smaller layout, with a duplicate copy removed; that takes several minutes
-on a large database and continues at the next start if stopped.
+smaller layout, with a duplicate copy removed.
+That takes several minutes on a large database, and continues at the next
+start if stopped.
 Capture starts when both are done.
 Older versions cannot read the upgraded database.
 .It database or disk is full , disk nearly full
-Free space on the file system that holds the database.
+The file system that holds the database is full, or nearly full.
 The live display warns on every page when less than 1 GB or less than 10%
-of it is free; the Health page shows the file, WAL and free space.
+of it is free.
+The Health page shows the file, WAL and free space.
+Free space on that file system.
 The file never shrinks by itself: space freed by expiry or by the upgrade
 is reused for new rows.
 To return it to the disk, stop capture and run
@@ -1284,9 +1420,9 @@ To return it to the disk, stop capture and run
 A detached capture says when something goes wrong and when it has recovered,
 and little else: on a healthy day, one line.
 It checks once a minute.
-A problem logs a warning at once, and nothing more while it lasts; it
-counts as over after 10 minutes without it, so one that comes and goes is one
-incident.
+A problem logs a warning at once, and nothing more while it lasts.
+It counts as over after 10 minutes without it, so one that comes and goes is
+one incident.
 Never more than 12 of these lines in an hour; any held back are counted in the
 line
 .Ql events:\& .
@@ -1360,8 +1496,9 @@ date.
 .Pp
 Under heavy load the system can drop packets before
 .Nm
-sees them; Health shows when this happens, and the counts are then lower
-than the real traffic.
+sees them.
+Health shows when this happens, and the counts are then lower than the real
+traffic.
 .Sh SECURITY CONSIDERATIONS
 .Nm
 must start as root to open the packet filter.

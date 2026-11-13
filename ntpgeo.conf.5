@@ -71,14 +71,12 @@ while; the file does not shrink.
 The same as
 .Fl K .
 .It Ic kind database Ar path | Cm off
-The address kinds file, which declares its kinds and their ranges (kept
-by
-.Pa ntpgeo-kinds ;
-its sources are listed in
-.Xr ntpgeo 8 ) ,
-or
-.Cm off ;
-the default is
+The address kinds file, which declares its kinds and their ranges, or
+.Cm off .
+.Pa ntpgeo-kinds
+keeps it; its sources are listed in
+.Xr ntpgeo 8 .
+The default is
 .Pa /var/db/ntpgeo-kinds/kinds.tsv .
 The same as
 .Fl C .
@@ -166,7 +164,7 @@ address max-memory 4G
 .Sh SECURITY CONSIDERATIONS
 The file is read only when it is a regular file owned by root (or by the
 user running
-.Nm ntpgeo ) ,
-and neither it nor its directory is writable by group or others; the
-files it names are checked the same way, see
+.Nm ntpgeo ) .
+Neither it nor its directory may be writable by group or others.
+The files it names are checked the same way, see
 .Xr ntpgeo 8 .

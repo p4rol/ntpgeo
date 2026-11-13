@@ -244,7 +244,7 @@ country_period_complete(const struct history_countries_result *result, int j)
 static void
 countries_header(const struct history_countries_result *result)
 {
-	printf("NTP REQUESTS BY COUNTRY\n\n");
+	printf("NTP PACKETS BY COUNTRY\n\n");
 	if (result->newest >= result->oldest && result->newest != 0) {
 		uint64_t span = result->newest - result->oldest + 1;
 		printf("History span:       %llu h %llu m\n",
@@ -447,23 +447,24 @@ rate_summary(const struct history_rate_result *result, int hours,
 	printf("Total packets (legacy rows untyped): %llu\n",
 	    (unsigned long long)result->total);
 	if (result->minutes == expected)
-		printf("Average req/sec:  %.2f\n",
+		printf("Average packets/sec: %.2f\n",
 		    (double)result->total / ((double)hours * 3600.0));
 	else
-		printf("Average req/sec:  unavailable\n                  "
+		printf("Average packets/sec: unavailable\n                     "
 		       "incomplete window\n");
 	if (result->peak_minute != 0) {
 		time_t peak_time = (time_t)(result->peak_minute * 60);
-		printf("Peak req/min:     %llu\n",
+		printf("Peak packets/min:    %llu\n",
 		    (unsigned long long)result->peak_packets);
 		if (result->minutes == expected)
-			printf("Peak req/sec:     %.2f\n",
+			printf("Peak packets/sec:    %.2f\n",
 			    (double)result->peak_packets / 60.0);
 		else
-			printf("Peak req/sec:     unavailable\n");
-		printf("Peak minute:      %s", ctime(&peak_time));
+			printf("Peak packets/sec:    unavailable\n");
+		printf("Peak minute:         %s", ctime(&peak_time));
 	} else {
-		printf("Peak req/min:     0\nPeak req/sec:     unavailable\n");
+		printf("Peak packets/min:    0\nPeak packets/sec:    "
+		       "unavailable\n");
 	}
 }
 
@@ -482,7 +483,7 @@ rate_rolling_print(const struct history_rate_result *result,
 		if (windows[i] > expected)
 			continue;
 		if (result->rolling_minutes[i] == windows[i])
-			printf("  %-10s %10.2f req/sec\n", names[i],
+			printf("  %-10s %10.2f packets/sec\n", names[i],
 			    (double)result->rolling_packets[i] /
 				((double)windows[i] * 60.0));
 		else
@@ -619,19 +620,19 @@ population_print_summary(const struct report_context *ctx, uint64_t start,
 		 top100 = result->top_packets[1],
 		 top1000 = result->top_packets[2];
 
-	printf("SOURCE POPULATION: selected UTC half-open [%llu,%llu), "
+	printf("ADDRESS POPULATION: selected UTC half-open [%llu,%llu), "
 	       "run=%s\n",
 	    (unsigned long long)start, (unsigned long long)end,
 	    ctx->filters.session[0] ? ctx->filters.session : "all");
-	printf("Observed address uniques=%llu run-specific associations=%llu "
-	       "runs=%llu data packets=%llu mode3 requests=%llu\n",
+	printf("Observed addresses=%llu run-specific associations=%llu "
+	       "runs=%llu data packets=%llu requests=%llu\n",
 	    (unsigned long long)result->sources,
 	    (unsigned long long)result->associations,
 	    (unsigned long long)result->runs,
 	    (unsigned long long)result->packets,
 	    (unsigned long long)result->requests);
-	printf("Observation: packets %llu, sources %llu (address identities; "
-	       "associations remain run-specific)\n",
+	printf("Observation: packets %llu, addresses %llu (associations "
+	       "remain run-specific)\n",
 	    (unsigned long long)result->packets,
 	    (unsigned long long)result->sources);
 	printf("Exact selected-data address concentration: top10=%llu (%.2f%%) "
@@ -648,7 +649,7 @@ population_print_summary(const struct report_context *ctx, uint64_t start,
 	    result->packets ?
 		100.0 * (double)top1000 / (double)result->packets :
 		0.0);
-	printf("Source coverage: %s; addresses across runs are deduplicated, "
+	printf("Address coverage: %s; addresses across runs are deduplicated, "
 	       "polling NEVER bridged across runs\n",
 	    coverage ? "complete" : "N/A incomplete/summary-only/overlap");
 	printf("First appearance in selected retained data: new=%llu "
@@ -665,7 +666,7 @@ population_print_buckets(uint64_t start, uint64_t end, int coverage,
 	uint64_t life[OBS_LIFETIME_BUCKETS] = {0};
 	int i;
 
-	printf("Request/source buckets (run-specific):\n");
+	printf("Requests per association buckets (run-specific):\n");
 	for (i = 0; i < OBS_REQUEST_BUCKETS; i++) {
 		char source_share[24] = "N/A", data_share[24] = "N/A";
 		if (result->associations)
@@ -676,13 +677,13 @@ population_print_buckets(uint64_t start, uint64_t end, int coverage,
 			snprintf(data_share, sizeof(data_share), "%.2f%%",
 			    100.0 * (double)result->request_packets[i] /
 				(double)result->packets);
-		printf("  %s sources=%llu (%s) data packets=%llu (%s)\n",
+		printf("  %s associations=%llu (%s) data packets=%llu (%s)\n",
 		    obs_request_labels[i],
 		    (unsigned long long)result->request_sources[i],
 		    source_share,
 		    (unsigned long long)result->request_packets[i], data_share);
 	}
-	printf("  zero-mode3 associations=%llu data packets=%llu (included in "
+	printf("  no-request associations=%llu data packets=%llu (included in "
 	       "denominators)\n",
 	    (unsigned long long)result->zero_requests,
 	    (unsigned long long)result->zero_request_packets);
@@ -706,7 +707,7 @@ population_print_polling(const struct source_history_result *result)
 {
 	int i, c, median;
 
-	printf("Validated mode3 interval evidence: count=%llu "
+	printf("Validated request interval evidence: count=%llu "
 	       "boundary-excluded=%llu ambiguous-rows=%llu "
 	       "incompatible-rows=%llu\n",
 	    (unsigned long long)result->intervals,
@@ -717,7 +718,7 @@ population_print_polling(const struct source_history_result *result)
 		printf("  %s: %llu\n", poll_ranges[i],
 		    (unsigned long long)result->hist[i]);
 	median = poll_quantile(result->hist, result->intervals, 50);
-	printf("Packet-weighted P50=%s (accepted intervals, not source "
+	printf("Packet-weighted P50=%s (accepted intervals, not association "
 	       "votes)\n",
 	    median < 0 ? "N/A" : poll_ranges[median]);
 	for (c = 0; c < POLL_COHORTS; c++) {
@@ -725,8 +726,8 @@ population_print_polling(const struct source_history_result *result)
 		for (i = 0; i < HIST_BINS; i++)
 			sources += result->cohorts.votes[c][i];
 		median = poll_quantile(result->cohorts.votes[c], sources, 50);
-		printf("Source-weighted %s: sources=%llu P50=%s (one "
-		       "vote/qualified run-source)\n",
+		printf("Association-weighted %s: associations=%llu P50=%s "
+		       "(one vote per qualified association)\n",
 		    poll_cohort_labels[c], (unsigned long long)sources,
 		    median < 0 ? "N/A" : poll_ranges[median]);
 	}
@@ -757,7 +758,7 @@ population_print_model(uint64_t start, uint64_t end, int coverage,
 		    association_reasons[model.status]);
 		return;
 	}
-	printf("EXPERIMENTAL same-window qualified QPS=%.3g; "
+	printf("EXPERIMENTAL same-window qualified requests/sec=%.3g; "
 	       "scenarios not confidence intervals\n",
 	    model.qps);
 	for (i = 0; i < 3; i++)
@@ -769,7 +770,7 @@ population_print_model(uint64_t start, uint64_t end, int coverage,
 			    model.scenarios[i].lower,
 			    model.scenarios[i].upper);
 	printf("Assumes stationarity/churn/NAT; high-volume "
-	       "outliers distort QPS; no top1%% exclusion\n");
+	       "outliers distort the rate; no top1%% exclusion\n");
 }
 
 int
@@ -787,7 +788,7 @@ report_source_population(const struct report_context *ctx, sqlite3 *db,
 	if (history_query_latest_minute(&history, &newest) == -1)
 		goto cleanup;
 	if (!newest) {
-		printf("SOURCE POPULATION: N/A (no new session summary)\n");
+		printf("ADDRESS POPULATION: N/A (no new session summary)\n");
 		status = 0;
 		goto cleanup;
 	}
@@ -837,20 +838,20 @@ print_legacy_population(int hours,
 	int i;
 
 	if (!r->has_data) {
-		printf("SOURCE POPULATION - LAST %dh\n\nNo source-minute data "
-		       "available.\n",
+		printf("ADDRESS POPULATION - LAST %dh\n\nNo address-minute "
+		       "data available.\n",
 		    hours);
 		return;
 	}
-	printf("SOURCE POPULATION - LAST %dh\n", hours);
-	printf("Observation: minutes %llu-%llu, packets %llu, sources %llu, "
+	printf("ADDRESS POPULATION - LAST %dh\n", hours);
+	printf("Observation: minutes %llu-%llu, packets %llu, addresses %llu, "
 	       "average packet rate %.3f\n",
 	    (unsigned long long)r->start, (unsigned long long)(r->end - 1),
 	    (unsigned long long)r->packets, (unsigned long long)r->sources,
 	    (double)r->packets / (double)(hours * 3600));
-	printf("Legacy database rows are untyped; not a mode-3 request count "
+	printf("Legacy database rows are untyped; not a request count "
 	       "or proof of polling.\n");
-	printf("Packets/source buckets (sources,%%; packets,%%):\n");
+	printf("Packets per address buckets (addresses,%%; packets,%%):\n");
 	for (i = 0; i < HISTORY_LEGACY_PACKET_BUCKETS; i++) {
 		uint64_t ns = r->packet_sources[i], np = r->bucket_packets[i];
 		printf("  %s: %" PRIu64 " (%.2f%%), %" PRIu64 " (%.2f%%)\n",
@@ -865,10 +866,12 @@ print_legacy_population(int hours,
 		    (unsigned long long)r->lifetime[i]);
 	printf("Historical polling: N/A (legacy/mixed formats; compatible "
 	       "session-keyed client rows not stored).\n");
-	printf("Top-source concentration (packets,%%; QPS excluding top): ");
+	printf("Top-address concentration (packets,%%; packets/sec excluding "
+	       "top): ");
 	for (i = 0; i < 4; i++) {
 		uint64_t top = r->top_packets[i];
-		printf("top%d=%" PRIu64 " (%.2f%%), qps=%.3f%s", top_ranks[i],
+		printf("top%d=%" PRIu64 " (%.2f%%), packets/sec=%.3f%s",
+		    top_ranks[i],
 		    top,
 		    r->packets ? 100.0 * (double)top / (double)r->packets : 0.0,
 		    (double)(r->packets - top) / (hours * 3600.0),
@@ -876,7 +879,7 @@ print_legacy_population(int hours,
 	}
 	printf("Device counts: N/A (polling observations are not physical "
 	       "device identities).\n");
-	printf("Historical hourly source buckets (UTC hour: "
+	printf("Historical hourly address buckets (UTC hour: "
 	       "active/new/preexisting/absent-now/cumulative):\n");
 	for (n = 0; n < r->hour_count; n++) {
 		const struct history_legacy_hour *h = &r->hours[n];
@@ -959,12 +962,12 @@ report_population_run(const struct report_context *ctx, int hours)
 		}
 	}
 	if (ctx->filters.session[0]) {
-		printf("SOURCE POPULATION: N/A (selected run has no compatible "
-		       "source history)\n");
+		printf("ADDRESS POPULATION: N/A (selected run has no "
+		       "compatible address history)\n");
 		(void)database_close(&database);
 		return 0;
 	}
-	printf("Legacy fallback: new source history N/A; legacy rows are not "
+	printf("Legacy fallback: new address history N/A; legacy rows are not "
 	       "new client evidence.\n");
 	history_query_attach(&history, database.handle);
 	if (history_query_legacy_population(&history, hours,
@@ -1029,14 +1032,15 @@ stats_coverage(const struct report_context *ctx, const char *window,
 	    (unsigned long long)result->missing_minutes,
 	    (unsigned long long)result->incompatible_minutes,
 	    (double)result->observed_us / 1000000.0);
-	printf("Observed mode3 requests: %llu\n",
+	printf("Observed requests: %llu\n",
 	    (unsigned long long)result->protocol.requests);
 	if (result->qps_available)
-		printf("Request QPS: %.3g (complete covered window)\n",
+		printf("Requests/sec: %.3g (complete covered window)\n",
 		    result->request_qps);
 	else
 		printf(
-		    "Request QPS: N/A (no complete compatible window coverage; "
+		    "Requests/sec: N/A (no complete compatible window "
+		    "coverage; "
 		    "startup/current/shutdown/loss/overlap/missing)\n");
 }
 
@@ -1069,14 +1073,14 @@ stats_protocol(const struct historical_result *result)
 	    (unsigned long long)result->countries,
 	    (unsigned long long)result->asns);
 	if (result->sources_available)
-		printf("Address uniques=%llu run-specific associations=%llu "
+		printf("Addresses=%llu run-specific associations=%llu "
 		       "(same IP across runs not polling-bridged)\n",
 		    (unsigned long long)result->sources,
 		    (unsigned long long)result->associations);
 	else
-		printf("Address uniques: N/A (incomplete or summary-only "
-		       "source coverage)\n");
-	printf("Source-weighted cohorts: use population; survival/ASN "
+		printf("Addresses: N/A (incomplete or summary-only "
+		       "address coverage)\n");
+	printf("Association-weighted cohorts: use population; survival/ASN "
 	       "polling/churn: N/A\n");
 	printf("Physical devices not identifiable; legacy format0 rows not "
 	       "reinterpreted.\n");

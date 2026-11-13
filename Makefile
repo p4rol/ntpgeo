@@ -610,7 +610,7 @@ test-docs-broken: tests/test_docs_broken.sh tests/test_docs.sh
 test: test-docs-broken
 .PHONY: test-docs-broken
 
-test-help: tests/test_help.sh ui_help.c
+test-help: tests/test_help.sh tests/sentence_check.awk ui_help.c
 	@sh tests/test_help.sh
 
 test: test-help
@@ -1005,11 +1005,12 @@ CLEANFILES+= tests/test_reports
 test: test-reports
 .PHONY: test-reports
 
-test-cli: ${PROG} README.md CHANGELOG.md tests/test_characterization
+test-cli: ${PROG} README.md CHANGELOG.md tests/test_characterization tests/sentence_check.awk
 	@sh tests/test_cli.sh ./${PROG} ./tests/test_characterization
 
 # The man page lints clean and matches options, commands, keys and defaults.
-test-man: ${PROG} ${MAN} tests/test_characterization tests/test_man.sh
+test-man: ${PROG} ${MAN} tests/test_characterization tests/test_man.sh \
+    tests/sentence_check.awk tests/man_prose.awk tests/diagnostics.list
 	@sh tests/test_man.sh ./${PROG} ./tests/test_characterization
 test: test-man
 .PHONY: test-man

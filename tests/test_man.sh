@@ -130,6 +130,82 @@ if grep -nE 'DataPkts|Data pkts|Pkt/src|Pkts/src|M3/src|Data%|Src%|ACTIVE5|SOURC
 	problem "retired labels or development phases in the page"
 fi
 
+# Each numbered step, in any of the three pages, is one instruction of at most
+# 20 words (docs/writing.md). Only the step's own text counts: what follows its
+# .Dl, .Bd or .Pp is the command and the notes on it.
+steps()
+{
+	cat "$man" ntpgeoctl.8 ntpgeo.conf.5 | awk '
+		function flush() { if (text != "") print text; text = ""; on = 0 }
+		/^\.Bl -enum/ { list = 1; next }
+		list && /^\.El/ { flush(); list = 0; next }
+		list && /^\.It/ { flush(); on = 1; next }
+		list && /^\.(Dl|Bd|Pp)/ { flush(); next }
+		on {
+			line = $0
+			if (line ~ /^\./) {
+				sub(/^\.[A-Za-z]+ */, "", line)
+				gsub(/(^| )(Fl|Ar|Cm|Pa|Ic|Ql|Xr|Nm|Pq|Dq|Sx|Lk|Sy) /, " ", line)
+				sub(/^ +/, "", line)
+			}
+			gsub(/\\&/, "", line)
+			if (text == "" || line ~ /^[.,;:)]/) text = text line
+			else text = text " " line
+		}'
+}
+section "GETTING STARTED" | grep -q '^\.Bl -enum' ||
+    problem "no numbered steps in GETTING STARTED"
+[ -n "$(steps)" ] || problem "numbered steps not read"
+
+# GETTING STARTED names every setup script the package installs, and counts
+# them right: from 3.52.0 to 3.88.0 it said four, and there were five.
+scripts=$(ls pkg/setup-*.sh | wc -l | tr -d ' ')
+for script in pkg/setup-*.sh; do
+	section "GETTING STARTED" | grep -qF "$(basename "$script")" ||
+	    problem "GETTING STARTED does not name $(basename "$script")"
+done
+count=$(echo one two three four five six seven eight nine | cut -d' ' -f"$scripts")
+section "GETTING STARTED" | grep -q "installs $count setup scripts" ||
+    problem "GETTING STARTED does not say it installs $count setup scripts"
+long=$(steps | awk -v limit=20 -v most=1 -v name="step" -f tests/sentence_check.awk)
+[ -z "$long" ] || problem "$long"
+
+# Sentences of at most 25 words in DIAGNOSTICS and CAVEATS, and in the whole of
+# the two companion pages (docs/writing.md).
+long=$(
+	awk -v sections='^(DIAGNOSTICS|CAVEATS)$' -f tests/man_prose.awk "$man" |
+	    awk -v limit=25 -v name="$man" -f tests/sentence_check.awk
+	for page in ntpgeoctl.8 ntpgeo.conf.5; do
+		awk -f tests/man_prose.awk "$page" |
+		    awk -v limit=25 -v name="$page" -f tests/sentence_check.awk
+	done)
+[ -z "$long" ] || problem "$long"
+prose=$(awk -v sections='^DIAGNOSTICS$' -f tests/man_prose.awk "$man" | grep -c .)
+[ "$prose" -ge 30 ] || problem "DIAGNOSTICS prose not read: $prose paragraphs"
+
+# DIAGNOSTICS and tests/diagnostics.list agree both ways, and each message
+# listed is one the program prints, so an entry cannot outlive its message
+# (docs/writing.md). The list's "-" marks a message that is not ntpgeo's own.
+list=tests/diagnostics.list
+tab=$(printf '\t')
+items=$(awk '/^\.Sh DIAGNOSTICS/ { on = 1 } on && /^\.El/ { exit }
+    on && /^\.It / { sub(/^\.It /, ""); gsub(/\\-/, "-")
+	n = split($0, a, / , /); for (i = 1; i <= n; i++) print a[i] }' "$man")
+strings=$(grep -ohE '"([^"\\]|\\.)*"' ./*.c)
+diagnostics=$(
+	printf '%s\n' "$items" | while IFS= read -r item; do
+		grep -v '^#' "$list" | cut -f1 | grep -qxF -- "$item" ||
+		    echo "DIAGNOSTICS explains \"$item\", which $list does not list;"
+	done
+	grep -v '^#' "$list" | while IFS="$tab" read -r item message; do
+		printf '%s\n' "$items" | grep -qxF -- "$item" ||
+		    echo "DIAGNOSTICS does not explain \"$item\";"
+		[ "$message" = - ] || printf '%s\n' "$strings" | grep -qF -- "$message" ||
+		    echo "the program has no message \"$message\";"
+	done)
+[ "$(printf '%s\n' "$items" | grep -c .)" -ge 15 ] || problem "DIAGNOSTICS entries not read: $items"
+[ -z "$diagnostics" ] || problem "$diagnostics"
+
 # Report examples run against a disposable database.
 work=$(mktemp -d "${TMPDIR:-/tmp}/ntpgeo-man.XXXXXX")
 trap 'rm -rf "$work"' EXIT HUP INT TERM

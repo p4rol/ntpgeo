@@ -39,9 +39,10 @@ For
 .Cm live :
 read the PeeringDB names and address kinds files named in
 .Ar file ,
-as the capture does, instead of
-.Pa /etc/ntpgeo.conf ,
-which is read when it exists.
+as the capture does.
+Without this option,
+.Pa /etc/ntpgeo.conf
+is read when it exists.
 .It Fl S Ar socket
 Use
 .Ar socket
@@ -51,19 +52,23 @@ instead of
 Show the capture's state:
 .Bl -tag -width "memory"
 .It Cm status
-The version, uptime and Health's verdict; packets counted per second and
-in all, and dropped by the kernel; minutes saved and failed; the
-database's size, the free disk space and when the disk will be full;
-the retention, the oldest data kept and whether deletion keeps up; and
-whether addresses are kept, how many, and how many were seen in the last
-24 hours; with the address kinds loaded, their share of the packets; with
-the PeeringDB names, the busiest network types as the networks declare
-them; and with the registration ranges, the share of located packets
-registered in another country.
+The version, uptime and Health's verdict.
+Packets counted per second and in all, and dropped by the kernel.
+Minutes saved and failed.
+The database's size, the free disk space and when the disk will be full.
+The retention, the oldest data kept and whether deletion keeps up.
+Whether addresses are kept, how many, and how many were seen in the last
+24 hours.
+With the address kinds loaded, their share of the packets.
+With the PeeringDB names, the busiest network types as the networks
+declare them.
+With the registration ranges, the share of located packets registered in
+another country.
 .It Cm memory
-The address memory budget and the most it may be raised to, the addresses
-kept and how far back they reach, the addresses dropped over the budget
-and not kept, and the 24-hour record.
+The address memory budget and the most it may be raised to.
+The addresses kept and how far back they reach.
+The addresses dropped over the budget and not kept, and the 24-hour
+record.
 .It Cm all
 Both.
 .El
@@ -150,7 +155,8 @@ reads the configuration, then becomes
 .Dq _ntpgeo
 (or
 .Dq nobody
-without that user) before it reads the PeeringDB names and the address
-kinds, and can see only their directories.
+without that user).
+Only then does it read the PeeringDB names and the address kinds, and it
+can see only their directories.
 The files must pass the checks described in
 .Xr ntpgeo 8 .

@@ -3,6 +3,66 @@
 What changed for people who run ntpgeo. Each release adds an entry here;
 `make test` checks that the current version has one.
 
+## 3.89.0
+
+- **Each word in the reports means one thing.** The reports used several
+  names for one count. They now use the terms in "Words used" in the manual.
+- **`rate` labelled packets as requests.** It counts every packet, as its
+  manual says, but its labels said `req/sec`. The numbers are the same; the
+  labels now say packets.
+- **`countries` said requests too.** Its heading is now `NTP PACKETS BY
+  COUNTRY`.
+- A script that reads report output needs the new labels:
+
+| Report | Old | New |
+|---|---|---|
+| `rate` | `Average req/sec`, `Peak req/sec`, `Peak req/min`, `req/sec` | `Average packets/sec`, `Peak packets/sec`, `Peak packets/min`, `packets/sec` |
+| `countries` | `NTP REQUESTS BY COUNTRY` | `NTP PACKETS BY COUNTRY` |
+| `population` | `SOURCE POPULATION` | `ADDRESS POPULATION` |
+| `population` | `Observed address uniques=`, `mode3 requests=` | `Observed addresses=`, `requests=` |
+| `population` | `Observation: packets N, sources N` | `Observation: packets N, addresses N` |
+| `population` | `Source coverage:` | `Address coverage:` |
+| `population` | `Request/source buckets`, `sources=` | `Requests per association buckets`, `associations=` |
+| `population` | `zero-mode3 associations=` | `no-request associations=` |
+| `population` | `Validated mode3 interval evidence` | `Validated request interval evidence` |
+| `population` | `Source-weighted ...: sources=` | `Association-weighted ...: associations=` |
+| `population` | `qualified QPS=`, `distort QPS` | `qualified requests/sec=`, `distort the rate` |
+| `population` | `fewer than 30 qualified sources` | `fewer than 30 qualified associations` |
+| `population`, old rows | `No source-minute data`, `new source history N/A`, `no compatible source history` | `No address-minute data`, `new address history N/A`, `no compatible address history` |
+| `population`, old rows | `Packets/source buckets (sources,...)`, `not a mode-3 request count` | `Packets per address buckets (addresses,...)`, `not a request count` |
+| `population`, old rows | `Top-source concentration (...; QPS excluding top)`, `qps=`, `Historical hourly source buckets` | `Top-address concentration (...; packets/sec excluding top)`, `packets/sec=`, `Historical hourly address buckets` |
+| `stats` | `Observed mode3 requests`, `Request QPS` | `Observed requests`, `Requests/sec` |
+| `stats` | `Address uniques=`, `Address uniques: N/A (... source coverage)`, `Source-weighted cohorts` | `Addresses=`, `Addresses: N/A (... address coverage)`, `Association-weighted cohorts` |
+| Sources page, search | `N of M sources match` | `N of M addresses match` |
+
+- The glossary gives each term one meaning. It adds **Association**: one
+  address in one session.
+- **GETTING STARTED is a list of steps**, one instruction to a step.
+  Upgrading has its own steps.
+- **The manual and the README name all five setup scripts.** From 3.52.0
+  they named four, and left out `setup-networks.sh`, which fetches the
+  network ranges.
+- **DIAGNOSTICS gives the cause and the action** for more messages. New
+  entries cover a missing interface, a busy control socket, `vacuum`, a
+  database from a newer version, stale reference files and stopped processes.
+- When the country database was missing, DIAGNOSTICS said to run
+  `geoipupdate`. It now names `setup-dbip.sh`.
+- The README's install section is a list of steps.
+- The help's long sentences are split: none has more than 25 words.
+- So are the long sentences in DIAGNOSTICS, CAVEATS, `ntpgeoctl(8)` and
+  `ntpgeo.conf(5)`. `ntpgeoctl status` is described one item at a time.
+- `docs/writing.md` holds the writing rules, taken from ASD-STE100
+  (Simplified Technical English), and the list of retired words.
+- Tests: retired words stay out of the program's strings, the manual and the
+  README, and a faulty copy with one is noticed; the limits in writing.md
+  are the ones the checks use; every numbered step in the man pages is one
+  sentence of at most 20 words; DIAGNOSTICS, CAVEATS and the two companion
+  pages have sentences of at most 25 words; GETTING STARTED and the README name every setup script;
+  DIAGNOSTICS, `tests/diagnostics.list` and the program's messages agree both
+  ways; help sentences have at most 25 words, and a faulty copy with a
+  longer one is noticed; this entry's sentences have at most 25 words. The
+  reports' tests expect the new labels. They fail on 3.88.0.
+
 ## 3.88.0
 
 - **A loss marks only the minute it happened in.** A stored minute is

@@ -1,0 +1,38 @@
+# DIAGNOSTICS in ntpgeo.8: each entry, a tab, and a fragment of the program's
+# message it explains, or - for one from SQLite, the kernel or a symptom.
+# tests/test_man.sh holds the page, this list and the code to each other.
+No complete reporting windows available yet	No complete reporting windows available yet
+cannot read database	cannot read database %s
+reading a WAL database needs its -wal and -shm files	reading a WAL database needs its -wal and
+vacuum needs free space beside the database	vacuum needs %s free beside the database
+is in use by a capture; stop it first	%s is in use by a capture; stop it first
+unsupported schema_version	unsupported schema_version %lld
+unsupported/corrupt schema_version	unsupported/corrupt schema_version %d
+database directory is owned by root	database directory %s is owned by root
+is not owned by the owner of	is not owned by the owner of
+user _ntpgeo does not exist	user %s does not exist
+no _ntpgeo or nobody user to run as	no _ntpgeo or nobody user to run as
+can be read by other users	can be read by other users
+directory readable by others	directory readable by others
+no capture interface	no capture interface: set
+interface em0 not found	interface %s not found
+permission denied on the BPF device	-
+BIOCSDIRFILT	BIOCSDIRFILT: %s
+BIOCSETWF	BIOCSETWF: %s
+BIOCLOCK	BIOCLOCK: %s
+control socket is in use	control socket %s is in use
+answers for another capture	answers for another capture
+cannot open GeoIP database	cannot open GeoIP database
+warning: no IPtoASN networks	warning: no %s; run doas sh
+days old; is its refresh running?	days old; is its refresh
+ASN database contains no valid ranges	ASN database %s contains no valid ranges
+PeeringDB names	PeeringDB names %s: %s
+address memory budget reduced	address memory budget reduced to %llu MB
+An empty live display	-
+capture process exited with status	capture process exited with status %d
+database writer exited	database writer exited; minutes are not
+database shutdown timed out	database shutdown timed out
+upgrading database to schema 4	upgrading database to schema 4
+database upgrade to schema 4 failed	database upgrade to schema 4 failed
+database or disk is full	-
+disk nearly full	disk nearly full

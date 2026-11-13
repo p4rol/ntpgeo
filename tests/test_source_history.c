@@ -292,10 +292,11 @@ test_migrated_legacy_fallback(void)
 	char text[8192];
 	population_text(1, 1, text, sizeof(text));
 	assert(strstr(text, "Legacy fallback") &&
-	    strstr(text, "packets 4, sources 1"));
+	    strstr(text, "packets 4, addresses 1"));
 	assert(strstr(text, "top10=4 (100.00%)") &&
 	    strstr(text, "Historical polling: N/A"));
-	assert(!strstr(text, "EXPERIMENTAL same-window qualified QPS="));
+	assert(!strstr(text,
+	    "EXPERIMENTAL same-window qualified requests/sec="));
 	options.population_country[0] = '\0';
 	options.population_asn = -1;
 	options.population_family = 0;
@@ -343,9 +344,11 @@ test_window_weights_filters(void)
 	    sizeof(options.population_session));
 	char text[8192];
 	population_text(6, 0, text, sizeof(text));
-	assert(strstr(text, "EXPERIMENTAL same-window qualified QPS=") &&
+	assert(strstr(text,
+	    "EXPERIMENTAL same-window qualified requests/sec=") &&
 	    !strstr(text, "Historical model: N/A"));
-	assert(strstr(text, "sources=100 (99.01%) data packets=500 (45.41%)"));
+	assert(strstr(text,
+	    "associations=100 (99.01%) data packets=500 (45.41%)"));
 	assert(strstr(text, ">24h=N/A (incomplete or short observation)"));
 	drop_temp();
 	assert(db_exec("UPDATE source_hour SET poll_flags=1") == 0);
@@ -395,7 +398,7 @@ test_window_weights_filters(void)
 	drop_temp();
 	population_text(6, 0, text, sizeof(text));
 	assert(strstr(text, "Historical model: N/A") &&
-	    !strstr(text, "EXPERIMENTAL same-window qualified QPS="));
+	    !strstr(text, "EXPERIMENTAL same-window qualified requests/sec="));
 	drop_temp();
 	assert(strstr(text, "30-60m=N/A (incomplete or short observation)"));
 }
@@ -895,8 +898,8 @@ test_empty_source_report(void)
 	db_close();
 	char text[8192];
 	population_text(1, 1, text, sizeof(text));
-	assert(strstr(text, "address uniques=0") &&
-	    strstr(text, "Source coverage: complete") &&
+	assert(strstr(text, "Observed addresses=0") &&
+	    strstr(text, "Address coverage: complete") &&
 	    !strstr(text, "Legacy fallback"));
 	strlcpy(options.population_session, "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
 	    sizeof(options.population_session));

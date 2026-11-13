@@ -417,7 +417,7 @@ main(void)
 	CHECK(strstr(text, "STATS 1h:") != NULL);
 
 	REQUIRE(run(population, NULL, path, text, sizeof(text)) == 0);
-	CHECK(strstr(text, "SOURCE POPULATION") != NULL);
+	CHECK(strstr(text, "ADDRESS POPULATION") != NULL);
 
 	/*
 	 * A missing database is an error, never an empty report or a new file.
