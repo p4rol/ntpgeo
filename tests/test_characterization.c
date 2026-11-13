@@ -243,8 +243,12 @@ failure_fixture(const char *scenario)
 		      "minute=28000020") == 0);
 	assert(scalar("SELECT COUNT(*) FROM capture_interval WHERE "
 		      "minute=28000020") == 0);
+	/*
+	 * Only the failed minute is lost: every minute written after it is
+	 * complete (3.88.0; before, a failed write left none complete).
+	 */
 	assert(scalar("SELECT COALESCE(SUM(complete),0) FROM capture_minute") ==
-	    0);
+	    (sqlite3_int64)committed);
 	assert(scalar("SELECT COUNT(*) FROM capture_minute") ==
 	    (sqlite3_int64)committed);
 	assert(scalar("SELECT COALESCE(SUM(packets),0) FROM traffic") ==

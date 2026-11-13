@@ -636,6 +636,68 @@ fail:
 	return -1;
 }
 
+/* A minute row's complete flag, 0 when there is no row. */
+static int
+db_writer_sql_complete_of(struct db_writer_sql *sql, uint64_t minute,
+    sqlite3_int64 run, int *complete)
+{
+	sqlite3_stmt *st = NULL;
+	int rc;
+
+	*complete = 0;
+	SQL_TRY(sqlite3_prepare_v2(sql->database,
+	    "SELECT complete FROM capture_minute WHERE minute=?1 AND run=?2",
+	    -1, &st, NULL));
+	SQL_TRY(sqlite3_bind_int64(st, 1, (sqlite3_int64)minute));
+	SQL_TRY(sqlite3_bind_int64(st, 2, run));
+	rc = sqlite3_step(st);
+	if (rc == SQLITE_ROW)
+		*complete = sqlite3_column_int(st, 0) != 0;
+	else if (rc != SQLITE_DONE)
+		goto fail;
+	sqlite3_finalize(st);
+	return 0;
+fail:
+	db_writer_sql_error(sql, rc);
+	sqlite3_finalize(st);
+	return -1;
+}
+
+/*
+ * An earlier minute of the run, found to have been hit after it was
+ * written (drops sampled late, a pause that began in it): its row gets the
+ * bits and is no longer complete. Noted when it was complete until now.
+ */
+static int
+db_writer_sql_amend(struct db_writer_sql *sql, const struct flush_job *job,
+    sqlite3_int64 run)
+{
+	const struct history_period *h = &job->history;
+	sqlite3_stmt *st = NULL;
+	int rc, was;
+
+	if (h->amend_errors == 0)
+		return 0;
+	if (db_writer_sql_complete_of(sql, h->amend_minute, run, &was) == -1)
+		return -1;
+	SQL_TRY(sqlite3_prepare_v2(sql->database,
+	    "UPDATE capture_minute SET errors=errors|?1,complete=0 "
+	    "WHERE minute=?2 AND run=?3",
+	    -1, &st, NULL));
+	SQL_TRY(sqlite3_bind_int64(st, 1, (sqlite3_int64)h->amend_errors));
+	SQL_TRY(sqlite3_bind_int64(st, 2, (sqlite3_int64)h->amend_minute));
+	SQL_TRY(sqlite3_bind_int64(st, 3, run));
+	if ((rc = sqlite3_step(st)) != SQLITE_DONE)
+		goto fail;
+	sqlite3_finalize(st);
+	sql->amend_uncompleted = was;
+	return 0;
+fail:
+	db_writer_sql_error(sql, rc);
+	sqlite3_finalize(st);
+	return -1;
+}
+
 int
 db_writer_sql_write_history(struct db_writer_sql *sql,
     const struct flush_job *job, sqlite3_int64 run)
@@ -646,7 +708,10 @@ db_writer_sql_write_history(struct db_writer_sql *sql,
 		return 0;
 	if (db_writer_sql_minute_row(sql, job, run) == -1 ||
 	    db_writer_sql_dimension_rows(sql, job, run) == -1 ||
-	    db_writer_sql_interval_rows(sql, &job->history, run) == -1)
+	    db_writer_sql_interval_rows(sql, &job->history, run) == -1 ||
+	    db_writer_sql_amend(sql, job, run) == -1 ||
+	    db_writer_sql_complete_of(sql, job->minute, run,
+		&sql->minute_complete) == -1)
 		return -1;
 	return 0;
 }
@@ -730,6 +795,7 @@ db_writer_sql_write_job(struct db_writer_sql *sql, const struct flush_job *job)
 	if (sql == NULL || sql->database == NULL || job == NULL)
 		return -1;
 	sources = job->persist_sources && job->history.session[0];
+	sql->minute_complete = sql->amend_uncompleted = 0;
 	if (db_writer_sql_begin(sql) == -1)
 		return -1;
 	if (job->history.session[0] &&

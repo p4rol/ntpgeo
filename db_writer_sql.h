@@ -47,6 +47,11 @@ struct db_writer_sql {
 	/* After each job: the oldest minute kept, and deletion left over. */
 	uint64_t oldest_minute;
 	int purge_behind;
+	/*
+	 * After each job: its minute's row is complete, and its amendment
+	 * took an earlier minute's away.
+	 */
+	int minute_complete, amend_uncompleted;
 	/* History kept, set after attach; 0 is HISTORY_RETENTION_MINUTES. */
 	unsigned int retention_minutes;
 };

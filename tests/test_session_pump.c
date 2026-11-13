@@ -50,7 +50,7 @@ monotonic(void)
 static void
 answer(struct imsgbuf *ibuf, int result)
 {
-	struct db_proc_done done = {result, 0, 1};
+	struct db_proc_done done = {result, 0, 1, 0, 0};
 
 	assert(imsg_compose(ibuf, DB_PROC_DONE, 0, 0, -1, &done,
 		   sizeof(done)) != -1 &&

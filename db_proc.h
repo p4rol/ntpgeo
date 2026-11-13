@@ -37,6 +37,8 @@ struct db_proc {
 	/* From the last reply: oldest minute kept, deletion left over. */
 	uint64_t oldest_minute;
 	int purge_behind;
+	/* The last job's minute is complete; its amendment uncompleted one. */
+	int minute_complete, amend_uncompleted;
 };
 
 /* The writer's answer to a job. */
@@ -44,6 +46,7 @@ struct db_proc_done {
 	int result;
 	int purge_behind;
 	uint64_t oldest_minute;
+	int minute_complete, amend_uncompleted;
 };
 
 enum db_proc_message {

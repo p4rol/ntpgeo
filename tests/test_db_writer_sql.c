@@ -668,11 +668,67 @@ test_usage(void)
 	assert(!database_disk_low(&low)); /* unknown is not low */
 }
 
+/*
+ * A job can mark an earlier minute of its run (3.88.0): drops found early
+ * in the next minute, or a pause that began in it. The earlier row gets
+ * the bits and is no longer complete, in the job's transaction; the writer
+ * says whether the job's own minute is complete, and whether the amendment
+ * took a complete minute away.
+ */
+static void
+test_amend(void)
+{
+	struct fixture f;
+	struct flush_job job;
+	struct source_persist_row row;
+	struct history_group group;
+
+	fixture_open(&f);
+	make_job(&job, &row, &group, 1000, 3);
+	assert(db_writer_sql_process(&f.sql, &job) == 0);
+	assert(f.sql.minute_complete && !f.sql.amend_uncompleted);
+	make_job(&job, &row, &group, 1001, 3);
+	job.history.amend_minute = 1000;
+	job.history.amend_errors = 8;
+	assert(db_writer_sql_process(&f.sql, &job) == 0);
+	assert(f.sql.minute_complete && f.sql.amend_uncompleted);
+	assert(scalar(f.database.handle,
+		   "SELECT errors*10+complete FROM capture_minute WHERE "
+		   "minute=1000") == 80);
+	assert(scalar(f.database.handle,
+		   "SELECT errors*10+complete FROM capture_minute WHERE "
+		   "minute=1001") == 1);
+	/* Again: the bits add up, and nothing complete is taken. */
+	make_job(&job, &row, &group, 1002, 3);
+	job.history.amend_minute = 1000;
+	job.history.amend_errors = 64;
+	assert(db_writer_sql_process(&f.sql, &job) == 0);
+	assert(!f.sql.amend_uncompleted);
+	assert(scalar(f.database.handle,
+		   "SELECT errors FROM capture_minute WHERE "
+		   "minute=1000") == 72);
+	/* A minute with no row: nothing to mark, and no failure. */
+	make_job(&job, &row, &group, 1010, 3);
+	job.history.amend_minute = 1009;
+	job.history.amend_errors = 8;
+	assert(db_writer_sql_process(&f.sql, &job) == 0);
+	assert(!f.sql.amend_uncompleted && scalar(f.database.handle,
+		   "SELECT count(*) FROM capture_minute WHERE minute=1009") ==
+	    0);
+	/* A minute that is not complete is said so. */
+	make_job(&job, &row, &group, 1011, 3);
+	job.history.errors = 16;
+	assert(db_writer_sql_process(&f.sql, &job) == 0);
+	assert(!f.sql.minute_complete);
+	fixture_close(&f);
+}
+
 int
 main(void)
 {
 	test_usage();
 	test_rows_and_jobs();
+	test_amend();
 	test_runtime_and_legacy();
 	test_live_taint_positions();
 	test_failures();

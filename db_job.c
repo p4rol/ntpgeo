@@ -159,6 +159,21 @@ period_covers_groups(const struct history_protocol *period,
 	return requests <= period->requests;
 }
 
+/*
+ * An amendment marks an earlier minute with error bits the main process
+ * sets (1 to 128): none, or a real earlier minute and known bits only.
+ */
+static int
+amend_valid(const struct flush_job *job)
+{
+	const struct history_period *h = &job->history;
+
+	if (h->amend_errors == 0)
+		return h->amend_minute == 0;
+	return h->amend_minute != 0 && h->amend_minute < job->minute &&
+	    (h->amend_errors & ~(uint64_t)0xff) == 0;
+}
+
 static int
 group_valid(const struct history_group *g)
 {
@@ -201,6 +216,11 @@ db_job_valid(const struct writer_job *w, time_t now, char *why, size_t size)
 	}
 	if (!text(job->history.session, sizeof(job->history.session))) {
 		snprintf(why, size, "session id");
+		return 0;
+	}
+	if (!amend_valid(job)) {
+		snprintf(why, size, "the amendment of minute %llu",
+		    (unsigned long long)job->history.amend_minute);
 		return 0;
 	}
 	for (i = 0; i < job->group_count; i++)

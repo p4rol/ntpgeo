@@ -49,6 +49,8 @@ struct ui_health_view {
 	    rejected_parse, capture_truncated, ignored, ipv6_data;
 	uint64_t backlog, flush_ms, dropped, queue_peak, duration_peak,
 	    lost_packets, rejected, commits_ok, commits_failed;
+	/* Minutes written whole this run, of the minutes closed. */
+	uint64_t minutes_complete, minutes_closed;
 	uint64_t source_failures, asn_unknown, asn_failures, asn_malformed,
 	    asn_unrouted;
 	size_t source_limit;

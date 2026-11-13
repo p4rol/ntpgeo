@@ -3,6 +3,29 @@
 What changed for people who run ntpgeo. Each release adds an entry here;
 `make test` checks that the current version has one.
 
+## 3.88.0
+
+- **A loss marks only the minute it happened in.** A stored minute is
+  "complete" only when nothing went wrong in it, and `stats` gives rates
+  only over complete minutes. Until now one kernel drop, one pause of over
+  a second, one failed write or one refused address marked every later
+  minute of the run as incomplete too, so on a capture left running for
+  weeks the rates read N/A until it restarted. Each loss now marks its own
+  minute; minutes after it can be complete again.
+- Drops are read about once a second, so drops found in a minute's first
+  two seconds also mark the minute before, and a pause marks every minute
+  it touched. Addresses refused earlier still keep a later minute's address
+  figures out of reports, through the coverage check.
+- Health's technical view shows **Complete minutes**: how many of the
+  minutes written this run were complete.
+- Minutes already stored keep the marks they were given.
+- Tests: across eighteen minutes, each loss (accounting error, early and
+  late drops, a short pause, pauses before and across a boundary, a refused
+  address, a failed write) marks its minute, and the minute before when it
+  should, and the next clean minute is complete; Health's count matches the
+  rows; the writer marks an earlier minute and reports what it did; jobs
+  with a malformed mark are refused. They fail on 3.87.0.
+
 ## 3.87.0
 
 - **The shutdown report counts every lost minute.** A minute that could not

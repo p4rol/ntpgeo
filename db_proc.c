@@ -227,6 +227,8 @@ db_proc_events(struct db_proc *p, short revents, int *result)
 	p->in_flight = 0;
 	p->oldest_minute = done.oldest_minute;
 	p->purge_behind = done.purge_behind;
+	p->minute_complete = done.minute_complete != 0;
+	p->amend_uncompleted = done.amend_uncompleted != 0;
 	*result = done.result == 0 ? 0 : -1;
 	return 1;
 }
@@ -346,6 +348,8 @@ writer_reply(struct imsgbuf *ibuf, const struct db_writer_sql *sql, int result)
 	done.result = result;
 	done.purge_behind = sql->purge_behind;
 	done.oldest_minute = sql->oldest_minute;
+	done.minute_complete = result == 0 && sql->minute_complete;
+	done.amend_uncompleted = result == 0 && sql->amend_uncompleted;
 	if (imsg_compose(ibuf, DB_PROC_DONE, 0, 0, -1, &done, sizeof(done)) ==
 	    -1)
 		return -1;

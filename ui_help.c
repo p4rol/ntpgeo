@@ -463,6 +463,9 @@ static const char *const health_help[] = {
     "- Packets lost: the packets in those minutes: counted on the live pages, "
     "never saved, so missing from the reports.",
     "- Enqueue rejections: times the queue was full.",
+    "- Complete minutes: minutes written whole this run, of those written. A "
+    "loss marks only the minute it happened in, and reports give rates only "
+    "for windows of complete minutes.",
     "## Capture",
     "- BPF drops: packets the operating system threw away during this run "
     "because ntpgeo did not take them in time. The counts on the other pages "

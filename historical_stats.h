@@ -50,6 +50,11 @@ struct history_period {
 	struct history_protocol protocol;
 	struct history_totals totals;
 	int closed, session_closed;
+	/*
+	 * An earlier minute of the run to mark as well: its row gets these
+	 * bits and is no longer complete. 0 and 0 for none.
+	 */
+	uint64_t amend_minute, amend_errors;
 };
 struct historical_result {
 	uint64_t start_minute, end_minute, requested_minutes, covered_minutes;

@@ -149,6 +149,180 @@ request(void)
 	    accounting_apply(&accounting, &r));
 }
 
+/* Both clocks move together, so no minute looks like a clock jump. */
+static void
+clocks_to(uint64_t real_us)
+{
+	clock_mono_ns += (real_us - clock_real_us) * 1000ULL;
+	clock_real_us = real_us;
+}
+
+/* Into the next minute: the last one closes, and its job is written. */
+static uint64_t
+next_minute(void)
+{
+	uint64_t minute = clock_real_us / 60000000ULL + 1;
+
+	clocks_to(minute * 60000000ULL + 1000ULL);
+	request();
+	session_flush_pump(&session);
+	return minute;
+}
+
+/* At SECONDS into the open minute: a request, so the minute is checked. */
+static void
+at_second(double seconds)
+{
+	clocks_to(clock_real_us / 60000000ULL * 60000000ULL +
+	    (uint64_t)(seconds * 1e6));
+	request();
+}
+
+/* A minute row's error bits and complete flag. */
+static void
+minute_row(uint64_t minute, uint64_t *errors, int *complete)
+{
+	sqlite3_stmt *st;
+
+	assert(sqlite3_prepare_v2(session.database_state.handle,
+		   "SELECT errors, complete FROM capture_minute WHERE "
+		   "minute=?1",
+		   -1, &st, NULL) == SQLITE_OK);
+	assert(sqlite3_bind_int64(st, 1, (sqlite3_int64)minute) == SQLITE_OK);
+	assert(sqlite3_step(st) == SQLITE_ROW);
+	*errors = (uint64_t)sqlite3_column_int64(st, 0);
+	*complete = sqlite3_column_int(st, 1);
+	assert(sqlite3_finalize(st) == SQLITE_OK);
+}
+
+static void
+expect_minute(uint64_t minute, uint64_t errors, int complete)
+{
+	uint64_t got;
+	int whole;
+
+	minute_row(minute, &got, &whole);
+	if (got != errors || whole != complete)
+		fprintf(stderr, "minute +%llu: errors %llu complete %d, "
+				"want %llu and %d\n",
+		    (unsigned long long)(minute % 100),
+		    (unsigned long long)got, whole,
+		    (unsigned long long)errors, complete);
+	assert(got == errors && whole == complete);
+}
+
+/*
+ * test_minute_errors' minutes: each loss marks its own minute, and the one
+ * before when it should, and the next clean minute is complete.
+ */
+static void
+expect_minutes(const uint64_t m[19])
+{
+	int i;
+
+	expect_minute(m[1], 0, 1);
+	expect_minute(m[2], 8, 0);
+	expect_minute(m[3], 0, 1);
+	expect_minute(m[4], 8, 0);
+	expect_minute(m[5], 8, 0); /* amended by m[6]'s early drops */
+	expect_minute(m[6], 8, 0);
+	expect_minute(m[7], 0, 1);
+	expect_minute(m[8], 64, 0);
+	expect_minute(m[9], 64, 0); /* amended: the pause began there */
+	expect_minute(m[10], 64, 0);
+	expect_minute(m[11], 64, 0);
+	expect_minute(m[12], 64, 0); /* the pause ran into it */
+	expect_minute(m[13], 0, 1);
+	expect_minute(m[14], HISTORY_ERROR_SOURCE_TRACKING, 0);
+	expect_minute(m[15], 0, 1);
+	expect_minute(m[16], 2, 0);
+	expect_minute(m[17], 0, 1);
+	/* Health: 18 closing minutes written, 6 complete in the end. */
+	assert(session.minutes_closed == 18 && session.minutes_complete == 6);
+	for (i = 0; i < 19; i++)
+		assert(m[i] == m[0] + (uint64_t)i);
+}
+
+/*
+ * A loss marks only the minute it happened in (3.88.0). Before, every error
+ * bit stayed set for the rest of the run, so one drop, stall or failed
+ * write left no complete minute after it. Each minute here meets one kind
+ * of loss, or none; the ones after it must be complete again.
+ */
+static void
+test_minute_errors(const char *path)
+{
+	uint64_t m[19];
+
+	session = (struct session_flush){.accounting = &accounting,
+	    .polls = &polls,
+	    .diagnostics = &diagnostics,
+	    .db_path = path,
+	    .monotonic_ns = monotonic,
+	    .realtime_us = realtime,
+	    .wall = wall};
+	db_writer_context_init(&session.db_writer_context);
+	assert(session_flush_open(&session) == 0);
+	session_flush_begin(&session, clock_real_us, clock_mono_ns);
+	request();
+	m[0] = clock_real_us / 60000000ULL;
+	m[1] = next_minute();			/* clean */
+	m[2] = next_minute();
+	accounting.packets_accounting_failed++; /* an accounting error */
+	m[3] = next_minute();			/* clean */
+	m[4] = next_minute();
+	at_second(2.5);
+	at_second(3);
+	polls.live_polling.gap_epoch++; /* drops found 3 s in: this minute */
+	at_second(4);
+	m[5] = next_minute();
+	m[6] = next_minute();
+	at_second(1);
+	polls.live_polling.gap_epoch++; /* found 1 s in: the last one too */
+	at_second(2.5);
+	m[7] = next_minute();
+	m[8] = next_minute();
+	at_second(10);
+	session_flush_note_gap(&session, 3000000000ULL, clock_real_us);
+	m[9] = next_minute();
+	m[10] = next_minute();
+	at_second(1); /* a pause of 5 s that began in m[9] */
+	session_flush_note_gap(&session, 5000000000ULL, clock_real_us);
+	m[11] = next_minute();
+	/* Noticed in m[12] before m[11] closes: a pause that ran into it. */
+	clocks_to((m[11] + 1) * 60000000ULL + 1000000ULL);
+	session_flush_note_gap(&session, 5000000000ULL, clock_real_us);
+	at_second(1.5);
+	session_flush_pump(&session);
+	m[12] = m[11] + 1;
+	m[13] = next_minute();
+	m[14] = next_minute();
+	accounting.source_capacity.limit_rejections++; /* an address refused */
+	m[15] = next_minute();
+	m[16] = next_minute();
+	/* A summary of m[16] fails to write; its later jobs are tainted. */
+	at_second(10);
+	assert(sqlite3_exec(session.database_state.handle,
+		   "CREATE TEMP TRIGGER fail_summary BEFORE INSERT ON "
+		   "capture_minute BEGIN SELECT RAISE(ABORT,'fixture'); END;",
+		   NULL, NULL, NULL) == SQLITE_OK);
+	assert(session_flush_counters(&session, 0) == 0);
+	session_flush_pump(&session);
+	assert(session.failed_minute_set &&
+	    session.failed_minute == m[16]);
+	assert(sqlite3_exec(session.database_state.handle,
+		   "DROP TRIGGER temp.fail_summary", NULL, NULL,
+		   NULL) == SQLITE_OK);
+	m[17] = next_minute();
+	m[18] = next_minute();
+
+	expect_minutes(m);
+	session_flush_close(&session);
+	db_writer_context_destroy(&session.db_writer_context);
+	accounting_dispose_sources(&accounting);
+	accounting_reset(&accounting);
+}
+
 int
 main(void)
 {
@@ -163,6 +337,18 @@ main(void)
 	assert(snprintf(path, sizeof(path), "%s/fixture.db", directory) > 0);
 	polls.monotonic_ns = poll_clock;
 	diagnostic_init(&diagnostics);
+	assert(snprintf(sidecar, sizeof(sidecar), "%s/minutes.db", directory) >
+	    0);
+	test_minute_errors(sidecar);
+	assert(unlink(sidecar) == 0);
+	(void)strlcat(sidecar, "-wal", sizeof(sidecar));
+	(void)unlink(sidecar);
+	sidecar[strlen(sidecar) - 4] = '\0';
+	(void)strlcat(sidecar, "-shm", sizeof(sidecar));
+	(void)unlink(sidecar);
+	polls.live_polling.gap_epoch = 0;
+	accounting.packets_accounting_failed = 0;
+	accounting.source_capacity.limit_rejections = 0;
 	session = (struct session_flush){.accounting = &accounting,
 	    .polls = &polls,
 	    .diagnostics = &diagnostics,

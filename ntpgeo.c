@@ -11,7 +11,7 @@
 #include "log.h"
 #include "log_events.h"
 
-#define VERSION "3.87.0"
+#define VERSION "3.88.0"
 
 struct coordinator_clock coordinator_clock = {clock_gettime, time};
 const char coordinator_version[] = VERSION;
@@ -923,14 +923,15 @@ fail:
 static void
 capture_note_gap(uint64_t batch_start)
 {
-	if (capture_state.last_dispatch_ns != 0 &&
-	    batch_start - capture_state.last_dispatch_ns >
-		capture_state.max_gap_ns)
-		capture_state.max_gap_ns =
-		    batch_start - capture_state.last_dispatch_ns;
+	uint64_t gap = capture_state.last_dispatch_ns != 0 ?
+	    batch_start - capture_state.last_dispatch_ns :
+	    0;
+
+	if (gap > capture_state.max_gap_ns)
+		capture_state.max_gap_ns = gap;
 	capture_state.last_dispatch_ns = batch_start;
-	if (capture_state.max_gap_ns > 1000000000ULL)
-		history_session.session_history.errors |= 64;
+	/* Marks the minutes this pause touched, not the rest of the run. */
+	session_flush_note_gap(&history_session, gap, realtime_us());
 }
 
 /* Health's batch figures, after one batch. */
@@ -1187,6 +1188,8 @@ health_writer(struct ui_health_view *v)
 	v->rejected = history_session.db_queue_rejections;
 	v->commits_ok = history_session.flush_successes;
 	v->commits_failed = history_session.flush_failures;
+	v->minutes_complete = history_session.minutes_complete;
+	v->minutes_closed = history_session.minutes_closed;
 }
 
 /* Health: the address store, its memory budget and the seen store. */

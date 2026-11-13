@@ -39,20 +39,34 @@ and `first_interval` means "the same as" `first_seen`, `first_seen`,
 ### Error bits
 
 `capture_minute.errors` says why a minute is not complete. A minute with any
-bit set is never counted as complete. Once set, a bit stays set for the rest
-of the run: a later minute is not trusted more than the loss before it.
+bit set is never counted as complete. Each bit describes only the minute it
+happened in, so the minutes after a loss can be complete again.
 
 | Bit | Meaning |
 |---:|---|
 | 1 | More than 3,072 country, network and family groups in the minute; the rest were not stored. |
-| 2 | Written after an earlier minute of the run was lost or failed to write. |
-| 4 | The clock: the minute ended before it began, minutes were skipped, or the wall and monotonic clocks drifted over a second apart. |
-| 8 | Accounting errors or address or network tracking errors in the minute, or kernel drops so far in the run. |
-| 16 | The writer's queue refused the minute's summary at least once. |
+| 2 | One of the minute's jobs failed to write, so its counts are short. |
+| 4 | The clock: the minute ended before it began, the wall and monotonic clocks drifted over a second apart, or minutes were skipped before it. |
+| 8 | Accounting, address or network tracking errors, or kernel drops, in the minute. |
+| 16 | The writer's queue refused one of the minute's summaries. |
 | 32 | Out of memory while building the job: its groups or address rows are missing. |
-| 64 | A pause of over a second in reading packets, or capture failed. |
-| 128 | Address tracking was incomplete (the record limit, or allocation failures). |
+| 64 | A pause of over a second in reading packets during the minute, or capture failed in it. |
+| 128 | An address was refused in the minute (the record limit, or allocation failures). |
 | 256 | Set by the schema-4 upgrade on minutes from an older format that reports must not read. |
+
+Two kinds of loss can belong to the minute before the one in which they are
+seen, and a job then marks that earlier minute as well (its row loses
+`complete`):
+
+- Kernel drops are read about once a second, so drops found in a minute's
+  first two seconds also mark the minute before.
+- A pause that began in the previous minute marks it, and one noticed before
+  the minute it ran into opened marks that one too.
+
+Address rows that are missing in a later minute, because their address was
+refused earlier, leave that minute's `source_coverage` at 0, so address
+figures never use it. Minutes stored before 3.88.0 keep the bits they were
+given.
 
 ### Views
 
@@ -80,8 +94,9 @@ process sends it one job at a time; the checks it makes on a job are in
   `minute_stats`, the minute row, dimension and interval rows, then the
   coverage check. A failed statement rolls back the whole job.
 - **Complete** (`complete=1`) needs a closed minute that began and ended on
-  its boundaries, with its address rows written, no error bit, and no loss
-  earlier in the run. Start-up and shutdown minutes are partial by nature.
+  its boundaries, with its address rows written and no error bit. Start-up
+  and shutdown minutes are partial by nature. Health shows how many of the
+  run's minutes were complete.
 - **Coverage** (`source_coverage=1`) needs the minute's address rows to sum to
   its accounted packets and requests, with no tracking error. `stats` shows
   address figures only when every minute of its window has it; `population`
@@ -213,3 +228,6 @@ costs, not guarantees for a live server.
 - 3.31.0: address records of 576 bytes, with no copy of text.
 - 3.86.0: 24-hour rings per country, network and kind.
 - 3.87.0: shutdown counts minutes lost before they reached the queue.
+- 3.88.0: error bits mark only the minute they happened in, and the minute
+  before when found early; before, one loss left no complete minute for the
+  rest of the run.

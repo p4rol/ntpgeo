@@ -756,6 +756,11 @@ health_section_database(struct ui_render_context *ctx,
 	health_value_row(cells[n++], "Writes OK", value, "saved");
 	ui_format_count(value, sizeof(value), view->commits_failed);
 	health_value_row(cells[n++], "Writes failed", value, "not saved");
+	ui_format_count(value, sizeof(value), view->minutes_complete);
+	ui_format_count(other, sizeof(other), view->minutes_closed);
+	strlcat(value, " of ", sizeof(value));
+	strlcat(value, other, sizeof(value));
+	health_value_row(cells[n++], "Complete minutes", value, "this run");
 	ui_format_count(value, sizeof(value), view->backlog);
 	ui_format_count(other, sizeof(other), view->queue_peak);
 	strlcat(value, " (peak ", sizeof(value));

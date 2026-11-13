@@ -10,6 +10,15 @@
 
 static void session_status_sync(struct session_flush *);
 static void session_totals(struct session_flush *, struct history_totals *);
+static void minute_start_take(struct session_flush *);
+static void minute_check_early_drops(struct session_flush *, uint64_t);
+static void history_amend(struct session_flush *, uint64_t, uint64_t);
+
+/*
+ * Kernel drops are sampled about once a second, so drops found in a
+ * minute's first two seconds may belong to the minute before.
+ */
+#define HISTORY_AMEND_US 2000000ULL
 
 void
 session_flush_request_stop(struct session_flush *s)
@@ -86,7 +95,8 @@ session_flush_account(struct session_flush *s, const struct flush_job *job,
 		s->db_write_failures++;
 		s->db_jobs_dropped++;
 		s->db_packets_lost += job->packets;
-		s->db_history_tainted = 1;
+		s->failed_minute = job->minute;
+		s->failed_minute_set = 1;
 	} else {
 		s->flush_successes++;
 	}
@@ -112,6 +122,30 @@ session_flush_write_here(struct session_flush *s, struct flush_job *job)
 	return result;
 }
 
+/*
+ * Health's complete minutes: each closing minute written, whether the writer
+ * found it complete, less any an amendment took back.
+ */
+static void
+session_flush_count_complete(struct session_flush *s,
+    const struct flush_job *job, int result)
+{
+	int complete, uncompleted;
+
+	if (result != 0 || !job->history.session[0])
+		return;
+	complete = s->proc != NULL ? s->proc->minute_complete :
+	    s->db_writer_sql_state.minute_complete;
+	uncompleted = s->proc != NULL ? s->proc->amend_uncompleted :
+	    s->db_writer_sql_state.amend_uncompleted;
+	if (job->history.closed && job->persist_sources) {
+		s->minutes_closed++;
+		s->minutes_complete += complete != 0;
+	}
+	if (uncompleted && s->minutes_complete != 0)
+		s->minutes_complete--;
+}
+
 /* The minute in flight has its answer: counted. */
 static void
 session_flush_complete(struct session_flush *s, int result)
@@ -124,6 +158,7 @@ session_flush_complete(struct session_flush *s, int result)
 		s->db_purge_behind = s->proc->purge_behind;
 	}
 	session_flush_account(s, job, &s->inflight_start, result);
+	session_flush_count_complete(s, job, result);
 	if (result == 0)
 		q->result.committed++;
 	else {
@@ -167,6 +202,9 @@ session_flush_pump(struct session_flush *s)
 			return;
 		s->inflight_set = 1;
 		clock_gettime(CLOCK_MONOTONIC, &s->inflight_start);
+		/* Only a minute that already lost a job is tainted. */
+		s->db_history_tainted = s->failed_minute_set &&
+		    s->inflight.minute == s->failed_minute;
 		if (s->proc == NULL) {
 			session_flush_complete(s,
 			    session_flush_write_here(s, &s->inflight));
@@ -367,6 +405,77 @@ session_flush_begin(struct session_flush *s, uint64_t real_us, uint64_t mono_ns)
 	memset(&s->session_history.delta, 0, sizeof(s->session_history.delta));
 	session_totals(s, &s->session_history.baseline);
 	s->accounting->mem_minute = s->session_history.current.minute;
+	s->session_history.carry_errors = 0;
+	s->session_history.amend_minute = s->session_history.amend_errors = 0;
+	s->failed_minute_set = 0;
+	s->minutes_closed = s->minutes_complete = 0;
+	minute_start_take(s);
+}
+
+/* The cumulative counts as the open minute begins. */
+static void
+minute_start_take(struct session_flush *s)
+{
+	struct history_minute_start *m = &s->session_history.minute_start;
+	struct history_totals totals;
+
+	session_totals(s, &totals);
+	m->account_errors = totals.account_errors;
+	m->source_errors = totals.source_errors;
+	m->gap_epoch = totals.gap_epoch;
+	m->tracking_failures = s->accounting->source_tracking_alloc_failures;
+	m->limit_rejections = s->accounting->source_capacity.limit_rejections;
+	s->session_history.amend_checked = 0;
+}
+
+/*
+ * Marks a closed minute of the run with the next job. One amendment waits
+ * at a time; another minute's marks the open minute instead.
+ */
+static void
+history_amend(struct session_flush *s, uint64_t minute, uint64_t bits)
+{
+	struct history_state *h = &s->session_history;
+
+	if (minute < h->current.session_start_us / 60000000ULL)
+		return; /* before this run: no row of its own */
+	if (h->amend_errors == 0 || h->amend_minute == minute) {
+		h->amend_minute = minute;
+		h->amend_errors |= bits;
+	} else
+		h->errors |= bits;
+}
+
+/* Two seconds into a minute: were drops already found in it? */
+static void
+minute_check_early_drops(struct session_flush *s, uint64_t real)
+{
+	struct history_state *h = &s->session_history;
+
+	if (h->amend_checked || real < h->current.start_us + HISTORY_AMEND_US)
+		return;
+	h->amend_checked = 1;
+	if (s->polls->live_polling.gap_epoch != h->minute_start.gap_epoch &&
+	    h->current.minute != 0)
+		history_amend(s, h->current.minute - 1, 8);
+}
+
+void
+session_flush_note_gap(struct session_flush *s, uint64_t gap_ns,
+    uint64_t real_us)
+{
+	struct history_state *h = &s->session_history;
+	uint64_t began;
+
+	if (!h->active || gap_ns <= 1000000000ULL)
+		return;
+	h->errors |= 64;
+	began = real_us > gap_ns / 1000 ? real_us - gap_ns / 1000 : 0;
+	/* It began in a minute already closed, or runs into one not open. */
+	if (began / 60000000ULL < h->current.minute && h->current.minute != 0)
+		history_amend(s, h->current.minute - 1, 64);
+	if (real_us / 60000000ULL > h->current.minute)
+		h->carry_errors |= 64;
 }
 
 /* Ends the drain started by session_flush_shutdown: the minutes left. */
@@ -558,16 +667,23 @@ static void
 flush_job_history(struct session_flush *s, struct flush_job *job,
     struct history_totals *totals)
 {
+	const struct history_minute_start *m = &s->session_history.minute_start;
+
 	flush_job_period(s, job);
 	flush_job_totals(s, job, totals);
-	if (totals->account_errors || totals->source_errors ||
-	    totals->gap_epoch)
+	/* What went wrong in this minute, not earlier in the run. */
+	if (totals->account_errors != m->account_errors ||
+	    totals->source_errors != m->source_errors ||
+	    totals->gap_epoch != m->gap_epoch)
 		s->session_history.errors |= 8;
-	if (!source_tracking_complete(
-		s->accounting->source_tracking_alloc_failures,
-		s->accounting->source_capacity.limit_rejections))
+	if (s->accounting->source_tracking_alloc_failures !=
+		m->tracking_failures ||
+	    s->accounting->source_capacity.limit_rejections !=
+		m->limit_rejections)
 		s->session_history.errors |= HISTORY_ERROR_SOURCE_TRACKING;
 	job->history.errors = s->session_history.errors;
+	job->history.amend_minute = s->session_history.amend_minute;
+	job->history.amend_errors = s->session_history.amend_errors;
 	job->history.closed =
 	    s->session_history.closing || s->session_history.shutdown;
 	job->history.session_closed = s->session_history.shutdown;
@@ -717,6 +833,11 @@ session_flush_enqueue(struct session_flush *s, int persist_sources)
 		return -1;
 	}
 	flush_job_queued(s, &totals);
+	/* The amendment goes with this job. */
+	if (job.history.amend_errors != 0 &&
+	    job.history.amend_minute == s->session_history.amend_minute)
+		s->session_history.amend_minute =
+		    s->session_history.amend_errors = 0;
 	return 0;
 }
 
@@ -752,21 +873,28 @@ void
 session_flush_advance(struct session_flush *s, uint64_t real, uint64_t mono)
 {
 	uint64_t next;
-	if (!s->session_history.active ||
-	    real / 60000000ULL == s->session_history.current.minute)
+	if (!s->session_history.active)
 		return;
+	if (real / 60000000ULL == s->session_history.current.minute) {
+		minute_check_early_drops(s, real);
+		return;
+	}
 	next = real / 60000000ULL;
 	s->session_history.closing = 1;
 	if (session_flush_enqueue(s, 1) == -1)
 		session_flush_discard(s);
 	accounting_reset_minute_sources(s->accounting);
 	s->session_history.closing = 0;
+	/* The closed minute's bits went with it; a pause that ran on stays. */
+	s->session_history.errors = s->session_history.carry_errors;
+	s->session_history.carry_errors = 0;
 	if (next != s->session_history.current.minute + 1)
 		s->session_history.errors |= 4;
 	s->session_history.current.minute = s->accounting->mem_minute = next;
 	s->session_history.current.start_us = next * 60000000ULL;
 	s->session_history.start_real = real;
 	s->session_history.start_mono = mono;
+	minute_start_take(s);
 	/*
 	 * Continuous capture spans the boundary; startup/shutdown remain
 	 * partial.

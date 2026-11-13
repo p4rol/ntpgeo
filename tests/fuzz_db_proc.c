@@ -61,6 +61,11 @@ clean_job(struct db_proc_job *header, struct history_group *groups,
 	header->job.countries[0].v4 = 7;
 	header->job.countries[0].v6 = 2;
 	header->job.countries[0].total = 9;
+	/* Half the jobs mark the minute before (3.88.0). */
+	if (next() % 2) {
+		header->job.history.amend_minute = header->job.minute - 1;
+		header->job.history.amend_errors = 8 | 64;
+	}
 	memset(groups, 0, ng * sizeof(*groups));
 	for (i = 0; i < ng; i++) {
 		struct history_protocol *c = &groups[i].counts;
@@ -131,19 +136,30 @@ break_count(struct db_proc_job *header, struct history_group *groups,
 	}
 }
 
-/* One field somewhere set out of range, or counts that do not add up. */
+/* An amendment of a later minute, of unknown bits, or of no minute. */
+static void
+break_amend(struct db_proc_job *header, int which)
+{
+	struct history_period *h = &header->job.history;
+
+	h->amend_minute = header->job.minute - 1;
+	h->amend_errors = 8;
+	if (which == 0)
+		h->amend_minute = header->job.minute;
+	else if (which == 1)
+		h->amend_errors = 256;
+	else
+		h->amend_minute = 0;
+}
+
+/* One field, WHICH of 0 to 11, set out of range somewhere. */
 static void
 break_field(struct db_proc_job *header, struct history_group *groups,
-    size_t ng, struct source_persist_row *rows, size_t nr)
+    size_t ng, struct source_persist_row *rows, size_t nr, int which)
 {
 	size_t r = nr ? (size_t)(next() % nr) : 0;
 	size_t g = ng ? (size_t)(next() % ng) : 0;
-	int which = (int)(next() % 16);
 
-	if (which >= 12) {
-		break_count(header, groups, ng, which - 12);
-		return;
-	}
 	if (which == 9 && nr) {
 		rows[r].interval_count = 2;
 		rows[r].interval_min = 5;
@@ -290,6 +306,21 @@ incomplete_job(void)
 	    strcmp(why, "incomplete job") == 0);
 }
 
+/* One field out of range, counts that do not add up, or a bad amendment. */
+static void
+break_job(struct db_proc_job *header, struct history_group *groups,
+    size_t ng, struct source_persist_row *rows, size_t nr)
+{
+	int which = (int)(next() % 19);
+
+	if (which >= 16)
+		break_amend(header, which - 16);
+	else if (which >= 12)
+		break_count(header, groups, ng, which - 12);
+	else
+		break_field(header, groups, ng, rows, nr, which);
+}
+
 int
 main(int argc, char **argv)
 {
@@ -323,7 +354,7 @@ main(int argc, char **argv)
 		nr = (size_t)(next() % 8);
 		clean_job(&header, groups, ng, rows, nr);
 		if ((broken = next() % 2 == 0))
-			break_field(&header, groups, ng, rows, nr);
+			break_job(&header, groups, ng, rows, nr);
 		memcpy(payload, groups, ng * sizeof(*groups));
 		memcpy(payload + ng * sizeof(*groups), rows,
 		    nr * sizeof(*rows));

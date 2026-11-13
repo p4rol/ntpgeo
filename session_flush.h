@@ -23,13 +23,32 @@
 /* The writer queue holds at most this many payload bytes. */
 #define DB_PAYLOAD_BYTE_LIMIT (256U * 1024U * 1024U)
 
+/*
+ * Cumulative counts when the open minute began: a minute's error bits
+ * come from what changed since, so a loss marks only its own minute.
+ */
+struct history_minute_start {
+	uint64_t account_errors, source_errors, gap_epoch;
+	uint64_t tracking_failures, limit_rejections;
+};
+
 struct history_state {
 	struct history_group groups[HISTORY_GROUP_SLOTS];
 	size_t group_count;
 	struct history_protocol delta;
 	struct history_totals baseline;
 	struct history_period current;
+	/* errors: the open minute's bits, cleared when it closes. */
 	uint64_t start_mono, start_real, errors;
+	/* Bits for the next minute: a pause that ran into it. */
+	uint64_t carry_errors;
+	/*
+	 * A closed minute to mark with the next job: drops found in this
+	 * minute's first seconds, or a pause that began there. 0: none.
+	 */
+	uint64_t amend_minute, amend_errors;
+	struct history_minute_start minute_start;
+	int amend_checked; /* the early-drop check has run this minute */
 	int active, closing, shutdown;
 };
 
@@ -76,7 +95,16 @@ struct session_flush {
 	 * the queue's own counts never see them (session_flush_shutdown).
 	 */
 	uint64_t db_jobs_unqueued, db_packets_unqueued;
+	/*
+	 * Set for each job whose minute already had a job fail to write: that
+	 * minute, and only it, is then not complete (3.88.0; before, every
+	 * later minute of the run).
+	 */
 	int db_history_tainted;
+	uint64_t failed_minute;
+	int failed_minute_set;
+	/* Closing minutes written this run, and how many were complete. */
+	uint64_t minutes_closed, minutes_complete;
 	/* From the writer after each minute, for Health. */
 	uint64_t db_oldest_minute;
 	int db_purge_behind;
@@ -114,6 +142,12 @@ int session_flush_record(struct session_flush *, const char *country,
     unsigned int mode);
 void session_flush_advance(struct session_flush *, uint64_t real_us,
     uint64_t mono_ns);
+/*
+ * A pause of gap_ns between two capture batches, noticed at real_us: over
+ * a second marks the minutes it touched.
+ */
+void session_flush_note_gap(struct session_flush *, uint64_t gap_ns,
+    uint64_t real_us);
 int session_flush_enqueue(struct session_flush *, int persist_sources);
 int session_flush_counters(struct session_flush *, int persist_sources);
 void session_flush_discard(struct session_flush *);
