@@ -198,6 +198,18 @@ seen_attach(struct accounting *a, struct live_source *src, uint64_t hash,
 		src->version_mask = record->versions;
 		return;
 	}
+	/*
+	 * The record first: an address is counted only with a record to take
+	 * it out again. Until 3.90.0 one without (short of memory) was counted
+	 * again on each of its packets.
+	 */
+	if (a->seen == NULL ||
+	    (record = seen_store_add(a->seen, hash)) == NULL) {
+		a->seen_failures++;
+		a->source_tracking_alloc_failures++;
+		a->source_capacity.tracking_incomplete = 1;
+		return;
+	}
 	country_index = country_slot_live(a, src->country);
 	if (country_index >= 0)
 		a->live_country_stats[country_index].sources++;
@@ -217,11 +229,6 @@ seen_attach(struct accounting *a, struct live_source *src, uint64_t hash,
 	if (unknown)
 		a->asn_unknown++;
 	src->version_mask = 0;
-	if (a->seen == NULL ||
-	    (record = seen_store_add(a->seen, hash)) == NULL) {
-		a->seen_failures++;
-		return;
-	}
 	record->live = src;
 	record->last_seen = seen;
 	record->asn = asn != NULL ? src->asn : 0;
@@ -999,7 +1006,8 @@ track_source_version(struct accounting *a, struct live_source *src,
 	uint16_t owner;
 	unsigned int bit = 1U << (version - 1), old = src->version_mask;
 	a->live_phase4.population.tracked_packets[version]++;
-	if (old & bit)
+	/* Without a 24-hour record the address is in no distinct count. */
+	if ((old & bit) || src->seen == NULL)
 		return;
 	a->live_phase4.population.distinct[version]++;
 	if (old == 0)

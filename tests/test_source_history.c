@@ -350,6 +350,21 @@ test_window_weights_filters(void)
 	assert(strstr(text,
 	    "associations=100 (99.01%) data packets=500 (45.41%)"));
 	assert(strstr(text, ">24h=N/A (incomplete or short observation)"));
+	/*
+	 * The minute still being written leaves the window: coverage stays
+	 * complete. Until 3.90.0 it read N/A whenever capture ran.
+	 */
+	period_row(session, end, 0, 0);
+	assert(db_exec("UPDATE capture_minute SET closed=0,"
+		       "end_us=start_us+20000000,duration_us=20000000 "
+		       "WHERE minute=30360") == 0);
+	drop_temp();
+	population_text(6, 0, text, sizeof(text));
+	assert(strstr(text, "Address coverage: complete;") &&
+	    strstr(text, "Newest minute 30360 left out: it is not finished"));
+	assert(strstr(text, "[30000,30360)") &&
+	    strstr(text, "EXPERIMENTAL same-window qualified requests/sec="));
+	assert(db_exec("DELETE FROM capture_minute WHERE minute=30360") == 0);
 	drop_temp();
 	assert(db_exec("UPDATE source_hour SET poll_flags=1") == 0);
 	population_text(6, 0, text, sizeof(text));

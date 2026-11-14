@@ -432,6 +432,8 @@ rate_summary(const struct history_rate_result *result, int hours,
 {
 	uint64_t missing =
 	    expected > result->minutes ? expected - result->minutes : 0;
+	/* Every minute recorded, and each watched whole. */
+	int whole = result->minutes == expected && result->partial_minutes == 0;
 	time_t start_time = (time_t)(result->start * 60);
 	time_t end_time = (time_t)(result->end * 60);
 
@@ -444,9 +446,14 @@ rate_summary(const struct history_rate_result *result, int hours,
 	    expected ? 100.0 * (double)result->minutes / (double)expected :
 		       0.0);
 	printf("Missing minutes:     %llu\n", (unsigned long long)missing);
+	if (result->partial_minutes != 0)
+		printf("Partial minutes:     %llu (not watched whole)\n",
+		    (unsigned long long)result->partial_minutes);
+	if (result->newest_left_out)
+		printf("Newest minute:       left out (not finished)\n");
 	printf("Total packets (legacy rows untyped): %llu\n",
 	    (unsigned long long)result->total);
-	if (result->minutes == expected)
+	if (whole)
 		printf("Average packets/sec: %.2f\n",
 		    (double)result->total / ((double)hours * 3600.0));
 	else
@@ -456,7 +463,7 @@ rate_summary(const struct history_rate_result *result, int hours,
 		time_t peak_time = (time_t)(result->peak_minute * 60);
 		printf("Peak packets/min:    %llu\n",
 		    (unsigned long long)result->peak_packets);
-		if (result->minutes == expected)
+		if (whole)
 			printf("Peak packets/sec:    %.2f\n",
 			    (double)result->peak_packets / 60.0);
 		else
@@ -482,10 +489,15 @@ rate_rolling_print(const struct history_rate_result *result,
 	for (i = 0; i < 4; i++) {
 		if (windows[i] > expected)
 			continue;
-		if (result->rolling_minutes[i] == windows[i])
+		if (result->rolling_minutes[i] == windows[i] &&
+		    result->rolling_partial[i] == 0)
 			printf("  %-10s %10.2f packets/sec\n", names[i],
 			    (double)result->rolling_packets[i] /
 				((double)windows[i] * 60.0));
+		else if (result->rolling_minutes[i] == windows[i])
+			printf("  %-10s unavailable (%llu partial minutes)\n",
+			    names[i],
+			    (unsigned long long)result->rolling_partial[i]);
 		else
 			printf("  %-10s unavailable (%llu/%llu minutes, %.1f%% "
 			       "coverage)\n",
@@ -778,7 +790,7 @@ report_source_population(const struct report_context *ctx, sqlite3 *db,
     int hours)
 {
 	uint64_t newest = 0, start, end;
-	int coverage, status = 1;
+	int coverage, unfinished, left_out = 0, status = 1;
 	struct source_history_result result;
 	struct history_query history;
 	history_query_attach(&history, db);
@@ -794,15 +806,36 @@ report_source_population(const struct report_context *ctx, sqlite3 *db,
 	}
 	end = newest + 1;
 	start = end > (uint64_t)hours * 60 ? end - (uint64_t)hours * 60 : 0;
+	if ((coverage = history_query_source_coverage(&history, start, end,
+		 ctx->filters.session)) < 0 ||
+	    (unfinished = history_query_minute_unfinished(&history,
+		 newest)) < 0)
+		goto cleanup;
+	/*
+	 * Only the minute still being written kept coverage back: the window
+	 * that ends before it, if covered. Never further back.
+	 */
+	if (!coverage && unfinished && end > 1) {
+		uint64_t before_start = start > 0 ? start - 1 : 0;
+		int before = history_query_source_coverage(&history,
+		    before_start, end - 1, ctx->filters.session);
+
+		if (before < 0)
+			goto cleanup;
+		if (before == 1) {
+			start = before_start;
+			end--;
+			coverage = left_out = 1;
+		}
+	}
 	if (history_query_source_population(&history, start, end,
 		ctx->filters.country, ctx->filters.asn, ctx->filters.family,
 		ctx->filters.session, &result) == -1)
 		goto cleanup;
-	coverage = history_query_source_coverage(&history, start, end,
-	    ctx->filters.session);
-	if (coverage < 0)
-		goto cleanup;
 	population_print_summary(ctx, start, end, coverage, &result);
+	if (left_out)
+		printf("Newest minute %llu left out: it is not finished\n",
+		    (unsigned long long)end);
 	population_print_buckets(start, end, coverage, &result);
 	population_print_polling(&result);
 	population_print_model(start, end, coverage, &result);
@@ -1023,6 +1056,9 @@ stats_coverage(const struct report_context *ctx, const char *window,
 	printf("Newest actual observation end: %llu Unix microseconds; no "
 	       "extrapolation to bucket end\n",
 	    (unsigned long long)result->actual_end_us);
+	if (result->newest_left_out)
+		printf("Newest minute %llu left out: it is not finished\n",
+		    (unsigned long long)result->end_minute);
 	printf("Coverage: requested=%llu complete=%llu partial/overlap=%llu "
 	       "missing=%llu incompatible=%llu; summed session "
 	       "observed=%.3fs\n",

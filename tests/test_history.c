@@ -5,6 +5,7 @@
  * In-memory or freshly created /tmp SQLite only; no capture or internet.
  */
 #include "../coordinator.h"
+#include "../history_query.h"
 #include "coordinator_fixture.h"
 
 static unsigned int checks;
@@ -321,14 +322,22 @@ test_windows_filters_and_restart(void)
 		    result.qps_available == (minutes == 5));
 	}
 	assert(history_window_minutes("15m") == 0);
+	/*
+	 * The minute still being written leaves the window: the five complete
+	 * ones before it give the rate. Until 3.90.0 it kept the window, and
+	 * the rate was N/A whenever capture ran.
+	 */
 	struct flush_job partial = job_at("run-a", first + 5, 0);
 	partial.history.closed = 0;
 	assert(db_write_job(&partial) == 0);
 	release_job(&partial);
 	assert(report_historical(history_session.database_state.handle, 5, "",
 		   -1, 0, &result) == 0 &&
-	    result.partial_minutes == 1 && result.protocol.requests == 25 &&
-	    !result.qps_available);
+	    result.newest_left_out && result.end_minute == first + 5 &&
+	    result.partial_minutes == 0 && result.protocol.requests == 25 &&
+	    result.qps_available && result.request_qps == 25.0 / 300.0);
+	assert(result.actual_end_us <= (first + 5) * 60000000ULL);
+	/* Two runs in the newest minute: unfinished too. */
 	struct flush_job restarted = job_at("run-b", first + 5, 0);
 	restarted.history.session_closed = 1;
 	assert(db_write_job(&restarted) == 0);
@@ -338,8 +347,13 @@ test_windows_filters_and_restart(void)
 	assert(scalar("SELECT COUNT(*) FROM capture_session") == 2);
 	assert(report_historical(history_session.database_state.handle, 5, "",
 		   -1, 0, &result) == 0 &&
-	    result.partial_minutes == 1 && result.protocol.requests == 30 &&
-	    !result.qps_available);
+	    result.newest_left_out && result.protocol.requests == 25 &&
+	    result.qps_available);
+	/* At most one minute: a 6-minute window has none before it whole. */
+	assert(report_historical(history_session.database_state.handle, 60,
+		   "", -1, 0, &result) == 0 &&
+	    !result.newest_left_out && !result.qps_available &&
+	    result.end_minute == first + 6 && result.protocol.requests == 35);
 	/*
 	 * Schema 4 marks a minute whose old format tags were not 1 (see
 	 * upgrade).
@@ -348,7 +362,8 @@ test_windows_filters_and_restart(void)
 		       "minute=30004") == 0);
 	assert(report_historical(history_session.database_state.handle, 5, "",
 		   -1, 0, &result) == 0 &&
-	    result.incompatible_minutes == 1 && !result.qps_available);
+	    result.incompatible_minutes == 1 && !result.qps_available &&
+	    !result.newest_left_out && result.end_minute == first + 6);
 	/* incompatible bucket's five requests excluded */
 	assert(result.protocol.requests == 25);
 	assert(db_exec("UPDATE capture_minute SET errors=errors&~256;UPDATE "
@@ -595,12 +610,80 @@ test_queue_and_shutdown(void)
 	 */
 }
 
+/* The rate report's figures for HOURS over the open database. */
+static struct history_rate_result
+rate_of(int hours)
+{
+	struct history_query query;
+	struct history_rate_result result;
+
+	history_query_attach(&query, history_session.database_state.handle);
+	assert(history_query_rate(&query, hours, &result) == 0);
+	history_query_close(&query);
+	return result;
+}
+
+/*
+ * rate: the minute still being written leaves the window and the rolling
+ * rates, and a minute capture did not watch whole is not counted as one.
+ * Until 3.90.0 the 1-minute rate divided the open minute's packets so far
+ * by 60 seconds, and a restart's minute counted as whole.
+ */
+static void
+test_rate_window(void)
+{
+	struct history_rate_result r;
+	struct flush_job job;
+	const uint64_t first = 50000;
+	uint64_t m;
+
+	reset_db();
+	for (m = first; m < first + 60; m++) {
+		job = job_at("rate-a", m, 1);
+		assert(db_write_job(&job) == 0);
+		release_job(&job);
+	}
+	job = job_at("rate-a", first + 60, 1);
+	job.history.closed = 0;
+	job.history.end_us -= 40000000ULL;
+	job.history.duration_us -= 40000000ULL;
+	job.countries[1].v6 = job.countries[1].total = 0;
+	assert(db_write_job(&job) == 0);
+	release_job(&job);
+	r = rate_of(1);
+	assert(r.newest_left_out && r.end == first + 60 && r.minutes == 60 &&
+	    r.partial_minutes == 0 && r.total == 300);
+	assert(r.rolling_minutes[0] == 1 && r.rolling_partial[0] == 0 &&
+	    r.rolling_packets[0] == 5);
+	assert(r.rolling_minutes[3] == 60 && r.rolling_packets[3] == 300);
+
+	/* A restart's partial minute inside the window. */
+	reset_db();
+	for (m = first; m < first + 3; m++) {
+		job = job_at("rate-b", m, 1);
+		assert(db_write_job(&job) == 0);
+		release_job(&job);
+	}
+	job = job_at("rate-c", first + 3, 0);
+	assert(db_write_job(&job) == 0);
+	release_job(&job);
+	job = job_at("rate-c", first + 4, 1);
+	assert(db_write_job(&job) == 0);
+	release_job(&job);
+	r = rate_of(1);
+	assert(!r.newest_left_out && r.end == first + 5 &&
+	    r.partial_minutes == 1 && r.total == 25);
+	assert(r.rolling_minutes[0] == 1 && r.rolling_partial[0] == 0);
+	assert(r.rolling_minutes[1] == 5 && r.rolling_partial[1] == 1);
+}
+
 int
 main(void)
 {
 	test_migrations();
 	test_live_deltas();
 	test_windows_filters_and_restart();
+	test_rate_window();
 	test_transactions_retention_readonly();
 	test_population_filters();
 	test_source_tracking_taint();

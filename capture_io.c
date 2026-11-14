@@ -323,6 +323,14 @@ capture_io_stats(struct capture_io *io, struct pcap_stat *stats)
 	    io->stats_override != NULL ? io->stats_override(io->handle, stats) :
 					 pcap_stats(io->handle, stats);
 }
+int
+capture_io_dispatch(struct capture_io *io, int count, pcap_handler handler,
+    u_char *user)
+{
+	return io->dispatch_override != NULL ?
+	    io->dispatch_override(io->handle, count, handler, user) :
+	    pcap_dispatch(io->handle, count, handler, user);
+}
 void
 capture_io_break(struct capture_io *io)
 {

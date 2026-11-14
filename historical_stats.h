@@ -67,6 +67,8 @@ struct historical_result {
 	struct history_protocol protocol;
 	int qps_available;
 	double request_qps;
+	/* The newest minute was unfinished and the window ends before it. */
+	int newest_left_out;
 };
 
 struct source_history_result {
@@ -87,7 +89,11 @@ struct history_rate_result {
 	uint64_t oldest, newest, start, end;
 	uint64_t total, minutes, peak_packets, peak_minute;
 	uint64_t rolling_packets[4], rolling_minutes[4];
+	/* Minutes capture did not watch whole (rates leave them out). */
+	uint64_t partial_minutes, rolling_partial[4];
 	int has_data;
+	/* The newest minute was unfinished and the window ends before it. */
+	int newest_left_out;
 };
 
 struct history_country_result {

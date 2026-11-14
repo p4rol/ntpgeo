@@ -3,6 +3,37 @@
 What changed for people who run ntpgeo. Each release adds an entry here;
 `make test` checks that the current version has one.
 
+## 3.90.0
+
+- **`stats` and `population` give their figures while capture runs.** A
+  report window ended after the newest stored minute. Capture writes that
+  minute every 10 seconds, so it was almost always unfinished. The rate,
+  the address counts and the model then read N/A, except in the seconds
+  after a minute began.
+- These reports, and `rate`, now end the window one minute earlier when
+  the newest minute is unfinished and that earlier window is complete.
+  They never go further back.
+- Each report says so on a new line. In `stats` and `population` it reads
+  `Newest minute N left out: it is not finished`. In `rate` it reads
+  `Newest minute: left out (not finished)`.
+- **`rate` gave rolling rates that were too low.** The 1-minute rate divided
+  the open minute's packets so far by 60 seconds. Rolling rates now end at
+  the newest whole minute.
+- `rate` gives a rate only when capture watched each minute whole. A
+  restart's first minute counted as whole before. A new line,
+  `Partial minutes:`, shows how many there are.
+- **The capture process passed on packets late under load.** One read from
+  the kernel can hold more packets than a batch of 256. The rest waited for
+  the next packet to arrive, at least 100 ms, and were not counted at a stop.
+  They now follow at once.
+- **Short of memory, an address was counted again on each packet.** When its
+  24-hour record could not be made, every packet added it to the address
+  counts again. It is now counted once its record exists, and the failure
+  shows on Health.
+- New tests fail on 3.89.0. They cover windows with an unfinished newest
+  minute and partial minutes in `rate`. They also cover a burst from one
+  kernel read and the 24-hour record short of memory.
+
 ## 3.89.0
 
 - **Each word in the reports means one thing.** The reports used several

@@ -880,8 +880,10 @@ test-reports: tests/test_reports
 	@./tests/test_reports
 
 # Live accounting on its own, with fake hooks.
-tests/test_accounting: tests/test_accounting.c accounting.o seen_store.o packet_counters.o accounting.h log.o
-	${CC} ${CFLAGS} ${CPPFLAGS} -o ${.TARGET} tests/test_accounting.c accounting.o seen_store.o packet_counters.o log.o
+tests/seen_store_alloc.o: seen_store.c seen_store.h source_store.h
+	${CC} ${CFLAGS} ${CPPFLAGS} -DSEEN_STORE_TEST_CALLOC -c seen_store.c -o ${.TARGET}
+tests/test_accounting: tests/test_accounting.c accounting.o tests/seen_store_alloc.o packet_counters.o accounting.h log.o
+	${CC} ${CFLAGS} ${CPPFLAGS} -o ${.TARGET} tests/test_accounting.c accounting.o tests/seen_store_alloc.o packet_counters.o log.o
 
 test-accounting: tests/test_accounting
 	@./tests/test_accounting

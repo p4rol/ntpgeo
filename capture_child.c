@@ -117,13 +117,14 @@ child_control(struct imsgbuf *ibuf, struct capture_io *io, int *started)
 	return n == 0 ? 0 : -1;
 }
 
+/* The channel, the capture and the descriptor polled for it (the same). */
 static void
-close_other_descriptors(int keep_a, int keep_b)
+close_other_descriptors(int keep_a, int keep_b, int keep_c)
 {
 	int fd;
 	int max = getdtablesize();
 	for (fd = 3; fd < max; fd++)
-		if (fd != keep_a && fd != keep_b)
+		if (fd != keep_a && fd != keep_b && fd != keep_c)
 			(void)close(fd);
 }
 
@@ -197,6 +198,33 @@ child_after_end(struct imsgbuf *ibuf, struct capture_io *io, int *started)
 	}
 }
 
+/*
+ * One batch from libpcap to the parent: -1 to go on, else the child's exit
+ * status (the parent gone, a capture error, the end of a capture file).
+ * *more: the batch was full, so libpcap may hold more already read.
+ */
+static int
+child_dispatch(struct capture_io *io, struct child_batch *batch, int offline,
+    int *more, int *started)
+{
+	int rc = capture_io_dispatch(io, CAPTURE_CHANNEL_MAX_RECORDS,
+	    child_packet, (u_char *)batch);
+
+	*more = !offline && rc == CAPTURE_CHANNEL_MAX_RECORDS;
+	if (flush_batch(batch) == -1)
+		return 0; /* parent gone */
+	if (rc < 0) {
+		send_error(batch->ibuf, pcap_geterr(io->handle));
+		return 1;
+	}
+	if (offline && rc == 0) {
+		if (send_message(batch->ibuf, CAPTURE_MSG_END, NULL, 0) == -1)
+			return 0;
+		return child_after_end(batch->ibuf, io, started);
+	}
+	return -1;
+}
+
 static int
 child_main(struct capture_io *io, int sock, int offline,
     const struct capture_child_identity *id)
@@ -206,6 +234,7 @@ child_main(struct capture_io *io, int sock, int offline,
 	struct capture_hello hello;
 	struct pollfd fds[2];
 	int capture_fd = offline ? -1 : capture_io_fd(io), started = 0;
+	int more = 0;
 	struct timespec last_stats = {0, 0}, now;
 	ssize_t n;
 	(void)signal(SIGINT, SIG_IGN);
@@ -213,7 +242,8 @@ child_main(struct capture_io *io, int sock, int offline,
 	(void)signal(SIGHUP, SIG_IGN);
 	(void)signal(SIGPIPE, SIG_IGN);
 	close_other_descriptors(sock,
-	    offline ? fileno(pcap_file(io->handle)) : pcap_fileno(io->handle));
+	    offline ? fileno(pcap_file(io->handle)) : pcap_fileno(io->handle),
+	    capture_fd);
 	if (imsgbuf_init(&ibuf, sock) == -1 ||
 	    capture_channel_limit(&ibuf) == -1)
 		return 1;
@@ -238,7 +268,13 @@ child_main(struct capture_io *io, int sock, int offline,
 	batch.ibuf = &ibuf;
 	batch.dlt = capture_io_datalink(io);
 	for (;;) {
-		int nfds = 0, timeout = offline ? 0 : 1000, rc;
+		/*
+		 * A full batch may leave packets libpcap has read but not
+		 * delivered: the kernel says nothing more about them, so
+		 * dispatch again at once. Until 3.90.0 they waited for the
+		 * next wake-up, at least 100 ms, or forever if traffic stopped.
+		 */
+		int nfds = 0, timeout = offline || more ? 0 : 1000, rc;
 		if (child_control(&ibuf, io, &started) == -1)
 			return 1;
 		fds[nfds++] = (struct pollfd){sock, POLLIN, 0};
@@ -252,23 +288,11 @@ child_main(struct capture_io *io, int sock, int offline,
 			if (n == -1 || child_control(&ibuf, io, &started) == -1)
 				return 1;
 		}
-		if (offline || capture_fd == -1 || (fds[1].revents & POLLIN)) {
-			rc = pcap_dispatch(io->handle,
-			    CAPTURE_CHANNEL_MAX_RECORDS, child_packet,
-			    (u_char *)&batch);
-			if (flush_batch(&batch) == -1)
-				return 0; /* parent gone */
-			if (rc < 0) {
-				send_error(&ibuf, pcap_geterr(io->handle));
-				return 1;
-			}
-			if (offline && rc == 0) {
-				if (send_message(&ibuf, CAPTURE_MSG_END, NULL,
-					0) == -1)
-					return 0;
-				return child_after_end(&ibuf, io, &started);
-			}
-		}
+		if ((offline || more || capture_fd == -1 ||
+			(fds[1].revents & POLLIN)) &&
+		    (rc = child_dispatch(io, &batch, offline, &more,
+			&started)) != -1)
+			return rc;
 		if (!offline && clock_gettime(CLOCK_MONOTONIC, &now) == 0 &&
 		    now.tv_sec != last_stats.tv_sec) {
 			if (send_stats(io, &ibuf) == -1)

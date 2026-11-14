@@ -59,6 +59,12 @@ int history_query_status(struct history_query *,
 int history_query_rows(struct history_query *, int, struct row *, size_t,
     size_t *, uint64_t *);
 int history_query_latest_minute(struct history_query *, uint64_t *);
+/*
+ * Whether MINUTE is unfinished: a minute row still open, or cut short (a
+ * start or a stop), or two runs in it. 1 or 0; 0 without minute rows (old
+ * files); -1 on a failure.
+ */
+int history_query_minute_unfinished(struct history_query *, uint64_t);
 int history_query_rate(struct history_query *, int,
     struct history_rate_result *);
 int history_query_country(struct history_query *, const char *,

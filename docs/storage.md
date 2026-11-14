@@ -141,8 +141,19 @@ except for `population`, which uses a private directory (mode 0700).
   72h and 7d. Filters (`-c`, `-A`, `-4`/`-6`) apply to every section;
   coverage is always collector-wide, so a missing minute is not mistaken for
   zero filtered traffic.
+- **The newest minute is often unfinished**: capture writes it every 10
+  seconds, and a stop saves it partial. A minute is unfinished when a row is
+  still open, a row does not cover all 60 seconds, or two runs share it.
+  `stats`, `rate` and `population` then use the window that ends before it,
+  when that window qualifies, and say so. They never go further back. When
+  it does not qualify, the window keeps the newest minute and the totals
+  keep every packet. Until 3.90.0 the unfinished minute stayed in the
+  window, so the rates read N/A while capture ran.
 - **Rates** are given only when every minute of the window is complete.
   Partial, missing or overlapping runs give N/A, never an extrapolation.
+  `rate` counts packets in every minute, but gives a rate only when each
+  minute of its window was watched whole; it shows the number of partial
+  minutes. Its rolling rates end at the newest whole minute.
 - **Address rows are hourly.** A row counts in a window when it overlaps it
   and its first and last packets fall inside, so address figures work in
   whole hours.
@@ -231,3 +242,5 @@ costs, not guarantees for a live server.
 - 3.88.0: error bits mark only the minute they happened in, and the minute
   before when found early; before, one loss left no complete minute for the
   rest of the run.
+- 3.90.0: report windows leave out an unfinished newest minute when the
+  window before it qualifies; `rate` counts partial minutes.

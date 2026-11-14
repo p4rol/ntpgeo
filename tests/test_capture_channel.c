@@ -501,6 +501,82 @@ test_full_batch(void)
 	close_pair(sv, &ch);
 }
 
+/*
+ * libpcap's pcap_read as the capture process sees it: one read from the
+ * kernel (here a byte from a pipe) yields BURST packets, handed out at most
+ * cnt at a time; the rest wait in libpcap, and the descriptor is not
+ * readable again for them.
+ */
+#define BURST 556
+static int burst_fd = -1;
+
+static int
+burst_dispatch(pcap_t *p, int cnt, pcap_handler handler, u_char *user)
+{
+	static int left;
+	unsigned char b[256], byte;
+	size_t n = frame(b, sizeof(b), AF_INET, 0xe3, 2);
+	struct pcap_pkthdr h = {{1700000000, 0}, (bpf_u_int32)n,
+	    (bpf_u_int32)n};
+	int given = 0;
+
+	(void)p;
+	if (left == 0 && read(burst_fd, &byte, 1) == 1)
+		left = BURST;
+	for (; left > 0 && given < cnt; left--, given++)
+		handler(user, &h, b);
+	return given;
+}
+
+/*
+ * Every packet of one kernel read reaches the main process without
+ * another wake-up. Until 3.90.0 the capture process waited on the
+ * descriptor after each full batch, so the rest stayed in libpcap until
+ * more traffic came, here never.
+ */
+static void
+test_child_burst(void)
+{
+	struct capture_io io;
+	struct capture_channel ch;
+	struct pollfd p;
+	struct timespec start, now;
+	int pipe_fds[2], channel, rc;
+	pid_t pid;
+
+	assert(pipe(pipe_fds) == 0);
+	capture_io_init(&io);
+	io.handle = pcap_open_dead(1, 512);
+	assert(io.handle != NULL);
+	io.selectable_fd = burst_fd = pipe_fds[0];
+	io.dlt = 1;
+	io.dispatch_override = burst_dispatch;
+	assert(capture_child_spawn(&io, 0, &pid, &channel) == 0);
+	close(pipe_fds[0]);
+	pcap_close(io.handle);
+	capture_channel_init(&ch, channel);
+	p = (struct pollfd){channel, POLLIN, 0};
+	while (!ch.hello_received) {
+		assert(capture_channel_pending(&ch) || poll(&p, 1, 5000) == 1);
+		assert(capture_channel_dispatch(&ch, apply, NULL) == 0);
+	}
+	assert(capture_channel_start(&ch) == 0);
+	applied = 0;
+	assert(write(pipe_fds[1], "x", 1) == 1);
+	clock_gettime(CLOCK_MONOTONIC, &start);
+	do {
+		if (capture_channel_pending(&ch) || poll(&p, 1, 200) == 1) {
+			rc = capture_channel_dispatch(&ch, apply, NULL);
+			assert(rc >= 0);
+		}
+		clock_gettime(CLOCK_MONOTONIC, &now);
+	} while (applied < BURST && now.tv_sec - start.tv_sec < 3);
+	assert(applied == BURST);
+	close(pipe_fds[1]);
+	capture_channel_close(&ch);
+	assert(capture_child_reap(pid, 3000) == 0);
+}
+
 int
 main(int argc, char **argv)
 {
@@ -511,8 +587,9 @@ main(int argc, char **argv)
 	test_dispatch();
 	test_full_batch();
 	test_child_end_to_end();
+	test_child_burst();
 	puts("capture channel tests passed: record round trip, strict "
 	     "validation, protocol order, read-ahead, END/EOF, oversized, real "
-	     "child over a capture file");
+	     "child over a capture file, a burst of one read delivered whole");
 	return 0;
 }

@@ -40,6 +40,9 @@ the IP packet.
 
 The capture process sends records to the main process in batches, in
 messages of at most 256 records; a full message is a full batch on Health.
+After a full batch it asks libpcap again at once: one read from the kernel
+can hold more packets than a batch, and the kernel does not signal them
+again.
 
 ## Counting a packet
 
@@ -76,7 +79,8 @@ Three periods, and every figure belongs to one:
   every other total, networks included.
 - **Incomplete tracking**: when the record limit or memory refuses an address,
   its packets still count, and pages say address figures are a retained
-  subset.
+  subset. An address whose 24-hour record cannot be made is in no address
+  count until one can be made; the failure counts as a tracking failure.
 
 ## The pages
 
@@ -216,3 +220,5 @@ read as mode-3 requests or polling evidence.
 - 3.86.0: Reqs/addr and Pkts/addr over the last 24 hours on both sides;
   network packets counted whether or not addresses are kept.
 - 3.87.0: a full batch is a full message of 256 records.
+- 3.90.0: the rest of a kernel read follows a full batch at once; an address
+  without a 24-hour record is in no address count.

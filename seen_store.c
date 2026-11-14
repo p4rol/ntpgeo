@@ -6,6 +6,11 @@
 
 #include "seen_store.h"
 
+/* tests/test_accounting: an allocator that can fail on request. */
+#ifdef SEEN_STORE_TEST_CALLOC
+void *seen_store_test_calloc(size_t, size_t);
+#define SOURCE_STORE_CALLOC seen_store_test_calloc
+#endif
 #define SOURCE_STORE_VALUE struct seen_record
 #include "source_store.h"
 

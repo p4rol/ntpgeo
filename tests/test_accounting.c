@@ -6,6 +6,7 @@
 #include <arpa/inet.h>
 
 #include <assert.h>
+#include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -664,6 +665,61 @@ test_day_ratios(void)
 	assert(countries[us - 1].day[4] == 0);
 }
 
+/* The 24-hour store's allocator (seen_store.c built for this test). */
+static int seen_fail;
+
+void *seen_store_test_calloc(size_t, size_t);
+
+void *
+seen_store_test_calloc(size_t count, size_t size)
+{
+	if (seen_fail) {
+		errno = ENOMEM;
+		return NULL;
+	}
+	return calloc(count, size);
+}
+
+/*
+ * An address whose 24-hour record cannot be made is in no distinct count,
+ * and the failure shows; with memory back it is counted once. Until 3.90.0
+ * it was counted again on each of its packets.
+ */
+static void
+test_seen_alloc_failure(void)
+{
+	struct phase4_stats copy;
+	uint64_t failures;
+	int us, i;
+
+	accounting_dispose_sources(&accounting);
+	accounting_reset(&accounting);
+	failures = accounting.source_tracking_alloc_failures;
+	seen_fail = 1;
+	for (i = 0; i < 3; i++)
+		assert(apply("192.0.2.60", PACKET_DATA, 3) == PACKET_DATA);
+	seen_fail = 0;
+	us = accounting.live_country_index[accounting_country_key("US")];
+	assert(us != 0 && accounting.live_country_stats[us - 1].sources == 0);
+	assert(accounting.live_country_stats[us - 1].versions.sources[4] == 0);
+	assert(accounting_asn(&accounting, 64500)->sources == 0);
+	accounting_phase4_copy(&accounting, &copy);
+	assert(copy.population.distinct[4] == 0 &&
+	    copy.population.only[4] == 0);
+	assert(accounting.source_tracking_alloc_failures == failures + 3 &&
+	    accounting.source_capacity.tracking_incomplete);
+	assert(apply("192.0.2.60", PACKET_DATA, 3) == PACKET_DATA);
+	assert(accounting.live_country_stats[us - 1].sources == 1 &&
+	    accounting.live_country_stats[us - 1].versions.sources[4] == 1);
+	assert(accounting_asn(&accounting, 64500)->sources == 1);
+	accounting_phase4_copy(&accounting, &copy);
+	assert(copy.population.distinct[4] == 1 &&
+	    copy.population.only[4] == 1 &&
+	    seen_store_count(accounting.seen) == 1);
+	accounting_dispose_sources(&accounting);
+	accounting_reset(&accounting);
+}
+
 int
 main(void)
 {
@@ -767,7 +823,9 @@ main(void)
 	test_active_five_minutes();
 	test_network_untracked();
 	test_day_ratios();
+	test_seen_alloc_failure();
 	puts("accounting module tests passed: hooks, attribution, tracking, "
-	     "rollover, reconciliation, memory budget");
+	     "rollover, reconciliation, memory budget, a 24-hour record short "
+	     "of memory");
 	return 0;
 }

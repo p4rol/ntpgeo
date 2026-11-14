@@ -351,6 +351,14 @@ Rates, country windows and
 need complete windows.
 For example, the 1 hour reports need 60 consecutive minutes, so expect
 them after about an hour of collection.
+The newest minute is often unfinished: capture is still writing it, or a
+stop saved it partial.
+.Cm rate ,
+.Cm stats
+and
+.Cm population
+then end the window one minute earlier, if that window is complete, and
+say so.
 .Sh COMMANDS
 .Bl -tag -width Ds
 .It Cm capture
@@ -392,6 +400,8 @@ How busy is the server?
 Shows the packet total, the average and peak rates, and how many minutes of
 the period were recorded.
 A rate that needs missing minutes is shown as unavailable.
+So is a rate that needs a partial minute, one capture did not watch for all
+of its 60 seconds; the report shows how many there are.
 .It Cm stats Ar window
 What kinds of NTP traffic arrived?
 Shows NTP versions, modes, stratum and the request rate for the last

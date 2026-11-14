@@ -581,6 +581,79 @@ history_query_latest_minute(struct history_query *query, uint64_t *minute)
 }
 
 /*
+ * A minute row capture watched whole: closed, and from its first second to
+ * its last. Of the rows of minute_rows m.
+ */
+#define HISTORY_MINUTE_WHOLE                                         \
+	"(m.closed=1 AND m.start_us=m.minute*60000000 AND "          \
+	"m.end_us=(m.minute+1)*60000000 AND m.duration_us=60000000)"
+
+/* Whether the file has minute rows: 1 with the views ready, 0, or -1. */
+static int
+minute_rows_ready(struct history_query *query)
+{
+	int schema, sessions, minutes;
+
+	if (history_query_schema_version(query, &schema) == -1)
+		return -1;
+	if (schema < 4) {
+		if (history_query_table_exists(query, "capture_session",
+			&sessions) == -1 ||
+		    history_query_table_exists(query, "capture_minute",
+			&minutes) == -1)
+			return -1;
+		if (!sessions || !minutes)
+			return 0;
+	}
+	return history_query_views(query) == -1 ? -1 : 1;
+}
+
+int
+history_query_minute_unfinished(struct history_query *query, uint64_t minute)
+{
+	sqlite3_stmt *statement = NULL;
+	int rc, ready, unfinished = 0;
+
+	if (query == NULL || query->database == NULL)
+		return -1;
+	if ((ready = minute_rows_ready(query)) != 1)
+		return ready;
+	if (sqlite3_prepare_v2(query->database,
+		"SELECT COUNT(*)>1 OR MIN(" HISTORY_MINUTE_WHOLE ")=0 FROM "
+		"minute_rows m WHERE m.minute=?1",
+		-1, &statement, NULL) != SQLITE_OK) {
+		history_query_set_error(query, sqlite3_errmsg(query->database));
+		return -1;
+	}
+	sqlite3_bind_int64(statement, 1, (sqlite3_int64)minute);
+	rc = sqlite3_step(statement);
+	if (rc == SQLITE_ROW)
+		unfinished = sqlite3_column_int(statement, 0) != 0;
+	sqlite3_finalize(statement);
+	return rc == SQLITE_ROW ? unfinished : -1;
+}
+
+/*
+ * Minutes of [start, end) that have a minute row capture did not watch
+ * whole, or more than one row: 0 without minute rows.
+ */
+static int
+partial_minutes(struct history_query *query, uint64_t start, uint64_t end,
+    uint64_t *count)
+{
+	int ready;
+
+	*count = 0;
+	if ((ready = minute_rows_ready(query)) != 1)
+		return ready;
+	return history_query_count(query,
+	    "SELECT COUNT(*) FROM (SELECT m.minute FROM minute_rows m WHERE "
+	    "m.minute>=?1 AND m.minute<?2 GROUP BY m.minute HAVING COUNT(*)>1 "
+	    "OR MIN(" HISTORY_MINUTE_WHOLE ")=0)",
+	    start, end, count);
+}
+
+/*
  * The legacy rows of the window and filters, copied into pop_minute, with
  * a view in front of it under the table's own name.
  */
@@ -1006,9 +1079,13 @@ rate_peak(struct history_query *query, struct history_rate_result *result)
 	return rc == SQLITE_ROW || rc == SQLITE_DONE ? 0 : -1;
 }
 
-/* Minutes and packets in the last 1, 5, 15 and 60 minutes of the window. */
+/*
+ * Minutes, packets and partial minutes in the last 1, 5, 15 and 60 minutes
+ * up to END: the window's end, or one minute before it when the newest
+ * minute is unfinished.
+ */
 static int
-rate_rolling(struct history_query *query, int hours,
+rate_rolling(struct history_query *query, int hours, uint64_t end,
     struct history_rate_result *result)
 {
 	static const uint64_t windows[] = {1, 5, 15, 60};
@@ -1017,9 +1094,13 @@ rate_rolling(struct history_query *query, int hours,
 	int rc;
 
 	for (i = 0; i < 4; i++) {
-		uint64_t window = windows[i], start = result->end - window;
+		uint64_t window = windows[i],
+			 start = end > window ? end - window : 0;
 		if (window > (uint64_t)hours * 60)
 			continue;
+		if (partial_minutes(query, start, end,
+			&result->rolling_partial[i]) == -1)
+			return -1;
 		if (sqlite3_prepare_v2(query->database,
 			"SELECT COUNT(DISTINCT minute),COALESCE((SELECT "
 			"SUM(packets) FROM traffic WHERE minute>=? AND "
@@ -1028,9 +1109,9 @@ rate_rolling(struct history_query *query, int hours,
 			-1, &statement, NULL) != SQLITE_OK)
 			return -1;
 		sqlite3_bind_int64(statement, 1, (sqlite3_int64)start);
-		sqlite3_bind_int64(statement, 2, (sqlite3_int64)result->end);
+		sqlite3_bind_int64(statement, 2, (sqlite3_int64)end);
 		sqlite3_bind_int64(statement, 3, (sqlite3_int64)start);
-		sqlite3_bind_int64(statement, 4, (sqlite3_int64)result->end);
+		sqlite3_bind_int64(statement, 4, (sqlite3_int64)end);
 		rc = sqlite3_step(statement);
 		if (rc == SQLITE_ROW) {
 			result->rolling_minutes[i] =
@@ -1045,10 +1126,38 @@ rate_rolling(struct history_query *query, int hours,
 	return 0;
 }
 
+/*
+ * The window of HOURS that ends at END: its minutes, packets, partial
+ * minutes and busiest minute.
+ */
+static int
+rate_window(struct history_query *query, int hours, uint64_t end,
+    struct history_rate_result *result)
+{
+	result->end = end;
+	result->start =
+	    end > (uint64_t)hours * 60 ? end - (uint64_t)hours * 60 : 0;
+	result->peak_minute = result->peak_packets = 0;
+	if (history_query_count(query,
+		"SELECT COUNT(*) FROM minute_stats WHERE minute>=? AND "
+		"minute<?",
+		result->start, result->end, &result->minutes) == -1 ||
+	    history_query_count(query,
+		"SELECT COALESCE(SUM(packets),0) FROM traffic WHERE minute>=? "
+		"AND minute<?",
+		result->start, result->end, &result->total) == -1 ||
+	    partial_minutes(query, result->start, result->end,
+		&result->partial_minutes) == -1)
+		return -1;
+	return rate_peak(query, result);
+}
+
 int
 history_query_rate(struct history_query *query, int hours,
     struct history_rate_result *result)
 {
+	int unfinished;
+
 	if (query == NULL || query->database == NULL || result == NULL ||
 	    hours <= 0)
 		return -1;
@@ -1058,21 +1167,29 @@ history_query_rate(struct history_query *query, int hours,
 	if (result->oldest == 0 || result->newest == 0)
 		return 0;
 	result->has_data = 1;
-	result->end = result->newest + 1;
-	result->start = result->end > (uint64_t)hours * 60 ?
-	    result->end - (uint64_t)hours * 60 :
-	    0;
-	if (history_query_count(query,
-		"SELECT COUNT(*) FROM minute_stats WHERE minute>=? AND "
-		"minute<?",
-		result->start, result->end, &result->minutes) == -1 ||
-	    history_query_count(query,
-		"SELECT COALESCE(SUM(packets),0) FROM traffic WHERE minute>=? "
-		"AND minute<?",
-		result->start, result->end, &result->total) == -1 ||
-	    rate_peak(query, result) == -1)
+	if ((unfinished = history_query_minute_unfinished(query,
+		 result->newest)) == -1 ||
+	    rate_window(query, hours, result->newest + 1, result) == -1)
 		return -1;
-	return rate_rolling(query, hours, result);
+	/*
+	 * Not whole for want of the minute still being written (or cut short
+	 * by a stop): the window before it, if that one is whole. Never
+	 * further back, and the totals keep every packet otherwise.
+	 */
+	if (unfinished && (result->minutes != (uint64_t)hours * 60 ||
+	    result->partial_minutes != 0)) {
+		struct history_rate_result before = *result;
+
+		if (rate_window(query, hours, result->newest, &before) == -1)
+			return -1;
+		if (before.minutes == (uint64_t)hours * 60 &&
+		    before.partial_minutes == 0) {
+			*result = before;
+			result->newest_left_out = 1;
+		}
+	}
+	return rate_rolling(query, hours,
+	    unfinished ? result->newest : result->newest + 1, result);
 }
 
 int
@@ -1406,23 +1523,16 @@ historical_count(struct history_query *query, const char *group,
 	return rc == SQLITE_ROW ? 0 : -1;
 }
 
-int
-history_query_historical(struct history_query *query, unsigned int window,
+/*
+ * The window's minutes, counts, rate and addresses, once historical_window
+ * set its bounds.
+ */
+static int
+historical_fill(struct history_query *query, unsigned int window, int schema,
     const char *country, int asn, int family, struct historical_result *result)
 {
 	struct row_filter f;
-	int schema, rc;
-	if (query == NULL || query->database == NULL || result == NULL ||
-	    window == 0 || country == NULL)
-		return -1;
-	memset(result, 0, sizeof(*result));
-	result->requested_minutes = result->missing_minutes = window;
-	if (history_query_schema_version(query, &schema) == -1)
-		return -1;
-	if (schema == 0)
-		return 0;
-	if ((rc = historical_window(query, window, result)) != 1)
-		return rc;
+
 	f = (struct row_filter){.start = result->start_minute,
 	    .end = result->end_minute, .country = country, .session = "",
 	    .asn = asn, .family = family};
@@ -1444,6 +1554,53 @@ history_query_historical(struct history_query *query, unsigned int window,
 		if (historical_count(query, "c.run,c.family,c.source", &f,
 			&result->associations) == -1)
 			return -1;
+	}
+	return 0;
+}
+
+int
+history_query_historical(struct history_query *query, unsigned int window,
+    const char *country, int asn, int family, struct historical_result *result)
+{
+	struct historical_result before;
+	uint64_t newest;
+	int schema, rc, unfinished;
+
+	if (query == NULL || query->database == NULL || result == NULL ||
+	    window == 0 || country == NULL)
+		return -1;
+	memset(result, 0, sizeof(*result));
+	result->requested_minutes = result->missing_minutes = window;
+	if (history_query_schema_version(query, &schema) == -1)
+		return -1;
+	if (schema == 0)
+		return 0;
+	if ((rc = historical_window(query, window, result)) != 1)
+		return rc;
+	before = *result;
+	newest = result->end_minute - 1;
+	if (historical_fill(query, window, schema, country, asn, family,
+		result) == -1 ||
+	    (unfinished = history_query_minute_unfinished(query, newest)) ==
+		-1)
+		return -1;
+	if (result->qps_available || !unfinished || newest == 0)
+		return 0;
+	/*
+	 * Only the minute still being written (or a stop's partial one) kept
+	 * the rate back: the window that ends before it, if complete. Never
+	 * further back; otherwise the counts keep every minute.
+	 */
+	before.end_minute = newest;
+	before.start_minute = newest > window ? newest - window : 0;
+	if (before.actual_end_us > newest * 60000000ULL)
+		before.actual_end_us = newest * 60000000ULL;
+	if (historical_fill(query, window, schema, country, asn, family,
+		&before) == -1)
+		return -1;
+	if (before.qps_available) {
+		*result = before;
+		result->newest_left_out = 1;
 	}
 	return 0;
 }

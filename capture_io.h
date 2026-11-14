@@ -23,6 +23,8 @@ struct capture_io {
 	unsigned int effective_buffer;
 	int wait_timeout_ms;
 	int (*stats_override)(pcap_t *, struct pcap_stat *);
+	/* Tests: pcap_dispatch in place of libpcap's. */
+	int (*dispatch_override)(pcap_t *, int, pcap_handler, u_char *);
 	/*
 	 * Remote mode: a capture process owns the handle; this side keeps its
 	 * parameters and the latest counters it reported.
@@ -42,6 +44,7 @@ int capture_io_locked(const struct capture_io *);
 unsigned int capture_io_effective_buffer(const struct capture_io *);
 int capture_io_wait_timeout_ms(const struct capture_io *);
 int capture_io_stats(struct capture_io *, struct pcap_stat *);
+int capture_io_dispatch(struct capture_io *, int, pcap_handler, u_char *);
 void capture_io_break(struct capture_io *);
 void capture_io_break_active(void);
 void capture_io_attach_remote(struct capture_io *, int fd, int dlt,
