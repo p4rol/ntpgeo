@@ -183,10 +183,11 @@ static const char *const sources_help[] = {
     "their ranks.",
     "- CC: the two-letter country code of the address.",
     "- Country: the name of that country, where there is room for it.",
+    "- ASN: the number of the network the address belongs to. Page 2 "
+    "explains these.",
+    "- Network: that network's name, such as an internet provider or a cloud "
+    "company.",
     "- Address: the sender's IPv4 or IPv6 address.",
-    "- Network: the name of the network the address belongs to, such as an "
-    "internet provider or a cloud company.",
-    "- ASN: that network's identifying number. Page 2 explains these.",
     "- Packets: packets from this address.",
     "- Share: its percentage of everything counted.",
     "- Requests: how many time requests (mode 3) the address sent.",

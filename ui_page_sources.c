@@ -5,6 +5,16 @@
  * detail (d). Addresses are not devices: NAT merges clients, mobiles roam.
  */
 
+/*
+ * The table's columns, in order; s, S and r sort on them. They start as
+ * page 2's do: Rank, CC, Country, ASN, then the name.
+ */
+enum {
+	SOURCES_COLUMNS = 10,
+	/* Rank, ASN, and Packets to Last seen, right-aligned. */
+	SOURCES_NUMERIC = 0x1 | 0x8 | (0xfU << 6)
+};
+
 void
 traffic_source_cells(struct ui_render_context *ctx,
     const struct live_source *source, uint64_t total, char cells[6][128])
@@ -149,8 +159,8 @@ done:
 	    "; arrows scroll");
 }
 
-static const char *const source_headers[] = {"Rank", "CC", "Country",
-    "Address", "Network", "ASN", "Packets", "Share", "Requests", "Last seen"};
+static const char *const source_headers[] = {"Rank", "CC", "Country", "ASN",
+    "Network", "Address", "Packets", "Share", "Requests", "Last seen"};
 
 /* The page's title, totals and notes above the table. */
 static void
@@ -199,7 +209,8 @@ sources_measure(struct ui_render_context *ctx,
     const struct live_source *const *sources, int nsources, uint64_t total,
     int *sw, int *name_natural)
 {
-	static const int fields[] = {3, 4, 5, 6, 7, 1};
+	/* traffic_source_cells index -> table column. */
+	static const int fields[] = {5, 4, 3, 6, 7, 1};
 	char cells[6][128], requests[32], seen[64];
 	int c, i;
 
@@ -231,7 +242,7 @@ sources_measure(struct ui_render_context *ctx,
 static void
 sources_fit(struct ui_render_context *ctx, int *sw, int name_natural, int width)
 {
-	static const int drop[] = {9, 8, 0, 1, 5, 7, 4};
+	static const int drop[] = {9, 8, 0, 1, 3, 7, 4};
 	int sort = ctx->ui->sort_column[UI_TABLE_SOURCES], omitted = 0, space;
 	int country = sw[2];
 	size_t d;
@@ -240,22 +251,23 @@ sources_fit(struct ui_render_context *ctx, int *sw, int name_natural, int width)
 	if (sort != 2)
 		sw[2] = 0;
 	for (d = 0; d < sizeof(drop) / sizeof(drop[0]) &&
-	    ui_columns_width(ctx, sw, 10) > width;
+	    ui_columns_width(ctx, sw, SOURCES_COLUMNS) > width;
 	    d++) {
 		if (drop[d] == sort)
 			continue;
 		sw[drop[d]] = 0;
 		omitted = 1;
 	}
-	if (ui_columns_width(ctx, sw, 10) > width)
-		sw[3] -= ui_columns_width(ctx, sw, 10) - width;
-	if (sw[3] < 1)
-		sw[3] = 1;
-	space = width - ui_columns_width(ctx, sw, 10);
+	/* Address is cut only when nothing else can go. */
+	if (ui_columns_width(ctx, sw, SOURCES_COLUMNS) > width)
+		sw[5] -= ui_columns_width(ctx, sw, SOURCES_COLUMNS) - width;
+	if (sw[5] < 1)
+		sw[5] = 1;
+	space = width - ui_columns_width(ctx, sw, SOURCES_COLUMNS);
 	if (sw[4] != 0 && name_natural > sw[4] && space > 0)
 		sw[4] += name_natural - sw[4] < space ? name_natural - sw[4] :
 							space;
-	space = width - ui_columns_width(ctx, sw, 10);
+	space = width - ui_columns_width(ctx, sw, SOURCES_COLUMNS);
 	if (sw[2] == 0 && space > country)
 		sw[2] = country;
 	if (omitted)
@@ -285,8 +297,10 @@ sources_rows(struct ui_render_context *ctx,
 		shown = rows_left;
 	ctx->frame->focus_row = (size_t)ui_rows(ctx, ctx->frame) + 1;
 	ctx->frame->focus_row_set = ctx->ui->source_row_count != 0;
-	ui_sort_mark(ctx, UI_TABLE_SOURCES, header_values, sw, 10, 961);
-	ui_table_row(ctx, line, sizeof(line), header_values, sw, 10, 961);
+	ui_sort_mark(ctx, UI_TABLE_SOURCES, header_values, sw, SOURCES_COLUMNS,
+	    SOURCES_NUMERIC);
+	ui_table_row(ctx, line, sizeof(line), header_values, sw,
+	    SOURCES_COLUMNS, SOURCES_NUMERIC);
 	live_text(ctx, line);
 	if (nsources == 0)
 		live_text(ctx,
@@ -305,9 +319,10 @@ sources_rows(struct ui_render_context *ctx,
 		const char *country = ui_country_name(cells[5]);
 		const char *values[] = {rank, cells[5],
 		    strlen(country) <= (size_t)sw[2] ? country : cells[5],
-		    cells[0], cells[1], cells[2], cells[3], cells[4], requests,
+		    cells[2], cells[1], cells[0], cells[3], cells[4], requests,
 		    seen};
-		ui_table_row(ctx, line, sizeof(line), values, sw, 10, 961);
+		ui_table_row(ctx, line, sizeof(line), values, sw,
+		    SOURCES_COLUMNS, SOURCES_NUMERIC);
 		live_text(ctx, line);
 	}
 	ui_format_count(count, sizeof(count), (uint64_t)(nsources - shown));
@@ -320,15 +335,16 @@ render_sources_page(struct ui_render_context *ctx,
     const struct live_source *const *sources, int nsources, uint64_t total,
     const uint64_t diagnostics[10])
 {
-	char marked[10][48];
-	const char *header_values[10];
+	char marked[SOURCES_COLUMNS][48];
+	const char *header_values[SOURCES_COLUMNS];
 	int width = ctx->view->environment.width > 0 ?
 	    ctx->view->environment.width :
 	    80;
 	int height = ctx->view->environment.height > 0 ?
 	    ctx->view->environment.height :
 	    24;
-	int sw[] = {4, 2, 7, 16, 8, 7, 8, 6, 8, 9}, c, name_natural = 0;
+	int sw[SOURCES_COLUMNS] = {4, 2, 7, 7, 8, 16, 8, 6, 8, 9}, c,
+	    name_natural = 0;
 	int sources_complete =
 	    source_tracking_complete(diagnostics[4], diagnostics[9]);
 	if (ctx->ui->source_detail_visible) {
@@ -341,7 +357,7 @@ render_sources_page(struct ui_render_context *ctx,
 	else
 		ctx->ui->source_row_offset = 0;
 	sources_summary(ctx, snapshot, nsources, diagnostics, sources_complete);
-	for (c = 0; c < 10; c++) {
+	for (c = 0; c < SOURCES_COLUMNS; c++) {
 		ui_sort_header(ctx, UI_TABLE_SOURCES, c,
 		    c == 4 && !ctx->ui->aliases_enabled ? "Registry name" :
 							  source_headers[c],

@@ -581,8 +581,9 @@ ui_context_filter_rows(const struct ui_context *c, const struct row *rows,
 }
 
 /*
- * Source columns: 1 CC, 2 Country, 3 Address, 4 Network, 5 ASN, 6 Packets,
- * 7 Share, 8 Requests, 9 Last seen (most recent first).
+ * Source columns, starting as the Networks columns do: 1 CC, 2 Country,
+ * 3 ASN, 4 Network, 5 Address, 6 Packets, 7 Share, 8 Requests, 9 Last seen
+ * (most recent first).
  */
 static void
 source_key(const struct ui_context *c, const struct live_source *s,
@@ -600,23 +601,23 @@ source_key(const struct ui_context *c, const struct live_source *s,
 		e->text = s->country[0] ? s->country : "??";
 		if (column == 2)
 			e->text = ui_country_name(e->text);
-	} else if (column == 3) {
-		e->kind = UI_SORT_BYTES;
-		e->bytes[0] = s->family == AF_INET ? 4 : 6;
-		if (s->family == AF_INET)
-			memcpy(e->bytes + 1, &s->addr4, sizeof(s->addr4));
-		else
-			memcpy(e->bytes + 1, &s->addr6, sizeof(s->addr6));
-	} else if (column == 4) {
+	} else if (column == 3)
+		ui_sort_number_bytes(e, s->asn);
+	else if (column == 4) {
 		e->kind = UI_SORT_TEXT;
 		e->text = s->asn != 0 ?
 		    ui_context_network_name(c, s->asn,
 			s->asn_org != NULL ? s->asn_org : "") :
 		    s->asn_org != NULL && s->asn_org[0] ? s->asn_org :
 							  "unknown";
-	} else if (column == 5)
-		ui_sort_number_bytes(e, s->asn);
-	else if (column == 8)
+	} else if (column == 5) {
+		e->kind = UI_SORT_BYTES;
+		e->bytes[0] = s->family == AF_INET ? 4 : 6;
+		if (s->family == AF_INET)
+			memcpy(e->bytes + 1, &s->addr4, sizeof(s->addr4));
+		else
+			memcpy(e->bytes + 1, &s->addr6, sizeof(s->addr6));
+	} else if (column == 8)
 		e->count = s->requests_mode3;
 	else if (column == 9)
 		e->count = s->last_seen > 0 ? (uint64_t)s->last_seen : 0;

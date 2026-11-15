@@ -3,6 +3,20 @@
 What changed for people who run ntpgeo. Each release adds an entry here;
 `make test` checks that the current version has one.
 
+## 3.91.0
+
+- **Sources starts as Networks does.** Page 3's columns now begin Rank,
+  CC, Country, ASN, Network, as page 2's do. Address follows the name,
+  then Packets, Share, Requests and Last seen as before.
+- ASN is right-aligned on Sources, as on Networks.
+- `s` and `S` visit the columns in the new order. On a narrow terminal
+  the same columns go first, and Address is still the last one cut.
+- The help for page 3 explains the columns in the new order.
+- New tests fail on 3.90.0. They check that pages 2 and 3 start with the
+  same columns. On Sources, ASN sorts by number and Address by address,
+  and ASN lines up under its header. A help check now finds columns
+  explained out of the table's order on pages 1 to 4.
+
 ## 3.90.0
 
 - **`stats` and `population` give their figures while capture runs.** A

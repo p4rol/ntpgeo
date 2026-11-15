@@ -74,6 +74,19 @@ check()
 			case $name in NTPv2 | NTPv3 | "") continue ;; esac
 			grep -qF -- "$name" "$work/screen" || echo "$page does not explain $name"
 		done
+		# A ranked table's columns are explained in the order they appear.
+		case $page in country | networks | sources | kinds)
+			last=0
+			printf '%s\n' "$names" | while read -r name; do
+				case $name in NTPv2 | NTPv3 | NTPv4 | "") continue ;; esac
+				at=$(awk -v n="- $name" 'index($0, n ":") == 1 ||
+				    index($0, n " ") == 1 { print NR; exit }' "$work/screen")
+				[ -n "$at" ] || continue
+				[ "$at" -gt "$last" ] ||
+				    echo "$page explains $name out of the table's order"
+				last=$at
+			done ;;
+		esac
 		printf '%s\n' "$(page_keys "${page}_key")" | while read -r key; do
 			# { and } are in Moving around, for every page.
 			case $key in "" | "{" | "}") continue ;; esac
@@ -194,7 +207,9 @@ broken()
 broken "a section gone" "kinds has other sections" ui_help.c \
     'sed "/kinds_help/,/NULL};/s/# Other views/# Elsewhere/" "$work/saved" >ui_help.c'
 broken "a new column" "sources does not explain Port" ui_page_sources.c \
-    'sed "s/\"Address\", \"Network\"/\"Port\", \"Address\", \"Network\"/" "$work/saved" >ui_page_sources.c'
+    'sed "s/\"ASN\", *\$/\"Port\", \"ASN\",/" "$work/saved" >ui_page_sources.c'
+broken "columns explained out of order" "sources explains Network out of the table's order" ui_page_sources.c \
+    'sed "s/\"Network\", \"Address\"/\"Address\", \"Network\"/" "$work/saved" >ui_page_sources.c'
 broken "a new count" "protocol does not explain LOST" ui_page_protocol.c \
     'sed "s/ui_pair(ctx, \"INVALID\"/ui_pair(ctx, \"LOST packets\"/" "$work/saved" >ui_page_protocol.c'
 broken "a new Health line" "health does not explain Fans" ui_page_health.c \
@@ -227,4 +242,4 @@ broken "American on screen" "American way" ui_page_protocol.c \
     'sed "s/unsynchronised/unsynchronized/" "$work/saved" >ui_page_protocol.c'
 broken "a long sentence" "kinds_help: 27 words (limit 25)" ui_help.c \
     'sed "s/data centre or a code\./data centre, a code or anything else the provider chose, or a name that only its own staff and tools understand./" "$work/saved" >ui_help.c'
-echo "help checks passed: sections, columns, counts, keys, pages, shared text, retired words, every Health row, page order, Status causes, sentence length; 18 kinds of wrong help noticed"
+echo "help checks passed: sections, columns and their order, counts, keys, pages, shared text, retired words, every Health row, page order, Status causes, sentence length; 19 kinds of wrong help noticed"

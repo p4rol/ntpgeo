@@ -2973,6 +2973,68 @@ test_help_styling(void)
 	test_view.environment.width = 80;
 }
 
+/* Where WORD is in the row up to END, or NULL. */
+static const char *
+row_word(const char *row, const char *end, const char *word)
+{
+	const char *p = strstr(row, word);
+
+	return p != NULL && p < end ? p : NULL;
+}
+
+/*
+ * Pages 2 and 3 start alike: Rank, CC, Country, ASN, then the name, with n
+ * on and off; on page 3 Address comes after the name, before Packets. Until
+ * 3.91.0 page 3 had Address, Network, ASN.
+ */
+static void
+test_identity_columns(void)
+{
+	static const int pages[] = {UI_PAGE_NETWORKS, UI_PAGE_SOURCES};
+	static struct traffic_fixture f;
+	static char plain[65536];
+	size_t page;
+	int names;
+
+	traffic_fixture_init(&f);
+	traffic_fixture_state(&f, 1);
+	test_view.environment.width = 237;
+	test_view.environment.height = 62;
+	for (names = 0; names < 2; names++)
+		for (page = 0; page < 2; page++) {
+			const char *row, *end, *cc, *country, *asn, *name;
+			const char *next;
+
+			ui_context.page = pages[page];
+			ui_context.aliases_enabled = names;
+			table_page_render(&f, pages[page], plain,
+			    sizeof(plain));
+			row = table_first_row(plain);
+			end = strchr(row, '\n');
+			CHECK(strncmp(row, "Rank ", 5) == 0);
+			cc = row_word(row, end, " CC ");
+			country = row_word(row, end, " Country ");
+			asn = row_word(row, end, " ASN ");
+			name = row_word(row, end,
+			    names ? " Network " : " Registry name ");
+			next = row_word(row, end,
+			    pages[page] == UI_PAGE_SOURCES ? " Address " :
+							     " Addresses ");
+			CHECK(cc != NULL && country != NULL && asn != NULL &&
+			    name != NULL && next != NULL);
+			CHECK(cc < country && country < asn && asn < name &&
+			    name < next);
+			/* ASN straight after Country, nothing between. */
+			for (country += strlen(" Country"); country < asn;
+			    country++)
+				CHECK(*country == ' ');
+		}
+	ui_context.aliases_enabled = 1;
+	ui_context.page = UI_PAGE_COUNTRY;
+	test_view.environment.width = 80;
+	test_view.environment.height = 24;
+}
+
 /* What the pages still say above a table: only when it applies. */
 static void
 test_table_notes(void)
@@ -3280,6 +3342,7 @@ main(void)
 	test_page3();
 	test_protocol_all_tables();
 	test_tables_come_first();
+	test_identity_columns();
 	test_table_notes();
 	test_help_styling();
 	test_page4();

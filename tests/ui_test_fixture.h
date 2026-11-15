@@ -9,7 +9,7 @@
 #include "../ui_render.h"
 #include "check.h"
 
-#define VERSION "3.90.0"
+#define VERSION "3.91.0"
 enum output_mode {
 	OUTPUT_AUTO,
 	OUTPUT_FULL,

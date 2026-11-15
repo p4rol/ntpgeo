@@ -567,7 +567,7 @@ check_rank(const struct case_info *c, const struct frame_lines *l, int h,
 /* Rule 2: each number ends under the end of its column's header. */
 static void
 check_numbers(const struct case_info *c, const struct frame_lines *l, int h,
-    int networks, const char *data)
+    const char *data)
 {
 	static const char *const right[] = {"Packets", "Active 5m", "Share",
 	    "Addresses", "NTPv1", "NTPv2", "NTPv3", "NTPv4", "Reqs/addr",
@@ -575,9 +575,8 @@ check_numbers(const struct case_info *c, const struct frame_lines *l, int h,
 	size_t r;
 	int at, end, i;
 
+	/* ASN too, on Sources as on Networks (left-aligned before 3.91.0). */
 	for (r = 0; r < sizeof(right) / sizeof(right[0]); r++) {
-		if (strcmp(right[r], "ASN") == 0 && !networks)
-			continue; /* Sources prints ASN left-aligned */
 		if ((at = label_at(l->text[h], l->length[h], right[r])) == -1)
 			continue;
 		end = at + (int)strlen(right[r]) - 1;
@@ -655,8 +654,7 @@ check_sort(const struct case_info *c, const struct frame_lines *l, int h,
 }
 
 static void
-check_frame(const struct case_info *c, int table, int networks,
-    int country_rule, int help)
+check_frame(const struct case_info *c, int table, int country_rule, int help)
 {
 	struct frame_lines l;
 	size_t row, start, length, clipped;
@@ -675,7 +673,7 @@ check_frame(const struct case_info *c, int table, int networks,
 		broken(c, "a table row or band of sections cut short", data);
 	if (table && !help && (h = header_row(&l)) != -1) {
 		check_rank(c, &l, h, data);
-		check_numbers(c, &l, h, networks, data);
+		check_numbers(c, &l, h, data);
 		if (country_rule)
 			check_country_room(c, &l, h, data);
 		check_sort(c, &l, h, row, start, length, data);
@@ -713,8 +711,7 @@ reset(int page)
 }
 
 static void
-all_sizes(struct case_info *c, int table, int networks, int country_rule,
-    int help)
+all_sizes(struct case_info *c, int table, int country_rule, int help)
 {
 	static const int widths[] = {40, 80, 100, 126, 160, 237, 300};
 	static const int heights[] = {24, 62};
@@ -724,7 +721,7 @@ all_sizes(struct case_info *c, int table, int networks, int country_rule,
 		for (h = 0; h < sizeof(heights) / sizeof(heights[0]); h++) {
 			c->width = widths[w];
 			c->height = heights[h];
-			check_frame(c, table, networks, country_rule, help);
+			check_frame(c, table, country_rule, help);
 		}
 }
 
@@ -740,14 +737,14 @@ country_page(struct case_info *c)
 		c->config = view == 0 ? "Country" : view == 1 ?
 		    "Country versions" : "Country validation";
 		c->sort = -1;
-		all_sizes(c, 1, 0, 0, 0);
+		all_sizes(c, 1, 0, 0);
 	}
 	for (column = 1; column < 11; column++) {
 		reset(UI_PAGE_COUNTRY);
 		ui_context.sort_column[UI_TABLE_COUNTRY] = column;
 		c->config = "Country";
 		c->sort = column;
-		all_sizes(c, 1, 0, 0, 0);
+		all_sizes(c, 1, 0, 0);
 	}
 }
 
@@ -766,7 +763,7 @@ networks_page(struct case_info *c)
 			    "Networks, n") : view == 1 ? "Network versions" :
 			    "Network validation";
 			c->sort = -1;
-			all_sizes(c, 1, 1, view == 0, 0);
+			all_sizes(c, 1, view == 0, 0);
 		}
 		for (column = 1; column < 14; column++) {
 			reset(UI_PAGE_NETWORKS);
@@ -774,7 +771,7 @@ networks_page(struct case_info *c)
 			ui_context.sort_column[UI_TABLE_NETWORKS] = column;
 			c->config = names ? "Networks" : "Networks, n";
 			c->sort = column;
-			all_sizes(c, 1, 1, 1, 0);
+			all_sizes(c, 1, 1, 0);
 		}
 		/* Ranks past 1,000 on screen widen Rank by one. */
 		reset(UI_PAGE_NETWORKS);
@@ -782,7 +779,7 @@ networks_page(struct case_info *c)
 		ui_context.asn_row_offset = gen.asn_count > 1000 ? 990 : 0;
 		c->config = "Networks, scrolled";
 		c->sort = -1;
-		all_sizes(c, 1, 1, 1, 0);
+		all_sizes(c, 1, 1, 0);
 	}
 }
 
@@ -797,13 +794,13 @@ sources_page(struct case_info *c)
 		ui_context.aliases_enabled = names;
 		c->config = names ? "Sources" : "Sources, n";
 		c->sort = -1;
-		all_sizes(c, 1, 0, 1, 0);
+		all_sizes(c, 1, 1, 0);
 		for (column = 1; column < 10; column++) {
 			reset(UI_PAGE_SOURCES);
 			ui_context.aliases_enabled = names;
 			ui_context.sort_column[UI_TABLE_SOURCES] = column;
 			c->sort = column;
-			all_sizes(c, 1, 0, 1, 0);
+			all_sizes(c, 1, 1, 0);
 		}
 	}
 }
@@ -817,12 +814,12 @@ other_pages(struct case_info *c)
 	c->sort = -1;
 	reset(UI_PAGE_KINDS);
 	c->config = "Kinds";
-	all_sizes(c, 0, 0, 0, 0);
+	all_sizes(c, 0, 0, 0);
 	for (view = 0; view < 4; view++) {
 		reset(UI_PAGE_PROTOCOL);
 		ui_context.ntp_view = view;
 		c->config = "Protocol";
-		all_sizes(c, 0, 0, 0, 0);
+		all_sizes(c, 0, 0, 0);
 	}
 	for (view = 0; view < 3; view++) {
 		reset(UI_PAGE_HEALTH);
@@ -830,13 +827,13 @@ other_pages(struct case_info *c)
 		ui_context.rates_view = view == 2;
 		c->config = view == 0 ? "Health" : view == 1 ?
 		    "Health technical" : "Health rates";
-		all_sizes(c, 0, 0, 0, 0);
+		all_sizes(c, 0, 0, 0);
 	}
 	for (page = 1; page <= UI_PAGE_COUNT; page++) {
 		reset(page);
 		ui_context.help_visible = 1;
 		c->config = "help";
-		all_sizes(c, 0, 0, 0, 1);
+		all_sizes(c, 0, 0, 1);
 	}
 }
 

@@ -1,5 +1,6 @@
 #include <sys/socket.h>
 
+#include <arpa/inet.h>
 #include <assert.h>
 #include <time.h>
 
@@ -423,6 +424,47 @@ test_code_or_name(void)
 	ui_context_destroy(&ui);
 }
 
+/*
+ * Sources column 3 is ASN, in numeric order (9 before 10), and column 5 is
+ * Address, IPv4 first. The packet order differs from both. Until 3.91.0
+ * column 3 was Address and column 5 ASN.
+ */
+static void
+test_sources_asn_and_address(void)
+{
+	static const uint32_t asns[] = {10, 9, 100000};
+	static const size_t by_asn[] = {1, 0, 2}, by_address[] = {2, 1, 0};
+	struct ui_context ui;
+	struct live_source sources[3];
+	const struct live_source *const *order;
+	size_t i;
+
+	memset(sources, 0, sizeof(sources));
+	for (i = 0; i < 3; i++) {
+		sources[i].used = 1;
+		sources[i].packets = 3 - i;
+		sources[i].asn = asns[i];
+		strlcpy(sources[i].country, "US", sizeof(sources[i].country));
+	}
+	sources[0].family = AF_INET6;
+	sources[0].addr6.s6_addr[15] = 1;
+	sources[1].family = sources[2].family = AF_INET;
+	sources[1].addr4.s_addr = htonl(0xc0000209); /* 192.0.2.9 */
+	sources[2].addr4.s_addr = htonl(0xc0000201); /* 192.0.2.1 */
+	ui_context_init(&ui);
+	ui.page = UI_PAGE_SOURCES;
+	ui.sort_column[UI_TABLE_SOURCES] = 3;
+	CHECK(ui_context_order_sources(&ui, 1, sources, 3, &order) == 3);
+	for (i = 0; i < 3; i++)
+		CHECK(order[i] == &sources[by_asn[i]]);
+	ui.sort_column[UI_TABLE_SOURCES] = 5;
+	ui.cache_generation++;
+	CHECK(ui_context_order_sources(&ui, 2, sources, 3, &order) == 3);
+	for (i = 0; i < 3; i++)
+		CHECK(order[i] == &sources[by_address[i]]);
+	ui_context_destroy(&ui);
+}
+
 int
 main(void)
 {
@@ -433,8 +475,9 @@ main(void)
 	test_ties_and_floor();
 	test_sources_budget();
 	test_code_or_name();
+	test_sources_asn_and_address();
 	puts("ui sort tests passed: s/S/r on every table, markers, status, "
 	     "version columns, narrow, ties, Invalid% floor, search, Sources "
-	     "budget, code or name");
+	     "budget, code or name, Sources ASN and Address");
 	return 0;
 }
