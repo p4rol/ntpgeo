@@ -24,10 +24,12 @@ work=$(mktemp -d "${TMPDIR:-/tmp}/ntpgeo-control.XXXXXXXX")
 capture=
 feeder=
 attached=
+standin=
 finish()
 {
 	status=$?
 	trap - 0
+	[ -z "$standin" ] || kill -KILL "$standin" 2>/dev/null || :
 	[ -z "$capture" ] || kill "$capture" 2>/dev/null || :
 	[ -z "$feeder" ] || kill "$feeder" 2>/dev/null || :
 	[ -z "$attached" ] || kill "$attached" 2>/dev/null || :
@@ -289,4 +291,145 @@ cmp -s "$work/before" "$work/after" || fail "vacuum changed the stored minutes"
 [ "$(stat -f %Lp "$work/capture.db")" = 600 ] || fail "vacuumed database is not 600"
 [ ! -e "$work/capture.db.vacuum" ] && [ ! -e "$work/capture.db-wal" ] || fail "vacuum left files behind"
 
-printf 'control end-to-end tests passed: configuration, status, memory, tracking, refusals, socket, live attach, reports, lock, vacuum\n'
+# ntpgeoctl live against a stand-in capture (tests/control_standin): the
+# real control socket with a 3-second idle limit, serving views of many
+# networks. Until 3.92.0 the display read a little of a view each pass and
+# a held key made every pass a redraw, so a large view stopped arriving,
+# capture closed the connection as silent, and the display said "capture
+# stopped" although capture ran on.
+standin_prog=$(dirname "$prog")/tests/control_standin
+version=$("$prog" -V | sed 's/^ntpgeo //')
+ssock=$work/standin.sock
+start_standin()
+{
+	rm -f "$ssock"
+	"$standin_prog" "$ssock" "$1" "$version" >"$work/standin.out" 2>"$work/standin.err" &
+	standin=$!
+	i=0
+	until [ -S "$ssock" ]; do
+		i=$((i + 1))
+		[ "$i" -lt 50 ] || fail "the stand-in capture did not start: $(cat "$work/standin.err")"
+		sleep 0.1
+	done
+}
+stop_standin()
+{
+	kill -TERM "$standin"
+	wait "$standin" || fail "the stand-in capture did not stop cleanly"
+	standin=
+}
+# Waits up to 15 s for the display to end; its exit status.
+display_end()
+{
+	i=0
+	while kill -0 "$attached" 2>/dev/null; do
+		i=$((i + 1))
+		[ "$i" -lt 150 ] || fail "ntpgeoctl live did not end: $(cat "$work/end.err")"
+		sleep 0.1
+	done
+	end_status=0
+	wait "$attached" || end_status=$?
+	attached=
+	return 0
+}
+
+# 60,000 networks, about 22 MB a view, and Page Down held for 8 seconds at
+# 30 a second on a 237 by 62 terminal: still attached, and views still
+# arriving (3.91.0 ended within the hold, having had none). Needs python3
+# for the pseudo-terminal.
+if command -v python3 >/dev/null; then
+	start_standin 60000
+	cat >"$work/hold.py" <<'EOF'
+import fcntl, os, pty, select, struct, sys, termios, time
+hold = float(sys.argv[1])
+pid, fd = pty.fork()
+if pid == 0:
+    os.execv(sys.argv[2], sys.argv[2:])
+fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack("HHHH", 62, 237, 0, 0))
+alive = True
+out = b""
+def read(seconds):
+    global alive, out
+    end = time.monotonic() + seconds
+    while alive and time.monotonic() < end:
+        if select.select([fd], [], [], 0.05)[0]:
+            try:
+                data = os.read(fd, 65536)
+            except OSError:
+                data = b""
+            if not data:
+                alive = False
+            out = (out + data)[-200000:]
+read(3)
+os.write(fd, b"2")
+read(1)
+start = time.monotonic()
+# The keys from a process of their own, at a steady rate, as a keyboard
+# repeats them however long a redraw takes.
+writer = os.fork()
+if writer == 0:
+    sent = 0
+    try:
+        while time.monotonic() - start < hold:
+            while sent < int((time.monotonic() - start) * 30):
+                os.write(fd, b"\033[6~")
+                sent += 1
+            time.sleep(0.01)
+    except OSError:
+        pass
+    os._exit(0)
+read(hold)
+end = time.monotonic()
+os.waitpid(writer, 0)
+print("hold %.3f %.3f %s" % (start, end, "attached" if alive else "ended"))
+if alive:
+    os.write(fd, b"q")
+    read(2)
+sys.stdout.write(out.decode("utf-8", "replace"))
+EOF
+	python3 "$work/hold.py" 8 "$ctl" -f "$conf" -S "$ssock" live -r 1 >"$work/hold.out" 2>&1
+	held=$(awk '$1 == "hold" { print $4; exit }' "$work/hold.out")
+	[ "$held" = attached ] ||
+	    fail "held Page Down ended the display: $(grep -a 'ntpgeoctl:' "$work/hold.out" | tail -1)"
+	views=$(awk -v s="$(awk '$1 == "hold" { print $2; exit }' "$work/hold.out")" \
+	    -v e="$(awk '$1 == "hold" { print $3; exit }' "$work/hold.out")" \
+	    '$1 == "view" && $3 >= s && $3 <= e { n++ } END { print n + 0 }' "$work/standin.out")
+	[ "$views" -ge 2 ] || fail "held Page Down: $views views in 8 seconds"
+	esc=$(printf '\033')
+	sed "s/$esc\[[0-9;?]*[A-Za-z]//g" "$work/hold.out" | grep -qF 'Network ranking' ||
+	    fail "held Page Down: not on the Networks page"
+	stop_standin
+fi
+
+# How the display ends, each saying so. Capture stopping: status 0.
+start_standin 100
+"$ctl" -f "$conf" -S "$ssock" live -o plain -r 1 >/dev/null 2>"$work/end.err" &
+attached=$!
+sleep 2
+stop_standin
+display_end
+[ "$end_status" -eq 0 ] || fail "capture stopping: status $end_status: $(cat "$work/end.err")"
+grep -qx 'ntpgeoctl: capture stopped' "$work/end.err" || fail "capture stopping: $(cat "$work/end.err")"
+# Capture gone without a word: status 1.
+start_standin 100
+"$ctl" -f "$conf" -S "$ssock" live -o plain -r 1 >/dev/null 2>"$work/end.err" &
+attached=$!
+sleep 2
+kill -KILL "$standin"
+wait "$standin" 2>/dev/null || :
+standin=
+display_end
+[ "$end_status" -ne 0 ] || fail "capture gone: status 0"
+grep -qx 'ntpgeoctl: connection to the capture lost' "$work/end.err" || fail "capture gone: $(cat "$work/end.err")"
+# A display asking every 5 seconds is silent for longer than the stand-in's
+# 3: closed, told why, status 1.
+start_standin 100
+"$ctl" -f "$conf" -S "$ssock" live -o plain -r 5 >/dev/null 2>"$work/end.err" &
+attached=$!
+display_end
+[ "$end_status" -ne 0 ] || fail "closed as idle: status 0"
+grep -qx 'ntpgeoctl: capture closed the connection: nothing asked or taken for 3 seconds' "$work/end.err" ||
+    fail "closed as idle: $(cat "$work/end.err")"
+stop_standin
+
+printf 'control end-to-end tests passed: configuration, status, memory, tracking, refusals, socket, live attach, a held key on a large view, how the display ends, reports, lock, vacuum\n'

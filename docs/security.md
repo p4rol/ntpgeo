@@ -119,8 +119,14 @@ so a longer message is rejected whole and never truncated into a valid one.
   pieces, answered by `DB_PROC_DONE`. See below.
 - **Control socket.** `/var/run/ntpgeo.sock`, 0660 root:wheel, made as root and
   never reachable by path afterwards: unveil names no socket. Up to 8
-  connections, each with its own imsg buffer, each closed after 10 seconds of
-  silence. The main process's pledge gains `unix` only when there is a socket.
+  connections, each with its own imsg buffer and a 1 MB send buffer. A
+  connection is closed after 10 seconds in which it neither asks for
+  anything nor takes any of what it is sent, and when a view is not taken
+  60 seconds after it was asked for, so a client that stops reading holds a
+  view's memory for at most that long. Before closing a connection on purpose
+  capture sends `CONTROL_CLOSING` with the reason, when nothing else is
+  queued ahead of it. The main process's pledge gains `unix` only when there
+  is a socket.
 
 A message that fails its checks is fatal to that channel: it is never
 resynchronised. On the control socket, only that connection closes.

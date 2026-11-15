@@ -7,6 +7,7 @@
  */
 
 #include <sys/types.h>
+#include <sys/ioctl.h>
 #include <sys/socket.h>
 #include <sys/un.h>
 
@@ -35,6 +36,8 @@
 
 /* Requests in flight, in order: the replies come in the same order. */
 #define ATTACH_ASKED 16
+/* The most reads of the socket in one pass, before keys are served again. */
+#define ATTACH_READS 1024
 
 struct attach {
 	struct imsgbuf ibuf;
@@ -222,41 +225,70 @@ attach_message(struct attach *a, struct imsg *imsg, struct ui_context *ui,
 		    a->incoming_used == a->incoming_size)
 			attach_view_done(a, ui);
 		return;
+	case CONTROL_CLOSING:
+		/* Why capture is closing the connection: the last message. */
+		if (imsg_get_data(imsg, &end, sizeof(end)) == -1) {
+			snprintf(a->error, sizeof(a->error), "invalid reply");
+			return;
+		}
+		end.message[sizeof(end.message) - 1] = '\0';
+		if (end.result == CONTROL_CLOSING_STOP)
+			strlcpy(a->error, "capture stopped", sizeof(a->error));
+		else
+			snprintf(a->error, sizeof(a->error),
+			    "capture closed the connection: %s", end.message);
+		return;
 	default:
 		snprintf(a->error, sizeof(a->error), "unexpected reply %u",
 		    imsg_get_type(imsg));
 	}
 }
 
-/* Reads what the capture sent. 0, or -1 when it is gone. */
+/*
+ * Reads all the capture has sent so far, up to ATTACH_READS reads, so a
+ * view of megabytes arrives in a few passes however often keys redraw
+ * (until 3.92.0 one read a pass: a held key kept a view from arriving,
+ * and capture closed the connection). 0, or -1 when the connection ended.
+ */
 static int
-attach_read(struct attach *a, struct ui_context *ui, struct live_terminal *t)
+attach_read(struct attach *a, struct ui_context *ui, struct live_terminal *t,
+    int fd)
 {
 	struct imsg imsg;
 	ssize_t n;
+	int reads, waiting;
 
-	if ((n = imsgbuf_read(&a->ibuf)) == 0) {
-		strlcpy(a->error, "capture stopped", sizeof(a->error));
-		return -1;
-	}
-	if (n == -1) {
-		if (errno == EAGAIN || errno == EINTR)
-			return 0;
-		snprintf(a->error, sizeof(a->error), "read: %s",
-		    strerror(errno));
-		return -1;
-	}
-	while (a->error[0] == '\0') {
-		if ((n = imsgbuf_get(&a->ibuf, &imsg)) == -1) {
-			strlcpy(a->error, "invalid reply", sizeof(a->error));
+	for (reads = 0; reads < ATTACH_READS && a->error[0] == '\0';
+	    reads++) {
+		if ((n = imsgbuf_read(&a->ibuf)) == 0) {
+			/* Capture says why it closes; this is without that. */
+			strlcpy(a->error, "connection to the capture lost",
+			    sizeof(a->error));
 			return -1;
 		}
-		if (n == 0)
+		if (n == -1) {
+			if (errno == EAGAIN || errno == EINTR)
+				return 0;
+			snprintf(a->error, sizeof(a->error), "read: %s",
+			    strerror(errno));
+			return -1;
+		}
+		while (a->error[0] == '\0') {
+			if ((n = imsgbuf_get(&a->ibuf, &imsg)) == -1) {
+				strlcpy(a->error, "invalid reply",
+				    sizeof(a->error));
+				return -1;
+			}
+			if (n == 0)
+				break;
+			attach_message(a, &imsg, ui, t);
+			imsg_free(&imsg);
+		}
+		/* imsgbuf_read says 1 for "nothing yet" too: ask the socket. */
+		if (ioctl(fd, FIONREAD, &waiting) == -1 || waiting <= 0)
 			break;
-		attach_message(a, &imsg, ui, t);
-		imsg_free(&imsg);
 	}
-	return 0;
+	return a->error[0] != '\0' ? -1 : 0;
 }
 
 /* The changes i and M asked for go to the capture. */
@@ -309,6 +341,9 @@ attach_connect(const char *path)
 		errx(1, "socket name too long");
 	if ((fd = socket(AF_UNIX, SOCK_STREAM | SOCK_NONBLOCK, 0)) == -1)
 		err(1, "socket");
+	/* Room for a view to come in a few reads; the default if refused. */
+	(void)setsockopt(fd, SOL_SOCKET, SO_RCVBUF,
+	    &(int){CONTROL_SOCKET_BUFFER}, sizeof(int));
 	if (connect(fd, (struct sockaddr *)&sun, sizeof(sun)) == -1)
 		err(1, "connect: %s", path);
 	return fd;
@@ -337,7 +372,10 @@ attach_options(int argc, char **argv, int *mode, int *refresh)
 				attach_usage();
 			break;
 		case 'r':
-			/* The socket closes a connection silent for 10 s. */
+			/*
+			 * Capture closes a connection that neither asks nor
+			 * takes anything for 10 s: 5 leaves room.
+			 */
 			*refresh = (int)strtonum(optarg, 1, 5, &errstr);
 			if (errstr != NULL)
 				errx(1, "refresh must be 1 to 5 seconds");
@@ -393,7 +431,7 @@ attach_pass(struct attach *a, struct live_terminal *t, struct ui_context *ui,
 		snprintf(a->error, sizeof(a->error), "write: %s",
 		    strerror(errno));
 	if (pfd[0].revents & (POLLIN | POLLHUP | POLLERR))
-		(void)attach_read(a, ui, t);
+		(void)attach_read(a, ui, t, fd);
 	if (out != -1)
 		(void)live_terminal_output_dispatch(t, pfd[out].revents);
 }

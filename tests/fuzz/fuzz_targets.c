@@ -452,6 +452,7 @@ control_replies(struct imsgbuf *in, int fd)
 			if (len != sizeof(struct control_memory)) abort();
 			break;
 		case CONTROL_END:
+		case CONTROL_CLOSING:
 			if (imsg_get_data(&imsg, &end, sizeof(end)) == -1 ||
 			    memchr(end.message, '\0', sizeof(end.message)) == NULL) abort();
 			break;

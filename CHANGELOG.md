@@ -3,6 +3,27 @@
 What changed for people who run ntpgeo. Each release adds an entry here;
 `make test` checks that the current version has one.
 
+## 3.92.0
+
+- **`ntpgeoctl live` ended with `capture stopped` while capture ran on.**
+  Holding a key on a long table, on a busy host or with many networks,
+  could end the display. Each redraw left little time to read the next
+  view. Capture closed a connection that had not asked for anything for
+  10 seconds, even while it was still reading its view.
+- Taking a view now counts as activity. A connection is closed after 10
+  seconds in which it neither asks for nor takes anything. It is also
+  closed when a view is not taken 60 seconds after it was asked for.
+- The display now reads all that has arrived before it redraws. Both ends
+  use 1 MB socket buffers, so a view of megabytes takes a few reads.
+- **The display says why it ended.** Capture sends its reason before it
+  closes a connection. `capture stopped` now means capture stopped, with
+  status 0. Otherwise the display says `capture closed the connection`
+  and the reason, or `connection to the capture lost`, with status 1.
+- New tests fail on 3.91.0. A client taking a view slowly stays
+  connected, and one that takes too long is closed. Each close sends its
+  reason. A display with 60,000 networks stays attached with Page Down
+  held, and each way the display ends says so.
+
 ## 3.91.0
 
 - **Sources starts as Networks does.** Page 3's columns now begin Rank,

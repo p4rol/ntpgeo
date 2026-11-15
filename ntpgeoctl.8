@@ -116,7 +116,17 @@ do.
 .Ic q
 and Ctrl-C detach at once: capture keeps running.
 When capture stops, the display ends with
-.Dq capture stopped .
+.Dq capture stopped
+and exit status 0.
+Capture closes a connection that neither asks for anything nor takes any of
+what it is sent for 10 seconds.
+It also closes one that has not taken a view 60 seconds after asking for it.
+The display then ends with
+.Dq capture closed the connection
+and the reason.
+Without a word from capture, it ends with
+.Dq connection to the capture lost .
+Both exit with status 1.
 .Fl o
 is the layout, as for
 .Xr ntpgeo 8 :

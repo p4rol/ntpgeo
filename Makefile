@@ -954,11 +954,16 @@ tests/test_control: tests/test_control.c control.o log.o control.h
 test-control: tests/test_control
 	@./tests/test_control
 
+# A stand-in capture for ntpgeoctl live: the control socket with a 3-second
+# idle limit, serving views of many networks.
+tests/control_standin: tests/control_standin.c control.c control.h control_view.o cloud_table.o filecheck.o log.o
+	${CC} ${CFLAGS} ${CPPFLAGS} -DCONTROL_IDLE_NS=3000000000ULL -o ${.TARGET} tests/control_standin.c control.c control_view.o cloud_table.o filecheck.o log.o -lutil
+
 # ntpgeoctl against a running capture, and the configuration file in use.
-test-control-e2e: ${PROG} tests/test_capture_channel
+test-control-e2e: ${PROG} tests/test_capture_channel tests/control_standin
 	@sh tests/test_control.sh ./${PROG}
 
-CLEANFILES+= tests/test_control
+CLEANFILES+= tests/test_control tests/control_standin
 test: test-control test-control-e2e
 .PHONY: test-control test-control-e2e
 

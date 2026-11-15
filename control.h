@@ -15,11 +15,25 @@
  * up to CONTROL_END. Capture makes the socket as root before dropping
  * privileges, mode 0660, owner root, group wheel, and the main process
  * accepts on it in its poll(2) loop. A malformed request closes only that
- * connection.
+ * connection. Before closing a connection on purpose, capture sends
+ * CONTROL_CLOSING with the reason, when nothing else is still queued.
  */
 #define CONTROL_CLIENTS 8
-/* A connection silent this long is closed. */
+/*
+ * A connection that neither asks for anything nor takes any of what it is
+ * sent for this long is closed. Overridable for tests.
+ */
+#ifndef CONTROL_IDLE_NS
 #define CONTROL_IDLE_NS (10ULL * 1000000000ULL)
+#endif
+/* A view not wholly taken this long after it was asked for: closed too. */
+#ifndef CONTROL_VIEW_NS
+#define CONTROL_VIEW_NS (60ULL * 1000000000ULL)
+#endif
+/* Each connection's socket buffer, both ways: a view in a few reads. */
+#define CONTROL_SOCKET_BUFFER (1 << 20)
+/* At shutdown, how long capture waits for the clients to take its notice. */
+#define CONTROL_CLOSE_WAIT_MS 500
 
 enum control_message {
 	CONTROL_SHOW_STATUS = 1, /* empty; reply struct control_status */
@@ -29,7 +43,20 @@ enum control_message {
 	CONTROL_END, /* reply struct control_end, after each request's */
 	CONTROL_VIEW, /* empty; reply VIEW_SIZE, VIEW_DATA pieces, END */
 	CONTROL_VIEW_SIZE, /* uint64_t: the view's length (control_view.h) */
-	CONTROL_VIEW_DATA /* the next piece of the view */
+	CONTROL_VIEW_DATA, /* the next piece of the view */
+	/*
+	 * struct control_end, result a control_closing reason: capture is
+	 * closing this connection (3.92.0). Nothing follows it.
+	 */
+	CONTROL_CLOSING
+};
+
+/* Why capture closed a connection. */
+enum control_closing {
+	CONTROL_CLOSING_STOP = 1, /* capture is stopping */
+	CONTROL_CLOSING_IDLE, /* nothing asked or taken for CONTROL_IDLE_NS */
+	CONTROL_CLOSING_SLOW, /* a view not taken within CONTROL_VIEW_NS */
+	CONTROL_CLOSING_REFUSED /* a request it would not answer */
 };
 
 struct control_set {
@@ -112,8 +139,10 @@ struct control_handlers {
 struct control_client {
 	int fd; /* -1: free */
 	struct imsgbuf ibuf;
-	uint64_t active_ns; /* accepted, or its last request */
+	/* Accepted, its last request, or the last time it took some output. */
+	uint64_t active_ns;
 	int view_queued; /* a view not yet written out */
+	uint64_t view_ns; /* when that view was asked for */
 };
 
 struct control {
@@ -135,6 +164,10 @@ size_t control_pollfds(const struct control *, struct pollfd *, size_t room);
 /* After poll(2), with the same pollfds; nothing without a socket. */
 void control_dispatch(struct control *, const struct pollfd *, size_t count,
     uint64_t now_ns);
+/*
+ * Every client is sent CONTROL_CLOSING_STOP and given up to
+ * CONTROL_CLOSE_WAIT_MS to take it, then the socket closes.
+ */
 void control_close(struct control *);
 /* A request's type and length are well formed (no I/O; for tests). */
 int control_request_valid(uint32_t type, size_t length);

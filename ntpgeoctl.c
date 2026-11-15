@@ -287,6 +287,14 @@ ctl_reply(struct imsg *imsg, int *failed)
 		} else if (end.message[0] != '\0')
 			printf("%s\n", end.message);
 		return 1;
+	case CONTROL_CLOSING:
+		/* Capture closed the connection before answering: why. */
+		if (imsg_get_data(imsg, &end, sizeof(end)) == -1)
+			errx(1, "invalid reply");
+		end.message[sizeof(end.message) - 1] = '\0';
+		if (end.result == CONTROL_CLOSING_STOP)
+			errx(1, "capture stopped");
+		errx(1, "capture closed the connection: %s", end.message);
 	default:
 		errx(1, "unexpected reply %u", imsg_get_type(imsg));
 	}

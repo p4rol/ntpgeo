@@ -7,6 +7,7 @@
 #include <imsg.h>
 #include <limits.h>
 #include <poll.h>
+#include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -163,13 +164,18 @@ write_frame(int fd)
 	(void)send(fd, frame, size, MSG_NOSIGNAL);
 }
 
-/* Whatever came back must decode as imsg frames of known types. */
+/*
+ * Whatever came back must decode as imsg frames of known types; a closing
+ * notice is whole, gives a reason, and is the last.
+ */
 static void
 check_replies(int fd)
 {
 	struct imsgbuf ibuf;
 	struct imsg imsg;
+	struct control_end end;
 	ssize_t n;
+	int closing = 0;
 
 	assert(imsgbuf_init(&ibuf, fd) == 0);
 	for (;;) {
@@ -180,10 +186,21 @@ check_replies(int fd)
 			break;
 		while ((n = imsgbuf_get(&ibuf, &imsg)) == 1) {
 			uint32_t type = imsg_get_type(&imsg);
+			assert(!closing);
 			assert(type == CONTROL_SHOW_STATUS ||
 			    type == CONTROL_SHOW_MEMORY ||
 			    type == CONTROL_END || type == CONTROL_VIEW_SIZE ||
-			    type == CONTROL_VIEW_DATA);
+			    type == CONTROL_VIEW_DATA ||
+			    type == CONTROL_CLOSING);
+			if (type == CONTROL_CLOSING) {
+				assert(imsg_get_data(&imsg, &end,
+					   sizeof(end)) == 0 &&
+				    end.result == CONTROL_CLOSING_REFUSED &&
+				    memchr(end.message, '\0',
+					sizeof(end.message)) != NULL &&
+				    end.message[0] != '\0');
+				closing = 1;
+			}
 			imsg_free(&imsg);
 		}
 		assert(n == 0);
@@ -208,6 +225,8 @@ main(int argc, char **argv)
 	seed = state;
 	if (iterations == 0 || mkdtemp(dir) == NULL)
 		return 2;
+	/* Notices go to clients that may have gone, as in capture. */
+	signal(SIGPIPE, SIG_IGN);
 	snprintf(path, sizeof(path), "%s/sock", dir);
 	control_init(&control, &handlers);
 	assert(control_open(&control, path) == 0);

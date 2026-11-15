@@ -15,6 +15,7 @@
 #include <fcntl.h>
 #include <limits.h>
 #include <poll.h>
+#include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -154,17 +155,31 @@ reply(struct imsgbuf *ibuf, void *buf, size_t size)
 	return type;
 }
 
-/* The server has closed fd. */
+/* The server has closed fd; what it sent before (a notice) is read past. */
 static int
 closed(int fd)
 {
 	struct pollfd pfd = {fd, POLLIN, 0};
-	char byte;
+	char buf[4096];
+	ssize_t n;
 
 	serve();
-	if (poll(&pfd, 1, 1000) != 1)
-		return 0;
-	return read(fd, &byte, 1) == 0;
+	for (;;) {
+		if (poll(&pfd, 1, 1000) != 1)
+			return 0;
+		if ((n = read(fd, buf, sizeof(buf))) <= 0)
+			return n == 0;
+	}
+}
+
+/* The next message is a closing notice for REASON, saying WHY. */
+static int
+notice(struct imsgbuf *ibuf, int reason, const char *why)
+{
+	struct control_end end;
+
+	return reply(ibuf, &end, sizeof(end)) == CONTROL_CLOSING &&
+	    end.result == reason && strcmp(end.message, why) == 0;
 }
 
 static int
@@ -244,6 +259,8 @@ test_malformed(void)
 	bad_fd = connect_client();
 	assert(imsgbuf_init(&bad, bad_fd) == 0);
 	send_request(&bad, CONTROL_TRACKING, &wrong, sizeof(wrong));
+	/* Each says why first (3.92.0). */
+	assert(notice(&bad, CONTROL_CLOSING_REFUSED, "a malformed request"));
 	assert(closed(bad_fd));
 	imsgbuf_clear(&bad);
 	close(bad_fd);
@@ -258,6 +275,7 @@ test_malformed(void)
 	bad_fd = connect_client();
 	assert(imsgbuf_init(&bad, bad_fd) == 0);
 	send_request(&bad, CONTROL_TRACKING, &set, sizeof(set));
+	assert(notice(&bad, CONTROL_CLOSING_REFUSED, "a malformed request"));
 	assert(closed(bad_fd));
 	assert(tracking_on == 0);
 	imsgbuf_clear(&bad);
@@ -391,6 +409,124 @@ test_room_and_idle(void)
 	close(fds[0]);
 }
 
+/* A client of a large view, which asks for it and reads nothing yet. */
+static int
+view_client(struct imsgbuf *ibuf)
+{
+	int fd = connect_client();
+
+	serve();
+	assert(imsgbuf_init(ibuf, fd) == 0);
+	send_request(ibuf, CONTROL_VIEW, NULL, 0);
+	serve();
+	assert(clients() == 1);
+	return fd;
+}
+
+/*
+ * What has arrived, as ntpgeoctl live takes it, without waiting for more
+ * (Linux makes a socket writable again only once most of it is free).
+ */
+static void
+take_some(int fd)
+{
+	static unsigned char buf[64 * 1024];
+	size_t taken = 0;
+	ssize_t n;
+
+	while ((n = recv(fd, buf, sizeof(buf), MSG_DONTWAIT)) > 0)
+		taken += (size_t)n;
+	assert(taken > 0);
+}
+
+/*
+ * A view taken slowly keeps its client: it takes what has arrived every
+ * half the idle limit, for three times the limit (until 3.92.0 only a
+ * request counted, and it was closed mid-view). One that reads nothing is
+ * still closed at the limit; one that takes too long, at CONTROL_VIEW_NS.
+ * The view is larger than all the steps can take.
+ */
+static void
+test_slow_view(void)
+{
+	struct imsgbuf ibuf;
+	uint64_t asked, step_ns = CONTROL_IDLE_NS / 10 * 9;
+	int fd, step;
+
+	view_size = 32U << 20;
+	fd = view_client(&ibuf);
+	for (step = 0; step < 6; step++) {
+		now_ns += CONTROL_IDLE_NS / 2;
+		take_some(fd);
+		serve();
+		assert(clients() == 1);
+	}
+	imsgbuf_clear(&ibuf);
+	close(fd);
+	serve();
+	assert(clients() == 0);
+
+	/* Reads nothing: closed once the limit has passed, not before. */
+	fd = view_client(&ibuf);
+	now_ns += CONTROL_IDLE_NS;
+	serve();
+	assert(clients() == 1);
+	now_ns += 1;
+	serve();
+	assert(clients() == 0 && closed(fd));
+	imsgbuf_clear(&ibuf);
+	close(fd);
+
+	/* Takes some, too seldom to finish: closed at the view limit. */
+	fd = view_client(&ibuf);
+	asked = now_ns;
+	while (now_ns - asked + step_ns <= CONTROL_VIEW_NS) {
+		now_ns += step_ns;
+		take_some(fd);
+		serve();
+		assert(clients() == 1);
+	}
+	now_ns += step_ns;
+	take_some(fd);
+	serve();
+	assert(clients() == 0 && closed(fd));
+	imsgbuf_clear(&ibuf);
+	close(fd);
+	view_size = 40000;
+}
+
+/*
+ * Closing on purpose says why first: silence, and capture stopping (then
+ * the socket reopens for the tests after).
+ */
+static void
+test_notices(void)
+{
+	struct imsgbuf ibuf;
+	char why[64];
+	int fd = connect_client();
+
+	serve();
+	assert(imsgbuf_init(&ibuf, fd) == 0);
+	now_ns += CONTROL_IDLE_NS + 1;
+	snprintf(why, sizeof(why), "nothing asked or taken for %llu seconds",
+	    (unsigned long long)(CONTROL_IDLE_NS / 1000000000ULL));
+	assert(notice(&ibuf, CONTROL_CLOSING_IDLE, why) && closed(fd));
+	imsgbuf_clear(&ibuf);
+	close(fd);
+
+	fd = connect_client();
+	serve();
+	assert(imsgbuf_init(&ibuf, fd) == 0 && clients() == 1);
+	control_close(&control);
+	assert(notice(&ibuf, CONTROL_CLOSING_STOP, "capture stopped") &&
+	    closed(fd));
+	imsgbuf_clear(&ibuf);
+	close(fd);
+	control_init(&control, &handlers);
+	assert(control_open(&control, path) == 0);
+}
+
 static void
 test_open(void)
 {
@@ -435,6 +571,8 @@ main(void)
 	assert(control_request_valid(CONTROL_VIEW, 0) &&
 	    !control_request_valid(CONTROL_VIEW_DATA, 1));
 
+	/* Notices go to clients that may have gone, as in capture. */
+	signal(SIGPIPE, SIG_IGN);
 	assert(mkdtemp(dir) != NULL);
 	snprintf(path, sizeof(path), "%s/control.sock", dir);
 	control_init(&control, &handlers);
@@ -443,10 +581,13 @@ main(void)
 	test_malformed();
 	test_view();
 	test_room_and_idle();
+	test_slow_view();
+	test_notices();
 	test_open();
 	unlink(path);
 	rmdir(dir);
 	printf("control socket tests passed: replies, changes, refusals, "
-	       "malformed requests, room, idle, socket file\n");
+	       "malformed requests, room, idle, slow views, notices, socket "
+	       "file\n");
 	return 0;
 }
