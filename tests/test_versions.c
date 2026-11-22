@@ -281,7 +281,7 @@ check_layout(struct analysis_result *r)
 			assert(!frame.failed);
 			if (page <= 2 && view == 2)
 				assert(strstr(frame.data, "Invalid%") != NULL &&
-				    strstr(frame.data, "Not attributed to a") !=
+				    strstr(frame.data, "Not attributed to a") ==
 					NULL);
 			if (page == 3 && view >= 2)
 				assert(strstr(frame.data, "s16") != NULL);

@@ -54,13 +54,27 @@ fixture(struct row rows[6], struct ui_view_input *view, int width)
 	    (struct ui_traffic_view){.rows = rows, .nrows = 6, .total = 2100};
 }
 
+/* The header row's Rank, which a versions table's ranking marks * or ^. */
+static const char *
+rank_header(const char *frame)
+{
+	const char *at = frame;
+
+	while ((at = strstr(at, "Rank")) != NULL) {
+		if (at[4] == ' ' || at[4] == '*' || at[4] == '^')
+			return at;
+		at += 4;
+	}
+	return NULL;
+}
+
 /* First data row's country code: the line after the header row. */
 static const char *
 first_row(const char *frame, char *code)
 {
 	const char *line;
 	int i;
-	const char *header = strstr(frame, "Rank ");
+	const char *header = rank_header(frame);
 	CHECK(header != NULL);
 	line = strchr(header, '\n') + 1;
 	for (i = 0; i < 6; i++)
@@ -180,15 +194,25 @@ test_marker_status_and_order(void)
 	    strstr(out, "Germany") == NULL);
 	CHECK(strcmp(first_row(out, code), "CN") == 0);
 	ui.search[UI_PAGE_COUNTRY][0] = '\0';
-	/* A version table's packet ranking has no column to mark: it says. */
+	/*
+	 * A version table's packet ranking has no column of its own: Rank
+	 * carries the mark, and no line says it (until 3.93.0, one did).
+	 */
 	ui.country_view = 1;
 	draw(&ui, &view, out, sizeof(out));
-	CHECK(strstr(out, "Sorted by packets (the ranking); s next column, "
-			   "S previous, r reverse") != NULL);
+	CHECK(strstr(out, "Rank*") != NULL && strstr(out, "Sorted by") == NULL);
+	CHECK(strcmp(first_row(out, code), "US") == 0);
 	ui.sort_reverse[UI_TABLE_COUNTRY_VERSIONS] = 1;
 	draw(&ui, &view, out, sizeof(out));
-	CHECK(strstr(out, "Sorted by packets (the ranking), reversed;") !=
-	    NULL);
+	CHECK(strstr(out, "Rank^") != NULL && strstr(out, "Rank*") == NULL &&
+	    strstr(out, "Sorted by") == NULL);
+	CHECK(strcmp(first_row(out, code), "CN") == 0);
+	/* Another column takes the mark from Rank. */
+	ui.sort_column[UI_TABLE_COUNTRY_VERSIONS] = 3;
+	ui.sort_reverse[UI_TABLE_COUNTRY_VERSIONS] = 0;
+	draw(&ui, &view, out, sizeof(out));
+	CHECK(strstr(out, "Rank*") == NULL && strstr(out, "Rank^") == NULL &&
+	    strstr(out, "NTPv1*") != NULL);
 	ui_context_destroy(&ui);
 }
 
@@ -364,7 +388,7 @@ test_sources_budget(void)
 static int
 first_row_has(const char *frame, const char *text)
 {
-	const char *line = strchr(strstr(frame, "Rank "), '\n') + 1;
+	const char *line = strchr(rank_header(frame), '\n') + 1;
 	const char *found = strstr(line, text);
 
 	return found != NULL && found < strchr(line, '\n');

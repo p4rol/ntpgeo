@@ -337,10 +337,6 @@ networks_versions(struct ui_render_context *ctx,
 {
 	const char *const headers[] = {"Rank", "CC", "Country", "ASN",
 	    networks_column(ctx)};
-	const char *const all_headers[] = {"Rank", "CC", "Country", "ASN",
-	    networks_column(ctx), "NTPv1", "NTPv2", "NTPv3", "NTPv4",
-	    "Old ver%", "v1 Pkts/addr", "v2 Pkts/addr", "v3 Pkts/addr",
-	    "v4 Pkts/addr"};
 	int complete = snapshot != NULL && analysis_sources_complete(snapshot);
 	const struct ui_version_layout layout = {.table =
 						     UI_TABLE_NETWORK_VERSIONS,
@@ -359,12 +355,7 @@ networks_versions(struct ui_render_context *ctx,
 	    .identity = networks_version_identity};
 	live_page_begin(ctx, "Network NTP versions");
 	networks_search_status(ctx, snapshot);
-	live_text(ctx,
-	    "Addresses seen using each NTP version; one address can use "
-	    "several.");
-	live_text(ctx,
-	    "Old ver% = share of a network's packets sent as NTPv1 to NTPv3.");
-	ui_sort_status(ctx, UI_TABLE_NETWORK_VERSIONS, all_headers);
+	/* The table comes first: ? explains its columns, as on the others. */
 	if (snapshot == NULL) {
 		live_text(ctx, "N/A: waiting for immutable snapshot");
 		return;
@@ -394,11 +385,6 @@ networks_alternate(struct ui_render_context *ctx,
 {
 	const char *const headers[] = {"Rank", "CC", "Country", "ASN",
 	    networks_column(ctx)};
-	const char *const all_headers[] = {"Rank", "CC", "Country", "ASN",
-	    networks_column(ctx), "UDP 123", "Data", "Control", "Private",
-	    "Invalid", "Truncated", "Invalid%", "Valid%"};
-	char line[256], total_text[32], invalid_text[32], percent[32],
-	    truncated_text[32], unattributed[32];
 	if (ctx->ui->asn_view == 1) {
 		networks_versions(ctx, snapshot);
 		return;
@@ -409,28 +395,10 @@ networks_alternate(struct ui_render_context *ctx,
 		live_text(ctx, "N/A: waiting for the first analysis.");
 		return;
 	}
-	const struct validation_stats
-	    *all = &snapshot->phase4.attributed[ATTR_ASN],
-	    *none = &snapshot->phase4.unattributable[ATTR_ASN];
-	uint64_t total =
-	    validation_total(ctx, all) + validation_total(ctx, none);
-	uint64_t invalid = all->outcomes[3] + none->outcomes[3],
-		 truncated = all->outcomes[4] + none->outcomes[4];
-	ui_format_count(total_text, sizeof(total_text), total);
-	ui_format_count(invalid_text, sizeof(invalid_text), invalid);
-	ui_format_count(truncated_text, sizeof(truncated_text), truncated);
-	ui_format_percent(percent, sizeof(percent),
-	    total ? 100.0 * (double)invalid / (double)total : 0.0, total != 0);
-	snprintf(line, sizeof(line),
-	    "UDP 123 packets %s | Invalid %s (%s) | Truncated %s", total_text,
-	    invalid_text, percent, truncated_text);
-	live_text(ctx, line);
-	ui_format_count(unattributed, sizeof(unattributed),
-	    validation_total(ctx, none));
-	snprintf(line, sizeof(line), "Not attributed to a network: %s packets",
-	    unattributed);
-	live_text(ctx, line);
-	ui_sort_status(ctx, UI_TABLE_NETWORK_VALIDATION, all_headers);
+	/*
+	 * The table comes first. Health has the Invalid and Truncated totals,
+	 * and Protocol's detail the packets with no network.
+	 */
 	const struct ui_validation_layout layout =
 	    {.table = UI_TABLE_NETWORK_VALIDATION,
 		.headers = headers,

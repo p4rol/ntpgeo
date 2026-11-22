@@ -506,9 +506,6 @@ render_country_versions(struct ui_render_context *ctx, const struct row *rows,
     int nrows, int sources_complete)
 {
 	static const char *const headers[] = {"Rank", "CC", "Country"};
-	static const char *const all_headers[] = {"Rank", "CC", "Country",
-	    "NTPv1", "NTPv2", "NTPv3", "NTPv4", "Old ver%", "v1 Pkts/addr",
-	    "v2 Pkts/addr", "v3 Pkts/addr", "v4 Pkts/addr"};
 	struct row sorted[NCOUNTRY];
 	nrows = country_ranked(ctx, UI_TABLE_COUNTRY_VERSIONS, rows, nrows,
 	    sorted);
@@ -530,12 +527,7 @@ render_country_versions(struct ui_render_context *ctx, const struct row *rows,
 	ctx->ui->traffic_row_count = (size_t)nrows;
 	live_page_begin(ctx, "Country NTP versions");
 	country_search_status(ctx, nrows);
-	live_text(ctx,
-	    "Addresses seen using each NTP version; one address can use "
-	    "several.");
-	live_text(ctx,
-	    "Old ver% = share of a country's packets sent as NTPv1 to NTPv3.");
-	ui_sort_status(ctx, UI_TABLE_COUNTRY_VERSIONS, all_headers);
+	/* The table comes first: ? explains its columns, as on the others. */
 	if (!sources_complete)
 		live_text(ctx,
 		    "N/A: address tracking incomplete; address counts are a "
@@ -565,12 +557,7 @@ render_country_alternate(struct ui_render_context *ctx,
 {
 	int count;
 	static const char *const headers[] = {"Rank", "CC", "Country"};
-	static const char *const all_headers[] = {"Rank", "CC", "Country",
-	    "UDP 123", "Data", "Control", "Private", "Invalid", "Truncated",
-	    "Invalid%", "Valid%"};
 	struct row rows[NCOUNTRY], sorted[NCOUNTRY];
-	char line[256], total_text[32], invalid_text[32], percent[32],
-	    truncated_text[32], unattributed[32];
 	live_page_begin(ctx, "Country validation outcomes");
 	if (snapshot == NULL) {
 		live_text(ctx, "N/A: waiting for the first analysis.");
@@ -582,30 +569,9 @@ render_country_alternate(struct ui_render_context *ctx,
 	ctx->ui->traffic_row_count = (size_t)count;
 	country_search_status(ctx, count);
 	/*
-	 * Totals cover every country, attributed or not, whatever the search.
+	 * The table comes first. Health has the Invalid and Truncated totals,
+	 * and Protocol's detail the packets with no country.
 	 */
-	const struct validation_stats
-	    *all = &snapshot->phase4.attributed[ATTR_COUNTRY],
-	    *none = &snapshot->phase4.unattributable[ATTR_COUNTRY];
-	uint64_t total =
-	    validation_total(ctx, all) + validation_total(ctx, none);
-	uint64_t invalid = all->outcomes[3] + none->outcomes[3],
-		 truncated = all->outcomes[4] + none->outcomes[4];
-	ui_format_count(total_text, sizeof(total_text), total);
-	ui_format_count(invalid_text, sizeof(invalid_text), invalid);
-	ui_format_count(truncated_text, sizeof(truncated_text), truncated);
-	ui_format_percent(percent, sizeof(percent),
-	    total ? 100.0 * (double)invalid / (double)total : 0.0, total != 0);
-	snprintf(line, sizeof(line),
-	    "UDP 123 packets %s | Invalid %s (%s) | Truncated %s", total_text,
-	    invalid_text, percent, truncated_text);
-	live_text(ctx, line);
-	ui_format_count(unattributed, sizeof(unattributed),
-	    validation_total(ctx, none));
-	snprintf(line, sizeof(line), "Not attributed to a country: %s packets",
-	    unattributed);
-	live_text(ctx, line);
-	ui_sort_status(ctx, UI_TABLE_COUNTRY_VALIDATION, all_headers);
 	const struct ui_validation_layout layout =
 	    {.table = UI_TABLE_COUNTRY_VALIDATION,
 		.headers = headers,

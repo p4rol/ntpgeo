@@ -658,6 +658,9 @@ On Country and Networks, cycle through the NTP versions table and the
 validation table: UDP 123 packets by outcome (data, control, private,
 invalid, truncated) with Invalid%, starting with the most invalid
 packets.
+The NTP versions table counts the addresses that used each version; one
+address can use several, so the counts overlap.
+Both tables start straight under the page header, as the main ones do.
 On Protocol, cycle through the combination tables, one at a time and on
 any terminal.
 .It Ic /
@@ -680,6 +683,8 @@ The sorted column is marked
 in its natural order: largest numbers, A to Z, newest first; and
 .Sq ^
 when reversed.
+An NTP versions table starts in the main table's order, by packets, and
+marks it on Rank.
 Each table remembers its own sort.
 .It Ic r
 On Country, Networks and Sources, reverse the order; the marker becomes

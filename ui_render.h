@@ -118,8 +118,6 @@ void ui_sort_header(struct ui_render_context *ctx, int table, int column,
 void ui_sort_mark(struct ui_render_context *ctx, int table,
     const char *const headers[], const int widths[], int columns,
     unsigned int numeric);
-void ui_sort_status(struct ui_render_context *ctx, int table,
-    const char *const headers[]);
 
 struct ui_version_layout {
 	int table;

@@ -98,7 +98,7 @@ counted among countries.
   Invalid% of all its UDP 123 packets. Data packets take the country found
   when accounted; control, private, invalid and truncated ones take a kept
   address's country, or a fresh lookup. Packets that get none are counted
-  as not attributed, not blamed on `??`.
+  as not attributed, not blamed on `??`; Protocol's detail view shows them.
 - **Detail** (`d`) adds the requests of the last 24 hours, the share from
   address kinds, and how much is registered in another country.
 

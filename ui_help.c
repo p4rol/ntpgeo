@@ -56,15 +56,17 @@ static const char *const country_help[] = {
     "",
     "# Other views",
     "- NTP versions table (v): for each country, how many addresses used NTPv1 "
-    "to NTPv4 (- means none). Old ver% is the share of its packets sent with "
-    "versions 1 to 3. On a wide terminal it also shows packets per address for "
-    "each version.",
+    "to NTPv4 (- means none). One address can use several versions, so these "
+    "overlap. Old ver% is the share of its packets sent with versions 1 to 3. "
+    "On a wide terminal it also shows packets per address for each version. "
+    "It starts in the main table's order, and Rank* marks that order.",
     "- Validation table (v again): every packet each country sent to port 123, "
     "split into data, control, private, invalid and truncated packets. "
     "Invalid% is the share that was invalid. It starts with the countries "
     "sending the most invalid packets. Sorting on Invalid% puts countries with "
     "at least 100 packets first, so one bad packet from a tiny sender does not "
-    "top the list.",
+    "top the list. Packets with no country are on page 5: press 5, then d. "
+    "The Invalid and Truncated totals are on page 6.",
     "- Detail (d): one country at a time in full.",
     "",
     "# Good to know",
@@ -125,10 +127,13 @@ static const char *const networks_help[] = {
     "screen.",
     "",
     "# Other views",
-    "- NTP versions table (v): the addresses using each version, and Old ver%, "
-    "for each network.",
+    "- NTP versions table (v): for each network, the addresses using each "
+    "version. One address can use several versions, so these overlap. Old "
+    "ver% is the share of its packets sent with versions 1 to 3. It starts in "
+    "the main table's order, and Rank* marks that order.",
     "- Validation table (v again): each network's packets to port 123 by "
-    "outcome, with Invalid%.",
+    "outcome, with Invalid%. Packets with no network are on page 5: press 5, "
+    "then d. The Invalid and Truncated totals are on page 6.",
     "- Organisations (g): one row per organisation, as PeeringDB records it, "
     "with its figures summed. The sums are exact, because each address is in "
     "one network. A row is named by the organisation, with how many networks "
@@ -676,7 +681,9 @@ static const char *const sorting_help[] = {
     "On pages 1, 2, 3 and 4, s sorts the table on the next column to the "
     "right. S sorts on the one to the left, and r reverses the order. "
     "The sorted column is marked * in its natural order (largest numbers, A to "
-    "Z, newest first) and ^ when reversed. Each table remembers its own sort.",
+    "Z, newest first) and ^ when reversed. On an NTP versions table, Rank* "
+    "means the main table's order, by packets. Each table remembers its own "
+    "sort.",
     NULL};
 
 static const char *const searching_help[] = {

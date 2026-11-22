@@ -738,8 +738,8 @@ test_country_page(void)
 					CHECK(strstr(plain,
 						   "Country validation "
 						   "outcomes") != NULL &&
-					    strstr(plain,
-						"Sorted by Invalid") != NULL);
+					    strstr(plain, "Sorted by") ==
+						NULL);
 					CHECK(
 					    strstr(plain, "Invalid*") != NULL &&
 					    strstr(plain,
@@ -772,20 +772,21 @@ test_country_page(void)
 						   "No accounted country "
 						   "rows.") != NULL);
 				if (state == 1) {
+					/* The ranking's mark is on Rank. */
 					CHECK(strstr(plain,
-						   "Rank CC Country       "
+						   "Rank* CC Country       "
 						   "NTPv1 NTPv2 NTPv3 NTPv4 "
 						   "Old ver%") != NULL);
 					CHECK(strstr(plain,
-						   "   1 US United States     "
+						   "    1 US United States     "
 						   "1     1     2     5     "
 						   "2.2%") != NULL);
 					CHECK(strstr(plain,
-						   "   2 DE Germany           "
+						   "    2 DE Germany           "
 						   "1     1     2     5     "
 						   "2.2%") != NULL);
 					CHECK(strstr(plain,
-						   "   3 ZZ ZZ                "
+						   "    3 ZZ ZZ                "
 						   "-     1     2     5     "
 						   "2.0%") != NULL);
 					if (wide)
@@ -1333,6 +1334,18 @@ test_country_display_names(void)
 	    memcmp(rows, rows_before, sizeof(rows)) == 0);
 }
 
+/*
+ * A versions table shows Old ver% as a column, or says columns were left
+ * out; no line above the table explains it (until 3.93.0, one did).
+ */
+static int
+old_ver_shown(const char *plain)
+{
+	return strstr(plain, "Old ver% =") == NULL &&
+	    (strstr(plain, "Old ver%") != NULL ||
+		strstr(plain, "omitted") != NULL);
+}
+
 static void
 test_page2(void)
 {
@@ -1540,12 +1553,13 @@ test_page2(void)
 							test_view.environment
 								.height -
 							    1);
+						/* Gone in 3.93.0. */
 						if (view == 2)
 							CHECK(
 							    strstr(plain,
 								"Not "
 								"attributed to "
-								"a network") !=
+								"a network") ==
 								NULL &&
 							    strstr(plain,
 								"Invalid%") !=
@@ -1560,12 +1574,8 @@ test_page2(void)
 								"Networks not "
 								"shown ") !=
 								NULL);
-							CHECK(strstr(plain,
-								   "NTPv1") !=
-								NULL &&
-							    strstr(plain,
-								"Old ver%") !=
-								NULL);
+							CHECK(old_ver_shown(
+							    plain));
 							CHECK(strstr(plain,
 								   "v Views d "
 								   "Detail") !=
@@ -2833,7 +2843,12 @@ table_page_render(struct traffic_fixture *f, int page, char *plain, size_t size)
 
 	test_render.frame = &frame;
 	test_sync();
-	if (page == UI_PAGE_COUNTRY)
+	/* Networks follows asn_view itself; Country's views are drawn here. */
+	if (page == UI_PAGE_COUNTRY && ui_context.country_view == 1)
+		render_country_versions(&test_render, f->countries, 3, 1);
+	else if (page == UI_PAGE_COUNTRY && ui_context.country_view == 2)
+		render_country_alternate(&test_render, &f->snapshot);
+	else if (page == UI_PAGE_COUNTRY)
 		test_country(&test_render, &f->snapshot, f->countries, 3, total,
 		    f->diagnostics);
 	else if (page == UI_PAGE_NETWORKS) {
@@ -2849,13 +2864,17 @@ table_page_render(struct traffic_fixture *f, int page, char *plain, size_t size)
 
 /*
  * Each table comes straight after the header, and its marker is all that
- * shows the sort: on every column s and r reach, and when reversed.
+ * shows the sort: on every column s and r reach, and when reversed. The
+ * same for the NTP versions and validation views (v), where the packet
+ * ranking is marked on Rank (until 3.93.0 they had lines above the table).
  */
 static void
 test_tables_come_first(void)
 {
-	static const int pages[] = {UI_PAGE_COUNTRY, UI_PAGE_NETWORKS,
-	    UI_PAGE_SOURCES};
+	/* Page and view: Country and Networks have three each. */
+	static const int pages[][2] = {{UI_PAGE_COUNTRY, 0},
+	    {UI_PAGE_COUNTRY, 1}, {UI_PAGE_COUNTRY, 2}, {UI_PAGE_NETWORKS, 0},
+	    {UI_PAGE_NETWORKS, 1}, {UI_PAGE_NETWORKS, 2}, {UI_PAGE_SOURCES, 0}};
 	static const int sizes[][2] = {{80, 24}, {237, 62}};
 	static struct traffic_fixture f;
 	static char plain[65536];
@@ -2867,18 +2886,21 @@ test_tables_come_first(void)
 	for (size = 0; size < sizeof(sizes) / sizeof(sizes[0]); size++)
 		for (page = 0; page < npages; page++) {
 			int saved[UI_TABLES], reverse[UI_TABLES], step;
+			int ranking = 0;
 
 			memcpy(saved, ui_context.sort_column, sizeof(saved));
 			memcpy(reverse, ui_context.sort_reverse,
 			    sizeof(reverse));
 			test_view.environment.width = sizes[size][0];
 			test_view.environment.height = sizes[size][1];
-			ui_context.page = pages[page];
+			ui_context.page = pages[page][0];
+			ui_context.country_view = ui_context.asn_view =
+			    pages[page][1];
 			for (step = 0; step < 28; step++) {
 				const char *row, *c;
 				int marks = 0;
 
-				table_page_render(&f, pages[page], plain,
+				table_page_render(&f, pages[page][0], plain,
 				    sizeof(plain));
 				row = table_first_row(plain);
 				/*
@@ -2888,10 +2910,19 @@ test_tables_come_first(void)
 				for (c = row; *c != '\n'; c++)
 					marks += *c == '*' || *c == '^';
 				CHECK(marks == 1);
-				CHECK(strstr(plain, "Sorted by") == NULL);
+				CHECK(strncmp(row, "Rank", 4) == 0 ||
+				    pages[page][0] == UI_PAGE_SOURCES);
+				ranking += strncmp(row, "Rank*", 5) == 0 ||
+				    strncmp(row, "Rank^", 5) == 0;
+				CHECK(strstr(plain, "Sorted by") == NULL &&
+				    strstr(plain, "Not attributed") == NULL &&
+				    strstr(plain, "UDP 123 packets") == NULL &&
+				    strstr(plain, "Old ver% =") == NULL);
 				ui_context_key(&ui_context,
 				    step % 2 == 0 ? 'r' : 's');
 			}
+			/* s reaches a versions table's ranking, only there. */
+			CHECK((ranking != 0) == (pages[page][1] == 1));
 			memcpy(ui_context.sort_column, saved, sizeof(saved));
 			memcpy(ui_context.sort_reverse, reverse,
 			    sizeof(reverse));
@@ -2899,6 +2930,7 @@ test_tables_come_first(void)
 	test_view.environment.width = 80;
 	test_view.environment.height = 24;
 	ui_context.page = UI_PAGE_COUNTRY;
+	ui_context.country_view = ui_context.asn_view = 0;
 }
 
 /*

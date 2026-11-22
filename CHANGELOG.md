@@ -3,6 +3,31 @@
 What changed for people who run ntpgeo. Each release adds an entry here;
 `make test` checks that the current version has one.
 
+## 3.93.0
+
+- **The NTP versions and validation tables start straight under the page
+  header**, as the main tables have since 3.77.0. On Country and Networks,
+  `v` no longer shows three or four lines above the table, so each view
+  has room for more rows.
+- Gone from the NTP versions tables: the line about addresses using
+  several versions, the Old ver% line and the `Sorted by` line. Help (`?`)
+  now says that the version columns overlap, and defines Old ver% on both
+  pages.
+- Gone from the validation tables: the UDP 123, Invalid and Truncated
+  totals, the `Not attributed` line and the `Sorted by` line. Health has
+  the Invalid and Truncated totals. Protocol's detail (5, then `d`) shows
+  the packets with no country or network, by outcome.
+- **The packet ranking is marked on Rank.** A versions table starts in the
+  main table's order, which has no column of its own. Rank now shows it,
+  as `Rank*`, or `Rank^` when reversed.
+- **`r` on a versions table's ranking did nothing.** The `Sorted by` line
+  said `reversed`, but the rows kept their order. Now the fewest packets
+  come first.
+- New tests fail on 3.92.0. Every view of Country and Networks starts with
+  its header row, with one sort mark and no lines above it. The versions
+  tables mark their ranking on Rank, and `r` reverses it. The layout property tests accept a
+  marked Rank, with the ranks under the mark.
+
 ## 3.92.0
 
 - **`ntpgeoctl live` ended with `capture stopped` while capture ran on.**

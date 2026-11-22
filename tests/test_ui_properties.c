@@ -457,6 +457,14 @@ broken(const struct case_info *c, const char *rule, const char *data)
 	abort();
 }
 
+/* TEXT starts with Rank, alone or marked as a versions table's ranking. */
+static int
+rank_label(const char *text, int length)
+{
+	return length >= 5 && strncmp(text, "Rank", 4) == 0 &&
+	    strchr(" *^", text[4]) != NULL;
+}
+
 /* The header row of a ranked table, or -1. */
 static int
 header_row(const struct frame_lines *l)
@@ -466,8 +474,7 @@ header_row(const struct frame_lines *l)
 	for (i = 0; i < l->count; i++) {
 		for (s = 0; s < l->length[i] && l->text[i][s] == ' '; s++)
 			continue;
-		if (l->length[i] - s >= 5 &&
-		    strncmp(l->text[i] + s, "Rank ", 5) == 0)
+		if (rank_label(l->text[i] + s, l->length[i] - s))
 			return i;
 	}
 	return -1;
@@ -537,13 +544,15 @@ check_size(const struct case_info *c, const struct frame_lines *l,
 /*
  * Rule 3: Rank is exactly as wide as the ranks shown, so with fewer than
  * 1,000 rows on screen it starts at the left edge, as on every ranked page.
+ * Marked (a versions table's ranking), it is as wide as Rank*, and the ranks
+ * end under the mark, as numbers do under a marked header.
  */
 static void
 check_rank(const struct case_info *c, const struct frame_lines *l, int h,
     const char *data)
 {
 	char text[32];
-	int i, widest = 0, w, rows = 0;
+	int i, widest = 0, w, rows = 0, at, marked;
 
 	for (i = h + 1; i < l->count && data_row(l->text[i], l->length[i]);
 	    i++) {
@@ -554,8 +563,11 @@ check_rank(const struct case_info *c, const struct frame_lines *l, int h,
 	if (rows == 0)
 		return;
 	ui_format_count(text, sizeof(text), (uint64_t)widest);
-	w = (int)strlen(text) > 4 ? (int)strlen(text) : 4;
-	if (label_at(l->text[h], l->length[h], "Rank") != w - 4)
+	at = label_at(l->text[h], l->length[h], "Rank");
+	marked = at != -1 && at + 4 < l->length[h] &&
+	    strchr("*^", l->text[h][at + 4]) != NULL;
+	w = (int)strlen(text) > 4 + marked ? (int)strlen(text) : 4 + marked;
+	if (at != w - 4 - marked)
 		broken(c, "Rank does not start where its widest rank does",
 		    data);
 	for (i = h + 1; i <= h + rows; i++)
@@ -853,7 +865,7 @@ header_has(struct case_info *c, const char *label)
 	split_lines(data, &l);
 	h = header_row(&l);
 	if (h == -1 || label_at(l.text[h], l.length[h], label) == -1 ||
-	    strncmp(l.text[h], "Rank ", 5) != 0)
+	    !rank_label(l.text[h], l.length[h]))
 		broken(c, "real networks: a column missing at 237x62", data);
 	free(data);
 }

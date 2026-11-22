@@ -769,13 +769,26 @@ ui_version_cells(struct ui_render_context *ctx,
 	    total != 0 ? 100.0 * old / (double)total : 0.0, total != 0);
 }
 
+/*
+ * The column whose header shows the sort, or -1 for none. A version table's
+ * packet ranking (-1) has no column of its own, so Rank (0) shows it.
+ */
+static int
+sort_marked(const struct ui_render_context *ctx, int table)
+{
+	int column = ctx->ui->sort_column[table];
+	if (column < 0 && (table == UI_TABLE_COUNTRY_VERSIONS ||
+			      table == UI_TABLE_NETWORK_VERSIONS))
+		return 0;
+	return column > 0 ? column : -1;
+}
+
 /* The sorted column's header carries * (natural order) or ^ (reversed). */
 void
 ui_sort_header(struct ui_render_context *ctx, int table, int column,
     const char *name, char *out, size_t size)
 {
-	int sorted =
-	    table >= 0 && ctx->ui->sort_column[table] == column && column > 0;
+	int sorted = table >= 0 && sort_marked(ctx, table) == column;
 	snprintf(out, size, "%s%s", name,
 	    !sorted                          ? "" :
 		ctx->ui->sort_reverse[table] ? "^" :
@@ -793,14 +806,14 @@ ui_sort_mark(struct ui_render_context *ctx, int table,
 {
 	size_t length;
 	int c;
-	int sort = ctx->ui->sort_column[table], start = 0;
+	int sort = sort_marked(ctx, table), start = 0;
 	uint32_t shown = 0;
 	for (c = 1; c < columns && c < 32; c++)
 		if (widths[c] != 0)
 			shown |= 1U << c;
 	ctx->ui->sort_shown[table] = shown;
 	ctx->frame->sort_length = 0;
-	if (sort < 1 || sort >= columns || widths[sort] == 0)
+	if (sort < 0 || sort >= columns || widths[sort] == 0)
 		return;
 	for (c = 0; c < sort; c++)
 		if (widths[c] != 0)
@@ -813,22 +826,6 @@ ui_sort_mark(struct ui_render_context *ctx, int table,
 	ctx->frame->sort_row = (size_t)ui_rows(ctx, ctx->frame);
 	ctx->frame->sort_start = (size_t)start;
 	ctx->frame->sort_length = length;
-}
-
-void
-ui_sort_status(struct ui_render_context *ctx, int table,
-    const char *const headers[])
-{
-	char line[192], name[64];
-	int column = ctx->ui->sort_column[table];
-	if (column >= 1 && column < ui_table_columns(table))
-		strlcpy(name, headers[column], sizeof(name));
-	else
-		strlcpy(name, "packets (the ranking)", sizeof(name));
-	snprintf(line, sizeof(line),
-	    "Sorted by %s%s; s next column, S previous, r reverse", name,
-	    ctx->ui->sort_reverse[table] ? ", reversed" : "");
-	live_text(ctx, line);
 }
 
 /*

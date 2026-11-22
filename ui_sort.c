@@ -19,6 +19,14 @@ entry_compare(const void *left, const void *right)
 	if (a->group != b->group)
 		return a->group < b->group ? -1 : 1;
 	switch (a->kind) {
+	case UI_SORT_RANKING:
+		/*
+		 * Packets, as the tie-break below, but here so that r reverses
+		 * it (until 3.93.0 a reversed ranking kept its order).
+		 */
+		if (a->packets != b->packets)
+			order = a->packets > b->packets ? -1 : 1;
+		break;
 	case UI_SORT_COUNT:
 		if (a->count != b->count)
 			order = a->count > b->count ? -1 : 1;
