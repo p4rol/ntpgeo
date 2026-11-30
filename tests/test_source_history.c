@@ -19,30 +19,23 @@ value(const char *sql)
 	return result;
 }
 
-/*
- * Assertions run against the production history module, never coordinator
- * copies.
- */
 static int
-population(uint64_t start, uint64_t end, const char *country, int asn,
-    int family, const char *session, struct source_history_result *result)
+covered(uint64_t start, uint64_t end)
 {
 	struct history_query query;
 	history_query_attach(&query, history_session.database_state.handle);
-	int rc = history_query_source_population(&query, start, end, country,
-	    asn, family, session, result);
+	int rc = history_query_source_coverage(&query, start, end);
 	history_query_close(&query);
 	return rc;
 }
 
+/* The stats figures of the last WINDOW minutes, from the open database. */
 static int
-covered(uint64_t start, uint64_t end, const char *session)
+historical(unsigned int window, const char *country, int asn, int family,
+    struct historical_result *result)
 {
-	struct history_query query;
-	history_query_attach(&query, history_session.database_state.handle);
-	int rc = history_query_source_coverage(&query, start, end, session);
-	history_query_close(&query);
-	return rc;
+	return report_historical(history_session.database_state.handle, window,
+	    country, asn, family, result);
 }
 
 static void
@@ -216,27 +209,17 @@ test_migration_and_snapshot(void)
 	unlink(path);
 }
 
+/* ntpgeo stats WINDOW, sandboxed as the command runs, into TEXT. */
 static void
-drop_temp(void)
-{
-	assert(db_exec("DROP TABLE IF EXISTS temp.source_population;DROP TABLE "
-		       "IF EXISTS temp.source_window") == 0);
-}
-
-static void
-population_text(int hours, int reopen, char *text, size_t size)
+stats_text(const char *window, char *text, size_t size)
 {
 	int saved;
-	const struct report_context reports = report_context_from_options();
 	FILE *output = tmpfile();
 	assert(output != NULL);
 	fflush(stdout);
 	saved = dup(STDOUT_FILENO);
 	assert(saved >= 0 && dup2(fileno(output), STDOUT_FILENO) >= 0);
-	assert(
-	    (reopen ? sandboxed_population(hours) :
-		      report_source_population(&reports,
-			  history_session.database_state.handle, hours)) == 0);
+	assert(sandboxed_stats(window) == 0);
 	fflush(stdout);
 	assert(dup2(saved, STDOUT_FILENO) >= 0);
 	close(saved);
@@ -246,9 +229,15 @@ population_text(int hours, int reopen, char *text, size_t size)
 	fclose(output);
 }
 
+/*
+ * A schema-1 file with the per-minute address rows an old version wrote:
+ * the upgrade keeps them until retention empties them, and no report reads
+ * them since 3.94.0.
+ */
 static void
-test_migrated_legacy_fallback(void)
+test_migrated_legacy_rows(void)
 {
+	struct historical_result result;
 	db_close();
 	char path[] = "/tmp/ntpgeo-source-legacy.XXXXXX";
 	int fd = mkstemp(path);
@@ -258,7 +247,6 @@ test_migrated_legacy_fallback(void)
 	assert(sqlite3_open(path, &history_session.database_state.handle) ==
 		SQLITE_OK &&
 	    db_exec(history_v2_schema_sql) == 0);
-	/* A schema-1 file with the legacy rows an old version wrote. */
 	assert(db_exec(
 		   "INSERT INTO schema_version VALUES(1,1);"
 		   "CREATE TABLE source_minute(minute INTEGER NOT NULL,family "
@@ -280,39 +268,29 @@ test_migrated_legacy_fallback(void)
 	db_close();
 	assert(
 	    db_open() == 0 && value("SELECT version FROM schema_version") == 5);
-	/*
-	 * Legacy rows stay until purge empties them; the fallback reads them.
-	 */
 	assert(value("SELECT COUNT(*) FROM source_minute") == 4 &&
 	    value("SELECT COUNT(*) FROM source_rows") == 0);
 	db_close();
-	strlcpy(options.population_country, "US", CODELEN);
-	options.population_asn = 100;
-	options.population_family = AF_INET;
-	char text[8192];
-	population_text(1, 1, text, sizeof(text));
-	assert(strstr(text, "Legacy fallback") &&
-	    strstr(text, "packets 4, addresses 1"));
-	assert(strstr(text, "top10=4 (100.00%)") &&
-	    strstr(text, "Historical polling: N/A"));
-	assert(!strstr(text,
-	    "EXPERIMENTAL same-window qualified requests/sec="));
-	options.population_country[0] = '\0';
-	options.population_asn = -1;
-	options.population_family = 0;
+	/* stats has no minute rows to read: an empty window, not a failure. */
 	assert(db_open_readonly() == 0 &&
-	    value("SELECT COUNT(*) FROM source_rows") == 0);
+	    historical(60, "", -1, 0, &result) == 0 &&
+	    result.covered_minutes == 0 && !result.sources_available);
 	assert(value("SELECT SUM(packets) FROM source_minute") == 22);
 	db_close();
 	unlink(path);
 }
 
+/*
+ * The busiest addresses' share over six complete hours: one address with 601
+ * packets and 100 with 5. Filters, the unfinished newest minute, a row
+ * outside the window and incomplete address coverage.
+ */
 static void
-test_window_weights_filters(void)
+test_window_concentration_filters(void)
 {
+	struct historical_result result;
 	uint64_t m;
 	uint32_t id;
-	int i;
 	fresh();
 	uint64_t start = 30000, end = start + 360;
 	double begin = (double)(start * 60);
@@ -327,174 +305,63 @@ test_window_weights_filters(void)
 			begin + 100 + (double)(requests - 1) * period, period);
 		assert(db_source_history(session, &source) == 0);
 	}
-	struct source_history_result result;
-	assert(population(start, end, "", -1, 0, session, &result) == 0);
+	assert(covered(start, end) == 1);
+	assert(historical(360, "", -1, 0, &result) == 0 &&
+	    result.qps_available && result.sources_available);
 	assert(result.sources == 101 && result.associations == 101 &&
-	    result.packets == 1101 && result.requests == 1101);
-	assert(result.intervals == 1000 &&
-	    poll_quantile(result.hist, result.intervals, 50) == 2);
-	uint64_t sources = 0;
-	for (i = 0; i < HIST_BINS; i++)
-		sources += result.cohorts.votes[0][i];
-	assert(sources == 101 &&
-	    poll_quantile(result.cohorts.votes[0], sources, 50) == 8);
-	assert(covered(start, end, session) == 1);
-	drop_temp();
-	strlcpy(options.population_session, session,
-	    sizeof(options.population_session));
-	char text[8192];
-	population_text(6, 0, text, sizeof(text));
-	assert(strstr(text,
-	    "EXPERIMENTAL same-window qualified requests/sec=") &&
-	    !strstr(text, "Historical model: N/A"));
-	assert(strstr(text,
-	    "associations=100 (99.01%) data packets=500 (45.41%)"));
-	assert(strstr(text, ">24h=N/A (incomplete or short observation)"));
+	    result.address_packets == 1101);
+	assert(result.top_packets[0] == 601 + 9 * 5 &&
+	    result.top_packets[1] == 601 + 99 * 5 &&
+	    result.top_packets[2] == 1101);
+	/* No interval rows were written: zero, not N/A. */
+	assert(result.intervals_available && result.intervals == 0);
+	/* GB, network 200, IPv4: the 50 even addresses. */
+	assert(historical(360, "GB", 200, AF_INET, &result) == 0 &&
+	    result.sources == 50 && result.address_packets == 250);
+	assert(result.top_packets[0] == 50 && result.top_packets[1] == 250 &&
+	    result.top_packets[2] == 250 && !result.intervals_available);
+	assert(historical(360, "US", 200, AF_INET, &result) == 0 &&
+	    result.sources_available && result.sources == 0 &&
+	    result.address_packets == 0 && result.top_packets[0] == 0);
 	/*
-	 * The minute still being written leaves the window: coverage stays
-	 * complete. Until 3.90.0 it read N/A whenever capture ran.
+	 * The minute still being written leaves the window, and the figures
+	 * stay. Until 3.90.0 they read N/A whenever capture ran.
 	 */
 	period_row(session, end, 0, 0);
 	assert(db_exec("UPDATE capture_minute SET closed=0,"
 		       "end_us=start_us+20000000,duration_us=20000000 "
 		       "WHERE minute=30360") == 0);
-	drop_temp();
-	population_text(6, 0, text, sizeof(text));
-	assert(strstr(text, "Address coverage: complete;") &&
-	    strstr(text, "Newest minute 30360 left out: it is not finished"));
-	assert(strstr(text, "[30000,30360)") &&
-	    strstr(text, "EXPERIMENTAL same-window qualified requests/sec="));
+	assert(historical(360, "", -1, 0, &result) == 0 &&
+	    result.newest_left_out && result.sources_available &&
+	    result.end_minute == end && result.top_packets[0] == 646);
 	assert(db_exec("DELETE FROM capture_minute WHERE minute=30360") == 0);
-	drop_temp();
-	assert(db_exec("UPDATE source_hour SET poll_flags=1") == 0);
-	population_text(6, 0, text, sizeof(text));
-	assert(strstr(text, "low-confidence interval evidence"));
-	assert(db_exec("UPDATE source_hour SET poll_flags=0") == 0);
-	options.population_session[0] = '\0';
-	drop_temp();
-	assert(
-	    population(start, end, "GB", 200, AF_INET, session, &result) == 0);
-	assert(result.sources == 50 && result.packets == 250 &&
-	    result.requests == 250 && result.intervals == 200);
-	assert(poll_quantile(result.hist, result.intervals, 50) == 8);
-	drop_temp();
-	assert(
-	    population(start, end, "US", 200, AF_INET, session, &result) == 0 &&
-	    result.sources == 0);
-	drop_temp();
+	/* A row whose last packet came before the window is not counted. */
 	struct live_source previous =
 	    row(start - 1, 2, 2, begin - 100, begin - 36, 64);
 	assert(db_source_history(session, &previous) == 0);
-	assert(
-	    population(start, end, "GB", 200, AF_INET, session, &result) == 0 &&
-	    result.preexisting == 1 && result.new_sources == 49);
-	drop_temp();
+	assert(historical(360, "", -1, 0, &result) == 0 &&
+	    result.sources == 101 && result.address_packets == 1101);
+	/* Without complete address rows in every minute, no address figures. */
 	assert(db_exec("UPDATE capture_minute SET source_coverage=0 WHERE "
 		       "minute=30001") == 0);
-	assert(covered(start, end, session) == 0);
+	assert(covered(start, end) == 0);
+	assert(historical(360, "", -1, 0, &result) == 0 &&
+	    result.qps_available && !result.sources_available);
 	assert(db_exec("UPDATE capture_minute SET source_coverage=1") == 0);
 	/*
 	 * An incompatible minute (old format tags) is never complete coverage.
 	 */
 	assert(db_exec("UPDATE capture_minute SET errors=256 WHERE "
 		       "minute=30002") == 0);
-	assert(
-	    covered(start, end, session) == 0 && covered(start, end, "") == 0);
+	assert(covered(start, end) == 0);
 	assert(db_exec("UPDATE capture_minute SET errors=0") == 0);
+	/* Two runs in one minute: coverage is not complete. */
 	const char *other = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
 	period_row(other, start, 0, 1);
 	struct live_source repeat =
 	    row(start, 2, 5, begin + 1, begin + 257, 64);
 	assert(db_source_history(other, &repeat) == 0);
-	assert(population(start, end, "GB", 200, AF_INET, "", &result) == 0 &&
-	    result.sources == 50 && result.associations == 51 &&
-	    result.runs == 2);
-	assert(covered(start, end, "") == 0);
-	drop_temp();
-	population_text(6, 0, text, sizeof(text));
-	assert(strstr(text, "Historical model: N/A") &&
-	    !strstr(text, "EXPERIMENTAL same-window qualified requests/sec="));
-	drop_temp();
-	assert(strstr(text, "30-60m=N/A (incomplete or short observation)"));
-}
-
-static void
-test_boundaries_formats(void)
-{
-	size_t i;
-	fresh();
-	uint64_t start = 1000, end = 1060;
-	double begin = (double)(start * 60);
-	struct live_source source =
-	    row(start, 1, 5, begin + 32, begin + 224, 64);
-	source.interval_count = 4;
-	source.interval_hist[4] = 4;
-	source.interval_sum = 256;
-	source.minute_first_interval_prev = begin - 32;
-	source.minute_first_interval = 64;
-	assert(db_source_history("a", &source) == 0);
-	struct source_history_result result;
-	assert(population(start, end, "", -1, 0, "", &result) == 0 &&
-	    result.boundary_excluded == 1 && result.intervals == 3);
-	assert(result.cohorts.votes[0][4] == 0);
-	drop_temp();
-	assert(db_exec("UPDATE source_hour SET "
-		       "interval_format=0,interval_hist='1,2,3,4,5,6,7,8,9,10,"
-		       "11,12,13,14,15,16'") == 0);
-	assert(population(start, end, "", -1, 0, "", &result) == 0 &&
-	    result.incompatible_rows == 1 && result.intervals == 0);
-	drop_temp();
-	assert(db_exec("UPDATE source_hour SET "
-		       "interval_format=1,interval_hist='0,0,0,0,4,0,0,0,0,0,0'"
-		       ",client_first=59999") == 0);
-	assert(population(start, end, "", -1, 0, "", &result) == 0 &&
-	    result.ambiguous_rows == 1 && result.intervals == 0);
-	drop_temp();
-	assert(db_exec("UPDATE source_hour SET "
-		       "client_first=60032,first_interval=-1") == 0);
-	assert(population(start, end, "", -1, 0, "", &result) == 0 &&
-	    result.ambiguous_rows == 1 && result.intervals == 0);
-	drop_temp();
-	assert(db_exec("UPDATE source_hour SET "
-		       "client_first=59999,interval_count=0,interval_sum=0,"
-		       "interval_hist='0,0,0,0,0,0,0,0,0,0,0'") == 0);
-	assert(population(start, end, "", -1, 0, "", &result) == 0 &&
-	    result.ambiguous_rows == 1 && result.intervals == 0);
-	drop_temp();
-	/*
-	 * Stored counts are SQLite integers; a bin above INT64_MAX is corrupt,
-	 * not data.
-	 */
-	assert(db_exec("UPDATE source_hour SET "
-		       "interval_hist='18446744073709551615,0,0,0,0,0,0,0,0,0,"
-		       "0',client_first=60032,first_interval=0,interval_count="
-		       "4,interval_sum=256") == 0);
-	assert(population(start, end, "", -1, 0, "", &result) == 0 &&
-	    result.incompatible_rows == 1 && result.intervals == 0);
-	drop_temp();
-	/*
-	 * Packed histograms: a zero count, a bin past the end and a cut-off
-	 * count are corrupt.
-	 */
-	static const char *const corrupt[] = {"X'0400'", "X'0B04'", "X'0480'",
-	    "X'04'"};
-	for (i = 0; i < sizeof(corrupt) / sizeof(corrupt[0]); i++) {
-		char sql[256];
-		snprintf(sql, sizeof(sql),
-		    "UPDATE source_hour SET "
-		    "interval_hist=%s,interval_count=4",
-		    corrupt[i]);
-		assert(db_exec(sql) == 0);
-		assert(population(start, end, "", -1, 0, "", &result) == 0 &&
-		    result.incompatible_rows == 1 && result.intervals == 0);
-		drop_temp();
-	}
-	assert(db_exec("UPDATE source_hour SET "
-		       "interval_hist=X'0404',interval_count=4,interval_sum="
-		       "256,first_interval=64") == 0);
-	assert(population(start, end, "", -1, 0, "", &result) == 0 &&
-	    result.incompatible_rows == 0 && result.intervals == 3);
-	drop_temp();
+	assert(covered(start, end) == 0);
 }
 
 #define V2_A "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
@@ -505,7 +372,7 @@ test_boundaries_formats(void)
 /*
  * A schema-2 file as 3.7.0 left it: old per-run tables, both address copies,
  * text histograms, 75 minutes of run A (three move chunks) and 11 of run B,
- * whose minute 30025 carries an old metric format.
+ * whose minute 30025 carries an old metric format, and three interval rows.
  */
 static void
 schema2_file(const char *path)
@@ -566,11 +433,14 @@ schema2_file(const char *path)
 		    "minute,family,source,country,asn,packets,first_seen,last_"
 		    "seen,interval_count,interval_sum,0,0,interval_hist "
 		    "FROM capture_source WHERE session_id='" V2_A "';") == 0);
+	/* Poll intervals: a bin of format 1, one of format 0, one in B. */
+	assert(db_exec("INSERT INTO capture_interval VALUES('" V2_A
+		       "',30050,3,1,4),('" V2_A "',30051,5,0,2),('" V2_B
+		       "',30025,2,1,7)") == 0);
 	db_close();
 }
 
 struct report_snapshot {
-	struct source_history_result population[3];
 	struct historical_result stats[2];
 	struct history_status_result status;
 };
@@ -582,18 +452,8 @@ report_snapshot(struct report_snapshot *r)
 	struct history_query query;
 	memset(r, 0, sizeof(*r));
 	assert(db_open_readonly() == 0);
-	assert(population(30000, 30075, "", -1, 0, "", &r->population[0]) == 0);
-	drop_temp();
-	assert(population(30000, 30075, "US", 100, AF_INET, "",
-		   &r->population[1]) == 0);
-	drop_temp();
-	assert(
-	    population(30000, 30075, "", -1, 0, V2_B, &r->population[2]) == 0);
-	drop_temp();
-	assert(report_historical(history_session.database_state.handle, 60, "",
-		   -1, 0, &r->stats[0]) == 0);
-	assert(report_historical(history_session.database_state.handle, 60,
-		   "US", 100, AF_INET, &r->stats[1]) == 0);
+	assert(historical(60, "", -1, 0, &r->stats[0]) == 0);
+	assert(historical(60, "US", 100, AF_INET, &r->stats[1]) == 0);
 	history_query_attach(&query, history_session.database_state.handle);
 	assert(history_query_status(&query, &r->status) == 0);
 	history_query_close(&query);
@@ -604,8 +464,6 @@ static void
 assert_same_reports(const struct report_snapshot *a,
     const struct report_snapshot *b)
 {
-	assert(
-	    memcmp(a->population, b->population, sizeof(a->population)) == 0);
 	assert(memcmp(a->stats, b->stats, sizeof(a->stats)) == 0);
 	assert(a->status.source_count == b->status.source_count &&
 	    a->status.traffic_rows == b->status.traffic_rows);
@@ -624,11 +482,14 @@ test_old_schema_upgrade(void)
 	schema2_file(path);
 	/* Reports read a schema-2 file without changing it. */
 	report_snapshot(&before);
-	assert(before.population[0].associations == 5 &&
-	    before.population[0].runs == 2 &&
-	    before.population[0].incompatible_rows == 1);
-	assert(before.population[2].associations == 1 &&
-	    before.population[2].packets == 22);
+	/*
+	 * Run A's bins of format 1 only; run B's minute 30025 has an old
+	 * metric format, so its bins are left out.
+	 */
+	assert(before.stats[0].intervals_available &&
+	    before.stats[0].intervals == 4 &&
+	    before.stats[0].interval_hist[3] == 4);
+	assert(!before.stats[1].intervals_available);
 	assert(before.stats[0].incompatible_minutes == 1 &&
 	    before.stats[0].partial_minutes == 11 &&
 	    before.stats[0].protocol.requests == 350);
@@ -764,8 +625,7 @@ test_schema3_read_and_upgrade(void)
 		   "schema_version SET version=3;") == 0);
 	db_close();
 	report_snapshot(&v3);
-	assert(v3.status.schema_version == 3 &&
-	    v3.population[0].associations == 5);
+	assert(v3.status.schema_version == 3 && v3.stats[0].intervals == 4);
 	assert_same_reports(&v2, &v3);
 	assert(
 	    db_open() == 0 && value("SELECT version FROM schema_version") == 5);
@@ -896,13 +756,19 @@ test_source_transactions_retention_drain(void)
 	assert(value("SELECT COUNT(*) FROM source_rows") == 0);
 }
 
+/*
+ * ntpgeo stats as the command prints it: an hour of complete minutes, with
+ * no address rows, then with three addresses and poll intervals.
+ */
 static void
-test_empty_source_report(void)
+test_stats_text(void)
 {
+	static const uint64_t packets[3] = {5, 4, 2};
 	uint64_t minute;
+	uint32_t id;
 	fresh();
 	db_close();
-	char path[] = "/tmp/ntpgeo-source-empty.XXXXXX";
+	char path[] = "/tmp/ntpgeo-source-stats.XXXXXX";
 	int fd = mkstemp(path);
 	assert(fd >= 0);
 	close(fd);
@@ -912,16 +778,42 @@ test_empty_source_report(void)
 		period_row("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", minute, 1, 1);
 	db_close();
 	char text[8192];
-	population_text(1, 1, text, sizeof(text));
-	assert(strstr(text, "Observed addresses=0") &&
-	    strstr(text, "Address coverage: complete") &&
-	    !strstr(text, "Legacy fallback"));
-	strlcpy(options.population_session, "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
-	    sizeof(options.population_session));
-	population_text(1, 1, text, sizeof(text));
-	assert(
-	    strstr(text, "N/A incomplete") && !strstr(text, "Legacy fallback"));
-	options.population_session[0] = '\0';
+	stats_text("1h", text, sizeof(text));
+	assert(strstr(text, "Addresses=0 run-specific associations=0") &&
+	    strstr(text, "Address concentration: top10=0 (0.00%) top100=0 "
+			 "(0.00%) top1000=0 (0.00%) of 0 data packets in their "
+			 "address rows\n"));
+	assert(strstr(text, "Poll intervals: count=0 median=N/A") &&
+	    !strstr(text, "population"));
+	assert(db_open() == 0);
+	for (id = 1; id <= 3; id++) {
+		struct live_source source = row(30010, id, packets[id - 1],
+		    30010.0 * 60 + 1, 30010.0 * 60 + 9, 8);
+		assert(db_source_history("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+			   &source) == 0);
+	}
+	assert(db_exec("INSERT INTO capture_interval VALUES(30010,1,0,1),"
+		       "(30010,1,3,2)") == 0);
+	db_close();
+	stats_text("1h", text, sizeof(text));
+	assert(strstr(text, "Addresses=3 run-specific associations=3") &&
+	    strstr(text, "Address concentration: top10=11 (100.00%) "
+			 "top100=11 (100.00%) top1000=11 (100.00%) of 11 data "
+			 "packets in their address rows\n"));
+	assert(strstr(text, "Poll intervals: count=3 median=[32,64)s "
+			    "(accepted intervals, all addresses)\n") &&
+	    strstr(text, "  <8s: 1\n") && strstr(text, "  [32,64)s: 2\n") &&
+	    strstr(text, "  >=3600s: 0\n"));
+	/* Intervals are not stored by country, network or family. */
+	strlcpy(options.filter_country, "US", CODELEN);
+	stats_text("1h", text, sizeof(text));
+	assert(strstr(text, "Poll intervals: N/A (stored for all addresses "
+			    "only, not by country, network or family)\n") &&
+	    !strstr(text, "  <8s:"));
+	/* 1 and 3 are odd: US. */
+	assert(strstr(text, "Addresses=2 ") &&
+	    strstr(text, "top10=7 (100.00%)"));
+	options.filter_country[0] = '\0';
 	unlink(path);
 }
 
@@ -976,22 +868,21 @@ int
 main(void)
 {
 	test_migration_and_snapshot();
-	test_migrated_legacy_fallback();
-	test_window_weights_filters();
-	test_boundaries_formats();
+	test_migrated_legacy_rows();
+	test_window_concentration_filters();
 	test_source_transactions_retention_drain();
-	test_empty_source_report();
+	test_stats_text();
 	test_old_schema_upgrade();
 	test_schema3_read_and_upgrade();
 	test_minute_fields();
 	printf("ntpgeo session source-history tests passed: schema4 "
-	       "layout/old-schema "
-	       "upgrade/legacy-fallback/restart/replacement/filter/window/"
-	       "weights/model/rollback/retention/final-drain/empty/minute "
-	       "metadata; source=%llu snapshot=%llu source-result=%llu bytes\n",
+	       "layout/old-schema upgrade/legacy rows/restart/replacement/"
+	       "concentration/filter/window/intervals/rollback/retention/"
+	       "final-drain/stats text/minute metadata; source=%llu "
+	       "snapshot=%llu stats-result=%llu bytes\n",
 	    (unsigned long long)sizeof(struct live_source),
 	    (unsigned long long)sizeof(struct analysis_result),
-	    (unsigned long long)sizeof(struct source_history_result));
+	    (unsigned long long)sizeof(struct historical_result));
 	db_close();
 	return 0;
 }

@@ -129,8 +129,6 @@ static void
 queries(sqlite3 *db, uint64_t minute_base)
 {
 	static const char *const countries[] = {"", "US", "GB", "??"};
-	static const char *const sessions[] = {"",
-	    "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "x"};
 	static const int hours[] = {1, 6, 24, 72};
 	static const unsigned int windows[] = {5, 60, 360, 1440, 4320, 10080};
 	struct history_query query;
@@ -139,8 +137,6 @@ queries(sqlite3 *db, uint64_t minute_base)
 	struct history_country_result country;
 	static struct history_countries_result all;
 	static struct historical_result historical;
-	static struct source_history_result sources;
-	static struct history_legacy_population_result legacy;
 	struct row rows[64];
 	size_t count;
 	uint64_t total, minute;
@@ -169,15 +165,15 @@ queries(sqlite3 *db, uint64_t minute_base)
 		abort();
 	RC(history_query_historical(&query, windows[next() % 6], code, asn,
 	    family, &historical));
-	RC(history_query_source_population(&query, minute_base,
-	    minute_base + 1 + next() % 180, code, asn, family,
-	    sessions[next() % 3], &sources));
-	RC(history_query_source_coverage(&query, minute_base, minute_base + 60,
-	    sessions[next() % 3]));
-	RC(history_query_legacy_population(&query, h, code, asn, family,
-	    sessions[next() % 2], &legacy));
-	if (legacy.hour_count > HISTORY_LEGACY_HOURS)
+	if (historical.top_packets[0] > historical.top_packets[1] ||
+	    historical.top_packets[1] > historical.top_packets[2] ||
+	    historical.top_packets[2] > historical.address_packets)
 		abort();
+	{
+		int rc_ = history_query_source_coverage(&query, minute_base,
+		    minute_base + 60);
+		assert(rc_ == 0 || rc_ == 1 || rc_ == -1);
+	}
 #undef RC
 	history_query_close(&query);
 	assert(sqlite3_get_autocommit(db));

@@ -139,8 +139,10 @@ across a schema change needs a backup taken before the upgrade: see below.
 - No upgrade can be undone. A binary refuses to run against a schema newer than it
   understands, so a rollback across a schema change needs a backup. Take one with
   SQLite's `.backup` command while capture is stopped.
-- Legacy (unversioned) databases stay readable by the population report's legacy
-  fallback. `status` needs a `capture_session` table, so it fails on them, clearly.
+- Legacy (unversioned) databases have no minute rows: `top`, `countries`,
+  `country` and `rate` still read their `traffic` table, and `stats` shows an
+  empty window. `status` needs a `capture_session` table, so it fails on them,
+  clearly. Since 3.94.0 no report reads their address rows (`source_minute`).
 
 ## Moving from 3.13.0 or earlier
 

@@ -2,7 +2,6 @@ c99for	tests/bench_replay.c	14
 c99for	tests/bench_ui.c	12
 c99for	tests/test_db_slow_writer.c	3
 c99for	tests/test_health_layout.c	3
-c99for	tests/test_history_legacy.c	5
 c99for	tests/test_live_terminal.c	2
 c99for	tests/test_observability.c	2
 c99for	tests/test_source_growth.c	2
@@ -34,7 +33,7 @@ longfunc	tests/test_polling.c	1
 longfunc	tests/test_session_flush.c	1
 longfunc	tests/test_shutdown.c	1
 longfunc	tests/test_source_growth.c	2
-longfunc	tests/test_source_history.c	3
+longfunc	tests/test_source_history.c	2
 longfunc	tests/test_stats.c	2
 longfunc	tests/test_ui_acquisition.c	4
 longfunc	tests/test_ui_alloc.c	1

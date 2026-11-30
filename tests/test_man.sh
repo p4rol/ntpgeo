@@ -36,6 +36,35 @@ usage_commands=$("$prog" -h 2>&1 | grep -o '^  ntpgeo [A-Za-z-]*' | awk '{print 
 synopsis_commands=$(section SYNOPSIS | awk '/^\.Nm$/ { getline; if ($1 == ".Cm") print $2; else if ($1 == ".Fl") print "-" $2 }' | tr '\n' ' ')
 [ "$usage_commands" = "$synopsis_commands" ] || problem "synopsis '$synopsis_commands' differs from usage '$usage_commands'"
 
+# A report's COMMANDS entry names only options its synopsis lists. Until
+# 3.94.0 top named -n (now -l), and kinds named -p, which it refuses, but not
+# -l in its synopsis. The options of a synopsis line: "Fl x", "Fl xyz" and
+# the "| 6" of "Fl 4 | 6".
+flags_of() {
+	awk -v cmd="$1" -v mode="$2" '
+	mode == "synopsis" && /^\.Nm$/ { getline; on = ($1 == ".Cm" && $2 == cmd); next }
+	mode == "commands" && /^\.It Cm / { on = ($3 == cmd || ($3 == "" && $2 == cmd)); next }
+	mode == "commands" && /^\.It / { on = 0 }
+	on {
+		for (i = 1; i < NF; i++) {
+			if ($i == "Fl" || $i == ".Fl") { w = $(i + 1); gsub(/[^A-Za-z0-9]/, "", w)
+				for (k = 1; k <= length(w); k++) print substr(w, k, 1) }
+			if ($i == "|" && $(i + 1) ~ /^[0-9A-Za-z]$/) print $(i + 1)
+		}
+	}' | sort -u | tr -d '\n'
+}
+for cmd in top countries country rate stats status vacuum kinds; do
+	listed=$(section SYNOPSIS | flags_of "$cmd" synopsis)
+	named=$(section COMMANDS | flags_of "$cmd" commands)
+	for f in $(printf '%s' "$named" | fold -w1); do
+		case $listed in *"$f"*) ;; *) problem "COMMANDS entry of $cmd names -$f, which its synopsis lacks ('$listed')" ;; esac
+	done
+done
+# stats is narrowed with -4 and -6; until 3.94.0 its entry said -f.
+case $(section COMMANDS | flags_of stats commands) in
+*4*6*) ;; *) problem "the stats entry does not name -4 and -6" ;;
+esac
+
 # Live keys: every key the UI handles is in the key list, and every
 # single-character key listed is handled. Named keys come from the terminal.
 handled=$( { grep -o "c == '[^']*'" ui_context.c | sed "s/c == '\(.*\)'/\1/" | grep -v '^\\'; printf '1\n6\n'; } | sort -u | tr '\n' ' ')
@@ -210,7 +239,7 @@ diagnostics=$(
 work=$(mktemp -d "${TMPDIR:-/tmp}/ntpgeo-man.XXXXXX")
 trap 'rm -rf "$work"' EXIT HUP INT TERM
 (cd "$work" && "$fixture" empty >/dev/null)
-examples=$(section EXAMPLES | sed -nE 's/^\.Dl # ntpgeo ((top|countries|country|rate|stats|population|status)( .*)?)$/\1/p')
+examples=$(section EXAMPLES | sed -nE 's/^\.Dl # ntpgeo ((top|countries|country|rate|stats|status)( .*)?)$/\1/p')
 [ -n "$examples" ] || problem "no report examples found"
 printf '%s\n' "$examples" | while read -r example; do
 	# shellcheck disable=SC2086

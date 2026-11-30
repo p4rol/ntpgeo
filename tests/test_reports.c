@@ -57,7 +57,7 @@ run(int (*report)(const struct report_context *, const char *),
 	    .registry_path = run_registry,
 	    .asn_mode = "off",
 	    .version = "test-version",
-	    .filters = {"", -1, 0, ""}};
+	    .filters = {"", -1, 0}};
 	FILE *output = tmpfile();
 	int status;
 	REQUIRE(output != NULL);
@@ -113,12 +113,6 @@ kinds(const struct report_context *c, const char *a)
 {
 	(void)a;
 	return report_clouds(c, 1, 10, run_kinds, run_peeringdb);
-}
-static int
-population(const struct report_context *c, const char *a)
-{
-	(void)a;
-	return report_population(c, 1);
 }
 
 /*
@@ -416,9 +410,6 @@ main(void)
 	REQUIRE(run(stats, "1h", path, text, sizeof(text)) == 0);
 	CHECK(strstr(text, "STATS 1h:") != NULL);
 
-	REQUIRE(run(population, NULL, path, text, sizeof(text)) == 0);
-	CHECK(strstr(text, "ADDRESS POPULATION") != NULL);
-
 	/*
 	 * A missing database is an error, never an empty report or a new file.
 	 */
@@ -435,7 +426,7 @@ main(void)
 	REQUIRE(unlink(path) == 0);
 	(void)rmdir(directory);
 	puts("report module tests passed: top, country, countries, status, "
-	     "rate, stats, population, kinds and network types, stored "
+	     "rate, stats, kinds and network types, stored "
 	     "escapes, missing database");
 	return 0;
 }

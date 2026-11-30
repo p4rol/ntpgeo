@@ -11,7 +11,7 @@
 #include "log.h"
 #include "log_events.h"
 
-#define VERSION "3.93.0"
+#define VERSION "3.94.0"
 
 struct coordinator_clock coordinator_clock = {clock_gettime, time};
 const char coordinator_version[] = VERSION;
@@ -226,7 +226,7 @@ static int
 apply_sandbox(enum sandbox_mode capture, int terminal_needed)
 {
 	const struct sandbox_paths paths = {options.db_path, options.geoip_path,
-	    options.asn_mode, NULL, control.fd != -1};
+	    options.asn_mode, control.fd != -1};
 	return sandbox_apply(&paths, capture, terminal_needed);
 }
 
@@ -1494,8 +1494,8 @@ report_context_from_options(void)
 	    .registry_path = options.registry_path,
 	    .asn_mode = options.asn_mode,
 	    .version = VERSION,
-	    .filters = {options.population_country, options.population_asn,
-		options.population_family, options.population_session}};
+	    .filters = {options.filter_country, options.filter_asn,
+		options.filter_family}};
 }
 
 /* NTPGEO_SOURCE_LIMIT, from before -M: still read, with a warning. */
@@ -1614,8 +1614,6 @@ main(int argc, char **argv)
 		}
 		log_setverbose(options.verbose);
 		return run_capture(options.command == COMMAND_LIVE);
-	case COMMAND_POPULATION:
-		return report_population(&reports, options.hours);
 	case COMMAND_STATS:
 		return report_stats(&reports, options.stats_window);
 	case COMMAND_TOP:

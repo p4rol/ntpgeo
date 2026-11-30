@@ -194,7 +194,5 @@ void health_window(struct ui_render_context *ctx, struct live_frame *parent,
     struct live_frame *body);
 void health_coarse_ms(struct ui_render_context *ctx, char *dst, size_t size,
     uint64_t value, int available);
-void population_association_format_range(struct ui_render_context *ctx,
-    char *dst, size_t size, const struct association_range *range);
 
 #endif

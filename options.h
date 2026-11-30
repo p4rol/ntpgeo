@@ -51,7 +51,6 @@ enum options_command {
 	COMMAND_COUNTRY,
 	COMMAND_RATE,
 	COMMAND_STATUS,
-	COMMAND_POPULATION,
 	COMMAND_STATS,
 	COMMAND_VACUUM,
 	COMMAND_CLOUDS
@@ -89,10 +88,10 @@ struct options {
 	int hours, limit;
 	const char *stats_window; /* stats WINDOW */
 	const char *country_code; /* country CODE */
-	char population_country[OPTIONS_COUNTRY_LEN];
-	int population_asn; /* -1: any */
-	int population_family; /* 0, AF_INET or AF_INET6 */
-	char population_session[33];
+	/* stats: -c, -A, -4 and -6 */
+	char filter_country[OPTIONS_COUNTRY_LEN];
+	int filter_asn; /* -1: any */
+	int filter_family; /* 0, AF_INET or AF_INET6 */
 };
 
 #define OPTIONS_INITIALIZER                             \
@@ -108,7 +107,7 @@ struct options {
 	    .update_interval = DEFAULT_UPDATE_INTERVAL, \
 	    .hours = 24,                                \
 	    .limit = 15,                                \
-	    .population_asn = -1}
+	    .filter_asn = -1}
 
 void options_init(struct options *);
 void options_usage(FILE *);

@@ -544,7 +544,7 @@ struct history_calls {
 
 /* Everything one pass of the queries answers, compared between passes. */
 struct history_answers {
-	int rc[13], found;
+	int rc[10];
 	struct history_status_result status;
 	struct row rows[64];
 	size_t count;
@@ -553,17 +553,14 @@ struct history_answers {
 	struct history_country_result country;
 	struct history_countries_result all;
 	struct historical_result historical;
-	struct source_history_result sources;
-	struct history_legacy_population_result legacy;
 	struct history_calls source_calls, asn_calls;
 };
 
 struct history_settings {
-	uint64_t base, coverage_end, population_end;
+	uint64_t base, coverage_end, rows_end;
 	int hours, asn, family;
 	unsigned int window;
 	char country[3];
-	const char *session;
 	unsigned long source_stop, asn_stop;
 	size_t room;
 };
@@ -848,19 +845,26 @@ history_ask(sqlite3 *db, const struct history_settings *s, struct history_answer
 	a->rc[n++] = history_query_country(&q, s->country, &a->country);
 	a->rc[n++] = history_query_countries(&q, &a->all);
 	a->rc[n++] = history_query_historical(&q, s->window, s->country, s->asn, s->family, &a->historical);
-	a->rc[n++] = history_query_source_population(&q, s->base, s->population_end, s->country, s->asn, s->family,
-	    s->session, &a->sources);
-	a->rc[n++] = history_query_source_coverage(&q, s->base, s->coverage_end, s->session);
-	a->rc[n++] = history_query_legacy_population(&q, s->hours, s->country, s->asn, s->family, s->session,
-	    &a->legacy);
-	a->rc[n++] = history_query_has_source_history(&q, &a->found);
-	a->rc[n++] = history_query_source_rows(&q, s->base, s->population_end, history_source_row, &a->source_calls);
-	a->rc[n++] = history_query_asn_totals(&q, s->base, s->population_end, history_asn_total, &a->asn_calls);
+	a->rc[n++] = history_query_source_coverage(&q, s->base, s->coverage_end);
+	a->rc[n++] = history_query_source_rows(&q, s->base, s->rows_end, history_source_row, &a->source_calls);
+	a->rc[n++] = history_query_asn_totals(&q, s->base, s->rows_end, history_asn_total, &a->asn_calls);
 	for (i = 0; i < (size_t)n; i++)
-		if (a->rc[i] != 0 && a->rc[i] != -1 && !(i == 8 && a->rc[i] == 1)) abort();
+		if (a->rc[i] != 0 && a->rc[i] != -1 && !(i == 7 && a->rc[i] == 1)) abort();
 	if (!HISTORY_TERMINATED(q.error) || strlen(history_query_error(&q)) >= sizeof(q.error)) abort();
-	if (a->count > s->room || a->all.row_count > 256 ||
-	    a->legacy.hour_count > HISTORY_LEGACY_HOURS || (a->found != 0 && a->found != 1)) abort();
+	if (a->count > s->room || a->all.row_count > 256) abort();
+	/* The busiest addresses are a part of all of them; the bins add up. */
+	if (a->historical.top_packets[0] > a->historical.top_packets[1] ||
+	    a->historical.top_packets[1] > a->historical.top_packets[2] ||
+	    a->historical.top_packets[2] > a->historical.address_packets ||
+	    (!a->historical.intervals_available && a->historical.intervals != 0)) abort();
+	{
+		uint64_t bins = 0;
+
+		for (i = 0; i < HIST_BINS; i++)
+			bins = bins > UINT64_MAX - a->historical.interval_hist[i] ? UINT64_MAX :
+			    bins + a->historical.interval_hist[i];
+		if (bins != a->historical.intervals && a->historical.intervals != UINT64_MAX) abort();
+	}
 	for (i = 0; i < a->count; i++)
 		if (!HISTORY_TERMINATED(a->rows[i].country)) abort();
 	/* Nothing written past the room given. */
@@ -875,8 +879,8 @@ history_ask(sqlite3 *db, const struct history_settings *s, struct history_answer
 	fuzz_history_reached |= (unsigned int)((a->status.traffic_rows + a->status.session_count +
 	    a->status.source_count != 0) | (a->count != 0) << 1 | (a->minute != 0) << 2 | (a->rate.has_data != 0) << 3 |
 	    (a->country.has_data != 0) << 4 | (a->all.row_count != 0) << 5 | (a->historical.covered_minutes != 0) << 6 |
-	    (a->sources.sources != 0) << 7 | (a->rc[8] == 1) << 8 | (a->legacy.has_data != 0) << 9 |
-	    (a->found != 0) << 10 | (a->source_calls.calls != 0) << 11 | (a->asn_calls.calls != 0) << 12);
+	    (a->historical.sources_available != 0) << 7 | (a->historical.intervals != 0) << 8 | (a->rc[7] == 1) << 9 |
+	    (a->source_calls.calls != 0) << 10 | (a->asn_calls.calls != 0) << 11);
 }
 
 int
@@ -908,9 +912,8 @@ LLVMFuzzerTestOneInput(const uint8_t *data, size_t size)
 	}
 	s.asn = asns[p[7] % 4];
 	s.family = p[8] % 3 == 0 ? 0 : p[8] % 3 == 1 ? AF_INET : AF_INET6;
-	s.session = p[9] % 3 == 0 ? "" : p[9] % 3 == 1 ? history_session : "x";
 	s.coverage_end = s.base + 1 + p[10] % 60;
-	s.population_end = s.base + 1 + p[11] % 180;
+	s.rows_end = s.base + 1 + p[11] % 180;
 	s.source_stop = p[12] % 8;
 	s.asn_stop = p[13] % 8;
 	s.room = 1 + p[14] % 64;

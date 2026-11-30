@@ -64,25 +64,23 @@ struct historical_result {
 	uint64_t actual_end_us;
 	uint64_t sources, associations;
 	int sources_available;
+	/*
+	 * With sources_available: the data packets of the window's address
+	 * rows, and those of the busiest 10, 100 and 1000 addresses.
+	 */
+	uint64_t address_packets, top_packets[3];
+	/*
+	 * Accepted poll intervals by bin, from the minute totals; these are
+	 * not stored by country, network or family, so a filtered report has
+	 * none (intervals_available 0).
+	 */
+	uint64_t intervals, interval_hist[HIST_BINS];
+	int intervals_available;
 	struct history_protocol protocol;
 	int qps_available;
 	double request_qps;
 	/* The newest minute was unfinished and the window ends before it. */
 	int newest_left_out;
-};
-
-struct source_history_result {
-	uint64_t sources, associations, runs, packets, requests, new_sources,
-	    preexisting;
-	uint64_t intervals, hist[11], boundary_excluded, ambiguous_rows,
-	    incompatible_rows;
-	double interval_sum;
-	struct poll_summary cohorts;
-	uint64_t top_packets[3];
-	uint64_t request_sources[OBS_REQUEST_BUCKETS],
-	    request_packets[OBS_REQUEST_BUCKETS];
-	uint64_t zero_requests, zero_request_packets;
-	uint64_t lifetime[OBS_LIFETIME_BUCKETS];
 };
 
 struct history_rate_result {
@@ -111,29 +109,6 @@ struct history_countries_result {
 	uint64_t coverage[6], grand_totals[6];
 	struct history_country_row rows[256];
 	size_t row_count;
-};
-
-#define HISTORY_LEGACY_PACKET_BUCKETS 9
-#define HISTORY_LEGACY_LIFETIME_BUCKETS 8
-/* A half-open 72-hour minute window can intersect 73 UTC hours. */
-#define HISTORY_LEGACY_HOURS 73
-
-struct history_legacy_hour {
-	uint64_t hour;
-	uint64_t active, new_sources, preexisting, absent_now, cumulative;
-};
-
-/* Untyped packet evidence only: no mode-3, polling, or device inference. */
-struct history_legacy_population_result {
-	uint64_t start, end, sources, packets;
-	uint64_t packet_sources[HISTORY_LEGACY_PACKET_BUCKETS];
-	uint64_t bucket_packets[HISTORY_LEGACY_PACKET_BUCKETS];
-	/* The last lifetime counter overlaps the seven duration buckets. */
-	uint64_t lifetime[HISTORY_LEGACY_LIFETIME_BUCKETS];
-	uint64_t top_packets[4]; /* 10, 100, 1000, 10000 sources. */
-	struct history_legacy_hour hours[HISTORY_LEGACY_HOURS];
-	size_t hour_count;
-	int has_data, session_supported;
 };
 
 static inline unsigned int

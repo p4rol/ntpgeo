@@ -66,16 +66,6 @@
 .Op Fl D Ar database
 .Op Fl f Ar file
 .Nm
-.Cm population
-.Op Fl 4 | 6
-.Op Fl s Ar hours
-.Op Fl c Ar country
-.Op Fl A Ar asn
-.Op Fl R Ar session-id
-.Op Fl l Ar count
-.Op Fl D Ar database
-.Op Fl f Ar file
-.Nm
 .Cm status
 .Op Fl D Ar database
 .Op Fl f Ar file
@@ -86,6 +76,7 @@
 .Nm
 .Cm kinds
 .Op Fl s Ar hours
+.Op Fl l Ar count
 .Op Fl C Ar file
 .Op Fl D Ar database
 .Op Fl f Ar file
@@ -113,7 +104,7 @@ shows the traffic as it arrives, in a full-screen display with six pages.
 .Cm capture
 collects quietly, for example as a service started at boot.
 The report commands
-.Pq Cm top , countries , country , rate , stats , population
+.Pq Cm top , countries , country , rate , stats , kinds
 then answer questions from the stored history.
 .El
 .Pp
@@ -353,10 +344,9 @@ For example, the 1 hour reports need 60 consecutive minutes, so expect
 them after about an hour of collection.
 The newest minute is often unfinished: capture is still writing it, or a
 stop saved it partial.
-.Cm rate ,
-.Cm stats
+.Cm rate
 and
-.Cm population
+.Cm stats
 then end the window one minute earlier, if that window is complete, and
 say so.
 .Sh COMMANDS
@@ -380,7 +370,7 @@ Shows the busiest countries over the last
 hours
 .Pq default 24 ,
 at most
-.Fl n
+.Fl l
 of them
 .Pq default 15 .
 .It Cm countries
@@ -403,29 +393,25 @@ A rate that needs missing minutes is shown as unavailable.
 So is a rate that needs a partial minute, one capture did not watch for all
 of its 60 seconds; the report shows how many there are.
 .It Cm stats Ar window
-What kinds of NTP traffic arrived?
-Shows NTP versions, modes, stratum and the request rate for the last
+What kinds of NTP traffic arrived, and from how many addresses?
+Shows NTP versions, modes and the request rate for the last
 .Ar window :
 .Cm 5m , 1h , 6h , 24h , 72h
 or
 .Cm 7d .
-Narrow it with
-.Fl c ,
-.Fl A
-and
-.Fl f .
-It states how much of the window was actually observed.
-.It Cm population
-How many different addresses send requests, how often, and for how long?
-Shows address counts, how much they send, how long they stay, how often
-they poll, and experimental scenarios built from those figures.
+It also shows the addresses, the address concentration and the poll
+intervals.
 Narrow it with
 .Fl c ,
 .Fl A ,
-.Fl f ,
-or
-.Fl R
-to look at one capture session.
+.Fl 4
+and
+.Fl 6 .
+Poll intervals are stored for all addresses only, so a narrowed report
+shows them as N/A.
+Address rows are kept by the hour, so the address figures cover each whole
+hour the window touches.
+It states how much of the window was actually observed.
 Addresses are not devices; see
 .Sx CAVEATS .
 .It Cm status
@@ -457,7 +443,7 @@ the busiest first
 The stored address rows of the window are looked up in the ranges as they
 are now; a provider's ranges change over time, Tor's within hours.
 With the PeeringDB names
-.Pq Fl p ,
+.Pq Ic network names No in Xr ntpgeo.conf 5 ,
 it then shows each network type's networks, packets, requests and share:
 the type each network declares for itself in PeeringDB
 .Pq Cable/DSL/ISP, NSP, Content, Enterprise and others ,
@@ -719,24 +705,18 @@ has an option here; an option given overrides the file.
 .It Fl 4
 Only count IPv4 traffic.
 For
-.Cm stats
-and
-.Cm population .
+.Cm stats .
 Before 3.35.0 this was
 .Fl f Cm 4 .
 .It Fl 6
 Only count IPv6 traffic.
 For
-.Cm stats
-and
-.Cm population .
+.Cm stats .
 .It Fl A Ar asn
 Only count traffic from network
 .Ar asn .
 For
-.Cm stats
-and
-.Cm population .
+.Cm stats .
 .It Fl a Ar tsv | Cm off
 The IPtoASN network database to use, or
 .Cm off
@@ -777,9 +757,7 @@ and
 Only count traffic from the country
 .Ar code .
 For
-.Cm stats
-and
-.Cm population .
+.Cm stats .
 .It Fl D Ar database
 The SQLite database; the default is
 .Pa /var/db/ntpgeo/ntpgeo.db .
@@ -849,10 +827,10 @@ For
 and
 .Cm live .
 .It Fl l Ar count
-How many rows to show: countries for
-.Cm top ,
-addresses for
-.Cm population .
+How many rows to show in
+.Cm top
+and
+.Cm kinds .
 The default is 15.
 Before 3.35.0 this was
 .Fl n .
@@ -907,10 +885,6 @@ or
 .Cm plain .
 .Cm auto
 fits the terminal and uses plain text when output is not a terminal.
-.It Fl R Ar session-id
-Only look at one capture session, given as 32 lowercase hexadecimal digits.
-For
-.Cm population .
 .It Fl p Ar tsv | Cm off
 The PeeringDB network names file to read at startup, or
 .Cm off .
@@ -1001,6 +975,10 @@ The Sources page lists them.
 .It Association
 One address in one session.
 The same address in two sessions is two associations.
+.It Address concentration
+The share of the packets that the busiest 10, 100 or 1000 addresses sent.
+.It Poll interval
+The time between two requests from one address in one session.
 .It Pkts/addr , Reqs/addr
 Packets or requests per address, both counted over the last 24 hours,
 by the hour.
@@ -1241,9 +1219,10 @@ The protocol mix of one network over a day:
 .Pp
 .Dl # ntpgeo stats 24h -A 4134
 .Pp
-IPv6 clients only:
+How often clients poll, and how much the busiest addresses send, over a
+day:
 .Pp
-.Dl # ntpgeo population -s 24 -6
+.Dl # ntpgeo stats 24h
 .Pp
 Check that collection is working:
 .Pp

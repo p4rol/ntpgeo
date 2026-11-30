@@ -56,7 +56,7 @@ vacuum_copy(const char *db_path, const char *copy)
 int
 vacuum_run(const char *db_path)
 {
-	const struct sandbox_paths paths = {db_path, NULL, "off", NULL, 0};
+	const struct sandbox_paths paths = {db_path, NULL, "off", 0};
 	struct database_usage before, after;
 	char copy[PATH_MAX], a[32], b[32], c[32];
 	int lock;

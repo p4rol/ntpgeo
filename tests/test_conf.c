@@ -240,11 +240,21 @@ test_command_line(void)
 	assert(run(&o, &status, "top", "-n", "5", NULL, NULL, NULL) == -1);
 	assert(status == 1);
 	/* Their new letters. */
-	assert(run(&o, &status, "population", "-6", "-l", "5", "-f",
-		   "/nonexistent/no-default.conf") == -1);
-	assert(run(&o, &status, "population", "-6", "-l", "5", NULL,
-		   NULL) == 0);
-	assert(o.population_family == AF_INET6 && o.limit == 5);
+	assert(run(&o, &status, "stats", "1h", "-6", "-f",
+		   "/nonexistent/no-default.conf", NULL) == -1);
+	assert(run(&o, &status, "stats", "1h", "-6", NULL, NULL, NULL) == 0);
+	assert(o.filter_family == AF_INET6);
+	assert(run(&o, &status, "top", "-l", "5", NULL, NULL, NULL) == 0 &&
+	    o.limit == 5);
+	/* population and -R went in 3.94.0. */
+	assert(run(&o, &status, "population", NULL, NULL, NULL, NULL,
+		   NULL) == -1 &&
+	    status == 1);
+	assert(run(&o, &status, "stats", "1h", "-R",
+		   "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", NULL, NULL) == -1 &&
+	    status == 1);
+	assert(run(&o, &status, "top", "-c", "US", NULL, NULL, NULL) == -1 &&
+	    status == 1);
 	/* -K and -S are for capture and live. */
 	assert(run(&o, &status, "top", "-K", "2d", NULL, NULL, NULL) == -1);
 	assert(run(&o, &status, "status", "-S", "/tmp/x.sock", NULL, NULL,

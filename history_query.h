@@ -73,14 +73,12 @@ int history_query_countries(struct history_query *,
     struct history_countries_result *);
 int history_query_historical(struct history_query *, unsigned int, const char *,
     int, int, struct historical_result *);
-int history_query_source_population(struct history_query *, uint64_t, uint64_t,
-    const char *, int, int, const char *, struct source_history_result *);
-int history_query_source_coverage(struct history_query *, uint64_t, uint64_t,
-    const char *);
+/*
+ * Whether every minute of [start, end) has complete address rows from one
+ * run: 1 or 0; -1 on a failure.
+ */
+int history_query_source_coverage(struct history_query *, uint64_t, uint64_t);
 void history_query_rank_free(struct history_rank_result *);
-int history_query_legacy_population(struct history_query *, int, const char *,
-    int, int, const char *, struct history_legacy_population_result *);
-int history_query_has_source_history(struct history_query *, int *);
 
 /*
  * Every address row seen in [start, end) minutes, unordered, to each; a

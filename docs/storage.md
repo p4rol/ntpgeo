@@ -99,8 +99,7 @@ process sends it one job at a time; the checks it makes on a job are in
   run's minutes were complete.
 - **Coverage** (`source_coverage=1`) needs the minute's address rows to sum to
   its accounted packets and requests, with no tracking error. `stats` shows
-  address figures only when every minute of its window has it; `population`
-  shows partial ones, and says so.
+  address figures only when every minute of its window has it.
 - **The queue** holds 32 jobs and 256 MB. A summary it refuses keeps its
   counts and is offered again; a closing minute it refuses is discarded,
   logged with its minute, counted lost and reported at shutdown.
@@ -133,8 +132,8 @@ second the file grows by about 1.5 GB a day; the production database held
 
 Report commands open the file read-only with SQLite's defensive settings, in
 one read transaction, and never migrate, create or repair anything. A file
-that is empty or not initialised is an error. Temporary data stays in memory,
-except for `population`, which uses a private directory (mode 0700).
+that is empty or not initialised is an error. Temporary data stays in memory:
+the report sandbox lets no report write a file.
 
 - **Windows** are half-open UTC minute ranges that end after the newest stored
   minute: `[newest + 1 - window, newest + 1)`. `stats` takes 5m, 1h, 6h, 24h,
@@ -144,7 +143,7 @@ except for `population`, which uses a private directory (mode 0700).
 - **The newest minute is often unfinished**: capture writes it every 10
   seconds, and a stop saves it partial. A minute is unfinished when a row is
   still open, a row does not cover all 60 seconds, or two runs share it.
-  `stats`, `rate` and `population` then use the window that ends before it,
+  `stats` and `rate` then use the window that ends before it,
   when that window qualifies, and say so. They never go further back. When
   it does not qualify, the window keeps the newest minute and the totals
   keep every packet. Until 3.90.0 the unfinished minute stayed in the
@@ -244,3 +243,5 @@ costs, not guarantees for a live server.
   rest of the run.
 - 3.90.0: report windows leave out an unfinished newest minute when the
   window before it qualifies; `rate` counts partial minutes.
+- 3.94.0: `population` removed, and with it the reports' private directory
+  for temporary data and every reader of `source_minute`.

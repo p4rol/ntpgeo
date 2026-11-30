@@ -3,6 +3,35 @@
 What changed for people who run ntpgeo. Each release adds an entry here;
 `make test` checks that the current version has one.
 
+## 3.94.0
+
+- **Removed: `ntpgeo population` and `-R`.** Addresses cannot tell how many
+  clients there are, and most of its figures were N/A or scenarios. It now
+  gives the usage error of any unknown command.
+- **`stats` shows the poll intervals**: the accepted intervals of the window
+  in eleven bins, and the median bin. They are stored for all addresses only,
+  so with `-c`, `-A`, `-4` or `-6` they read N/A.
+- **`stats` shows the address concentration**: the share of the data packets
+  that the busiest 10, 100 and 1000 addresses sent. Like the address count,
+  it needs complete address rows in every minute of the window.
+- Address rows are kept by the hour, so the address figures cover each whole
+  hour the window touches. The manual now says so.
+- **No report writes a file.** Only `population` kept SQLite's temporary data
+  in a directory of its own, so the report sandbox no longer allows one.
+- **The manual was wrong in four places.** `top` named `-n`, which is `-l`
+  since 3.35.0. `stats` named `-f` for `-4` and `-6`, and listed a stratum it
+  does not show. `kinds` named `-p`, which it refuses, and its synopsis and
+  usage left out `-l`.
+- Tests: new ones fail on 3.93.0. `population` and `-R` give the usage error,
+  and neither the usage nor the manual names them. `stats` prints the poll
+  intervals from the stored minutes, N/A when filtered, and leaves out a
+  minute of an old format. The concentration is exact over six hours, with
+  filters, with the newest minute unfinished and with incomplete address rows.
+  Each report's COMMANDS entry names only options in its synopsis. The
+  history fuzzer checks the new sums, and a seed with a 5-minute window
+  reaches the address figures. A report that creates a file is killed, as
+  it was on 3.93.0 without the population directory.
+
 ## 3.93.0
 
 - **The NTP versions and validation tables start straight under the page

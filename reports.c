@@ -11,7 +11,6 @@
 #include <time.h>
 #include <unistd.h>
 
-#include "association_model.h"
 #include "cloud_table.h"
 #include "country_code.h"
 #include "database.h"
@@ -31,13 +30,11 @@
  * sandbox before reading anything from it, and formats one report.
  */
 
-static int report_population_run(const struct report_context *, int);
-
 static int
 report_sandbox(const struct report_context *ctx)
 {
 	const struct sandbox_paths paths = {ctx->db_path, ctx->geoip_path,
-	    ctx->asn_mode, ctx->temp_dir, 0};
+	    ctx->asn_mode, 0};
 	return sandbox_apply(&paths, SANDBOX_REPORT, 0);
 }
 
@@ -623,405 +620,6 @@ report_status(const struct report_context *ctx)
 	return 0;
 }
 
-/* The population's window, totals, concentration and first appearance. */
-static void
-population_print_summary(const struct report_context *ctx, uint64_t start,
-    uint64_t end, int coverage, const struct source_history_result *result)
-{
-	uint64_t top10 = result->top_packets[0],
-		 top100 = result->top_packets[1],
-		 top1000 = result->top_packets[2];
-
-	printf("ADDRESS POPULATION: selected UTC half-open [%llu,%llu), "
-	       "run=%s\n",
-	    (unsigned long long)start, (unsigned long long)end,
-	    ctx->filters.session[0] ? ctx->filters.session : "all");
-	printf("Observed addresses=%llu run-specific associations=%llu "
-	       "runs=%llu data packets=%llu requests=%llu\n",
-	    (unsigned long long)result->sources,
-	    (unsigned long long)result->associations,
-	    (unsigned long long)result->runs,
-	    (unsigned long long)result->packets,
-	    (unsigned long long)result->requests);
-	printf("Observation: packets %llu, addresses %llu (associations "
-	       "remain run-specific)\n",
-	    (unsigned long long)result->packets,
-	    (unsigned long long)result->sources);
-	printf("Exact selected-data address concentration: top10=%llu (%.2f%%) "
-	       "top100=%llu (%.2f%%) top1000=%llu (%.2f%%)\n",
-	    (unsigned long long)top10,
-	    result->packets ?
-		100.0 * (double)top10 / (double)result->packets :
-		0.0,
-	    (unsigned long long)top100,
-	    result->packets ?
-		100.0 * (double)top100 / (double)result->packets :
-		0.0,
-	    (unsigned long long)top1000,
-	    result->packets ?
-		100.0 * (double)top1000 / (double)result->packets :
-		0.0);
-	printf("Address coverage: %s; addresses across runs are deduplicated, "
-	       "polling NEVER bridged across runs\n",
-	    coverage ? "complete" : "N/A incomplete/summary-only/overlap");
-	printf("First appearance in selected retained data: new=%llu "
-	       "preexisting=%llu (not returning cohorts)\n",
-	    (unsigned long long)result->new_sources,
-	    (unsigned long long)result->preexisting);
-}
-
-/* Addresses by their requests, then by how long they were seen. */
-static void
-population_print_buckets(uint64_t start, uint64_t end, int coverage,
-    const struct source_history_result *result)
-{
-	uint64_t life[OBS_LIFETIME_BUCKETS] = {0};
-	int i;
-
-	printf("Requests per association buckets (run-specific):\n");
-	for (i = 0; i < OBS_REQUEST_BUCKETS; i++) {
-		char source_share[24] = "N/A", data_share[24] = "N/A";
-		if (result->associations)
-			snprintf(source_share, sizeof(source_share), "%.2f%%",
-			    100.0 * (double)result->request_sources[i] /
-				(double)result->associations);
-		if (result->packets)
-			snprintf(data_share, sizeof(data_share), "%.2f%%",
-			    100.0 * (double)result->request_packets[i] /
-				(double)result->packets);
-		printf("  %s associations=%llu (%s) data packets=%llu (%s)\n",
-		    obs_request_labels[i],
-		    (unsigned long long)result->request_sources[i],
-		    source_share,
-		    (unsigned long long)result->request_packets[i], data_share);
-	}
-	printf("  no-request associations=%llu data packets=%llu (included in "
-	       "denominators)\n",
-	    (unsigned long long)result->zero_requests,
-	    (unsigned long long)result->zero_request_packets);
-	printf(
-	    "Observed lifetime buckets (run-specific data; not survival):\n");
-	memcpy(life, result->lifetime, sizeof(life));
-	for (i = 0; i < OBS_LIFETIME_BUCKETS; i++) {
-		uint64_t lower = obs_lifetime_min[i];
-		if (life[i] == 0 && (!coverage || (end - start) * 60 < lower))
-			printf("  %s=N/A (incomplete or short observation)\n",
-			    obs_lifetime_labels[i]);
-		else
-			printf("  %s=%llu\n", obs_lifetime_labels[i],
-			    (unsigned long long)life[i]);
-	}
-}
-
-/* The poll intervals, and each cohort's median. */
-static void
-population_print_polling(const struct source_history_result *result)
-{
-	int i, c, median;
-
-	printf("Validated request interval evidence: count=%llu "
-	       "boundary-excluded=%llu ambiguous-rows=%llu "
-	       "incompatible-rows=%llu\n",
-	    (unsigned long long)result->intervals,
-	    (unsigned long long)result->boundary_excluded,
-	    (unsigned long long)result->ambiguous_rows,
-	    (unsigned long long)result->incompatible_rows);
-	for (i = 0; i < HIST_BINS; i++)
-		printf("  %s: %llu\n", poll_ranges[i],
-		    (unsigned long long)result->hist[i]);
-	median = poll_quantile(result->hist, result->intervals, 50);
-	printf("Packet-weighted P50=%s (accepted intervals, not association "
-	       "votes)\n",
-	    median < 0 ? "N/A" : poll_ranges[median]);
-	for (c = 0; c < POLL_COHORTS; c++) {
-		uint64_t sources = 0;
-		for (i = 0; i < HIST_BINS; i++)
-			sources += result->cohorts.votes[c][i];
-		median = poll_quantile(result->cohorts.votes[c], sources, 50);
-		printf("Association-weighted %s: associations=%llu P50=%s "
-		       "(one vote per qualified association)\n",
-		    poll_cohort_labels[c], (unsigned long long)sources,
-		    median < 0 ? "N/A" : poll_ranges[median]);
-	}
-}
-
-/* The experimental model, when one run covers the window cleanly. */
-static void
-population_print_model(uint64_t start, uint64_t end, int coverage,
-    struct source_history_result *result)
-{
-	struct association_result model;
-	uint64_t start_ns = start * 60000000000ULL,
-		 end_ns = end * 60000000000ULL;
-	int i;
-
-	if (!coverage || result->runs != 1 || result->incompatible_rows ||
-	    result->ambiguous_rows) {
-		printf(
-		    "Historical model: N/A (incomplete coverage/cross-session "
-		    "identity/format/boundary ambiguity)\n");
-		return;
-	}
-	result->cohorts.observed_asof_ns = end_ns;
-	model = association_evaluate(&result->cohorts, start_ns, end_ns, end_ns,
-	    0);
-	if (model.status != ASSOCIATION_READY) {
-		printf("Historical model: N/A (%s)\n",
-		    association_reasons[model.status]);
-		return;
-	}
-	printf("EXPERIMENTAL same-window qualified requests/sec=%.3g; "
-	       "scenarios not confidence intervals\n",
-	    model.qps);
-	for (i = 0; i < 3; i++)
-		if (model.scenarios[i].open_upper)
-			printf("  scenario%d [%.2g,open)\n", i,
-			    model.scenarios[i].lower);
-		else
-			printf("  scenario%d [%.2g,%.2g)\n", i,
-			    model.scenarios[i].lower,
-			    model.scenarios[i].upper);
-	printf("Assumes stationarity/churn/NAT; high-volume "
-	       "outliers distort the rate; no top1%% exclusion\n");
-}
-
-int
-report_source_population(const struct report_context *ctx, sqlite3 *db,
-    int hours)
-{
-	uint64_t newest = 0, start, end;
-	int coverage, unfinished, left_out = 0, status = 1;
-	struct source_history_result result;
-	struct history_query history;
-	history_query_attach(&history, db);
-	if (ctx->temp_dir != NULL)
-		(void)sqlite3_exec(db, "PRAGMA temp_store=FILE", NULL, NULL,
-		    NULL);
-	if (history_query_latest_minute(&history, &newest) == -1)
-		goto cleanup;
-	if (!newest) {
-		printf("ADDRESS POPULATION: N/A (no new session summary)\n");
-		status = 0;
-		goto cleanup;
-	}
-	end = newest + 1;
-	start = end > (uint64_t)hours * 60 ? end - (uint64_t)hours * 60 : 0;
-	if ((coverage = history_query_source_coverage(&history, start, end,
-		 ctx->filters.session)) < 0 ||
-	    (unfinished = history_query_minute_unfinished(&history,
-		 newest)) < 0)
-		goto cleanup;
-	/*
-	 * Only the minute still being written kept coverage back: the window
-	 * that ends before it, if covered. Never further back.
-	 */
-	if (!coverage && unfinished && end > 1) {
-		uint64_t before_start = start > 0 ? start - 1 : 0;
-		int before = history_query_source_coverage(&history,
-		    before_start, end - 1, ctx->filters.session);
-
-		if (before < 0)
-			goto cleanup;
-		if (before == 1) {
-			start = before_start;
-			end--;
-			coverage = left_out = 1;
-		}
-	}
-	if (history_query_source_population(&history, start, end,
-		ctx->filters.country, ctx->filters.asn, ctx->filters.family,
-		ctx->filters.session, &result) == -1)
-		goto cleanup;
-	population_print_summary(ctx, start, end, coverage, &result);
-	if (left_out)
-		printf("Newest minute %llu left out: it is not finished\n",
-		    (unsigned long long)end);
-	population_print_buckets(start, end, coverage, &result);
-	population_print_polling(&result);
-	population_print_model(start, end, coverage, &result);
-	printf("Physical devices not identifiable. Survival/ASN polling/churn: "
-	       "N/A (not retained cohorts).\n");
-	status = 0;
-cleanup:
-	/* A report never fails silently (see the legacy path below). */
-	if (status)
-		log_warnx("population query: %s",
-		    history_query_error(&history));
-	history_query_close(&history);
-	return status;
-}
-
-/*
- * Formatter only: legacy rows are untyped packet evidence owned by
- * history_query.
- */
-static void
-print_legacy_population(int hours,
-    const struct history_legacy_population_result *r)
-{
-	static const char *const packet_names[HISTORY_LEGACY_PACKET_BUCKETS] =
-	    {"1", "2-5", "6-10", "11-30", "31-100", "101-1000", "1001-10000",
-		"10001-100000", ">100000"};
-	static const char *const
-	    lifetime_names[HISTORY_LEGACY_LIFETIME_BUCKETS] = {"<1m", "1-5m",
-		"5-30m", "30-60m", "1-6h", "6-12h", "12-24h",
-		"entire observation period"};
-	static const int top_ranks[4] = {10, 100, 1000, 10000};
-	size_t n;
-	int i;
-
-	if (!r->has_data) {
-		printf("ADDRESS POPULATION - LAST %dh\n\nNo address-minute "
-		       "data available.\n",
-		    hours);
-		return;
-	}
-	printf("ADDRESS POPULATION - LAST %dh\n", hours);
-	printf("Observation: minutes %llu-%llu, packets %llu, addresses %llu, "
-	       "average packet rate %.3f\n",
-	    (unsigned long long)r->start, (unsigned long long)(r->end - 1),
-	    (unsigned long long)r->packets, (unsigned long long)r->sources,
-	    (double)r->packets / (double)(hours * 3600));
-	printf("Legacy database rows are untyped; not a request count "
-	       "or proof of polling.\n");
-	printf("Packets per address buckets (addresses,%%; packets,%%):\n");
-	for (i = 0; i < HISTORY_LEGACY_PACKET_BUCKETS; i++) {
-		uint64_t ns = r->packet_sources[i], np = r->bucket_packets[i];
-		printf("  %s: %" PRIu64 " (%.2f%%), %" PRIu64 " (%.2f%%)\n",
-		    packet_names[i], ns,
-		    r->sources ? 100.0 * (double)ns / (double)r->sources : 0.0,
-		    np,
-		    r->packets ? 100.0 * (double)np / (double)r->packets : 0.0);
-	}
-	printf("Lifetime buckets:\n");
-	for (i = 0; i < HISTORY_LEGACY_LIFETIME_BUCKETS; i++)
-		printf("  %s: %llu\n", lifetime_names[i],
-		    (unsigned long long)r->lifetime[i]);
-	printf("Historical polling: N/A (legacy/mixed formats; compatible "
-	       "session-keyed client rows not stored).\n");
-	printf("Top-address concentration (packets,%%; packets/sec excluding "
-	       "top): ");
-	for (i = 0; i < 4; i++) {
-		uint64_t top = r->top_packets[i];
-		printf("top%d=%" PRIu64 " (%.2f%%), packets/sec=%.3f%s",
-		    top_ranks[i],
-		    top,
-		    r->packets ? 100.0 * (double)top / (double)r->packets : 0.0,
-		    (double)(r->packets - top) / (hours * 3600.0),
-		    i == 3 ? "\n" : "; ");
-	}
-	printf("Device counts: N/A (polling observations are not physical "
-	       "device identities).\n");
-	printf("Historical hourly address buckets (UTC hour: "
-	       "active/new/preexisting/absent-now/cumulative):\n");
-	for (n = 0; n < r->hour_count; n++) {
-		const struct history_legacy_hour *h = &r->hours[n];
-		printf("  %llu: %llu/%llu/%llu/%llu/%llu\n",
-		    (unsigned long long)h->hour, (unsigned long long)h->active,
-		    (unsigned long long)h->new_sources,
-		    (unsigned long long)h->preexisting,
-		    (unsigned long long)h->absent_now,
-		    (unsigned long long)h->cumulative);
-	}
-	printf(". Short-lived/NAT behaviour can inflate or merge clients.\n");
-}
-
-/*
- * A day of address rows does not fit in memory: SQLite's temporary data goes
- * to a private directory (mode 0700), the only place the report may write.
- * SQLite unlinks each temporary file as it opens it, so no address outlives
- * the report; the empty directory is removed at the end. Without /tmp the
- * report runs in memory as before.
- */
-int
-report_population(const struct report_context *ctx, int hours)
-{
-	struct report_context with_temp = *ctx;
-	char temp[] = "/tmp/ntpgeo-report.XXXXXXXX";
-	int status;
-
-	if (mkdtemp(temp) != NULL) {
-		if (setenv("SQLITE_TMPDIR", temp, 1) == 0)
-			with_temp.temp_dir = temp;
-		else
-			(void)rmdir(temp);
-	}
-	status = report_population_run(&with_temp, hours);
-	if (with_temp.temp_dir != NULL)
-		(void)rmdir(temp);
-	return status;
-}
-
-static int
-report_population_run(const struct report_context *ctx, int hours)
-{
-	int schema;
-	struct database database;
-	struct history_query history;
-	struct history_legacy_population_result legacy;
-	if (!valid_hours(hours))
-		return 1;
-	if ((database_init(&database, ctx->db_path),
-		database_open_readonly(&database)) == -1)
-		return 1;
-	/*
-	 * Database contents are untrusted input: parse them only inside the
-	 * sandbox.
-	 */
-	if (report_sandbox(ctx) == -1) {
-		(void)database_close(&database);
-		return 1;
-	}
-	if (database_schema_version(&database, &schema) == -1) {
-		(void)database_close(&database);
-		return 1;
-	}
-	if (schema >= 2) {
-		int found, rc;
-		history_query_attach(&history, database.handle);
-		rc = history_query_has_source_history(&history, &found);
-		history_query_close(&history);
-		if (rc == -1) {
-			(void)database_close(&database);
-			return 1;
-		}
-		if (ctx->filters.session[0])
-			found = 1;
-		if (found) {
-			int status = report_source_population(ctx,
-			    database.handle, hours);
-			(void)database_close(&database);
-			return status;
-		}
-	}
-	if (ctx->filters.session[0]) {
-		printf("ADDRESS POPULATION: N/A (selected run has no "
-		       "compatible address history)\n");
-		(void)database_close(&database);
-		return 0;
-	}
-	printf("Legacy fallback: new address history N/A; legacy rows are not "
-	       "new client evidence.\n");
-	history_query_attach(&history, database.handle);
-	if (history_query_legacy_population(&history, hours,
-		ctx->filters.country, ctx->filters.asn, ctx->filters.family,
-		ctx->filters.session, &legacy) == -1) {
-		/*
-		 * Never let a malformed legacy table read as an empty or zero
-		 * report.
-		 */
-		log_warnx("population query: %s",
-		    history_query_error(&history));
-		history_query_close(&history);
-		(void)database_close(&database);
-		return 1;
-	}
-	history_query_close(&history);
-	(void)database_close(&database);
-	print_legacy_population(hours, &legacy);
-	return 0;
-}
-
 int
 report_historical(sqlite3 *db, unsigned int window, const char *country,
     int asn, int family, struct historical_result *result)
@@ -1116,10 +714,46 @@ stats_protocol(const struct historical_result *result)
 	else
 		printf("Addresses: N/A (incomplete or summary-only "
 		       "address coverage)\n");
-	printf("Association-weighted cohorts: use population; survival/ASN "
-	       "polling/churn: N/A\n");
 	printf("Physical devices not identifiable; legacy format0 rows not "
 	       "reinterpreted.\n");
+}
+
+/* The busiest addresses' share, and the poll intervals. */
+static void
+stats_addresses(const struct report_context *ctx,
+    const struct historical_result *result)
+{
+	static const char *const ranks[3] = {"top10", "top100", "top1000"};
+	int k, median, filtered = ctx->filters.country[0] ||
+	    ctx->filters.asn >= 0 || ctx->filters.family != 0;
+
+	if (result->sources_available) {
+		printf("Address concentration:");
+		for (k = 0; k < 3; k++)
+			printf(" %s=%llu (%.2f%%)", ranks[k],
+			    (unsigned long long)result->top_packets[k],
+			    result->address_packets ?
+				100.0 * (double)result->top_packets[k] /
+				    (double)result->address_packets :
+				0.0);
+		printf(" of %llu data packets in their address rows\n",
+		    (unsigned long long)result->address_packets);
+	}
+	if (!result->intervals_available) {
+		printf("Poll intervals: N/A (%s)\n",
+		    filtered ? "stored for all addresses only, not by "
+			       "country, network or family" :
+			       "no recorded minutes");
+		return;
+	}
+	median = poll_quantile(result->interval_hist, result->intervals, 50);
+	printf("Poll intervals: count=%llu median=%s (accepted intervals, all "
+	       "addresses)\n",
+	    (unsigned long long)result->intervals,
+	    median < 0 ? "N/A" : poll_ranges[median]);
+	for (k = 0; k < HIST_BINS; k++)
+		printf("  %s: %llu\n", poll_ranges[k],
+		    (unsigned long long)result->interval_hist[k]);
 }
 
 int
@@ -1147,6 +781,7 @@ report_stats(const struct report_context *ctx, const char *window)
 	}
 	stats_coverage(ctx, window, &result);
 	stats_protocol(&result);
+	stats_addresses(ctx, &result);
 	(void)database_close(&database);
 	return 0;
 }

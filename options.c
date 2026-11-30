@@ -47,14 +47,11 @@ options_usage(FILE *f)
 	    "[-D database] [-f file]\n"
 	    "    WINDOW: 5m, 1h, 6h, 24h, 72h or 7d\n",
 	    p);
-	fprintf(f,
-	    "  %s population [-4 | -6] [-s hours] [-c country] [-A asn]\n"
-	    "                    [-R session-id] [-l count] [-D database] "
-	    "[-f file]\n",
-	    p);
 	fprintf(f, "  %s status [-D database] [-f file]\n", p);
 	fprintf(f, "  %s vacuum [-D database] [-f file]\n", p);
-	fprintf(f, "  %s kinds [-s hours] [-C file] [-D database] [-f file]\n",
+	fprintf(f,
+	    "  %s kinds [-s hours] [-l count] [-C file] [-D database] "
+	    "[-f file]\n",
 	    p);
 	fprintf(f, "  %s -n [-f file]\n", p);
 	fprintf(f, "  %s -V\n", p);
@@ -97,13 +94,10 @@ options_help(FILE *f)
 	    "  -C PATH    clouds, relay and Tor ranges, or off (default:\n"
 	    "             %s)\n"
 	    "  -s HOURS   report period: 1, 6, 12, 24, 48 or 72\n"
-	    "  -l COUNT   rows to show: countries for top, addresses for "
-	    "population (default: 15)\n"
-	    "  -c CODE    country filter for stats and population\n"
-	    "  -A ASN     network filter for stats and population\n"
-	    "  -4, -6     address family filter for stats and population\n"
-	    "  -R ID      population: one capture session (32 lowercase hex "
-	    "digits)\n"
+	    "  -l COUNT   rows to show in top and kinds (default: 15)\n"
+	    "  -c CODE    country filter for stats\n"
+	    "  -A ASN     network filter for stats\n"
+	    "  -4, -6     address family filter for stats\n"
 	    "  -v         verbose\n"
 	    "  -V         print the version and exit\n",
 	    DEFAULT_CONF, DEFAULT_CONTROL, DEFAULT_DB,
@@ -277,7 +271,7 @@ struct seen {
 	    debug, memory, tracking, retention, control, cloud;
 };
 
-#define OPTIONS_GETOPT "i:r:dD:g:a:u:p:b:M:No:F:Us:l:c:A:46R:K:S:C:f:nvV"
+#define OPTIONS_GETOPT "i:r:dD:g:a:u:p:b:M:No:F:Us:l:c:A:46K:S:C:f:nvV"
 
 #define USAGE_FAIL()                   \
 	do {                           \
@@ -461,27 +455,17 @@ flag_report(struct options *o, int ch)
 		if (validate_path(optarg, "country") == -1 ||
 		    strlen(optarg) >= OPTIONS_COUNTRY_LEN)
 			return -1;
-		strlcpy(o->population_country, optarg,
-		    sizeof(o->population_country));
+		strlcpy(o->filter_country, optarg, sizeof(o->filter_country));
 		return 0;
 	case 'A':
-		if (parse_positive(optarg, &o->population_asn, "ASN") == -1)
+		if (parse_positive(optarg, &o->filter_asn, "ASN") == -1)
 			return -1;
 		return 0;
 	case '4':
-		o->population_family = AF_INET;
+		o->filter_family = AF_INET;
 		return 0;
 	case '6':
-		o->population_family = AF_INET6;
-		return 0;
-	case 'R':
-		if (strlen(optarg) != 32 ||
-		    strspn(optarg, "0123456789abcdef") != 32) {
-			log_warnx("-R requires 32 lowercase hex session ID");
-			return -1;
-		}
-		strlcpy(o->population_session, optarg,
-		    sizeof(o->population_session));
+		o->filter_family = AF_INET6;
 		return 0;
 	case 'v':
 		o->verbose = 1;
@@ -635,10 +619,6 @@ options_command(struct options *o, const struct seen *s, const char *cmd,
 		FAIL();
 	}
 
-	if (o->population_session[0] && strcmp(cmd, "population") != 0) {
-		log_warnx("-R applies only to population");
-		FAIL();
-	}
 	if (strcmp(cmd, "capture") == 0 || strcmp(cmd, "live") == 0) {
 		if (strcmp(cmd, "capture") == 0 && seen.output) {
 			log_warnx("-o applies only to live");
@@ -692,7 +672,7 @@ options_command(struct options *o, const struct seen *s, const char *cmd,
 	return options_report(o, &seen, cmd, argc, argv, status);
 }
 
-/* The reports' rules: population, stats, then the rest. */
+/* The reports' rules: stats, then the rest. */
 static int
 options_report(struct options *o, const struct seen *seen, const char *cmd,
     int argc, char **argv, int *status)
@@ -703,21 +683,12 @@ options_report(struct options *o, const struct seen *seen, const char *cmd,
 		enum options_command command;
 	} plain[] = {{"top", COMMAND_TOP}, {"countries", COMMAND_COUNTRIES},
 	    {"status", COMMAND_STATUS}, {"vacuum", COMMAND_VACUUM}};
-	int population = strcmp(cmd, "population") == 0;
 	size_t i;
 
-	if (!population && strcmp(cmd, "stats") != 0 &&
-	    (o->population_country[0] || o->population_asn >= 0 ||
-		o->population_family)) {
-		log_warnx("-c, -A, -4 and -6 apply only to stats and "
-			  "population");
+	if (strcmp(cmd, "stats") != 0 &&
+	    (o->filter_country[0] || o->filter_asn >= 0 || o->filter_family)) {
+		log_warnx("-c, -A, -4 and -6 apply only to stats");
 		FAIL();
-	}
-	if (population) {
-		if (optind != argc)
-			USAGE_FAIL();
-		o->command = COMMAND_POPULATION;
-		return 0;
 	}
 	if (strcmp(cmd, "stats") == 0) {
 		if (!o->stats_window && optind < argc)

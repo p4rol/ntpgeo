@@ -110,9 +110,8 @@ expect rate 'Total packets (legacy rows untyped): 1001'
 expect rate 'Peak packets/min:    1001'
 expect stats 'Valid structural versions v1..4: 0/0/0/1002'
 expect stats 'Valid modes m1..7: 0/0/1000/1/0/1/0'
-run_report population population -s 1
-expect population 'Observed addresses=11 run-specific associations=11 runs=1 data packets=1001 requests=1000'
-expect population 'Validated request interval evidence: count=990'
+# Ten addresses of 100 requests: 99 poll intervals each, all in one bin.
+expect stats 'Poll intervals: count=990 '
 run_report countries countries
 expect countries 'Recorded minutes:           1'
 [ "$(sha256 -q "$work/capture.db")" = "$before" ] || { echo "a report modified the database" >&2; exit 1; }
@@ -122,6 +121,6 @@ expect countries 'Recorded minutes:           1'
 "$prog" capture -F "$work/second.pcap" -D "$work/capture.db" -g "$geoip" -a off -p off \
     >"$work/second.stdout" 2>"$work/second.stderr" || {
 	echo "second capture failed" >&2; tail -20 "$work/second.stderr" >&2; exit 1; }
-run_report population2 population -s 1
-expect population2 'Observed addresses=11 run-specific associations=22 runs=2'
+run_report stats2 stats 1h
+expect stats2 'Poll intervals: count=1980 '
 printf 'capture end-to-end passed: %s requests per session through the capture process, all reports, two sessions, into %s\n' "$requests" "$(basename "$geoip")"

@@ -13,8 +13,8 @@ extern unsigned int fuzz_history_reached;
 
 static const char *const queries[] = {"status", "rows",
     "latest minute", "rate", "country", "countries", "historical",
-    "source population", "source coverage", "legacy population",
-    "has source history", "source rows", "network totals"};
+    "address figures", "poll intervals", "source coverage", "source rows",
+    "network totals"};
 
 int
 main(int argc, char **argv)

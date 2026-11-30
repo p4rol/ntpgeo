@@ -37,7 +37,7 @@ check_writable_database(void)
 	if (child == 0) {
 		int database_fd;
 		struct database database;
-		const struct sandbox_paths paths = {path, geo, "off", NULL, 0};
+		const struct sandbox_paths paths = {path, geo, "off", 0};
 		database_init(&database, path);
 		assert(database_open(&database) == 0);
 		database_fd = open(path, O_RDONLY);
@@ -85,7 +85,7 @@ check_report_mode(void)
 	assert(child >= 0);
 	if (child == 0) {
 		const struct sandbox_paths paths = {path, "/nonexistent", "off",
-		    NULL, 0};
+		    0};
 		assert(sandbox_apply(&paths, SANDBOX_REPORT, 0) == 0);
 		assert(open("/etc/passwd", O_RDONLY) == -1);
 		_exit(0);
@@ -97,40 +97,33 @@ check_report_mode(void)
 }
 
 /*
- * A report with a temporary directory (population) may create and remove
- * files there, and the directory itself, but still nothing beside the
- * database.
+ * No report writes a file: creating one beside the database violates the
+ * report pledge and kills the process. Until 3.94.0 population could
+ * write SQLite's temporary files in a directory of its own.
  */
 static void
-check_report_temp_dir(void)
+check_report_cannot_write(void)
 {
 	char directory[] = "/tmp/ntpgeo-sandbox.XXXXXXXX";
-	char temp[] = "/tmp/ntpgeo-sandbox-temp.XXXXXXXX";
-	char path[PATH_MAX], scratch[PATH_MAX], other[PATH_MAX];
+	char path[PATH_MAX], other[PATH_MAX];
 	int status;
 	pid_t child;
 
-	assert(mkdtemp(directory) != NULL && mkdtemp(temp) != NULL);
+	assert(mkdtemp(directory) != NULL);
 	assert(snprintf(path, sizeof(path), "%s/database.db", directory) > 0);
-	assert(snprintf(scratch, sizeof(scratch), "%s/etilqs", temp) > 0);
 	assert(snprintf(other, sizeof(other), "%s/new-file", directory) > 0);
 	child = fork();
 	assert(child >= 0);
 	if (child == 0) {
 		const struct sandbox_paths paths = {path, "/nonexistent", "off",
-		    temp, 0};
-		int fd;
+		    0};
 		assert(sandbox_apply(&paths, SANDBOX_REPORT, 0) == 0);
-		fd = open(scratch, O_CREAT | O_EXCL | O_RDWR, 0600);
-		assert(fd >= 0 && unlink(scratch) == 0 && close(fd) == 0);
-		assert(open(other, O_CREAT | O_EXCL | O_WRONLY, 0600) == -1);
-		assert(rmdir(temp) == 0);
-		_exit(0);
+		(void)open(other, O_CREAT | O_WRONLY, 0600);
+		_exit(0); /* not reached: pledge kills the process */
 	}
-	assert(waitpid(child, &status, 0) == child && WIFEXITED(status) &&
-	    WEXITSTATUS(status) == 0);
-	assert(access(other, F_OK) == -1 && access(temp, F_OK) == -1);
-	assert(rmdir(directory) == 0);
+	assert(waitpid(child, &status, 0) == child);
+	assert(WIFSIGNALED(status) && WTERMSIG(status) == SIGABRT);
+	assert(access(other, F_OK) == -1 && rmdir(directory) == 0);
 }
 
 /*
@@ -154,7 +147,7 @@ check_capture_mode(int terminal_needed)
 	child = fork();
 	assert(child >= 0);
 	if (child == 0) {
-		const struct sandbox_paths paths = {path, geo, "off", NULL, 0};
+		const struct sandbox_paths paths = {path, geo, "off", 0};
 		assert(sandbox_apply(&paths, SANDBOX_CAPTURE,
 			   terminal_needed) == 0);
 		fd = open(geo, O_RDONLY);
@@ -175,7 +168,7 @@ main(void)
 	check_capture_mode(0);
 	check_capture_mode(1);
 	check_report_mode();
-	check_report_temp_dir();
+	check_report_cannot_write();
 	puts("ntpgeo SQLite sandbox tests passed (writer writable with "
 	     "sidecar attributes, capture and report cannot write)");
 	return 0;

@@ -114,10 +114,7 @@ compare_cases()
 		    status.stdout status.stderr status.exit top.stdout top.stderr top.exit \
 		    countries.stdout countries.stderr countries.exit country.stdout country.stderr country.exit \
 		    rate.stdout rate.stderr rate.exit stats.stdout stats.stderr stats.exit \
-		    stats-filter.stdout stats-filter.stderr stats-filter.exit population.stdout population.stderr population.exit \
-		    population-filter.stdout population-filter.stderr population-filter.exit \
-		    population-v6.stdout population-v6.stderr population-v6.exit \
-		    population-session.stdout population-session.stderr population-session.exit; do
+		    stats-filter.stdout stats-filter.stderr stats-filter.exit; do
 			if ! cmp -s "$left/$scenario/$item" "$right/$scenario/$item"; then
 				printf 'characterization mismatch: %s/%s\n' "$scenario" "$item" >&2
 				if [ "$item" != fixture.db ]; then
@@ -147,29 +144,16 @@ for run in 1 2 3; do
 			capture countries 0 "$prog" countries -D fixture.db
 			capture country 0 "$prog" country -D fixture.db US
 			capture rate 0 "$prog" rate -s 1 -D fixture.db
-			population_exit=0
-			case $scenario in malformed) population_exit=1 ;; esac
 			capture stats 0 "$prog" stats 5m -D fixture.db
 			capture stats-filter 0 "$prog" stats 1h -D fixture.db -c US -A 100 -4
-			capture population "$population_exit" "$prog" population -s 1 -D fixture.db
-			capture population-filter "$population_exit" "$prog" population -s 1 -D fixture.db -c US -A 100 -4
-			capture population-v6 "$population_exit" "$prog" population -s 1 -D fixture.db -c GB -A 200 -6
-			capture population-session 0 "$prog" population -s 1 -D fixture.db -c US -A 100 -4 -R aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
 			# Reports must never migrate or mutate their source database.
 			sha256 -q fixture.db >db.after
 			cmp db.sha256 db.after
 			rm db.after
+			grep -F 'Poll intervals: N/A' stats-filter.stdout >/dev/null
 			case $scenario in
-			schema-v2)
-				grep -F 'Address coverage: complete;' population.stdout >/dev/null
-				grep -F 'requests=121' population-filter.stdout >/dev/null
-				grep -F 'requests=180' population-v6.stdout >/dev/null ;;
-			legacy|legacy-migrated)
-				grep -F 'Legacy fallback:' population.stdout >/dev/null
-				grep -F 'packets 120, addresses 1' population-filter.stdout >/dev/null ;;
 			partial)
-				grep -F 'complete=2 partial/overlap=2 missing=1' stats.stdout >/dev/null
-				grep -F 'Address coverage: N/A incomplete' population.stdout >/dev/null ;;
+				grep -F 'complete=2 partial/overlap=2 missing=1' stats.stdout >/dev/null ;;
 			esac
 		)
 	done

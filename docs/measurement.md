@@ -174,18 +174,29 @@ The **rates** view (`r`):
 Delivery lag is the time from a packet's timestamp to its processing, clamped
 to 0-60 seconds; clock changes distort it, and it never steers scheduling.
 
-## Computed, but not on screen
+## Poll intervals and concentration in `stats`
 
-Each analysis pass also computes, from the live addresses, client polling
-cohorts, source concentration and an experimental model that relates request
-rate to polling interval. No page shows them yet. `ntpgeo population` computes
-the same from stored history, and is where they can be read:
-
-- **Polling intervals** come only from mode-3 requests from kept addresses: the
+- **Poll intervals** come only from mode-3 requests from kept addresses: the
   time between one request and the next, in eleven bins from under 8 seconds
   to an hour and over (intervals over 24 hours are dropped). An interval is
   excluded, and counted, when timestamps go backwards, when a packet arrived
   over five seconds late, or when kernel drops happened between the two.
+  `stats` sums the accepted ones of its window from the minute totals
+  (`capture_interval`), with their median bin. They are not stored by
+  country, network or family, so a filtered `stats` shows them as N/A.
+- **Address concentration** in `stats` is the share of the window's data
+  packets in address rows that the busiest 10, 100 and 1,000 addresses sent,
+  exact, from the stored rows. Like the address count, it needs complete
+  address rows in every minute of the window.
+
+## Computed, but not on screen
+
+Each analysis pass also computes, from the live addresses, client polling
+cohorts, source concentration and an experimental model that relates request
+rate to polling interval. No page or report shows them; 3.96.0 is to remove
+them. Until 3.94.0, `ntpgeo population` computed the same from stored
+history:
+
 - **Cohorts** are addresses with at least 5 requests and 4 intervals, and
   then by how long their requests spanned: 5, 15, 30 minutes or an hour, the
   last two with at least 10 requests. Each casts one vote: the bin holding
@@ -222,3 +233,5 @@ read as mode-3 requests or polling evidence.
 - 3.87.0: a full batch is a full message of 256 records.
 - 3.90.0: the rest of a kernel read follows a full batch at once; an address
   without a 24-hour record is in no address count.
+- 3.94.0: `population` removed; `stats` shows the poll intervals and the
+  address concentration.

@@ -81,8 +81,9 @@ db_open_readonly(void)
 	return database_open_readonly(&history_session.database_state);
 }
 
+/* ntpgeo stats WINDOW in a child, which the report sandbox confines. */
 static int __attribute__((unused))
-sandboxed_population(int hours)
+sandboxed_stats(const char *window)
 {
 	const struct report_context reports = report_context_from_options();
 	int status;
@@ -91,7 +92,7 @@ sandboxed_population(int hours)
 	if ((pid = fork()) == -1)
 		return -1;
 	if (pid == 0) {
-		int rc = report_population(&reports, hours);
+		int rc = report_stats(&reports, window);
 		fflush(stdout);
 		_exit(rc);
 	}

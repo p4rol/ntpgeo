@@ -27,8 +27,6 @@ sandbox_apply(const struct sandbox_paths *paths, enum sandbox_mode mode,
 		    (strcmp(paths->asn, "off") != 0 &&
 			unveil(paths->asn, "r") == -1))) ||
 	    unveil(dbdir, mode == SANDBOX_WRITER ? "rwc" : "r") == -1 ||
-	    (mode == SANDBOX_REPORT && paths->temp_dir != NULL &&
-		unveil(paths->temp_dir, "rwc") == -1) ||
 	    unveil(NULL, NULL) == -1) {
 		warn("unveil");
 		return -1;
@@ -46,10 +44,8 @@ sandbox_apply(const struct sandbox_paths *paths, enum sandbox_mode mode,
 						     "stdio rpath";
 		break;
 	default:
-		/* SQLite's temporary files, in their private directory only. */
-		promises = paths->temp_dir != NULL ?
-		    "stdio rpath wpath cpath flock" :
-		    "stdio rpath flock";
+		/* No report writes a file: temporary data stays in memory. */
+		promises = "stdio rpath flock";
 		break;
 	}
 	if (pledge(promises, NULL) == -1) {

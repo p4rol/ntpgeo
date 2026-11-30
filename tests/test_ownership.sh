@@ -37,7 +37,7 @@ guard 'command-line parsing belongs to options.c' \
 guard 'the main-process sandbox belongs to sandbox.c' \
     '\b(pledge|unveil)\(' ntpgeo.c
 guard 'report commands belong to reports.c' \
-    '^(report_(top|countries|country|rate|status|population|source_population|stats|historical)|print_legacy_population|query_rows)\(' ntpgeo.c
+    '^(report_(top|countries|country|rate|status|stats|historical)|query_rows)\(' ntpgeo.c
 guard 'per-packet accounting belongs to accounting.c' \
     '^(account_packet|track_source|attribute_udp123|attribute_nondata|country_slot(_live)?|live_top_[a-z_]+|live_asn_[a-z_]+|asn_index_[a-z_]+|cached_source|packet_apply_result)\(' ntpgeo.c
 guard 'accounting reaches the rest of the program only through its hooks' \

@@ -391,7 +391,6 @@ report_retention_note(void)
 	case COMMAND_COUNTRIES:
 	case COMMAND_COUNTRY:
 	case COMMAND_RATE:
-	case COMMAND_POPULATION:
 		wanted = (unsigned int)options.hours * 60;
 		break;
 	case COMMAND_STATS:

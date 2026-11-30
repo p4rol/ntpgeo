@@ -11,8 +11,6 @@ struct sandbox_paths {
 	const char *database; /* the database file; its directory is unveiled */
 	const char *geoip;
 	const char *asn; /* TSV path or "off" */
-	/* Reports: a private directory for SQLite's temporary data, or NULL. */
-	const char *temp_dir;
 	/* Capture: accepts ntpgeoctl connections on its control socket. */
 	int control;
 };

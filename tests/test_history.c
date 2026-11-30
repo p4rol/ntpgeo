@@ -452,48 +452,73 @@ test_transactions_retention_readonly(void)
 	unlink(path);
 }
 
+/*
+ * stats reads the poll intervals the writer stored, all addresses only:
+ * five minutes of 3 intervals each, then one minute of an old format.
+ */
 static void
-test_population_filters(void)
+test_stats_intervals_filters(void)
 {
 	FILE *output;
 	uint64_t m;
-	char path[] = "/tmp/ntpgeo-history-population.XXXXXX";
+	int pass;
+	char path[] = "/tmp/ntpgeo-history-stats.XXXXXX";
 	int fd = mkstemp(path);
 	assert(fd >= 0);
 	close(fd);
 	db_close();
 	strlcpy(options.db_path, path, sizeof(options.db_path));
 	assert(db_open() == 0);
-	for (m = 30000; m < 30002; m++) {
-		struct flush_job job = job_at("pop", m, 1);
+	for (m = 30000; m < 30005; m++) {
+		struct flush_job job = job_at("stats", m, 1);
 		assert(db_write_job(&job) == 0);
 		release_job(&job);
 	}
 	db_close();
-	strlcpy(options.population_country, "US", CODELEN);
-	options.population_asn = 100;
-	options.population_family = AF_INET;
-	output = tmpfile();
-	assert(output != NULL);
-	fflush(stdout);
-	int saved = dup(STDOUT_FILENO);
-	assert(saved >= 0 && dup2(fileno(output), STDOUT_FILENO) >= 0);
-	assert(sandboxed_population(1) == 0);
-	fflush(stdout);
-	assert(dup2(saved, STDOUT_FILENO) >= 0);
-	close(saved);
-	rewind(output);
 	char text[8192];
-	size_t length = fread(text, 1, sizeof(text) - 1, output);
-	text[length] = '\0';
-	fclose(output);
-	assert(strstr(text, "packets 4, addresses 1") != NULL);
-	assert(strstr(text, "top10=4 (100.00%)") != NULL);
-	assert(strstr(text, "/2/") == NULL); /* hourly active/source counts
-						never include GB/IPv6 */
-	options.population_country[0] = '\0';
-	options.population_asn = -1;
-	options.population_family = 0;
+	for (pass = 0; pass < 3; pass++) {
+		if (pass == 1) {
+			strlcpy(options.filter_country, "US", CODELEN);
+			options.filter_asn = 100;
+			options.filter_family = AF_INET;
+		}
+		if (pass == 2) {
+			sqlite3 *writer;
+			options.filter_country[0] = '\0';
+			options.filter_asn = -1;
+			options.filter_family = 0;
+			assert(sqlite3_open(path, &writer) == SQLITE_OK);
+			assert(sqlite3_exec(writer,
+				   "UPDATE capture_minute SET errors=256 WHERE "
+				   "minute=30004",
+				   NULL, NULL, NULL) == SQLITE_OK);
+			sqlite3_close(writer);
+		}
+		output = tmpfile();
+		assert(output != NULL);
+		fflush(stdout);
+		int saved = dup(STDOUT_FILENO);
+		assert(saved >= 0 && dup2(fileno(output), STDOUT_FILENO) >= 0);
+		assert(sandboxed_stats("5m") == 0);
+		fflush(stdout);
+		assert(dup2(saved, STDOUT_FILENO) >= 0);
+		close(saved);
+		rewind(output);
+		size_t length = fread(text, 1, sizeof(text) - 1, output);
+		text[length] = '\0';
+		fclose(output);
+		if (pass == 0)
+			assert(strstr(text, "Poll intervals: count=15 "
+					    "median=[64,128)s") != NULL &&
+			    strstr(text, "  [64,128)s: 15\n") != NULL);
+		if (pass == 1)
+			assert(strstr(text, "Poll intervals: N/A") != NULL &&
+			    strstr(text, "  [64,128)s:") == NULL &&
+			    strstr(text, "Observed requests: 10\n") != NULL);
+		if (pass == 2)
+			assert(strstr(text, "Poll intervals: count=12 ") !=
+			    NULL);
+	}
 	unlink(path);
 	checks++;
 }
@@ -685,7 +710,7 @@ main(void)
 	test_windows_filters_and_restart();
 	test_rate_window();
 	test_transactions_retention_readonly();
-	test_population_filters();
+	test_stats_intervals_filters();
 	test_source_tracking_taint();
 	test_queue_and_shutdown();
 	printf("ntpgeo history tests passed: %u database scenarios; "

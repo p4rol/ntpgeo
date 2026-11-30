@@ -14,12 +14,12 @@ db=$(mktemp "${TMPDIR:-/tmp}/ntpgeo-test.XXXXXX")
 asn=$(mktemp "${TMPDIR:-/tmp}/ntpgeo-asn.XXXXXX")
 trap 'rm -f "$db" "$db-wal" "$db-shm" "$asn"' EXIT HUP INT TERM
 
-test "$("$prog" -V 2>/dev/null)" = "ntpgeo 3.93.0"
+test "$("$prog" -V 2>/dev/null)" = "ntpgeo 3.94.0"
 # Usage names every command once, in the man page's order, with no tabs, and
 # lists the capture-only options on the capture lines.
 usage=$("$prog" -h 2>&1 || true)
 test "$(printf '%s\n' "$usage" | grep -o '^  ntpgeo [A-Za-z-]*' | awk '{print $2}' | tr '\n' ' ')" = \
-    "capture live top countries country rate stats population status vacuum kinds -n -V "
+    "capture live top countries country rate stats status vacuum kinds -n -V "
 if printf '%s\n' "$usage" | grep -q "$(printf '\t')"; then
 	echo "usage text contains a tab" >&2
 	exit 1
@@ -222,8 +222,24 @@ done
 "$prog" top -s 1 -D "$db" >/dev/null
 "$prog" countries -D "$db" >/dev/null
 "$prog" country -D "$db" US >/dev/null
-"$prog" population -s 1 -D "$db" >/dev/null
-"$prog" population -s 1 -D "$db" -c US -A 64500 -4 -l 5 >/dev/null
+# population went in 3.94.0: the usual usage error, as for any unknown
+# command, and -R is no option.
+for removed in 'population -s 1' 'stats 1h -R aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'; do
+	# shellcheck disable=SC2086
+	if "$prog" $removed -D "$db" >"$db.out" 2>&1; then
+		echo "ntpgeo $removed accepted" >&2
+		exit 1
+	fi
+	grep -q '^Usage:' "$db.out" || { echo "ntpgeo $removed: no usage" >&2; exit 1; }
+done
+rm -f "$db.out"
+if printf '%s\n' "$usage" | grep -qE '[Pp]opulation|-R '; then
+	echo "usage names population or -R" >&2
+	exit 1
+fi
+# kinds takes -l, as the manual says.
+printf '%s\n' "$usage" | grep -qF 'kinds [-s hours] [-l count]' || {
+	echo "usage of kinds lacks -l" >&2; exit 1; }
 for window in 5m 1h 6h 24h 72h 7d; do
 	"$prog" stats "$window" -D "$db" -c US -A 64500 -4 | grep -F 'Requests/sec: N/A' >/dev/null
 done
@@ -231,7 +247,7 @@ if "$prog" stats 15m -D "$db" >/dev/null 2>&1; then
 	echo "unsupported historical window accepted" >&2
 	exit 1
 fi
-if "$prog" population -s 1 -f 4 -D "$db" >/dev/null 2>&1; then
+if "$prog" stats 1h -f 4 -D "$db" >/dev/null 2>&1; then
 	echo "old -f 4 family spelling accepted" >&2
 	exit 1
 fi

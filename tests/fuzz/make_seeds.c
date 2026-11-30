@@ -232,19 +232,21 @@ binary_seeds(const char *dir)
 
 /* History databases (the history target's format): a schema byte, the 16
  * query settings, then plausible rows, eight in every table. Each schema
- * capture has written, an empty file and a cut-down legacy one. */
+ * capture has written, an empty file and a cut-down legacy one. The rows
+ * fill eight consecutive minutes: a 5-minute window of them is complete. */
 static void
 history_seeds(const char *dir)
 {
 	static const struct {
-		unsigned char schema, country, asn, family, session, stop;
+		unsigned char schema, country, asn, family, window, stop;
 		const char *name;
 	} seeds[] = {
-		{0x25, 0, 0, 0, 0, 0, "schema5"}, {0x25, 1, 2, 1, 1, 0, "schema5-filtered"},
-		{0x25, 0, 0, 2, 2, 3, "schema5-stopped"}, {0x21, 0, 0, 0, 0, 0, "schema4"},
-		{0x0a, 0, 0, 0, 1, 0, "schema2"}, {0x1a, 0, 0, 0, 1, 0, "schema3"},
-		{0x2d, 0, 0, 0, 0, 0, "moving"}, {0x40, 0, 0, 0, 0, 3, "legacy"},
-		{0x81, 0, 0, 0, 0, 0, "legacy-cut"}, {0x00, 0, 0, 0, 0, 0, "empty"},
+		{0x25, 0, 0, 0, 2, 0, "schema5"}, {0x25, 1, 2, 1, 2, 0, "schema5-filtered"},
+		{0x25, 0, 0, 2, 2, 3, "schema5-stopped"}, {0x25, 0, 0, 0, 0, 0, "schema5-5m"},
+		{0x21, 0, 0, 0, 2, 0, "schema4"},
+		{0x0a, 0, 0, 0, 2, 0, "schema2"}, {0x1a, 0, 0, 0, 2, 0, "schema3"},
+		{0x2d, 0, 0, 0, 2, 0, "moving"}, {0x40, 0, 0, 0, 2, 3, "legacy"},
+		{0x81, 0, 0, 0, 2, 0, "legacy-cut"}, {0x00, 0, 0, 0, 2, 0, "empty"},
 	};
 	unsigned char b[17 + 16 * 8 * 2];
 	size_t i, used;
@@ -254,12 +256,11 @@ history_seeds(const char *dir)
 		memset(b, 0, sizeof(b));
 		b[0] = seeds[i].schema;
 		b[1 + 2] = 5;                     /* 72 hours */
-		b[1 + 3] = 2;                     /* a 6-hour window */
+		b[1 + 3] = seeds[i].window;       /* 2: 6 hours, 0: 5 minutes */
 		b[1 + 4] = seeds[i].country;
 		b[1 + 7] = seeds[i].asn;
 		b[1 + 8] = seeds[i].family;
-		b[1 + 9] = seeds[i].session;
-		b[1 + 11] = 179;                  /* the population window's */
+		b[1 + 11] = 179;                  /* the address rows' window */
 		b[1 + 12] = seeds[i].stop;
 		b[1 + 13] = seeds[i].stop;
 		b[1 + 14] = seeds[i].stop ? 1 : 63; /* room for 2 rows, or 64 */
