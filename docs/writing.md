@@ -20,7 +20,9 @@ named below hold the text to the rules.
 DIAGNOSTICS entries are not steps: each gives the cause, then the action as a
 command. Labels and Health notes are fragments sized to the screen, so only the
 word rules apply to them. The rest of `ntpgeo.8` keeps to the word rules; its
-sentence length is not yet checked, and it is shortened as it is rewritten. The rules do not apply to the developer documents in
+sentence length is not yet checked, and it is shortened as it is rewritten.
+The descriptions in `ntpgeo.fish` and `ntpgeoctl.fish`, which fish shows
+beside each completion, count as help. The rules do not apply to the developer documents in
 `docs/`, code comments, identifiers, SQL or test names, where precision comes
 first. Old CHANGELOG entries stay as they were written.
 

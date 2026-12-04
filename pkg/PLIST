@@ -16,6 +16,10 @@ libexec/ntpgeo/ntpgeo-registry
 @man man/man8/ntpgeo.8
 @man man/man5/ntpgeo.conf.5
 @man man/man8/ntpgeoctl.8
+share/fish/
+share/fish/vendor_completions.d/
+share/fish/vendor_completions.d/ntpgeo.fish
+share/fish/vendor_completions.d/ntpgeoctl.fish
 share/ntpgeo/
 share/ntpgeo/setup-dbip.sh
 share/ntpgeo/setup-kinds.sh

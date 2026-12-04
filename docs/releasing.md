@@ -164,6 +164,7 @@ run the old binary. The schema is unchanged.
 | `@bin sbin/ntpgeoctl` | A hard link to it, as `ntpctl` is to `ntpd` |
 | `@man man/man8/ntpgeo.8` | The manual |
 | `@man man/man5/ntpgeo.conf.5`, `@man man/man8/ntpgeoctl.8` | The configuration file and `ntpgeoctl` manuals |
+| `share/fish/vendor_completions.d/ntpgeo.fish`, `ntpgeoctl.fish` | The completions for the fish shell, from `ntpgeo.fish` and `ntpgeoctl.fish`; fish finds them there |
 | `share/examples/ntpgeo/ntpgeo.conf` | The example configuration: `capture on` set, every other setting commented out |
 | `@sample ${SYSCONFDIR}/ntpgeo.conf` | Copied to `/etc/ntpgeo.conf` when there is none; kept on upgrade and removal if changed |
 | `@rcscript ${RCDIR}/ntpgeo` | `/etc/rc.d/ntpgeo`, from `ntpgeo.rc` |

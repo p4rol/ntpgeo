@@ -45,7 +45,8 @@ Press `?` on any page for a plain-English guide to it.
 ## Install
 
 The package installs `/usr/local/sbin/ntpgeo`, its manual and the rc.d
-script. It creates the users `_ntpgeo` and `_ntpgeodb` and the database
+script. It also installs completions for the fish shell, so Tab completes the
+commands, options and values of `ntpgeo` and `ntpgeoctl`. It creates the users `_ntpgeo` and `_ntpgeodb` and the database
 directory `/var/db/ntpgeo`. `man ntpgeo` has the full setup under GETTING
 STARTED.
 

@@ -3,6 +3,28 @@
 What changed for people who run ntpgeo. Each release adds an entry here;
 `make test` checks that the current version has one.
 
+## 3.95.0
+
+- **Completions for the fish shell.** The package puts `ntpgeo.fish` and
+  `ntpgeoctl.fish` in `/usr/local/share/fish/vendor_completions.d`, where
+  fish finds them. Nothing that ntpgeo prints, counts or stores changes.
+- Tab completes the commands, and the options of each command only. It
+  completes the windows of `stats`, the hours of `-s` and the layouts of
+  `-o`.
+- It completes interfaces for `-i`, files for the options that take one, and
+  `off` for `-a`, `-p` and `-C`.
+- The window of `stats` may come before or after its options, as ntpgeo
+  reads it. No option is offered after a window that follows the options.
+- For `ntpgeoctl`, Tab completes `tracking`, `memory` and `live`, the values
+  of `-s` and `tracking`, and the options of `live`. It also works after
+  `doas`.
+- Tests: `tests/test_fish.sh` fails when a command, option or value of the
+  usage is not completed. It also fails when a file's copy of a `getopt`
+  string differs from the program's. With fish installed, it completes 42
+  command lines. `tests/test_package.sh` and `pkg/deploy.sh` check that the
+  package installs both files. `tests/test_docs.sh` holds their descriptions
+  to the retired words and UK spelling.
+
 ## 3.94.0
 
 - **Removed: `ntpgeo population` and `-R`.** Addresses cannot tell how many

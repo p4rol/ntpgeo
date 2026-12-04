@@ -1,8 +1,9 @@
 #!/bin/sh
 # The package built by pkg/build.sh: both users with fixed ids, the program,
-# manual and service script, the database directory owner-only and owned by
-# _ntpgeodb, nothing else outside /usr/local, the program is this version,
-# and the signature checks out when a public key is given.
+# manual, service script and fish completions, the database directory
+# owner-only and owned by _ntpgeodb, nothing else outside /usr/local, the
+# program is this version, and the signature checks out when a public key is
+# given.
 set -eu
 package=${1:?usage: test_package.sh PACKAGE PROGRAM [PUBLIC-KEY]}
 prog=${2:?usage: test_package.sh PACKAGE PROGRAM [PUBLIC-KEY]}
@@ -70,8 +71,14 @@ grep -q '^capture on ' pkg/ntpgeo.conf || problem "pkg/ntpgeo.conf does not set 
 [ -f "$work/sbin/ntpgeo" ] && [ "$("$work/sbin/ntpgeo" -V)" = "ntpgeo $version" ] || problem "packaged program is not $version"
 cmp -s "$work/etc/rc.d/ntpgeo" ntpgeo.rc || problem "packaged rc script differs from ntpgeo.rc"
 cmp -s "$work/man/man8/ntpgeo.8" ntpgeo.8 || problem "packaged manual differs from ntpgeo.8"
+for name in ntpgeo ntpgeoctl; do
+	fish=share/fish/vendor_completions.d/$name.fish
+	grep -qxF "$fish" "$contents" || problem "missing: $fish"
+	cmp -s "$work/$fish" "$name.fish" ||
+	    problem "packaged fish completions differ from $name.fish"
+done
 if [ -n "$pub" ]; then
 	signify -qVz -p "$pub" -x "$package" -m /dev/null || problem "signature does not verify with $pub"
 fi
 [ "$fail" = 0 ] || exit 1
-echo "package checks passed: $(basename "$package"): users 990/991, program $version, manual, rc script, PeeringDB and DB-IP helpers, /var/db/ntpgeo 0700 _ntpgeodb, /var/db/ntpgeo-peeringdb and -dbip 0755 _ntpgeo${pub:+, signature}"
+echo "package checks passed: $(basename "$package"): users 990/991, program $version, manual, rc script, fish completions, PeeringDB and DB-IP helpers, /var/db/ntpgeo 0700 _ntpgeodb, /var/db/ntpgeo-peeringdb and -dbip 0755 _ntpgeo${pub:+, signature}"

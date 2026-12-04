@@ -118,7 +118,8 @@ grep -qF "The Spamhaus Project SLU" docs/reference-data.md ||
     problem "reference-data.md has no notice for DROP"
 
 # UK spelling, but for names that cannot change.
-if grep -nE 'rganiz|ecogniz|ynchroniz|ehavior' $docs ntpgeo.8 |
+if grep -nE 'rganiz|ecogniz|ynchroniz|ehavior' $docs ntpgeo.8 ntpgeo.fish \
+    ntpgeoctl.fish |
     grep -vE 'organizations\.tsv|--organizations|peeringdb-organizations' >&2; then
 	problem "the documents use an American spelling"
 fi
@@ -139,8 +140,9 @@ for script in pkg/setup-*.sh; do
 done
 
 # Retired words (docs/writing.md) stay out of what operators read: the code's
-# string literals, the man pages and the README. Comments, identifiers and
-# the developer documents may keep them.
+# string literals, the descriptions of the fish completions, the man pages
+# and the README. Comments, identifiers and the developer documents may keep
+# them.
 retired=$(awk '/^## Retired words/ { on = 1; next } /^## / { on = 0 }
     on && /^\| `/ { sub(/^\| `/, ""); sub(/`.*/, ""); print }' docs/writing.md)
 [ "$(printf '%s\n' "$retired" | grep -c .)" -ge 10 ] ||
@@ -153,7 +155,9 @@ done <<EOF
 $retired
 EOF
 # shellcheck disable=SC2086
-found=$( { grep -noE '"([^"\\]|\\.)*"' ./*.c ./*.h; grep -n '' $readable; } |
+found=$( { grep -noE '"([^"\\]|\\.)*"' ./*.c ./*.h;
+    grep -HnoE -e "-d '[^']*'" -e '-d "[^"]*"' ntpgeo.fish ntpgeoctl.fish;
+    grep -n '' $readable; } |
     grep -iF "$@" || true)
 [ -z "$found" ] || problem "retired words (docs/writing.md): $found"
 

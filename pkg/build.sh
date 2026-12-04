@@ -13,10 +13,15 @@ work=$(mktemp -d "${TMPDIR:-/tmp}/ntpgeo-pkg.XXXXXXXX")
 trap 'rm -rf "$work"' 0
 
 fake=$work/fake
+fish=usr/local/share/fish/vendor_completions.d
 install -d "$fake/usr/local/sbin" "$fake/usr/local/man/man5" \
     "$fake/usr/local/man/man8" "$fake/etc/rc.d" "$fake/usr/local/libexec/ntpgeo" \
-    "$fake/usr/local/share/examples/ntpgeo" "$fake/usr/local/share/ntpgeo"
+    "$fake/usr/local/share/examples/ntpgeo" "$fake/usr/local/share/ntpgeo" \
+    "$fake/$fish"
 install -c -s -m 555 "$prog" "$fake/usr/local/sbin/ntpgeo"
+# Where fish finds the completions of the programs it does not come with.
+install -c -m 444 ntpgeo.fish "$fake/$fish/ntpgeo.fish"
+install -c -m 444 ntpgeoctl.fish "$fake/$fish/ntpgeoctl.fish"
 # ntpgeoctl is the same program, as ntpctl is ntpd.
 ln "$fake/usr/local/sbin/ntpgeo" "$fake/usr/local/sbin/ntpgeoctl"
 install -c -m 444 ntpgeo.conf.5 "$fake/usr/local/man/man5/ntpgeo.conf.5"

@@ -101,6 +101,15 @@ Run it with `doas ./tests/test_bpf_lock` during validation.
   `tests/test_docs_broken.sh` proves each of its checks on a broken copy.
 - `tests/test_help.sh`: every help page has the same sections, and explains
   every column, count and key on it; it proves each check on a broken copy.
+- `tests/test_fish.sh`: `ntpgeo.fish` and `ntpgeoctl.fish` against the
+  program. Each command and option of each usage line must be completed for
+  that command and no other; the files' copies of the `getopt` strings
+  (`OPTIONS_GETOPT`, `ntpgeoctl.c`, `attach.c`) must be the program's; the
+  hours, windows, layouts and `-s` values must be those of the usage. Where
+  fish is installed, fish must read both files, lay them out as
+  `fish_indent` does, and complete 42 command lines as expected: the window
+  of `stats` before or after its options, none after it, files and `off`
+  for `-a`, `-p` and `-C`, the commands and values of `ntpgeoctl`.
 
 ## On Linux
 

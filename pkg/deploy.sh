@@ -40,6 +40,11 @@ fail=0
 check() { if [ "$2" = "$3" ]; then echo "  ok   $1: $2"; else echo "  FAIL $1: $2 (expected $3)"; fail=1; fi; }
 check "package" "$(pkg_info -e "ntpgeo-$version" | sed -n 's/^inst://p')" "ntpgeo-$version"
 check "program" "$(/usr/local/sbin/ntpgeo -V)" "ntpgeo $version"
+for name in ntpgeo ntpgeoctl; do
+	check "$name.fish" "$(pkg_info -E \
+	    "/usr/local/share/fish/vendor_completions.d/$name.fish" 2>/dev/null |
+	    sed -n '1s/^.*: //p')" "ntpgeo-$version"
+done
 check "_ntpgeo" "$(id -u _ntpgeo 2>/dev/null || echo missing)" 990
 check "_ntpgeodb" "$(id -u _ntpgeodb 2>/dev/null || echo missing)" 991
 check "$dir" "$(stat -f '%Su %Lp' "$dir")" "_ntpgeodb 700"
