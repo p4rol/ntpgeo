@@ -162,17 +162,22 @@ for file in ntpgeo.fish ntpgeoctl.fish; do
 	fi
 done
 
-mkdir "$tmp/completions" "$tmp/work" "$tmp/work/sub"
+mkdir "$tmp/completions" "$tmp/none" "$tmp/work" "$tmp/work/sub"
 cp ntpgeo.fish ntpgeoctl.fish "$tmp/completions/"
 : >"$tmp/work/plain"
 
 # What fish completes for the command line $1, in $tmp/work, with only
 # these files' completions: one a line, with its description after a tab.
+# fish sources the files: fish 4.2 (the Linux test host's) does not
+# autoload completions for complete -C in fish -c, as 4.9 does.
+# fish_complete_path is an empty directory, so no installed copy is loaded
+# beside them.
 completions() {
 	(cd "$tmp/work" && env XDG_CONFIG_HOME="$tmp/config" \
 	    XDG_DATA_HOME="$tmp/data" fish --no-config -c \
-	    'set fish_complete_path $argv[1]; complete -C $argv[2]' \
-	    "$tmp/completions" "$1") 2>"$tmp/err"
+	    'set fish_complete_path $argv[1]; for f in $argv[3..]; source $f; end; complete -C $argv[2]' \
+	    "$tmp/none" "$1" "$tmp/completions/ntpgeo.fish" \
+	    "$tmp/completions/ntpgeoctl.fish") 2>"$tmp/err"
 	[ ! -s "$tmp/err" ] ||
 	    problem "\"$1\": fish wrote errors: $(cat "$tmp/err")"
 }
