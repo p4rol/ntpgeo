@@ -280,7 +280,9 @@ ntpgeo capture / live, at startup, before the sandbox
 
 With tidied names on (`n`, the default), ntpgeo uses the first of these:
 
-1. the cosmetic aliases in `ui_catalog.h` (for example "Zeta Online");
+1. the cosmetic aliases in `ui_catalog.h`. They ship as examples on
+   documentation AS numbers (RFC 5398), so they match no real network: edit
+   them to add your own;
 2. the PeeringDB name, unless it is a bare registry handle that the IPtoASN
    text already contains. A handle is one word with `-` or `_`, such as
    "CMNET-V4shandong-AS-AP";

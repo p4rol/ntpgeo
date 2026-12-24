@@ -151,3 +151,13 @@ does everything else. Every process is single-threaded, so there are no locks.
 - `make ci-status`: recent GitHub Actions runs (needs `gh auth login`).
 - [docs/testing.md](docs/testing.md) says what proves what, and
   [docs/releasing.md](docs/releasing.md) how a release is made.
+
+## Licence
+
+ntpgeo is free software under the ISC licence, the licence that OpenBSD
+prefers for new code: see [LICENSE](LICENSE). Each source file has the same
+notice, and `make test` checks it.
+
+The reference files that ntpgeo downloads have their own terms.
+[docs/reference-data.md](docs/reference-data.md) gives them, with the credits
+that they ask for.

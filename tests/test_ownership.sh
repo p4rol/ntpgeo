@@ -1,4 +1,19 @@
 #!/bin/sh
+#
+# Copyright (c) 2026 p4rol
+#
+# Permission to use, copy, modify, and distribute this software for any
+# purpose with or without fee is hereby granted, provided that the above
+# copyright notice and this permission notice appear in all copies.
+#
+# THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
+# WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
+# MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR
+# ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+# WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
+# ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
+# OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+
 set -eu
 
 # Ownership guards for the coordinator. Each migrated concern has exactly one
@@ -125,9 +140,10 @@ guard 'UI text must use the glossary terms (Packets, Addresses, Pkts/addr, Share
     ui_*.c ui_*.h
 # The coordinator stays small: wiring, the capture loop and report dispatch.
 # 1,200 lines before the 80-column KNF reformat of 3.21.0, which lengthened
-# every file by about a third.
-if [ "$(wc -l < ntpgeo.c)" -gt 1650 ]; then
-	printf 'ownership guard failed: ntpgeo.c has grown past 1650 lines\n' >&2
+# every file by about a third. 1,650 then, and 15 more for the licence
+# notice of 3.95.1.
+if [ "$(wc -l < ntpgeo.c)" -gt 1665 ]; then
+	printf 'ownership guard failed: ntpgeo.c has grown past 1665 lines\n' >&2
 	fail=1
 fi
 

@@ -1,3 +1,18 @@
+/*
+ * Copyright (c) 2026 p4rol
+ *
+ * Permission to use, copy, modify, and distribute this software for any
+ * purpose with or without fee is hereby granted, provided that the above
+ * copyright notice and this permission notice appear in all copies.
+ *
+ * THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
+ * WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
+ * MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR
+ * ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+ * WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
+ * ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
+ * OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+ */
 #ifndef UI_CATALOG_H
 #define UI_CATALOG_H
 
@@ -159,9 +174,12 @@ ui_peeringdb_name_useful(const char *name, const char *original)
 }
 
 /*
- * The network name shown. Tidy names (n) use, in order: the user's cosmetic
+ * The network name shown. Tidy names (n) use, in order: the cosmetic
  * aliases below, the PeeringDB name when it says more than a handle, then
  * the registry (IPtoASN) text. Without tidy names: the registry text.
+ * The aliases as shipped are examples on documentation AS numbers
+ * (RFC 5398), which no real network uses: put your own here.
+ * tests/test_licence.sh keeps the shipped ones on those numbers.
  */
 static inline const char *
 ui_asn_display_name(uint32_t asn, const char *original, const char *peeringdb,

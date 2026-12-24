@@ -3,6 +3,29 @@
 What changed for people who run ntpgeo. Each release adds an entry here;
 `make test` checks that the current version has one.
 
+## 3.95.1
+
+- **ntpgeo is free software under the ISC licence.** `LICENSE` holds the
+  text, and each source file, script and manual starts with the same notice.
+  The manuals name the author. Apart from the aliases below, nothing that
+  ntpgeo prints, counts or stores changes.
+- **The built-in network aliases are examples now.** They use documentation
+  AS numbers (RFC 5398), so they name no real network. A network shows its
+  PeeringDB name, or else its registry name. To keep an alias, add it to
+  `ui_catalog.h`. The manual no longer lists the aliases as a name source.
+- The test data holds no copy of data whose terms do not allow one. The
+  PeeringDB names in `tests/fixtures/networks.tsv` are invented, with the
+  same length and shape. The fuzz seeds for the PeeringDB and address-kind
+  files are invented rows in those formats. The IPtoASN rows (public
+  domain) and the registries' delegations stay. The other tests and examples
+  use invented networks on documentation AS numbers.
+- `tests/fuzz/update_corpus.sh` copies only the registry and IPtoASN files.
+- Tests: `tests/test_licence.sh` (`make test`) fails when a source file
+  does not start with the notice in `LICENSE`. It also fails when OpenBSD's
+  imsg files lose their own notice, or when an invented data file does not
+  say so. It also fails when a shipped alias is not on a documentation AS
+  number.
+
 ## 3.95.0
 
 - **Completions for the fish shell.** The package puts `ntpgeo.fish` and

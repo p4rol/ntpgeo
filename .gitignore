@@ -1,6 +1,7 @@
 ntpgeo
 /ntpgeoctl
 /parse.c
+/parse.h
 /y.tab.h
 /tests/test_conf
 /tests/test_control
@@ -49,3 +50,4 @@ ntpgeo.c.before-*
 /tests/lock_map.generated
 /tests/lock_map.documented
 __pycache__/
+.kilo/

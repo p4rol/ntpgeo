@@ -1,3 +1,17 @@
+# Copyright (c) 2026 p4rol
+#
+# Permission to use, copy, modify, and distribute this software for any
+# purpose with or without fee is hereby granted, provided that the above
+# copyright notice and this permission notice appear in all copies.
+#
+# THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
+# WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
+# MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR
+# ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+# WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
+# ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
+# OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+
 PROG=		ntpgeo
 # make install matches ntpgeo.rc and the man page's GETTING STARTED.
 BINDIR?=	/usr/local/sbin
@@ -271,6 +285,12 @@ test: test-docs
 test-docs:
 	@sh tests/test_docs.sh
 
+# Every source file carries the notice in LICENSE (ISC).
+test: test-licence
+test-licence:
+	@sh tests/test_licence.sh
+.PHONY: test-licence
+
 style-baseline:
 	@sh tests/test_style.sh baseline
 
@@ -475,7 +495,7 @@ test: test-mutate
 test-ubsan:
 	@d=$$(mktemp -d $${TMPDIR:-/tmp}/ntpgeo-ubsan.XXXXXXXX) && \
 	{ git ls-files 2>/dev/null || find . -type f ! -path './.git/*'; } | \
-	    grep -v '^\.kilo/' | tar -cf - -I - | (cd "$$d" && tar -xf -) && \
+	    tar -cf - -I - | (cd "$$d" && tar -xf -) && \
 	cd "$$d" && MALLOC_OPTIONS=CFGJS ${MAKE} -j4 -k \
 	    EXTRA_CFLAGS="-fsanitize=undefined -fsanitize-trap=undefined -fno-sanitize=function -DSOURCE_STORE_POISON" \
 	    test >"$$d/ubsan.log" 2>&1; status=$$?; \
