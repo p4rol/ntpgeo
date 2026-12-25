@@ -92,6 +92,8 @@ tree.
 To upgrade, stop ntpgeo, then run `doas pkg_delete ntpgeo` and add the new
 package. The database and the users stay.
 
+ntpgeo is tested on OpenBSD 8.0.
+
 ## Quick start
 
 Set `capture on` in `/etc/ntpgeo.conf` to the interface that receives your
@@ -151,6 +153,11 @@ does everything else. Every process is single-threaded, so there are no locks.
 - `make ci-status`: recent GitHub Actions runs (needs `gh auth login`).
 - [docs/testing.md](docs/testing.md) says what proves what, and
   [docs/releasing.md](docs/releasing.md) how a release is made.
+
+## Bugs
+
+Report bugs in [GitHub Issues](https://github.com/p4rol/ntpgeo/issues).
+Report a vulnerability privately, as [SECURITY.md](SECURITY.md) describes.
 
 ## Licence
 
