@@ -24,7 +24,7 @@
 #include "../src/ui_render.h"
 #include "check.h"
 
-#define VERSION "3.95.1"
+#define VERSION "3.95.2"
 enum output_mode {
 	OUTPUT_AUTO,
 	OUTPUT_FULL,

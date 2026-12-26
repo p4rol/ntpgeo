@@ -3,6 +3,13 @@
 What changed for people who run ntpgeo. Each release adds an entry here;
 `make test` checks that the current version has one.
 
+## 3.95.2
+
+- **The sources are in `src/` now.** The top of the repository keeps the
+  README, the manuals, the licence and the Makefile. Nothing that ntpgeo
+  does, prints or stores changes, and `make install` installs the same files.
+- Tests: the checks that read the sources read them in `src/`.
+
 ## 3.95.1
 
 - **ntpgeo is free software under the ISC licence.** `LICENSE` holds the
