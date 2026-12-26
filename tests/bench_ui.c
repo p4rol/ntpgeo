@@ -16,7 +16,9 @@
 #include <sys/socket.h>
 
 #include <arpa/inet.h>
+#include <err.h>
 
+#include "../cloud_table.h"
 #include "ui_test_fixture.h"
 
 #define BENCH_VARIANT "candidate"
@@ -24,11 +26,15 @@
 #define BENCH_ASNS 1000
 #define BENCH_COUNTRIES 16
 #define BENCH_FRAMES 1000
-#define BENCH_WALL ((time_t)1760000000)
+#define BENCH_WALL bench_wall
+/* --sample: 2026-11-19 12:00 UTC, so the README shows recent dates. */
+#define SAMPLE_WALL ((time_t)1795089600)
 #define BENCH_START UINT64_C(1000000000)
 #define BENCH_ASOF UINT64_C(3601000000000)
 #define BENCH_NOW (BENCH_ASOF + UINT64_C(250000000))
 
+static time_t bench_wall = 1760000000;
+static int sample;
 static struct analysis_result fixture, fixture_before;
 static struct live_source source_rows[BENCH_SOURCES],
     sources_before[BENCH_SOURCES];
@@ -94,6 +100,37 @@ timer_ns(void)
 	    (uint64_t)ts.tv_nsec;
 }
 
+/*
+ * --sample: a skewed mix, as real traffic has. A few countries and networks
+ * carry most of the traffic, most addresses use NTPv4, and counts vary by
+ * address. A network is picked first, so each address has its network's
+ * country. The same address always gets the same values.
+ */
+static void
+sample_source(size_t i, size_t *network, unsigned int *version, uint64_t *req)
+{
+	/* Per mille, in the order of the fixture's country codes. */
+	static const unsigned int weight[BENCH_COUNTRIES] = {260, 140, 90, 30,
+	    60, 80, 50, 40, 50, 30, 25, 45, 40, 15, 25, 20};
+	uint64_t x = (uint64_t)(i + 1) * UINT64_C(0x9e3779b97f4a7c15);
+	unsigned int pick, rank, c;
+
+	x ^= x >> 31;
+	x *= UINT64_C(0xbf58476d1ce4e5b9);
+	x ^= x >> 29;
+	pick = (unsigned int)(x % 1000);
+	for (c = 0; c < BENCH_COUNTRIES - 1 && pick >= weight[c]; c++)
+		pick -= weight[c];
+	/* Network ranks 0-61 within the country, the low ones far busier. */
+	rank = (unsigned int)((x >> 10) % 62);
+	*network = c + BENCH_COUNTRIES * (rank * rank / 62);
+	pick = (unsigned int)((x >> 20) % 100);
+	*version = pick < 2 ? 1 : pick < 6 ? 2 : pick < 28 ? 3 : 4;
+	*req = *req * (40 + (x >> 30) % 120) / 100;
+	if (*req == 0)
+		*req = 1;
+}
+
 static void
 fixture_init(void)
 {
@@ -120,21 +157,30 @@ fixture_init(void)
 		asn_rows[i].asn = (uint32_t)(64512 + i * 37 % BENCH_ASNS);
 		strlcpy(asn_rows[i].country, codes[i % BENCH_COUNTRIES],
 		    sizeof(asn_rows[i].country));
-		snprintf(asn_rows[i].org, sizeof(asn_rows[i].org),
-		    "Fixture network %04zu transit and access organization", i);
+		if (sample)
+			snprintf(asn_rows[i].org, sizeof(asn_rows[i].org),
+			    "Example %03zu", i);
+		else
+			snprintf(asn_rows[i].org, sizeof(asn_rows[i].org),
+			    "Fixture network %04zu transit and access "
+			    "organization",
+			    i);
 	}
 	for (size_t i = 0; i < BENCH_SOURCES; i++) {
 		int c;
-		struct live_source *src = &source_rows[i];
-		struct live_asn *asn = &asn_rows[i % BENCH_ASNS];
-		struct mem_country *country =
-		    &fixture.countries[i % BENCH_COUNTRIES];
-		struct obs_country *geo =
-		    &fixture.country_stats[i % BENCH_COUNTRIES];
+		size_t network = i % BENCH_ASNS, place = i % BENCH_COUNTRIES;
 		unsigned int v = (unsigned int)(i % 4 + 1),
 			     s = (unsigned int)(i % 17);
-		char text[INET6_ADDRSTRLEN];
 		uint64_t req = requests[i % OBS_REQUEST_BUCKETS];
+		if (sample) {
+			sample_source(i, &network, &v, &req);
+			place = network % BENCH_COUNTRIES;
+		}
+		struct live_source *src = &source_rows[i];
+		struct live_asn *asn = &asn_rows[network];
+		struct mem_country *country = &fixture.countries[place];
+		struct obs_country *geo = &fixture.country_stats[place];
+		char text[INET6_ADDRSTRLEN];
 		int bucket = obs_request_bucket(req),
 		    bin = (int)(i % POLL_BINS);
 		double interval = bin == 0 ? 4.0 : poll_upper[bin - 1];
@@ -199,6 +245,18 @@ fixture_init(void)
 		fixture.phase4.population.distinct[v]++;
 		fixture.phase4.population.tracked_packets[v] += src->packets;
 		fixture.phase4.header_versions[v] += src->packets;
+		/*
+		 * The fixture's hour is all of its last 24 hours: requests,
+		 * then packets by version (day_ring.h).
+		 */
+		if (sample) {
+			fixture.phase4.day[DAY_RING_REQUESTS] += req;
+			fixture.phase4.day[v] += src->packets;
+			geo->day[DAY_RING_REQUESTS] += req;
+			geo->day[v] += src->packets;
+			asn->day[DAY_RING_REQUESTS] += req;
+			asn->day[v] += src->packets;
+		}
 		fixture.phase4.header_modes[3] += req;
 		fixture.phase4.header_modes[4] += src->packets - req;
 		fixture.phase4.data_strata[s] += src->packets;
@@ -293,6 +351,101 @@ fixture_init(void)
 	assert(association_evaluate(&fixture.polling, BENCH_START, BENCH_ASOF,
 		   BENCH_NOW, 0)
 		   .status == ASSOCIATION_READY);
+}
+
+/*
+ * --sample, for the README's screens: address kinds and a running server's
+ * health on top of the skewed fixture. The kinds' prefixes are parts of the
+ * fixture's own benchmarking and documentation ranges (RFC 2544, RFC 3849),
+ * so no real network is shown, and the counts come from the fixture's
+ * addresses through the real lookup.
+ */
+static struct cloud_table sample_clouds;
+static struct cloud_stats sample_stats[CLOUD_KINDS_MAX];
+
+static void
+sample_init(void)
+{
+	static const char kinds[] = CLOUD_HEADER "\n"
+				    "198.18.0.0/27\taws\tus-east-1\n"
+				    "198.18.0.32/29\toracle\t-\n"
+				    "198.18.0.64/28\tgoogle\teurope-west4\n"
+				    "198.18.0.128/28\tazure\twesteurope\n"
+				    "198.18.0.192/29\tfastly\t-\n"
+				    "198.18.1.0/28\tcloudflare\t-\n"
+				    "198.18.1.64/29\tdigitalocean\t-\n"
+				    "198.18.1.128/29\tlinode\t-\n"
+				    "198.18.1.192/29\tvultr\t-\n"
+				    "198.18.2.0/27\tstarlink\t-\n"
+				    "198.18.2.64/29\tgooglebot\t-\n"
+				    "198.18.2.128/29\ttor\t-\n"
+				    "198.18.3.0/28\thetzner\t-\n"
+				    "198.18.3.64/29\tovh\t-\n"
+				    "198.18.3.128/29\tcontabo\t-\n"
+				    "198.18.3.192/30\tcensys\t-\n"
+				    "2001:db8:abcd:1234::/124\trelay\t-\n";
+	char error[256];
+	size_t i;
+	FILE *f;
+
+	f = fmemopen((void *)(uintptr_t)kinds, sizeof(kinds) - 1, "r");
+	assert(f != NULL);
+	if (cloud_table_parse(&sample_clouds, f, error, sizeof(error)) == -1)
+		errx(1, "sample kinds: %s", error);
+	fclose(f);
+	for (i = 0; i < BENCH_SOURCES; i++) {
+		const struct live_source *src = &source_rows[i];
+		const struct cloud_entry *e;
+		struct sockaddr_storage ss;
+
+		memset(&ss, 0, sizeof(ss));
+		if (src->family == AF_INET) {
+			struct sockaddr_in *sin = (struct sockaddr_in *)&ss;
+			sin->sin_family = AF_INET;
+			sin->sin_addr = src->addr4;
+		} else {
+			struct sockaddr_in6 *sin6 = (struct sockaddr_in6 *)&ss;
+			sin6->sin6_family = AF_INET6;
+			sin6->sin6_addr = src->addr6;
+		}
+		e = cloud_table_lookup(&sample_clouds, (struct sockaddr *)&ss);
+		if (e == NULL)
+			continue;
+		sample_stats[e->provider].packets += src->packets;
+		sample_stats[e->provider].requests += src->requests_mode3;
+		/* The fixture's hour is all of its last 24 hours. */
+		sample_stats[e->provider].day_requests += src->requests_mode3;
+		sample_stats[e->provider].sources++;
+	}
+	fixture.clouds = sample_stats;
+	fixture.cloud_kinds = cloud_kind_slots(&sample_clouds);
+	fixture_before = fixture;
+	ui_context.clouds = &sample_clouds;
+}
+
+/*
+ * A running server's health, with invented figures: the fixture's own
+ * leaves much unknown.
+ */
+static void
+sample_health(struct ui_health_view *h)
+{
+	h->health = "OK";
+	h->bpf_available = 1;
+	h->bpf_recv = fixture.phase4.seen;
+	h->bpf_drop = 0;
+	h->bpf_locked = 1;
+	h->db_known = 1;
+	h->db_file_bytes = UINT64_C(1288490188);
+	h->db_wal_bytes = UINT64_C(524288);
+	h->disk_known = 1;
+	h->disk_free_bytes = UINT64_C(44667659878);
+	h->disk_total_bytes = UINT64_C(68719476736);
+	h->geoip_type = "DBIP-Country-Lite";
+	h->geoip_built = (uint64_t)(BENCH_WALL - 6 * 86400);
+	h->asn_ranges = 712480;
+	h->asn_file_time = BENCH_WALL - 5 * 3600;
+	h->cloud_file_time = BENCH_WALL - 4 * 3600;
 }
 
 static void
@@ -535,6 +688,8 @@ bench_render(void)
 	    .analysis_peak_ms = 7.25,
 	    .analysis_age_peak_s = 10,
 	    .protocol_reasons = {9, 10, 0, 11, 0, 0}};
+	if (sample)
+		sample_health(&view.health);
 	before = view;
 	struct ui_render_context ctx = {&frame, &ui_context, &view};
 	assert(ui_page_dispatch(&ctx) == 0);
@@ -619,6 +774,8 @@ main(int argc, char **argv)
 				return 2;
 		} else if (strcmp(argv[i], "--keys") == 0 && i + 1 < argc)
 			keys = argv[++i];
+		else if (strcmp(argv[i], "--sample") == 0)
+			sample = 1;
 		else if (strcmp(argv[i], "--iterations") == 0 && i + 1 < argc) {
 			const char *errstr;
 			unsigned long value = (unsigned long)strtonum(argv[++i],
@@ -630,11 +787,13 @@ main(int argc, char **argv)
 			fprintf(stderr,
 			    "usage: %s [--self-test | --extended] "
 			    "[--iterations N] [--preview PAGE COLS ROWS "
-			    "[--keys KEYS]]\n",
+			    "[--keys KEYS] [--sample]]\n",
 			    argv[0]);
 			return 2;
 		}
 	}
+	if (sample && preview[0] == 0)
+		return 2;
 	size_t view_count =
 	    extended ? sizeof(views) / sizeof(views[0]) : BENCH_BASE_VIEWS;
 	if (iterations == 0)
@@ -651,7 +810,11 @@ main(int argc, char **argv)
 	if (getenv("NTPGEO_UI_COLOR") != NULL)
 		assert(unsetenv("NO_COLOR") == 0);
 	test_fixture_init();
+	if (sample)
+		bench_wall = SAMPLE_WALL;
 	fixture_init();
+	if (sample)
+		sample_init();
 	if (preview[0] != 0) {
 		struct bench_view view = {(int)preview[0], 0, "preview"};
 		select_view(&view);
