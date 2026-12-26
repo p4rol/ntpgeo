@@ -21,7 +21,7 @@
 #include <stdio.h>
 #include <string.h>
 
-#include "../disk_trend.h"
+#include "../src/disk_trend.h"
 
 static struct disk_trend trend;
 

@@ -67,16 +67,21 @@ trap 'rm -rf "$tmpdir"' 0
 trap 'exit 129' HUP
 trap 'exit 130' INT
 trap 'exit 143' TERM
-mkdir "$tmpdir/tests"
+mkdir "$tmpdir/tests" "$tmpdir/src"
 
 # Use empty, timestamped placeholders: the real Makefile is evaluated, but no
 # source is compiled and the repository's files or binaries are never touched.
 cd "$tmpdir"
-touch -t 200001010000 ntpgeo.c $headers
+touch -t 200001010000 src/ntpgeo.c $headers
 for object in $objects; do
-	# A yacc source is older than the C file made from it.
-	[ ! -f "$root/${object%.o}.y" ] || touch -t 199901010000 "${object%.o}.y"
-	touch -t 200001010000 "${object%.o}.c"
+	# A yacc source is older than the C file made from it, which is
+	# made here, not in src.
+	if [ -f "$root/src/${object%.o}.y" ]; then
+		touch -t 199901010000 "src/${object%.o}.y"
+		touch -t 200001010000 "${object%.o}.c"
+	else
+		touch -t 200001010000 "src/${object%.o}.c"
+	fi
 	touch -t 200101010000 "$object"
 done
 for object in $test_objects; do
@@ -88,16 +93,16 @@ for target in $targets; do
 done
 touch -t 200101010000 ntpgeo.o
 env MAKEFLAGS= make -f "$root/Makefile" -n ntpgeo.o $targets >baseline.log
-if grep -q -e ' -o tests/' -e ' -c ntpgeo.c' baseline.log; then
+if grep -qE -e " -o tests/" -e " -c ([^ ]*/)?src/ntpgeo\.c" baseline.log; then
 	cat baseline.log >&2
 	printf 'Unchanged application unexpectedly needs rebuilding\n' >&2
 	exit 1
 fi
 
-for header in source_persist.h source_capacity.h analysis_snapshot.h shutdown_report.h shutdown_result.h; do
+for header in src/source_persist.h src/source_capacity.h src/analysis_snapshot.h src/shutdown_report.h src/shutdown_result.h; do
 	touch -t 200201010000 "$header"
 	env MAKEFLAGS= make -f "$root/Makefile" -n ntpgeo.o $targets >changed.log
-	if ! grep -q ' -c ntpgeo.c' changed.log; then
+	if ! grep -qE " -c ([^ ]*/)?src/ntpgeo\.c" changed.log; then
 		cat changed.log >&2
 		printf 'Header %s did not invalidate ntpgeo.o\n' "$header" >&2
 		exit 1

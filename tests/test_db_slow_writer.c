@@ -27,11 +27,11 @@
 #include <time.h>
 #include <unistd.h>
 
-#include "../database.h"
-#include "../db_writer.h"
-#include "../db_writer_sql.h"
-#include "../history_query.h"
-#include "../source_persist_types.h"
+#include "../src/database.h"
+#include "../src/db_writer.h"
+#include "../src/db_writer_sql.h"
+#include "../src/history_query.h"
+#include "../src/source_persist_types.h"
 
 /*
  * Historical readers, each its own process as reports and ntpgeoctl are,

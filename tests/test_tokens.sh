@@ -32,7 +32,7 @@ tokens()
 	    tr -d ' \t\n' | sed 's/""//g' |
 	    if [ "${3-}" = numbers ]; then sed 's/[0-9][0-9]*/0/g'; else cat; fi | cksum
 }
-for f in *.c tests/*.c; do
+for f in src/*.c tests/*.c; do
 	if [ ! -f "$ref/$f" ]; then
 		echo "token check: $f is new; not compared"
 		continue

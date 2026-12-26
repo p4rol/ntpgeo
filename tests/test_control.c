@@ -36,7 +36,7 @@
 #include <string.h>
 #include <unistd.h>
 
-#include "../control.h"
+#include "../src/control.h"
 
 static char dir[] = "/tmp/ntpgeo-control.XXXXXXXX";
 static char path[PATH_MAX];

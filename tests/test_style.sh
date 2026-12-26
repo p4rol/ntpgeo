@@ -36,9 +36,8 @@
 set -eu
 mode=${1:-check}
 baseline=tests/style-baseline
-# parse.c is yacc's output from parse.y.
-files=$(ls ./*.c ./*.h tests/*.c tests/*.h 2>/dev/null | sed 's|^\./||' |
-    grep -vx 'parse\.c' | sort)
+# Not parse.c, which yacc makes from src/parse.y outside src.
+files=$(ls src/*.c src/*.h tests/*.c tests/*.h 2>/dev/null | sort)
 current=$(mktemp "${TMPDIR:-/tmp}/ntpgeo-style.XXXXXXXX")
 trap 'rm -f "$current"' 0
 
@@ -118,7 +117,7 @@ for f in $files; do
 		if (code ~ /(^|[^A-Za-z0-9_])for[ \t]*\([ \t]*(const[ \t]+)?(int|unsigned|size_t|ssize_t|long|char|double|uint[0-9]*_t|int[0-9]*_t|time_t|pid_t|struct[ \t]+[a-z_]+)[ \t*]/) count["c99for"]++
 		if (code ~ /realloc\([^;]*\*[ \t]*sizeof/) count["realloc"]++
 		if (code ~ /strto(l|ul|ll|ull)\(/) count["strtol"]++
-		if (file !~ /^tests\// && file !~ /^log\.[ch]$/ && raw ~ /"ntpgeo: /) count["stderr"]++
+		if (file !~ /^tests\// && file !~ /^src\/log\.[ch]$/ && raw ~ /"ntpgeo: /) count["stderr"]++
 		if (code ~ /pthread_[a-z_]+\(/) count["pthread"]++
 		if (file ~ /\.c$/ && raw ~ /^[a-z_][a-z_0-9]*\(/) start = NR
 		if (file ~ /\.c$/ && raw ~ /^}/ && start) { if (NR - start > 80) count["longfunc"]++; start = 0 }

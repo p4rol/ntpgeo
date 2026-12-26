@@ -29,11 +29,11 @@
 #include <time.h>
 #include <unistd.h>
 
-#include "../capture_channel.h"
-#include "../capture_child.h"
-#include "../capture_io.h"
-#include "../capture_schedule.h"
-#include "../packet_parse.h"
+#include "../src/capture_channel.h"
+#include "../src/capture_child.h"
+#include "../src/capture_io.h"
+#include "../src/capture_schedule.h"
+#include "../src/packet_parse.h"
 
 #ifdef NDEBUG
 #error "test_capture_channel requires assertions"

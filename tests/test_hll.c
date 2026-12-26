@@ -22,7 +22,7 @@
 #include <stdio.h>
 #include <string.h>
 
-#include "../hll.h"
+#include "../src/hll.h"
 
 static struct hll_day day;
 

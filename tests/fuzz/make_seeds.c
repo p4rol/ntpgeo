@@ -13,8 +13,8 @@
  * ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
  * OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
  */
-#include "../../packet_parse.h"
-#include "../../capture_record.h"
+#include "../../src/packet_parse.h"
+#include "../../src/capture_record.h"
 #include "mmdb_write.h"
 
 #include <sys/types.h>
@@ -29,9 +29,9 @@
 #include <imsg.h>
 #include <time.h>
 #include <unistd.h>
-#include "../../control.h"
-#include "../../control_view.h"
-#include "../../db_proc.h"
+#include "../../src/control.h"
+#include "../../src/control_view.h"
+#include "../../src/db_proc.h"
 #include "compat.h"
 #endif
 

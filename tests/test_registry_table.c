@@ -26,7 +26,7 @@
 #include <stdio.h>
 #include <string.h>
 
-#include "../registry_table.h"
+#include "../src/registry_table.h"
 
 static int
 parse(const char *text, struct registry_table *t, char *error, size_t size)

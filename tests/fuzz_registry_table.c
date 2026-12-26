@@ -24,7 +24,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "../registry_table.h"
+#include "../src/registry_table.h"
 
 /*
  * Deterministic mutation fuzzing of the registration ranges parser: ranges

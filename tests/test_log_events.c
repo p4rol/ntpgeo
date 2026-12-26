@@ -23,7 +23,7 @@
 #include <string.h>
 #include <syslog.h>
 
-#include "../log_events.h"
+#include "../src/log_events.h"
 
 #define MINUTE LOG_EVENTS_SAMPLE_NS
 #define WEEK_MINUTES (7 * 24 * 60)

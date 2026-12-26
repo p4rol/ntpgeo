@@ -19,7 +19,7 @@
 #include <stdio.h>
 #include <string.h>
 
-#include "../ui_format.h"
+#include "../src/ui_format.h"
 #include "check.h"
 
 #define GIVES(call, expected)                                            \

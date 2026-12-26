@@ -21,7 +21,7 @@
  * Real source/accounting/snapshot/rendering paths; dead pcap only, country
  * lookup and monotonic clock stubbed. No DB, live capture, or internet.
  */
-#include "../coordinator.h"
+#include "../src/coordinator.h"
 #include "coordinator_fixture.h"
 
 /* geoip.o is linked, not included: these replace its MaxMind calls (--wrap). */

@@ -12,10 +12,10 @@ on:
       - 'pkg/ntpgeo-*'
       - 'tests/fuzz_helpers.py'
       - 'tests/differential_parse.c'
-      - 'asn_table.*'
-      - 'cloud_table.*'
-      - 'registry_table.*'
-      - 'peeringdb.*'
+      - 'src/asn_table.*'
+      - 'src/cloud_table.*'
+      - 'src/registry_table.*'
+      - 'src/peeringdb.*'
   pull_request:
     branches: [main]
     paths:
@@ -23,10 +23,10 @@ on:
       - 'pkg/ntpgeo-*'
       - 'tests/fuzz_helpers.py'
       - 'tests/differential_parse.c'
-      - 'asn_table.*'
-      - 'cloud_table.*'
-      - 'registry_table.*'
-      - 'peeringdb.*'
+      - 'src/asn_table.*'
+      - 'src/cloud_table.*'
+      - 'src/registry_table.*'
+      - 'src/peeringdb.*'
   schedule:
     - cron: '47 3 * * 0'
 
@@ -54,7 +54,7 @@ jobs:
         run: |
           clang -O1 -D_GNU_SOURCE -I tests/fuzz/include -include tests/fuzz/compat.h \
             -o tests/differential_parse tests/differential_parse.c tests/fuzz/compat.c \
-            asn_table.c cloud_table.c registry_table.c peeringdb.c filecheck.c
+            src/asn_table.c src/cloud_table.c src/registry_table.c src/peeringdb.c src/filecheck.c
 
       - name: Fuzz the helpers
         run: |

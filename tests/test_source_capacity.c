@@ -18,7 +18,7 @@
 #include <stdio.h>
 #include <string.h>
 
-#include "../source_capacity.h"
+#include "../src/source_capacity.h"
 
 int
 main(void)

@@ -34,8 +34,8 @@
 #include <string.h>
 #include <time.h>
 
-#include "../control.h"
-#include "../control_view.h"
+#include "../src/control.h"
+#include "../src/control_view.h"
 
 static struct analysis_result snapshot;
 static struct live_source sources[1024];

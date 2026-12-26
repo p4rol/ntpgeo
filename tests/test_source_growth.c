@@ -25,10 +25,10 @@
 #define SOURCE_STORE_CALLOC growth_calloc
 #define SOURCE_STORE_MMAP growth_mmap
 #define SOURCE_STORE_MUNMAP growth_munmap
-#include "../coordinator.h"
+#include "../src/coordinator.h"
 #include "coordinator_fixture.h"
 #define SOURCE_STORE_VALUE struct live_source
-#include "../source_store.h"
+#include "../src/source_store.h"
 
 static int fail_map, fail_block, fail_metadata, fail_unmap;
 static size_t unmap_max;

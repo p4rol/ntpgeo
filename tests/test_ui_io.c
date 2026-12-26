@@ -19,7 +19,7 @@
  * The capture loop's readiness step (capture_poll_ready): capture input and
  * pending live output share one poll. Moves with the capture session.
  */
-#include "../coordinator.h"
+#include "../src/coordinator.h"
 #include "check.h"
 
 static uint64_t clock_ns = 1000000000ULL;

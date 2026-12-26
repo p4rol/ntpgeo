@@ -22,8 +22,8 @@
 #include <string.h>
 #include <unistd.h>
 
-#include "../capture_child.h"
-#include "../capture_session.h"
+#include "../src/capture_child.h"
+#include "../src/capture_session.h"
 
 /*
  * Who the main process becomes when started as root: root-owned directories

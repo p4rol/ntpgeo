@@ -24,8 +24,8 @@
 #include <string.h>
 #include <limits.h>
 
-#include "../packet_counters.h"
-#include "../packet_parse.h"
+#include "../src/packet_counters.h"
+#include "../src/packet_parse.h"
 
 /*
  * Deterministic mutation fuzzing of the standalone packet parser. Links only

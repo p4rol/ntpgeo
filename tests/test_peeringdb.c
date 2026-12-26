@@ -18,7 +18,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "../peeringdb.h"
+#include "../src/peeringdb.h"
 
 /*
  * The PeeringDB names file: strict parsing, every rejection, lookups, and an

@@ -27,9 +27,9 @@
 
 #include <sqlite3.h>
 
-#include "../history_query.h"
-#include "../session_flush.h"
-#include "../source_persist_types.h"
+#include "../src/history_query.h"
+#include "../src/session_flush.h"
+#include "../src/source_persist_types.h"
 
 /* Set to fail the next per-minute job allocations (rows and groups). */
 static int fail_job_allocation;

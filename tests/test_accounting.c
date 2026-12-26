@@ -26,7 +26,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "../accounting.h"
+#include "../src/accounting.h"
 
 static time_t now = 1760000000;
 static int asn_enabled = 1, tracking = 1, rollover_result;

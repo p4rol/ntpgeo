@@ -17,7 +17,7 @@
 #include <math.h>
 #include <stdio.h>
 
-#include "../capture_schedule.h"
+#include "../src/capture_schedule.h"
 
 #define MS 1000000ULL
 #define SECOND 1000000000ULL

@@ -35,14 +35,14 @@ $lint"
 section() { awk -v s=".Sh $1" '$0 == s { on = 1; next } /^\.Sh / { on = 0 } on' "$man"; }
 
 # Options: the getopt string and the OPTIONS entries name the same letters.
-getopt_letters=$(sed -n 's/^#define OPTIONS_GETOPT "\([^"]*\)"$/\1/p' options.c |
+getopt_letters=$(sed -n 's/^#define OPTIONS_GETOPT "\([^"]*\)"$/\1/p' src/options.c |
     tr -d ':' | fold -w1 | sort | tr -d '\n')
 man_letters=$(section OPTIONS | sed -n 's/^\.It Fl \([A-Za-z0-9]\).*/\1/p' | sort | tr -d '\n')
 [ "$getopt_letters" = "$man_letters" ] || problem "options: getopt has '$getopt_letters', OPTIONS has '$man_letters'"
 
 # Commands: options_parse and the COMMANDS entries name the same commands.
 # Commands are matched with strcmp, or listed in a table with their enum.
-code_commands=$(grep -oE 'strcmp\(cmd, "[a-z]*"\)|\{"[a-z]*", COMMAND_' options.c | sed 's/[^"]*"\([a-z]*\)".*/\1/' | sort -u | tr '\n' ' ')
+code_commands=$(grep -oE 'strcmp\(cmd, "[a-z]*"\)|\{"[a-z]*", COMMAND_' src/options.c | sed 's/[^"]*"\([a-z]*\)".*/\1/' | sort -u | tr '\n' ' ')
 man_commands=$(section COMMANDS | sed -n 's/^\.It Cm \([a-z]*\).*/\1/p' | sort -u | tr '\n' ' ')
 [ "$code_commands" = "$man_commands" ] || problem "commands: code has '$code_commands', COMMANDS has '$man_commands'"
 
@@ -82,7 +82,7 @@ esac
 
 # Live keys: every key the UI handles is in the key list, and every
 # single-character key listed is handled. Named keys come from the terminal.
-handled=$( { grep -o "c == '[^']*'" ui_context.c | sed "s/c == '\(.*\)'/\1/" | grep -v '^\\'; printf '1\n6\n'; } | sort -u | tr '\n' ' ')
+handled=$( { grep -o "c == '[^']*'" src/ui_context.c | sed "s/c == '\(.*\)'/\1/" | grep -v '^\\'; printf '1\n6\n'; } | sort -u | tr '\n' ' ')
 listed=$(awk '/^\.Ss Keys/ { on = 1; next } /^\.S[sh] / { on = 0 } on && /^\.It Ic / { sub(/^\.It Ic /, ""); print }' "$man" |
     sed 's/\\&//g; s/ No - Ic / /; s/ Ic / /g; s/,/ /g' | tr ' ' '\n' | grep -x '.' | sort -u | tr '\n' ' ')
 for key in $handled; do
@@ -94,13 +94,13 @@ done
 
 # Defaults in options.h appear in the page.
 for name in DEFAULT_DB DEFAULT_GEOIP DEFAULT_ASN_MODE DEFAULT_ASN_URL DEFAULT_PEERINGDB DEFAULT_CONF DEFAULT_CONTROL DEFAULT_CLOUDS; do
-	value=$(sed -n "s/^#define $name \"\(.*\)\"/\1/p" options.h)
+	value=$(sed -n "s/^#define $name \"\(.*\)\"/\1/p" src/options.h)
 	grep -qF -- "$value" "$man" || problem "default $name ($value) is not in the page"
 done
-grep -q 'default is 2 seconds' "$man" && grep -q 'DEFAULT_UPDATE_INTERVAL 2$' options.h ||
-    problem "refresh default must be 2 seconds in both options.h and the page"
-grep -q '^16M\.$' "$man" && grep -q 'DEFAULT_BPF_BUFFER (16U \* 1024U \* 1024U)' options.h ||
-    problem "buffer default must be 16M in both options.h and the page"
+grep -q 'default is 2 seconds' "$man" && grep -q 'DEFAULT_UPDATE_INTERVAL 2$' src/options.h ||
+    problem "refresh default must be 2 seconds in both src/options.h and the page"
+grep -q '^16M\.$' "$man" && grep -q 'DEFAULT_BPF_BUFFER (16U \* 1024U \* 1024U)' src/options.h ||
+    problem "buffer default must be 16M in both src/options.h and the page"
 
 # Each path setting's compiled default is the one ntpgeo.conf(5) gives and
 # the example file shows (3.65.0: the example named an old path).
@@ -108,8 +108,8 @@ for pair in "capture database:DEFAULT_DB" "country database:DEFAULT_GEOIP" \
     "network database:DEFAULT_ASN_MODE" "network names:DEFAULT_PEERINGDB" \
     "kind database:DEFAULT_CLOUDS" "registry database:DEFAULT_REGISTRY"; do
 	keyword=${pair%%:*}
-	value=$(sed -n "s/^#define ${pair#*:} \"\(.*\)\"/\1/p" options.h)
-	[ -n "$value" ] || problem "no ${pair#*:} in options.h"
+	value=$(sed -n "s/^#define ${pair#*:} \"\(.*\)\"/\1/p" src/options.h)
+	[ -n "$value" ] || problem "no ${pair#*:} in src/options.h"
 	grep -qxF "#$keyword \"$value\"" pkg/ntpgeo.conf ||
 	    problem "pkg/ntpgeo.conf: $keyword is not shown with its default $value"
 	awk -v k=".It Ic $keyword Ar" -v v=".Pa $value" '
@@ -121,7 +121,7 @@ grep -q '^#network database from' pkg/ntpgeo.conf && problem "pkg/ntpgeo.conf sh
 
 # The interface depends on the setup, so it has no compiled default
 # (3.84.0): the example sets it, and is the only active line there.
-grep -q 'DEFAULT_IFACE' options.h && problem "options.h has a compiled-in capture interface again"
+grep -q 'DEFAULT_IFACE' src/options.h && problem "src/options.h has a compiled-in capture interface again"
 active=$(grep -v '^[[:space:]]*#' pkg/ntpgeo.conf | grep -v '^[[:space:]]*$' || true)
 printf '%s\n' "$active" | grep -qx 'capture on [A-Za-z0-9.]*' && [ "$(printf '%s\n' "$active" | wc -l | tr -d ' ')" = 1 ] ||
     problem "pkg/ntpgeo.conf must set capture on and nothing else: $active"
@@ -147,13 +147,13 @@ done)
 outside=$(awk '/^\.Sh FILES/ { on = 1 } /^\.Sh / && !/FILES/ { on = 0 } !on' "$man")
 for name in "Oracle Cloud" DigitalOcean iCloud Googlebot GPTBot Hetzner Leaseweb Starlink Censys; do
 	case $outside in *"$name"*) problem "ntpgeo.8 names $name outside FILES" ;; esac
-	for f in ntpgeo.conf.5 ui_help.c README.md; do
+	for f in ntpgeo.conf.5 src/ui_help.c README.md; do
 		grep -qF "$name" "$f" && problem "$f names $name: describe kinds, list them only in ntpgeo.8 FILES"
 	done
 done
 
 # Every state change a capture logs is documented.
-events=$(grep -oE '"(capture|database|disk|addresses|daily|events): [^"%(]*' log_events.c | sed 's/^"//; s/ *$//')
+events=$(grep -oE '"(capture|database|disk|addresses|daily|events): [^"%(]*' src/log_events.c | sed 's/^"//; s/ *$//')
 [ "$(printf '%s\n' "$events" | wc -l | tr -d ' ')" -ge 12 ] || problem "syslog messages not read: $events"
 undocumented=$(printf '%s\n' "$events" | while IFS= read -r message; do
 	grep -qF -- "$message" "$man" || echo "$message"
@@ -162,8 +162,8 @@ done)
 
 # Pages: the count in words, the list and the enum agree.
 pages=$(section "LIVE DISPLAY" | grep -c '^\.It Sy [0-9]')
-code_pages=$(awk '/UI_PAGE_COUNTRY = 1/ { on = 1 } on && /UI_PAGE_COUNT =/ { exit } on { n++ } END { print n }' ui_context.h)
-[ "$pages" = "$code_pages" ] || problem "pages: LIVE DISPLAY lists $pages, ui_context.h has $code_pages"
+code_pages=$(awk '/UI_PAGE_COUNTRY = 1/ { on = 1 } on && /UI_PAGE_COUNT =/ { exit } on { n++ } END { print n }' src/ui_context.h)
+[ "$pages" = "$code_pages" ] || problem "pages: LIVE DISPLAY lists $pages, src/ui_context.h has $code_pages"
 word=$(echo one two three four five six seven eight nine | cut -d' ' -f"$pages")
 if grep -E '(display with|display has) [a-z]+ pages' "$man" | grep -v " $word pages"; then
 	problem "the page count in words is not $word"
@@ -235,7 +235,7 @@ tab=$(printf '\t')
 items=$(awk '/^\.Sh DIAGNOSTICS/ { on = 1 } on && /^\.El/ { exit }
     on && /^\.It / { sub(/^\.It /, ""); gsub(/\\-/, "-")
 	n = split($0, a, / , /); for (i = 1; i <= n; i++) print a[i] }' "$man")
-strings=$(grep -ohE '"([^"\\]|\\.)*"' ./*.c)
+strings=$(grep -ohE '"([^"\\]|\\.)*"' src/*.c)
 diagnostics=$(
 	printf '%s\n' "$items" | while IFS= read -r item; do
 		grep -v '^#' "$list" | cut -f1 | grep -qxF -- "$item" ||

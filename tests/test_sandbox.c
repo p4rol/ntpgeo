@@ -33,8 +33,8 @@
 #include <string.h>
 #include <unistd.h>
 
-#include "../database.h"
-#include "../sandbox.h"
+#include "../src/database.h"
+#include "../src/sandbox.h"
 
 static void
 check_writable_database(void)

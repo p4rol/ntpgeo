@@ -18,8 +18,8 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "../day_ring.h"
-#include "../observability_stats.h"
+#include "../src/day_ring.h"
+#include "../src/observability_stats.h"
 
 static void
 test_rates(void)

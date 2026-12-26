@@ -19,7 +19,7 @@
 #include <assert.h>
 #include <time.h>
 
-#include "../ui_render.h"
+#include "../src/ui_render.h"
 #include "check.h"
 
 /*

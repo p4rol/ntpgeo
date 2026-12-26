@@ -17,9 +17,9 @@
 
 #include <strings.h>
 
-#include "../peeringdb.h"
-#include "../ui_help.h"
-#include "../ui_render.h"
+#include "../src/peeringdb.h"
+#include "../src/ui_help.h"
+#include "../src/ui_render.h"
 #include "check.h"
 
 static void

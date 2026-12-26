@@ -22,7 +22,7 @@
 #include <string.h>
 #include <limits.h>
 
-#include "../history_query.h"
+#include "../src/history_query.h"
 #include "history_v2_schema.h"
 
 /*

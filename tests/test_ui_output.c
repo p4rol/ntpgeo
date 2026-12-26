@@ -19,7 +19,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "../ui_output.h"
+#include "../src/ui_output.h"
 #include "check.h"
 
 struct scripted_writer {

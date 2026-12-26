@@ -20,8 +20,8 @@
 # do that only when counts went down.
 #
 # Base clang is built without the analyzer; the llvm package has it. Without
-# it the check is skipped. parse.c is yacc's output: its warnings are in the
-# skeleton every OpenBSD parse.y shares, not in ntpgeo.
+# it the check is skipped. parse.c, yacc's output, is not in src: its warnings
+# are in the skeleton every OpenBSD parse.y shares, not in ntpgeo.
 #
 # The baseline holds the warnings read and found false (3.57.0):
 #   accounting.c  unix.cstring.NullArg: live_asns is NULL only while its
@@ -44,7 +44,7 @@ if [ -z "$clang" ]; then
 fi
 current=$(mktemp "${TMPDIR:-/tmp}/ntpgeo-analyze.XXXXXXXX")
 trap 'rm -f "$current"' EXIT
-for f in $(ls ./*.c | sed 's|^\./||' | grep -vx 'parse\.c'); do
+for f in src/*.c; do
 	"$clang" --analyze -I/usr/local/include -o /dev/null "$f" 2>&1 |
 	    sed -n 's/^\([^:]*\):[0-9]*:[0-9]*: warning: .*\[\([a-zA-Z.]*\)\]$/\2	\1/p'
 done | sort | uniq -c | awk '{ printf "%s\t%s\t%d\n", $2, $3, $1 }' >"$current"

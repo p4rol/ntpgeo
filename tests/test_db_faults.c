@@ -26,10 +26,10 @@
 #include <string.h>
 #include <unistd.h>
 
-#include "../database.h"
-#include "../db_writer.h"
-#include "../db_writer_sql.h"
-#include "../source_persist_types.h"
+#include "../src/database.h"
+#include "../src/db_writer.h"
+#include "../src/db_writer_sql.h"
+#include "../src/source_persist_types.h"
 
 #ifdef NDEBUG
 #error "test_db_faults requires assertions"

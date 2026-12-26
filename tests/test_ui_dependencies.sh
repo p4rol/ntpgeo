@@ -16,11 +16,11 @@
 
 set -eu
 
-if grep -nE 'ui_legacy_|active_live_frame|page_context|cached_sources|top_cache_time|refresh_live_top_cache|_Thread_local|__thread|#include "ui_page[1-5]\.h"|ui_page_callbacks' ntpgeo.c ui*.c ui*.h; then
+if grep -nE 'ui_legacy_|active_live_frame|page_context|cached_sources|top_cache_time|refresh_live_top_cache|_Thread_local|__thread|#include "ui_page[1-5]\.h"|ui_page_callbacks' src/ntpgeo.c src/ui*.c src/ui*.h; then
 	printf 'UI extraction dependency guard failed\n' >&2
 	exit 1
 fi
-if grep -nE 'sqlite3|pcap_|maxmind|MMDB|source_store|db_writer|capture_io|pthread_mutex|monotonic_ns\(|time\(NULL\)|getenv\(' ui_page_*.c ui_render.c ui_context.c; then
+if grep -nE 'sqlite3|pcap_|maxmind|MMDB|source_store|db_writer|capture_io|pthread_mutex|monotonic_ns\(|time\(NULL\)|getenv\(' src/ui_page_*.c src/ui_render.c src/ui_context.c; then
 	printf 'Renderer depends on acquisition/runtime state\n' >&2
 	exit 1
 fi

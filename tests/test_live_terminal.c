@@ -27,7 +27,7 @@
 #include <string.h>
 #include <unistd.h>
 
-#include "../live_terminal.h"
+#include "../src/live_terminal.h"
 #include "check.h"
 
 ssize_t __wrap_read(int, void *, size_t);

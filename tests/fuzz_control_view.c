@@ -19,7 +19,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "../control_view.h"
+#include "../src/control_view.h"
 
 /*
  * Deterministic mutation fuzzing of the ntpgeoctl live view decoder: a

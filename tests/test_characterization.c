@@ -22,7 +22,7 @@
  * Phase 1 only: exercise the real schema/writer without capture or live data.
  * One process per case, in a disposable directory supplied by the shell test.
  */
-#include "../coordinator.h"
+#include "../src/coordinator.h"
 #include "coordinator_fixture.h"
 
 #define FIXTURE_MINUTE 28000020ULL

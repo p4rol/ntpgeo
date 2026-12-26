@@ -271,18 +271,18 @@ source_has()
 {
 	tr -s ' \t\n' '   ' <"$1" | sed 's/"[[:space:]]*"//g' | grep -F -- "$2" >/dev/null
 }
-source_has ui_render.c "ntpgeo %s | runtime %s | %s\n"
-source_has ui_help.c "Tab or the Right arrow goes to the next"
-source_has ui_help.c "s sorts the table on the next column"
-source_has ui_help.c "Searching a table"
-source_has ui_page_networks.c '"Rank", "CC", "Country", "ASN",'
-source_has ui_page_health.c "\"Backlog\""
-source_has ui_page_health.c "\"Validation reasons\""
-source_has ui_page_health.c "Version invalid"
-source_has ui_page_health.c "Mode invalid"
-source_has ui_page_health.c "Stratum invalid"
-source_has ui_page_health.c "\"Disk free\""
-if grep -F "TOP_LIVE_ASNS" ntpgeo.c >/dev/null; then
+source_has src/ui_render.c "ntpgeo %s | runtime %s | %s\n"
+source_has src/ui_help.c "Tab or the Right arrow goes to the next"
+source_has src/ui_help.c "s sorts the table on the next column"
+source_has src/ui_help.c "Searching a table"
+source_has src/ui_page_networks.c '"Rank", "CC", "Country", "ASN",'
+source_has src/ui_page_health.c "\"Backlog\""
+source_has src/ui_page_health.c "\"Validation reasons\""
+source_has src/ui_page_health.c "Version invalid"
+source_has src/ui_page_health.c "Mode invalid"
+source_has src/ui_page_health.c "Stratum invalid"
+source_has src/ui_page_health.c "\"Disk free\""
+if grep -F "TOP_LIVE_ASNS" src/ntpgeo.c >/dev/null; then
 	echo "ASN display cache is still capped" >&2
 	exit 1
 fi

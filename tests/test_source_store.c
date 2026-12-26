@@ -34,7 +34,7 @@ struct item {
 static size_t poison_failures;
 #define SOURCE_STORE_POISON_FAILED() (poison_failures++)
 #define SOURCE_STORE_VALUE struct item
-#include "../source_store.h"
+#include "../src/source_store.h"
 
 #define KEYS 1500
 #define STEPS 60000

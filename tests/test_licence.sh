@@ -108,10 +108,10 @@ aliases=$(awk '
 			s = substr(s, RSTART + RLENGTH)
 		}
 	}
-	on && /\};/ { exit }' "$dir/ui_catalog.h")
+	on && /\};/ { exit }' "$dir/src/ui_catalog.h")
 checked=$((checked + 1))
 if [ -z "$aliases" ]; then
-	echo "licence check failed: no aliases found in ui_catalog.h" >&2
+	echo "licence check failed: no aliases found in src/ui_catalog.h" >&2
 	fail=$((fail + 1))
 fi
 for asn in $aliases; do
@@ -119,7 +119,7 @@ for asn in $aliases; do
 	    { [ "$asn" -ge 65536 ] && [ "$asn" -le 65551 ]; }; then
 		continue
 	fi
-	echo "licence check failed: ui_catalog.h ships an alias for AS$asn," \
+	echo "licence check failed: src/ui_catalog.h ships an alias for AS$asn," \
 	    "not a documentation AS number" >&2
 	fail=$((fail + 1))
 done

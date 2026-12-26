@@ -23,7 +23,7 @@ work=$(mktemp -d "${TMPDIR:-/tmp}/ntpgeo-validate.XXXXXXXX")
 trap 'rm -rf "$work"' EXIT HUP INT TERM
 fail() { printf 'validate_version check failed: %s\n' "$*" >&2; exit 1; }
 
-mkdir -p "$work/tree/pkg" "$work/golden/cases/empty" "$work/temp"
+mkdir -p "$work/tree/pkg" "$work/tree/src" "$work/golden/cases/empty" "$work/temp"
 cat >"$work/tree/Makefile" <<'EOF'
 all:
 	@cp ntpgeo.in ntpgeo
@@ -40,8 +40,8 @@ cat >"$work/tree/ntpgeo.in" <<'EOF'
 #!/bin/sh
 echo ntpgeo 2.0.0
 EOF
-echo '#define VERSION "2.0.0"' >"$work/tree/ntpgeo.c"
-echo '%%' >"$work/tree/parse.y"
+echo '#define VERSION "2.0.0"' >"$work/tree/src/ntpgeo.c"
+echo '%%' >"$work/tree/src/parse.y"
 echo manual >"$work/tree/ntpgeo.8"
 echo helper >"$work/tree/pkg/ntpgeo-kinds"
 
@@ -105,7 +105,7 @@ grep -qx 'analyzer=passed' "$kept/BUILD.txt" || fail "no analyzer line in BUILD.
 head -1 "$kept/expected-golden/cases/empty/status.stdout" | grep -qx 'ntpgeo 2.0.0' ||
     fail "version header not rewritten"
 contents=$(tar -tf "$kept/source.tar")
-for f in ./parse.y ./ntpgeo.8 ./pkg/ntpgeo-kinds ./ntpgeo.c ./Makefile; do
+for f in ./src/parse.y ./ntpgeo.8 ./pkg/ntpgeo-kinds ./src/ntpgeo.c ./Makefile; do
 	printf '%s\n' "$contents" | grep -qxF "$f" || fail "$f not in the source archive"
 done
 
@@ -115,11 +115,11 @@ if run 2.0.0 "$work/golden" label >/dev/null 2>&1; then fail "a second run repla
 # In a Git checkout: a dirty tree is refused, a clean one recorded by commit.
 if command -v git >/dev/null; then
 	rm -rf "$work/releases"
-	(cd "$work/tree" && git init -q && git add ntpgeo.c ntpgeo.in Makefile &&
+	(cd "$work/tree" && git init -q && git add src/ntpgeo.c ntpgeo.in Makefile &&
 	    git -c user.name=t -c user.email=t@example.org commit -qm first)
-	echo '/* changed */' >>"$work/tree/ntpgeo.c"
+	echo '/* changed */' >>"$work/tree/src/ntpgeo.c"
 	refused "dirty tree" "uncommitted changes" 2.0.0 "$work/golden" label
-	(cd "$work/tree" && git checkout -q ntpgeo.c)
+	(cd "$work/tree" && git checkout -q src/ntpgeo.c)
 	run 2.0.0 "$work/golden" label >/dev/null 2>&1 || fail "clean checkout refused"
 	commit=$(cd "$work/tree" && git rev-parse HEAD)
 	grep -qx "source=$commit" "$work/releases/2.0.0/BUILD.txt" || fail "commit not recorded"

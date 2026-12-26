@@ -18,7 +18,7 @@
 #include <stdio.h>
 #include <string.h>
 
-#include "../history_query.h"
+#include "../src/history_query.h"
 
 int
 main(void)

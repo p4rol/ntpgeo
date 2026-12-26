@@ -121,9 +121,9 @@ its own sandbox, and prints.
 
 ## Modules
 
-The coordinator, `ntpgeo.c`, owns one instance of each subsystem, wires them
-together through explicit hooks and pointers, runs the capture loop and
-dispatches report commands.
+The modules are in `src/`. The coordinator, `ntpgeo.c`, owns one instance of
+each subsystem, wires them together through explicit hooks and pointers, runs
+the capture loop and dispatches report commands.
 
 ### Capture process
 

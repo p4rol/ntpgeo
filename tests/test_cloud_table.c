@@ -28,7 +28,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "../cloud_table.h"
+#include "../src/cloud_table.h"
 
 static int
 parse(const char *text, struct cloud_table *t, char *error, size_t size)

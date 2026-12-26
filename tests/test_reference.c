@@ -27,8 +27,8 @@
 #include <syslog.h>
 #include <unistd.h>
 
-#include "../log.h"
-#include "../reference.h"
+#include "../src/log.h"
+#include "../src/reference.h"
 
 static char logged[4096];
 

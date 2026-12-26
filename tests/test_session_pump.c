@@ -39,10 +39,10 @@
 #include <time.h>
 #include <unistd.h>
 
-#include "../db_job.h"
-#include "../db_proc.h"
-#include "../session_flush.h"
-#include "../source_persist_types.h"
+#include "../src/db_job.h"
+#include "../src/db_proc.h"
+#include "../src/session_flush.h"
+#include "../src/source_persist_types.h"
 
 #define ROWS 2000 /* many imsg pieces */
 

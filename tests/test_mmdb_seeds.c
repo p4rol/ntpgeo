@@ -29,7 +29,7 @@
 #include <limits.h>
 #include <stdarg.h>
 
-#include "../geoip.h"
+#include "../src/geoip.h"
 #include "check.h"
 
 /* geoip.c's only log call. */

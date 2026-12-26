@@ -33,7 +33,7 @@ static double cpu_seconds(const struct timeval *);
  * builds this same traffic generator against the committed pre-phase source.
  */
 #define SOURCE_STORE_MUNMAP replay_unmap
-#include "../coordinator.h"
+#include "../src/coordinator.h"
 #include "coordinator_fixture.h"
 
 /* geoip.o is linked, not included: these replace its MaxMind calls (--wrap). */

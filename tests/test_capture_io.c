@@ -16,7 +16,7 @@
 #include <assert.h>
 #include <stdio.h>
 
-#include "../capture_io.h"
+#include "../src/capture_io.h"
 
 int
 main(void)

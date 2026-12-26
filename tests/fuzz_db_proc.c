@@ -28,9 +28,9 @@
 #include <time.h>
 #include <unistd.h>
 
-#include "../db_job.h"
-#include "../historical_stats.h"
-#include "../source_persist_types.h"
+#include "../src/db_job.h"
+#include "../src/historical_stats.h"
+#include "../src/source_persist_types.h"
 
 /*
  * Deterministic mutation fuzzing of the database writer's input: jobs sent

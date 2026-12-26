@@ -18,7 +18,7 @@
 #include <arpa/inet.h>
 
 #include "ui_test_fixture.h"
-#include "../peeringdb.h"
+#include "../src/peeringdb.h"
 #include "check.h"
 
 /*

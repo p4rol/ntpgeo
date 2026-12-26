@@ -46,7 +46,7 @@ if [ -e .git ]; then
 	fi
 	revision=$(git rev-parse HEAD)
 fi
-grep -q "^#define VERSION \"$version\"" ntpgeo.c
+grep -q "^#define VERSION \"$version\"" src/ntpgeo.c
 make clean >/dev/null 2>&1 || :
 make >"$work/build.log" 2>&1
 if grep -E 'warning:|error:' "$work/build.log" >/dev/null; then

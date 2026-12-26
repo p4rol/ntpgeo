@@ -22,7 +22,7 @@
 #include <string.h>
 #include <limits.h>
 
-#include "../asn_table.h"
+#include "../src/asn_table.h"
 
 /*
  * Deterministic mutation fuzzing of the standalone ASN table parser: random

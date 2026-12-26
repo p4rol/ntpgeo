@@ -19,8 +19,8 @@
  * Production migrations, transactions, writer/drain and reporter queries.
  * In-memory or freshly created /tmp SQLite only; no capture or internet.
  */
-#include "../coordinator.h"
-#include "../history_query.h"
+#include "../src/coordinator.h"
+#include "../src/history_query.h"
 #include "coordinator_fixture.h"
 
 static unsigned int checks;

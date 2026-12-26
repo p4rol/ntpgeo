@@ -28,10 +28,10 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "../asn_table.h"
-#include "../cloud_table.h"
-#include "../peeringdb.h"
-#include "../registry_table.h"
+#include "../src/asn_table.h"
+#include "../src/cloud_table.h"
+#include "../src/peeringdb.h"
+#include "../src/registry_table.h"
 
 /* The kinds declared so far, written before each kinds line. */
 static char declarations[65536];

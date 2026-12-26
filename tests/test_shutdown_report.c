@@ -25,7 +25,7 @@
 #include <unistd.h>
 #include <util.h>
 
-#include "../shutdown_report.h"
+#include "../src/shutdown_report.h"
 
 static char *
 contents(FILE *stream)

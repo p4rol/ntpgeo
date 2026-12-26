@@ -22,12 +22,12 @@
 #include <string.h>
 #include <unistd.h>
 
-#include "../analysis_types.h"
-#include "../database.h"
-#include "../db_writer.h"
-#include "../db_writer_sql.h"
-#include "../source_persist.h"
-#include "../source_persist_types.h"
+#include "../src/analysis_types.h"
+#include "../src/database.h"
+#include "../src/db_writer.h"
+#include "../src/db_writer_sql.h"
+#include "../src/source_persist.h"
+#include "../src/source_persist_types.h"
 
 struct fixture {
 	struct database database;

@@ -19,7 +19,7 @@
 #include <string.h>
 #include <limits.h>
 
-#include "../peeringdb.h"
+#include "../src/peeringdb.h"
 
 /*
  * Deterministic mutation fuzzing of the PeeringDB names parser: random files

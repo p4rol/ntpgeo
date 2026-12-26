@@ -28,7 +28,7 @@
 #include <string.h>
 #include <unistd.h>
 
-#include "../options.h"
+#include "../src/options.h"
 
 static char conf_path[] = "/tmp/ntpgeo-conf.XXXXXXXX";
 static char log_path[] = "/tmp/ntpgeo-conf-log.XXXXXXXX";

@@ -20,8 +20,8 @@
 #include <errno.h>
 #include <limits.h>
 
-#include "../capture_schedule.h"
-#include "../ui_render.h"
+#include "../src/capture_schedule.h"
+#include "../src/ui_render.h"
 #include "check.h"
 
 #define VERSION "3.95.1"

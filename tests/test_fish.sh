@@ -94,7 +94,7 @@ values_of() {
 }
 
 # ntpgeo: the getopt string, the commands and each command's options.
-c=$(sed -n 's/^#define OPTIONS_GETOPT "\(.*\)"$/\1/p' options.c)
+c=$(sed -n 's/^#define OPTIONS_GETOPT "\(.*\)"$/\1/p' src/options.c)
 f=$(echoed ntpgeo.fish __ntpgeo_optstring)
 [ -n "$c" ] && [ "$c" = "$f" ] ||
     problem "OPTIONS_GETOPT is \"$c\", but ntpgeo.fish has \"$f\""
@@ -125,14 +125,14 @@ for file in ntpgeo.fish ntpgeoctl.fish; do
 done
 
 # ntpgeoctl: its getopt strings, commands, -s values and tracking values.
-c=$(sed -n 's/.*getopt(argc, argv, "\([^"]*\)").*/\1/p' ntpgeoctl.c)
+c=$(sed -n 's/.*getopt(argc, argv, "\([^"]*\)").*/\1/p' src/ntpgeoctl.c)
 f=$(echoed ntpgeoctl.fish __ntpgeoctl_optstring)
 [ -n "$c" ] && [ "$c" = "$f" ] ||
-    problem "ntpgeoctl.c's getopt string is \"$c\", but ntpgeoctl.fish has \"$f\""
-c=$(sed -n 's/.*getopt(argc, argv, "\([^"]*\)").*/\1/p' attach.c)
+    problem "src/ntpgeoctl.c's getopt string is \"$c\", but ntpgeoctl.fish has \"$f\""
+c=$(sed -n 's/.*getopt(argc, argv, "\([^"]*\)").*/\1/p' src/attach.c)
 f=$(echoed ntpgeoctl.fish __ntpgeoctl_live_optstring)
 [ -n "$c" ] && [ "$c" = "$f" ] ||
-    problem "attach.c's getopt string is \"$c\", but ntpgeoctl.fish has \"$f\""
+    problem "src/attach.c's getopt string is \"$c\", but ntpgeoctl.fish has \"$f\""
 want=$(letters_of_getopt "$(echoed ntpgeoctl.fish __ntpgeoctl_optstring)" |
     tr -d '\n')
 have=$(letters_fish ntpgeoctl.fish __ntpgeoctl_using - | tr -d '\n')

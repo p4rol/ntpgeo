@@ -34,8 +34,8 @@
 
 #include <sqlite3.h>
 
-#include "../db_proc.h"
-#include "../source_persist_types.h"
+#include "../src/db_proc.h"
+#include "../src/source_persist_types.h"
 
 #define ROWS 300 /* well over one imsg of persist rows */
 

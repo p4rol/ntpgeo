@@ -26,7 +26,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "../poll_scheduler.h"
+#include "../src/poll_scheduler.h"
 
 static time_t now = 1760000000;
 static uint64_t clock_ns = 1000000000ULL;

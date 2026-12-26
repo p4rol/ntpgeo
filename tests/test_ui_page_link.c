@@ -16,7 +16,7 @@
 #include <assert.h>
 #include <stdio.h>
 
-#include "../ui_render.h"
+#include "../src/ui_render.h"
 #include "check.h"
 
 /*

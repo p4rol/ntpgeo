@@ -28,7 +28,7 @@
 #include <unistd.h>
 #include <util.h>
 
-#include "../ui_output.h"
+#include "../src/ui_output.h"
 
 struct test_frame {
 	char *data;

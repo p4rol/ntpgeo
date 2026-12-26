@@ -17,7 +17,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 
-#include "../db_writer.h"
+#include "../src/db_writer.h"
 
 int
 main(void)

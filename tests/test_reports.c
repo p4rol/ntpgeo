@@ -27,10 +27,10 @@
 #include <time.h>
 #include <unistd.h>
 
-#include "../cloud_table.h"
-#include "../database.h"
-#include "../peeringdb.h"
-#include "../reports.h"
+#include "../src/cloud_table.h"
+#include "../src/database.h"
+#include "../src/peeringdb.h"
+#include "../src/reports.h"
 #include "check.h"
 
 static char directory[] = "/tmp/ntpgeo-reports.XXXXXXXX";

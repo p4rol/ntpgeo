@@ -21,8 +21,8 @@
 #include <string.h>
 #include <unistd.h>
 
-#include "../log.h"
-#include "../options.h"
+#include "../src/log.h"
+#include "../src/options.h"
 
 /*
  * Deterministic mutation fuzzing of the configuration parser (parse.y):

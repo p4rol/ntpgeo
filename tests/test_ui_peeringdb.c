@@ -13,7 +13,7 @@
  * ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
  * OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
  */
-#include "../peeringdb.h"
+#include "../src/peeringdb.h"
 #include "ui_test_fixture.h"
 #include "check.h"
 

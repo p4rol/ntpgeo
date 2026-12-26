@@ -28,7 +28,7 @@
 #include <string.h>
 #include <unistd.h>
 
-#include "../control.h"
+#include "../src/control.h"
 
 /*
  * Deterministic mutation fuzzing of the control socket's request path, the

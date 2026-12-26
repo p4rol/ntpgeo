@@ -19,7 +19,7 @@
  * Include the production callback/accounting code. No capture, MMDB file,
  * database, workers, DNS, or internet is used by these fixtures.
  */
-#include "../coordinator.h"
+#include "../src/coordinator.h"
 #include "coordinator_fixture.h"
 
 /* geoip.o is linked, not included: these replace its MaxMind calls (--wrap). */

@@ -33,7 +33,7 @@
 #include <string.h>
 #include <unistd.h>
 
-#include "../filecheck.h"
+#include "../src/filecheck.h"
 #include "check.h"
 
 static char dir[] = "/tmp/ntpgeo-filecheck.XXXXXXXX";

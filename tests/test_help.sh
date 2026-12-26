@@ -33,7 +33,7 @@ entries()
 			sub(/^ */, ""); ended = /",$/
 			sub(/,$/, ""); sub(/^"/, ""); sub(/"$/, "")
 			printf "%s%s", $0, ended ? "\n" : ""
-		}' ui_help.c
+		}' src/ui_help.c
 }
 
 # The strings of a C array of column names.
@@ -57,7 +57,7 @@ page_keys()
 	awk -v name="$1" '
 		$0 ~ "^" name "\\(" { on = 1 }
 		on { print }
-		on && /^}/ { exit }' ui_context.c |
+		on && /^}/ { exit }' src/ui_context.c |
 	    grep -oE "c == '[^']+'" | sed "s/c == '//; s/'\$//" | sort -u
 }
 
@@ -74,15 +74,15 @@ check()
 		section "$work/$page" "What's on screen" >"$work/screen"
 		section "$work/$page" "Keys on this page" >"$work/keys"
 		case $page in
-		country) names=$(headers ui_page_country.c 'country_headers[') ;;
-		networks) names=$(headers ui_page_networks.c 'network_labels[') ;;
-		sources) names=$(headers ui_page_sources.c 'source_headers[') ;;
-		kinds) names=$(headers ui_page_kinds.c 'headers[KINDS_COLUMNS]') ;;
+		country) names=$(headers src/ui_page_country.c 'country_headers[') ;;
+		networks) names=$(headers src/ui_page_networks.c 'network_labels[') ;;
+		sources) names=$(headers src/ui_page_sources.c 'source_headers[') ;;
+		kinds) names=$(headers src/ui_page_kinds.c 'headers[KINDS_COLUMNS]') ;;
 		protocol) names=$({
-			headers ui_page_protocol.c 'version_headers['
-			sed -n '/^protocol_counts(/,/^}/p; /^protocol_drop(/,/^}/p' ui_page_protocol.c |
+			headers src/ui_page_protocol.c 'version_headers['
+			sed -n '/^protocol_counts(/,/^}/p; /^protocol_drop(/,/^}/p' src/ui_page_protocol.c |
 			    grep -oE '"[A-Z][A-Za-z0-9 +]+"'; } | tr -d '"') ;;
-		health) names=$(grep -oE 'health_line\(ctx, "[A-Z][a-z]+"' ui_page_health.c |
+		health) names=$(grep -oE 'health_line\(ctx, "[A-Z][a-z]+"' src/ui_page_health.c |
 			    sed 's/.*"\(.*\)"/\1/' | sort -u) ;;
 		esac
 		printf '%s\n' "$names" | while read -r name; do
@@ -118,14 +118,14 @@ check()
 		    "$work"/health "$work"/kinds | grep -iE "page $number([^0-9]|$)" |
 		    grep -viE "$word|pages" | sed "s/^/page $number named for something else: /"
 	done
-	grep -qF 'see Page 5' ui_page_protocol.c && echo "Protocol sends you to itself"
+	grep -qF 'see Page 5' src/ui_page_protocol.c && echo "Protocol sends you to itself"
 
 	# The page numbers in Moving around, in the order the pages have.
 	order=$(entries moving_help | grep '^- 1 to 6:' |
 	    grep -oE '[1-6] [A-Z][a-z]+' | sed 's/^[1-6] //' | tr 'A-Z' 'a-z' |
 	    tr '\n' ' ')
 	pages=$(awk '/UI_PAGE_COUNTRY = 1/ { on = 1 } on && /UI_PAGE_COUNT =/ { exit } on' \
-	    ui_context.h | grep -oE 'UI_PAGE_[A-Z]+' | sed 's/UI_PAGE_//' |
+	    src/ui_context.h | grep -oE 'UI_PAGE_[A-Z]+' | sed 's/UI_PAGE_//' |
 	    tr 'A-Z' 'a-z' | tr '\n' ' ')
 	[ "$order" = "$pages" ] ||
 	    echo "Moving around lists the pages out of order: $order"
@@ -134,20 +134,20 @@ check()
 	# explained under Other views, and each table under its own heading.
 	section "$work/health" "Other views" >"$work/technical"
 	{
-		grep -oE 'health_(count|value)_row\([^,]+, *"[^"]+"' ui_page_health.c
-		grep -oE 'ui_pair\(ctx, "[^"]+"' ui_page_health.c
+		grep -oE 'health_(count|value)_row\([^,]+, *"[^"]+"' src/ui_page_health.c
+		grep -oE 'ui_pair\(ctx, "[^"]+"' src/ui_page_health.c
 	} | sed 's/.*"\(.*\)"/\1/' >"$work/rows"
 	for array in 'gap_names[]' 'snapshot_names[]' 'protocol[] =' \
 	    'parser[] =' 'labels[] =' 'count_headers[]' 'value_headers[]' \
 	    'check_headers[]' 'reason_headers[]' 'lookup_headers[]' \
 	    'data_headers[]' '{"Metric"' '{"Window"'; do
-		headers ui_page_health.c "$array"
+		headers src/ui_page_health.c "$array"
 	done >>"$work/rows"
 	sort -u "$work/rows" | while read -r name; do
 		grep -qF -- "$name" "$work/technical" ||
 		    echo "health does not explain $name"
 	done
-	headers ui_page_health.c 'health_section_names[' | while read -r name; do
+	headers src/ui_page_health.c 'health_section_names[' | while read -r name; do
 		grep -qxF "## $name" "$work/health" ||
 		    echo "health has no heading for $name"
 	done
@@ -155,7 +155,7 @@ check()
 	# Each cause of LOSS/FAILURE named in the Status line's help.
 	status=$(grep '^- Status:' "$work/health")
 	awk '/degraded = view\./ { on = 1 } on && /view\.health =/ { exit } on' \
-	    ntpgeo.c | grep -oE 'view\.[a-z_0-9]+' | sed 's/view\.//' |
+	    src/ntpgeo.c | grep -oE 'view\.[a-z_0-9]+' | sed 's/view\.//' |
 	    sort -u | while read -r field; do
 		case $field in
 		bpf_drop) word="BPF drops" ;;
@@ -174,24 +174,24 @@ check()
 	done
 
 	# Said once, in the shared sections.
-	[ "$(grep -c 'on the next column to the' ui_help.c)" -le 1 ] ||
+	[ "$(grep -c 'on the next column to the' src/ui_help.c)" -le 1 ] ||
 	    echo "the sort is explained more than once"
 	for name in top sorting searching words moving; do
-		grep -qE "^(.*[ {])?${name}_help[,}]" ui_help.c ||
+		grep -qE "^(.*[ {])?${name}_help[,}]" src/ui_help.c ||
 		    echo "$name is not on every page"
 	done
 	entries moving_help | grep -qF '{ and }:' || echo "Moving around has no { and }"
 
 	# Things that are gone, and UK spelling.
-	if grep -nE 'Hosting networks|geoipupdate|MaxMind|Categories line|Top 3|Busiest shown|organiz|ynchroniz|ecogniz|[^a-z_]color|ehavior' ui_help.c >&2; then
+	if grep -nE 'Hosting networks|geoipupdate|MaxMind|Categories line|Top 3|Busiest shown|organiz|ynchroniz|ecogniz|[^a-z_]color|ehavior' src/ui_help.c >&2; then
 		echo "help names something gone, or spells it the American way"
 	fi
-	if grep -nE '"[^"]*(rganiz|ynchroniz|ecogniz|ehavior)[^"]*"' ui_*.c reports.c >&2; then
+	if grep -nE '"[^"]*(rganiz|ynchroniz|ecogniz|ehavior)[^"]*"' src/ui_*.c src/reports.c >&2; then
 		echo "a string on screen is spelt the American way"
 	fi
 
 	# Sentences of at most 25 words (docs/writing.md), in every help array.
-	for name in $(grep -oE '^static const char \*const [a-z_]+_help\[\]' ui_help.c |
+	for name in $(grep -oE '^static const char \*const [a-z_]+_help\[\]' src/ui_help.c |
 	    sed -E 's/.* ([a-z_]+)\[\]$/\1/'); do
 		entries "$name" | grep -v '^#' |
 		    awk -v limit=25 -v name="$name" -f tests/sentence_check.awk
@@ -202,8 +202,8 @@ check()
 problems=$(check)
 [ -z "$problems" ] || fail "$problems"
 
-mkdir "$work/tree" "$work/tree/tests"
-cp ./*.c ./*.h "$work/tree/"
+mkdir "$work/tree" "$work/tree/src" "$work/tree/tests"
+cp src/*.c src/*.h "$work/tree/src/"
 cp tests/test_help.sh tests/sentence_check.awk "$work/tree/tests/"
 cd "$work/tree"
 
@@ -219,42 +219,42 @@ broken()
 }
 
 # shellcheck disable=SC2016
-broken "a section gone" "kinds has other sections" ui_help.c \
-    'sed "/kinds_help/,/NULL};/s/# Other views/# Elsewhere/" "$work/saved" >ui_help.c'
-broken "a new column" "sources does not explain Port" ui_page_sources.c \
-    'sed "s/\"ASN\", *\$/\"Port\", \"ASN\",/" "$work/saved" >ui_page_sources.c'
-broken "columns explained out of order" "sources explains Network out of the table's order" ui_page_sources.c \
-    'sed "s/\"Network\", \"Address\"/\"Address\", \"Network\"/" "$work/saved" >ui_page_sources.c'
-broken "a new count" "protocol does not explain LOST" ui_page_protocol.c \
-    'sed "s/ui_pair(ctx, \"INVALID\"/ui_pair(ctx, \"LOST packets\"/" "$work/saved" >ui_page_protocol.c'
-broken "a new Health line" "health does not explain Fans" ui_page_health.c \
-    'sed "s/health_line(ctx, \"Memory\"/health_line(ctx, \"Fans\"/" "$work/saved" >ui_page_health.c'
-broken "a new technical row" "health does not explain Fan speed" ui_page_health.c \
-    'sed "s/\"Full batches\"/\"Fan speed\"/" "$work/saved" >ui_page_health.c'
-broken "a table without its heading" "health has no heading for Capture" ui_help.c \
-    'sed "s/\"## Capture\",/\"Capture\",/" "$work/saved" >ui_help.c'
-broken "the pages out of order" "lists the pages out of order" ui_help.c \
-    'sed "s/\"Kinds, 5 Protocol, 6 Health\./\"Protocol, 5 Health, 6 Kinds./" "$work/saved" >ui_help.c'
-broken "a new cause of LOSS/FAILURE" "Status does not explain ipv6_data" ntpgeo.c \
-    'sed "s/view.asn_failures != 0 ||/view.asn_failures != 0 || view.ipv6_data != 0 ||/" "$work/saved" >ntpgeo.c'
-broken "a new key" "networks does not list its x key" ui_context.c \
-    "sed \"/^networks_key/,/^}/s/c == 'g'/c == 'x'/\" \"\$work/saved\" >ui_context.c"
-broken "a key without a colon" "key without a colon" ui_help.c \
-    'sed "/kinds_help/,/NULL};/s/- d: show the selected/- d shows the selected/" "$work/saved" >ui_help.c'
-broken "the wrong page" "page 5 named for something else" ui_help.c \
-    'sed "s/asking a client/asking a client on page 5/" "$work/saved" >ui_help.c'
-broken "Protocol to itself" "Protocol sends you to itself" ui_page_protocol.c \
-    'echo "/* see Page 5 */" >>ui_page_protocol.c'
-broken "a shared section dropped" "searching is not on every page" ui_help.c \
-    'sed "s/searching_help, words_help/words_help/" "$work/saved" >ui_help.c'
-broken "the sort twice" "explained more than once" ui_help.c \
-    'echo "/* on the next column to the */" >>ui_help.c'
-broken "something gone" "something gone" ui_help.c \
-    'echo "/* Run geoipupdate */" >>ui_help.c'
-broken "American spelling" "American way" ui_help.c \
-    'echo "/* organization */" >>ui_help.c'
-broken "American on screen" "American way" ui_page_protocol.c \
-    'sed "s/unsynchronised/unsynchronized/" "$work/saved" >ui_page_protocol.c'
-broken "a long sentence" "kinds_help: 27 words (limit 25)" ui_help.c \
-    'sed "s/data centre or a code\./data centre, a code or anything else the provider chose, or a name that only its own staff and tools understand./" "$work/saved" >ui_help.c'
+broken "a section gone" "kinds has other sections" src/ui_help.c \
+    'sed "/kinds_help/,/NULL};/s/# Other views/# Elsewhere/" "$work/saved" >src/ui_help.c'
+broken "a new column" "sources does not explain Port" src/ui_page_sources.c \
+    'sed "s/\"ASN\", *\$/\"Port\", \"ASN\",/" "$work/saved" >src/ui_page_sources.c'
+broken "columns explained out of order" "sources explains Network out of the table's order" src/ui_page_sources.c \
+    'sed "s/\"Network\", \"Address\"/\"Address\", \"Network\"/" "$work/saved" >src/ui_page_sources.c'
+broken "a new count" "protocol does not explain LOST" src/ui_page_protocol.c \
+    'sed "s/ui_pair(ctx, \"INVALID\"/ui_pair(ctx, \"LOST packets\"/" "$work/saved" >src/ui_page_protocol.c'
+broken "a new Health line" "health does not explain Fans" src/ui_page_health.c \
+    'sed "s/health_line(ctx, \"Memory\"/health_line(ctx, \"Fans\"/" "$work/saved" >src/ui_page_health.c'
+broken "a new technical row" "health does not explain Fan speed" src/ui_page_health.c \
+    'sed "s/\"Full batches\"/\"Fan speed\"/" "$work/saved" >src/ui_page_health.c'
+broken "a table without its heading" "health has no heading for Capture" src/ui_help.c \
+    'sed "s/\"## Capture\",/\"Capture\",/" "$work/saved" >src/ui_help.c'
+broken "the pages out of order" "lists the pages out of order" src/ui_help.c \
+    'sed "s/\"Kinds, 5 Protocol, 6 Health\./\"Protocol, 5 Health, 6 Kinds./" "$work/saved" >src/ui_help.c'
+broken "a new cause of LOSS/FAILURE" "Status does not explain ipv6_data" src/ntpgeo.c \
+    'sed "s/view.asn_failures != 0 ||/view.asn_failures != 0 || view.ipv6_data != 0 ||/" "$work/saved" >src/ntpgeo.c'
+broken "a new key" "networks does not list its x key" src/ui_context.c \
+    "sed \"/^networks_key/,/^}/s/c == 'g'/c == 'x'/\" \"\$work/saved\" >src/ui_context.c"
+broken "a key without a colon" "key without a colon" src/ui_help.c \
+    'sed "/kinds_help/,/NULL};/s/- d: show the selected/- d shows the selected/" "$work/saved" >src/ui_help.c'
+broken "the wrong page" "page 5 named for something else" src/ui_help.c \
+    'sed "s/asking a client/asking a client on page 5/" "$work/saved" >src/ui_help.c'
+broken "Protocol to itself" "Protocol sends you to itself" src/ui_page_protocol.c \
+    'echo "/* see Page 5 */" >>src/ui_page_protocol.c'
+broken "a shared section dropped" "searching is not on every page" src/ui_help.c \
+    'sed "s/searching_help, words_help/words_help/" "$work/saved" >src/ui_help.c'
+broken "the sort twice" "explained more than once" src/ui_help.c \
+    'echo "/* on the next column to the */" >>src/ui_help.c'
+broken "something gone" "something gone" src/ui_help.c \
+    'echo "/* Run geoipupdate */" >>src/ui_help.c'
+broken "American spelling" "American way" src/ui_help.c \
+    'echo "/* organization */" >>src/ui_help.c'
+broken "American on screen" "American way" src/ui_page_protocol.c \
+    'sed "s/unsynchronised/unsynchronized/" "$work/saved" >src/ui_page_protocol.c'
+broken "a long sentence" "kinds_help: 27 words (limit 25)" src/ui_help.c \
+    'sed "s/data centre or a code\./data centre, a code or anything else the provider chose, or a name that only its own staff and tools understand./" "$work/saved" >src/ui_help.c'
 echo "help checks passed: sections, columns and their order, counts, keys, pages, shared text, retired words, every Health row, page order, Status causes, sentence length; 19 kinds of wrong help noticed"

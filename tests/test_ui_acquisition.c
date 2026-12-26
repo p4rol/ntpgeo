@@ -16,7 +16,7 @@
 #include <assert.h>
 
 /* Exercise the real renderer without opening capture, databases, or workers. */
-#include "../coordinator.h"
+#include "../src/coordinator.h"
 #include "ui_application_fixture.h"
 #include "check.h"
 /*

@@ -17,7 +17,7 @@
 #include <stdio.h>
 #include <string.h>
 
-#include "../diagnostics.h"
+#include "../src/diagnostics.h"
 
 int
 main(void)

@@ -153,6 +153,9 @@ does everything else. Every process is single-threaded, so there are no locks.
 
 ## Development
 
+The program's sources are in `src/`, the tests are in `tests/` and the
+package files are in `pkg/`.
+
 - `make test-quick`: build, guards and unit tests, about 40 seconds once
   built.
 - `make -j4 test`: the full suite, about 12 minutes from a clean tree and 5

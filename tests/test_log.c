@@ -28,7 +28,7 @@
 #include <string.h>
 #include <syslog.h>
 
-#include "../log.h"
+#include "../src/log.h"
 #include "check.h"
 
 void __wrap_syslog(int, const char *, ...)

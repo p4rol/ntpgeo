@@ -30,10 +30,10 @@
 #include <time.h>
 #include <limits.h>
 
-#include "../accounting.h"
-#include "../geoip.h"
-#include "../packet_parse.h"
-#include "../source_capacity.h"
+#include "../src/accounting.h"
+#include "../src/geoip.h"
+#include "../src/packet_parse.h"
+#include "../src/source_capacity.h"
 
 #ifndef ETHERTYPE_IP
 #define ETHERTYPE_IP 0x0800

@@ -25,7 +25,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "../control_view.h"
+#include "../src/control_view.h"
 
 static struct analysis_result snapshot;
 static struct live_source sources[2];

@@ -28,8 +28,8 @@
 #include <string.h>
 #include <unistd.h>
 
-#include "../geoip.h"
-#include "../log.h"
+#include "../src/geoip.h"
+#include "../src/log.h"
 
 /*
  * Deterministic mutation fuzzing of the path from a downloaded .mmdb file to

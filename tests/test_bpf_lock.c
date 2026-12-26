@@ -24,7 +24,7 @@
 #include <string.h>
 #include <unistd.h>
 
-#include "../capture_io.h"
+#include "../src/capture_io.h"
 
 /*
  * Needs root: opens lo0 the way capture does and checks the descriptor is

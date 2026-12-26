@@ -19,7 +19,7 @@
  * Production callback, dirty analysis, UI and SQLite migration; clock/country/
  * pcap stats are explicit stubs. Dead pcap and in-memory SQLite only.
  */
-#include "../coordinator.h"
+#include "../src/coordinator.h"
 #include "coordinator_fixture.h"
 
 /* geoip.o is linked, not included: these replace its MaxMind calls (--wrap). */

@@ -18,9 +18,9 @@
 #include <netinet/in.h>
 #include <arpa/inet.h>
 
-#include "../../packet_parse.h"
-#include "../../asn_table.h"
-#include "../../capture_record.h"
+#include "../../src/packet_parse.h"
+#include "../../src/asn_table.h"
+#include "../../src/capture_record.h"
 #include "compat.h"
 
 #include <stddef.h>
@@ -31,16 +31,16 @@
 #include <unistd.h>
 
 #if defined(FUZZ_TARGET_KINDS)
-#include "../../cloud_table.h"
+#include "../../src/cloud_table.h"
 #elif defined(FUZZ_TARGET_REGISTRY)
-#include "../../registry_table.h"
+#include "../../src/registry_table.h"
 #elif defined(FUZZ_TARGET_PEERINGDB)
-#include "../../peeringdb.h"
+#include "../../src/peeringdb.h"
 #elif defined(FUZZ_TARGET_VIEW)
-#include "../../control_view.h"
+#include "../../src/control_view.h"
 #elif defined(FUZZ_TARGET_CONF)
-#include "../../log.h"
-#include "../../options.h"
+#include "../../src/log.h"
+#include "../../src/options.h"
 #if defined(FUZZ_LIBFUZZER)
 #include <sanitizer/lsan_interface.h>
 #define FUZZ_LEAKS_IGNORED(x) do { __lsan_disable(); x; __lsan_enable(); } while (0)
@@ -50,24 +50,24 @@
 #elif defined(FUZZ_TARGET_DBPROC)
 #include <sys/queue.h>
 #include <imsg.h>
-#include "../../db_job.h"
+#include "../../src/db_job.h"
 #elif defined(FUZZ_TARGET_CONTROL)
 #include <sys/queue.h>
 #include <sys/un.h>
 #include <imsg.h>
 #include <limits.h>
 #include <poll.h>
-#include "../../control.h"
+#include "../../src/control.h"
 #elif defined(FUZZ_TARGET_HISTORY)
-#include "../../history_query.h"
+#include "../../src/history_query.h"
 #include "../history_v2_schema.h"
 #elif defined(FUZZ_TARGET_MMDB)
 #include <fcntl.h>
 #include <limits.h>
 #include <stdarg.h>
-#include "../../geoip.h"
+#include "../../src/geoip.h"
 #elif defined(FUZZ_TARGET_ACCOUNTING)
-#include "../../accounting.h"
+#include "../../src/accounting.h"
 #endif
 
 /* libFuzzer entry points for the decoders of untrusted input. Built with

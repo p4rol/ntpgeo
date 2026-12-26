@@ -20,7 +20,7 @@
  * and clock stubs, synthetic ASN ranges, dead pcap: no internet/live
  * capture/DB.
  */
-#include "../coordinator.h"
+#include "../src/coordinator.h"
 #include "coordinator_fixture.h"
 
 /* geoip.o is linked, not included: these replace its MaxMind calls (--wrap). */

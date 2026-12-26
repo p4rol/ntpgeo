@@ -7,8 +7,9 @@ Test-only and documentation-only changes need no release.
 
 ## 1. Version
 
-Set the version in `ntpgeo.c`, `tests/ui_test_fixture.h` and `tests/test_cli.sh`,
-and add an entry to `CHANGELOG.md`. `make test` fails without one.
+Set the version in `src/ntpgeo.c`, `tests/ui_test_fixture.h` and
+`tests/test_cli.sh`, and add an entry to `CHANGELOG.md`. `make test` fails
+without one.
 
 ## 2. Tests
 

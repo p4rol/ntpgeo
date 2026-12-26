@@ -16,7 +16,7 @@
 #include <assert.h>
 #include <stdlib.h>
 
-#include "../analysis_snapshot.h"
+#include "../src/analysis_snapshot.h"
 
 int
 main(void)

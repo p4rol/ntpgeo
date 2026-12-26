@@ -17,7 +17,7 @@
 #include <stdio.h>
 #include <string.h>
 
-#include "../association_model.h"
+#include "../src/association_model.h"
 
 static const uint64_t start = 1000000000000ULL, asof = 2800000000000ULL;
 

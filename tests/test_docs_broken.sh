@@ -21,8 +21,9 @@ work=$(mktemp -d "${TMPDIR:-/tmp}/ntpgeo-docs.XXXXXXXX")
 trap 'rm -rf "$work"' EXIT HUP INT TERM
 fail() { printf 'documentation test failed: %s\n' "$*" >&2; exit 1; }
 
-mkdir "$work/tree" "$work/tree/tests" "$work/tree/tests/fuzz"
-cp ./*.c ./*.h ./*.y ./*.md ./*.fish LICENSE ntpgeo.8 ntpgeoctl.8 ntpgeo.conf.5 Makefile "$work/tree/"
+mkdir "$work/tree" "$work/tree/src" "$work/tree/tests" "$work/tree/tests/fuzz"
+cp src/*.c src/*.h src/*.y "$work/tree/src/"
+cp ./*.md ./*.fish LICENSE ntpgeo.8 ntpgeoctl.8 ntpgeo.conf.5 Makefile "$work/tree/"
 cp tests/*.c tests/*.h tests/*.sh tests/*.py "$work/tree/tests/"
 cp tests/fuzz/*.sh tests/fuzz/*.h tests/fuzz/*.c "$work/tree/tests/fuzz/"
 cp -R docs pkg "$work/tree/"
@@ -45,14 +46,14 @@ broken "a file that is not there" "gone.c is named" docs/testing.md \
     'echo "\`gone.c\`" >>docs/testing.md'
 broken "a dead link" "links to nowhere.md" docs/testing.md \
     'echo "[x](nowhere.md)" >>docs/testing.md'
-broken "a module off the map" "new_module.c is not in architecture.md" new_module.c \
-    'touch new_module.c'
+broken "a module off the map" "new_module.c is not in architecture.md" src/new_module.c \
+    'touch src/new_module.c'
 broken "the wrong schema" "does not give schema" docs/releasing.md \
     'sed "s/It is currently 5/It is currently 4/" "$work/saved" >docs/releasing.md'
-broken "a new promise" 'does not list pledge "stdio rpath dns flock"' sandbox.c \
-    'sed "s/\"stdio rpath flock\"/\"stdio rpath dns flock\"/" "$work/saved" >sandbox.c'
-broken "another process" "processes: update this test" vacuum.c \
-    'echo "x = fork();" >>vacuum.c'
+broken "a new promise" 'does not list pledge "stdio rpath dns flock"' src/sandbox.c \
+    'sed "s/\"stdio rpath flock\"/\"stdio rpath dns flock\"/" "$work/saved" >src/sandbox.c'
+broken "another process" "processes: update this test" src/vacuum.c \
+    'echo "x = fork();" >>src/vacuum.c'
 broken "a page moved" "documents say page 2 is Health" docs/testing.md \
     'echo "Page 2 (Health)" >>docs/testing.md'
 broken "a new helper" "ntpgeo-new is not in reference-data.md" pkg/ntpgeo-new \
@@ -67,8 +68,8 @@ broken "something gone, in a document" "describe something that is gone" docs/te
     'echo "linked with libcurl" >>docs/testing.md'
 broken "a development phase" "describe something that is gone" docs/storage.md \
     'echo "Added in Phase 3." >>docs/storage.md'
-broken "something gone, in a comment" "comments describe something that is gone" log.c \
-    'echo "/* the worker thread */" >>log.c'
+broken "something gone, in a comment" "comments describe something that is gone" src/log.c \
+    'echo "/* the worker thread */" >>src/log.c'
 broken "a page number in a heading" "documents say page 4 is Protocol" \
     docs/measurement.md \
     'sed "s/### 5 Protocol/### 4 Protocol/" "$work/saved" >docs/measurement.md'
@@ -86,8 +87,8 @@ broken "a retired column name" "describe something that is gone" \
     docs/testing.md 'echo "Packets 5m" >>docs/testing.md'
 broken "a quick test that is gone" "test-quick needs test-gone" Makefile \
     'sed "s/^QUICK_TESTS= /QUICK_TESTS= test-gone /" "$work/saved" >Makefile'
-broken "a retired word on screen" "retired words (docs/writing.md)" reports.c \
-    'echo "static const char *x = \"Average req/sec\";" >>reports.c'
+broken "a retired word on screen" "retired words (docs/writing.md)" src/reports.c \
+    'echo "static const char *x = \"Average req/sec\";" >>src/reports.c'
 broken "a retired word in the manual" "retired words (docs/writing.md)" ntpgeoctl.8 \
     'echo "The reports call them address uniques." >>ntpgeoctl.8'
 broken "a limit the checks do not use" "does not give the limit of 20 words" \

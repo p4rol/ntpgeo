@@ -25,8 +25,8 @@ problem() { printf 'documentation check failed: %s\n' "$*" >&2; fail=1; }
 
 # Named files exist.
 for name in $(grep -ohE '`[A-Za-z0-9_./-]+\.(c|h|sh|py|md|y)`' $docs | tr -d '`' | sort -u); do
-	[ -e "$name" ] || [ -e "tests/$name" ] || [ -e "pkg/$name" ] ||
-	    [ -e "docs/$name" ] || problem "$name is named but does not exist"
+	[ -e "$name" ] || [ -e "src/$name" ] || [ -e "tests/$name" ] ||
+	    [ -e "pkg/$name" ] || [ -e "docs/$name" ] || problem "$name is named but does not exist"
 done
 
 # Links resolve, from the document that holds them.
@@ -36,20 +36,20 @@ for file in $docs; do
 	done
 done
 
-# Every program module is in the module map; parse.c is built from parse.y.
-for file in *.c; do
-	[ "$file" = parse.c ] && continue
+# Every program module is in the module map.
+for path in src/*.c; do
+	file=${path#src/}
 	grep -qF "\`$file\`" docs/architecture.md || problem "$file is not in architecture.md"
 done
 
 # The schema version.
-schema=$(sed -n 's/.*VALUES(1,\([0-9]*\)).*/\1/p' database.c)
-[ -n "$schema" ] || problem "no schema version in database.c"
+schema=$(sed -n 's/.*VALUES(1,\([0-9]*\)).*/\1/p' src/database.c)
+[ -n "$schema" ] || problem "no schema version in src/database.c"
 grep -q "It is currently $schema\." docs/releasing.md ||
     problem "releasing.md does not give schema $schema"
 
 # Every pledge string in the code, in the document about them.
-for promises in $(grep -ohE '"stdio[a-z ]*"' sandbox.c capture_child.c attach.c ntpgeoctl.c |
+for promises in $(grep -ohE '"stdio[a-z ]*"' src/sandbox.c src/capture_child.c src/attach.c src/ntpgeoctl.c |
     tr -d '"' | tr ' ' '_' | sort -u); do
 	words=$(printf '%s' "$promises" | tr '_' ' ')
 	grep -qF "\`$words\`" docs/security.md ||
@@ -57,7 +57,7 @@ for promises in $(grep -ohE '"stdio[a-z ]*"' sandbox.c capture_child.c attach.c 
 done
 
 # One process for each fork, and the one that forks.
-processes=$(($(cat ./*.c | grep -c '= fork()') + 1))
+processes=$(($(cat src/*.c | grep -c '= fork()') + 1))
 case $processes in
 3) word=three ;;
 *) word=$processes; problem "$processes processes: update this test and the documents" ;;
@@ -69,8 +69,8 @@ grep -q "runs as $word processes" docs/security.md ||
 # Page numbers: the enum's order, by the names on the tabs.
 pages=$(awk '/UI_PAGE_COUNTRY = 1/ { on = 1; n = 0 }
     on && /UI_PAGE_COUNT =/ { exit }
-    on { n++; sub(/^[ \t]*UI_PAGE_/, ""); sub(/[, =].*/, ""); print n, $0 }' ui_context.h)
-[ -n "$pages" ] || problem "no pages read from ui_context.h"
+    on { n++; sub(/^[ \t]*UI_PAGE_/, ""); sub(/[, =].*/, ""); print n, $0 }' src/ui_context.h)
+[ -n "$pages" ] || problem "no pages read from src/ui_context.h"
 for named in $(grep -ohE 'Page [0-9] \([A-Z][a-z]+\)' $docs | sed 's/Page \([0-9]\) (\(.*\))/\1:\2/' | sort -u); do
 	number=${named%%:*}
 	name=$(printf '%s' "${named#*:}" | tr 'a-z' 'A-Z')
@@ -91,7 +91,7 @@ for named in $(grep -ohE '(^|[^0-9A-Za-z])[1-9] (Country|Networks|Sources|Kinds|
 done
 
 # A full batch is a full message from the capture process.
-batch=$(sed -n 's/^#define CAPTURE_BATCH \([0-9]*\).*/\1/p' capture_schedule.h)
+batch=$(sed -n 's/^#define CAPTURE_BATCH \([0-9]*\).*/\1/p' src/capture_schedule.h)
 grep -q "messages of at most $batch" docs/measurement.md ||
     problem "measurement.md does not give the batch size $batch"
 
@@ -143,7 +143,7 @@ fi
 if grep -nE 'lock map|thread-safety|asn_fetch|libcurl|Three threads|analysis worker|writer thread|on a thread|ip2asn\.lock|pthread|mutex|Phase [0-9]|\bworkers?\b|M3/src|active5|Packets 5m|Drops since start|process lifetime|insertion-only|512-packet' $docs >&2; then
 	problem "the documents describe something that is gone"
 fi
-if grep -nE 'worker thread|[Cc]apture thread|any thread|under (the )?lock|take[s]? the lock|Phase [0-9]' ./*.c ./*.h >&2; then
+if grep -nE 'worker thread|[Cc]apture thread|any thread|under (the )?lock|take[s]? the lock|Phase [0-9]' src/*.c src/*.h >&2; then
 	problem "comments describe something that is gone"
 fi
 
@@ -170,7 +170,7 @@ done <<EOF
 $retired
 EOF
 # shellcheck disable=SC2086
-found=$( { grep -noE '"([^"\\]|\\.)*"' ./*.c ./*.h;
+found=$( { grep -noE '"([^"\\]|\\.)*"' src/*.c src/*.h;
     grep -HnoE -e "-d '[^']*'" -e '-d "[^"]*"' ntpgeo.fish ntpgeoctl.fish;
     grep -n '' $readable; } |
     grep -iF "$@" || true)

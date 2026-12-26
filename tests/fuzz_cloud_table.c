@@ -24,7 +24,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "../cloud_table.h"
+#include "../src/cloud_table.h"
 
 /*
  * Deterministic mutation fuzzing of the address kinds parser: files mixing

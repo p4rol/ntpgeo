@@ -18,7 +18,7 @@
 #include <arpa/inet.h>
 #include <err.h>
 
-#include "../cloud_table.h"
+#include "../src/cloud_table.h"
 #include "ui_test_fixture.h"
 
 #define BENCH_VARIANT "candidate"

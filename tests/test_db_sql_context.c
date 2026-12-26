@@ -17,7 +17,7 @@
 #include <stdio.h>
 #include <string.h>
 
-#include "../db_sql_context.h"
+#include "../src/db_sql_context.h"
 
 int
 main(void)

@@ -17,7 +17,7 @@
 
 #include <assert.h>
 
-#include "../coordinator.h"
+#include "../src/coordinator.h"
 #include "coordinator_fixture.h"
 
 enum shutdown_case {
