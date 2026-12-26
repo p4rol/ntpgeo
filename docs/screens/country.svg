@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="868" height="472" viewBox="0 0 868 472" role="img" aria-label="ntpgeo live">
+<rect width="868" height="472" rx="8" fill="#1e2127"/>
+<rect width="868" height="30" rx="8" fill="#2c313a"/>
+<rect y="22" width="868" height="8" fill="#2c313a"/>
+<circle cx="18" cy="15" r="6" fill="#ff5f56"/>
+<circle cx="38" cy="15" r="6" fill="#ffbd2e"/>
+<circle cx="58" cy="15" r="6" fill="#27c93f"/>
+<text x="434" y="20" fill="#9da5b4" font-size="13" text-anchor="middle" font-family="sans-serif">ntpgeo live</text>
+<g font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'DejaVu Sans Mono', monospace" font-size="14" fill="#d7dae0">
+<text x="14" y="57" textLength="420.0" lengthAdjust="spacing" xml:space="preserve" style="white-space:pre">ntpgeo sample | runtime 01:00:00 | <tspan fill="#56b6c2" font-weight="bold">Country ranking</tspan></text>
+<text x="14" y="75" textLength="537.6" lengthAdjust="spacing" xml:space="preserve" style="white-space:pre"><tspan fill="#56b6c2" font-weight="bold">[1 Country]</tspan> 2 Networks  3 Sources  4 Kinds  5 Protocol  6 Health</text>
+<text x="14" y="93" textLength="226.8" lengthAdjust="spacing" xml:space="preserve" style="white-space:pre"><tspan fill="#ffffff" font-weight="bold">Requests 2,700,650 | 2.5K/s</tspan></text>
+<text x="14" y="111" textLength="722.4" lengthAdjust="spacing" xml:space="preserve" style="white-space:pre"><tspan fill="#ffffff" font-weight="bold">Rank CC Country        </tspan><tspan fill="#56b6c2" font-weight="bold">Packets*</tspan><tspan fill="#ffffff" font-weight="bold"> NTPv1  NTPv2   NTPv3   NTPv4 Addresses Reqs/addr Share</tspan></text>
+<text x="14" y="129" textLength="722.4" lengthAdjust="spacing" xml:space="preserve" style="white-space:pre"><tspan fill="#56b6c2" text-decoration="underline">   1 US United States   998,915 6,269 64,483 195,830 732,333       253   2961.45 27.7%</tspan></text>
+<text x="14" y="147" textLength="722.4" lengthAdjust="spacing" xml:space="preserve" style="white-space:pre">   2 DE Germany         499,323 3,371 17,350  64,917 413,685       138   2713.97 13.9%</text>
+<text x="14" y="165" textLength="722.4" lengthAdjust="spacing" xml:space="preserve" style="white-space:pre">   3 JP Japan           354,304   545 27,961 113,943 211,855        70   3796.43  9.8%</text>
+<text x="14" y="183" textLength="722.4" lengthAdjust="spacing" xml:space="preserve" style="white-space:pre">   4 FR France          265,207     0 14,846  66,495 183,866        93   2139.00  7.4%</text>
+<text x="14" y="201" textLength="722.4" lengthAdjust="spacing" xml:space="preserve" style="white-space:pre">   5 GB United Kingdom  196,774   757     12  45,599 150,406        87   1696.59  5.5%</text>
+<text x="14" y="219" textLength="722.4" lengthAdjust="spacing" xml:space="preserve" style="white-space:pre">   6 CA Canada          181,427     0 27,855  44,689 108,883        51   2668.27  5.0%</text>
+<text x="14" y="237" textLength="722.4" lengthAdjust="spacing" xml:space="preserve" style="white-space:pre">   7 BR Brazil          173,357   124 13,130  14,523 145,580        47   2766.57  4.8%</text>
+<text x="14" y="255" textLength="722.4" lengthAdjust="spacing" xml:space="preserve" style="white-space:pre">   8 AU Australia       168,795     0     27  52,470 116,298        48   2637.67  4.7%</text>
+<text x="14" y="273" textLength="722.4" lengthAdjust="spacing" xml:space="preserve" style="white-space:pre">   9 NO Norway          136,750     0     17  21,897 114,836        32   3205.38  3.8%</text>
+<text x="14" y="291" textLength="722.4" lengthAdjust="spacing" xml:space="preserve" style="white-space:pre">  10 NL Netherlands     120,185   860     20  18,265 101,040        49   1839.80  3.3%</text>
+<text x="14" y="309" textLength="722.4" lengthAdjust="spacing" xml:space="preserve" style="white-space:pre">  11 CH Switzerland     116,306     0      0  20,147  96,159        21   4153.95  3.2%</text>
+<text x="14" y="327" textLength="722.4" lengthAdjust="spacing" xml:space="preserve" style="white-space:pre">  12 IN India            98,674     0      9   5,612  93,053        48   1542.04  2.7%</text>
+<text x="14" y="345" textLength="722.4" lengthAdjust="spacing" xml:space="preserve" style="white-space:pre">  13 ?? Unknown          98,246     0      8  27,419  70,819        27   2729.26  2.7%</text>
+<text x="14" y="363" textLength="722.4" lengthAdjust="spacing" xml:space="preserve" style="white-space:pre">  14 ZA South Africa     92,776   784      0     886  91,106        13   5352.69  2.6%</text>
+<text x="14" y="381" textLength="722.4" lengthAdjust="spacing" xml:space="preserve" style="white-space:pre">  15 SG Singapore        56,212     0      0  19,881  36,331        20   2108.20  1.6%</text>
+<text x="14" y="399" textLength="722.4" lengthAdjust="spacing" xml:space="preserve" style="white-space:pre">  16 SE Sweden           43,277   272      0  32,892  10,113        27   1202.41  1.2%</text>
+<text x="14" y="417" textLength="176.4" lengthAdjust="spacing" xml:space="preserve" style="white-space:pre">Countries not shown 0</text>
+<text x="14" y="453" textLength="814.8" lengthAdjust="spacing" xml:space="preserve" style="white-space:pre">1-6 Pages  Tab Next  ? Help  q Quit  s/S/r Sort v Views d Detail  / Search  Arrows Scroll  C Mono</text>
+</g>
+</svg>

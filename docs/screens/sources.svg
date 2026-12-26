@@ -1,0 +1,34 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="868" height="472" viewBox="0 0 868 472" role="img" aria-label="ntpgeo live">
+<rect width="868" height="472" rx="8" fill="#1e2127"/>
+<rect width="868" height="30" rx="8" fill="#2c313a"/>
+<rect y="22" width="868" height="8" fill="#2c313a"/>
+<circle cx="18" cy="15" r="6" fill="#ff5f56"/>
+<circle cx="38" cy="15" r="6" fill="#ffbd2e"/>
+<circle cx="58" cy="15" r="6" fill="#27c93f"/>
+<text x="434" y="20" fill="#9da5b4" font-size="13" text-anchor="middle" font-family="sans-serif">ntpgeo live</text>
+<g font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'DejaVu Sans Mono', monospace" font-size="14" fill="#d7dae0">
+<text x="14" y="57" textLength="495.6" lengthAdjust="spacing" xml:space="preserve" style="white-space:pre">ntpgeo sample | runtime 01:00:00 | <tspan fill="#56b6c2" font-weight="bold">Busiest source addresses</tspan></text>
+<text x="14" y="75" textLength="537.6" lengthAdjust="spacing" xml:space="preserve" style="white-space:pre"> 1 Country  2 Networks <tspan fill="#56b6c2" font-weight="bold">[3 Sources]</tspan> 4 Kinds  5 Protocol  6 Health</text>
+<text x="14" y="93" textLength="226.8" lengthAdjust="spacing" xml:space="preserve" style="white-space:pre"><tspan fill="#ffffff" font-weight="bold">Requests 2,700,650 | 2.5K/s</tspan></text>
+<text x="14" y="111" textLength="722.4" lengthAdjust="spacing" xml:space="preserve" style="white-space:pre"><tspan fill="#ffffff" font-weight="bold">Rank CC     ASN Network     Address                 </tspan><tspan fill="#56b6c2" font-weight="bold">Packets*</tspan><tspan fill="#ffffff" font-weight="bold">  Share Requests Last seen</tspan></text>
+<text x="14" y="129" textLength="722.4" lengthAdjust="spacing" xml:space="preserve" style="white-space:pre"><tspan fill="#56b6c2" text-decoration="underline">   1 JP   65356 Example 212 198.18.0.104              34,514  0.96%   25,886       44s</tspan></text>
+<text x="14" y="147" textLength="722.4" lengthAdjust="spacing" xml:space="preserve" style="white-space:pre">   2 AU   65227 Example 695 198.18.0.34               34,296  0.95%   25,722       34s</text>
+<text x="14" y="165" textLength="722.4" lengthAdjust="spacing" xml:space="preserve" style="white-space:pre">   3 GB   64586 Example 002 2001:db8:abcd:1234::38e   34,296  0.95%   25,722        9s</text>
+<text x="14" y="183" textLength="722.4" lengthAdjust="spacing" xml:space="preserve" style="white-space:pre">   4 ZA   64993 Example 013 198.18.2.26               34,078  0.95%   25,559       58s</text>
+<text x="14" y="201" textLength="722.4" lengthAdjust="spacing" xml:space="preserve" style="white-space:pre">   5 FR   64641 Example 517 198.18.3.50               34,078  0.95%   25,559       38s</text>
+<text x="14" y="219" textLength="722.4" lengthAdjust="spacing" xml:space="preserve" style="white-space:pre">   6 JP   64988 Example 148 2001:db8:abcd:1234::1ab   33,860  0.94%   25,395        6s</text>
+<text x="14" y="237" textLength="722.4" lengthAdjust="spacing" xml:space="preserve" style="white-space:pre">   7 US   65192 Example 640 2001:db8:abcd:1234::27d   33,860  0.94%   25,395       36s</text>
+<text x="14" y="255" textLength="722.4" lengthAdjust="spacing" xml:space="preserve" style="white-space:pre">   8 DE   65149 Example 801 198.18.2.96               33,641  0.93%   25,231        8s</text>
+<text x="14" y="273" textLength="722.4" lengthAdjust="spacing" xml:space="preserve" style="white-space:pre">   9 US   65288 Example 048 198.18.2.12               33,204  0.92%   24,903       44s</text>
+<text x="14" y="291" textLength="722.4" lengthAdjust="spacing" xml:space="preserve" style="white-space:pre">  10 DE   64573 Example 353 198.18.0.188              32,768  0.91%   24,576        8s</text>
+<text x="14" y="309" textLength="722.4" lengthAdjust="spacing" xml:space="preserve" style="white-space:pre">  11 DE   64717 Example 465 2001:db8:abcd:1234::2e6   32,768  0.91%   24,576       21s</text>
+<text x="14" y="327" textLength="722.4" lengthAdjust="spacing" xml:space="preserve" style="white-space:pre">  12 DE   64965 Example 769 198.18.0.55               32,549  0.90%   24,412       55s</text>
+<text x="14" y="345" textLength="722.4" lengthAdjust="spacing" xml:space="preserve" style="white-space:pre">  13 BR   65476 Example 972 2001:db8:abcd:1234::ee    32,549  0.90%   24,412       57s</text>
+<text x="14" y="363" textLength="722.4" lengthAdjust="spacing" xml:space="preserve" style="white-space:pre">  14 JP   64580 Example 164 2001:db8:abcd:1234::364   32,549  0.90%   24,412       27s</text>
+<text x="14" y="381" textLength="722.4" lengthAdjust="spacing" xml:space="preserve" style="white-space:pre">  15 US   64760 Example 304 198.18.0.13               32,330  0.90%   24,248       13s</text>
+<text x="14" y="399" textLength="722.4" lengthAdjust="spacing" xml:space="preserve" style="white-space:pre">  16 FR   64969 Example 661 198.18.0.209              32,330  0.90%   24,248       29s</text>
+<text x="14" y="417" textLength="722.4" lengthAdjust="spacing" xml:space="preserve" style="white-space:pre">  17 FR   64697 Example 005 2001:db8:abcd:1234::1c    32,330  0.90%   24,248       27s</text>
+<text x="14" y="435" textLength="210.0" lengthAdjust="spacing" xml:space="preserve" style="white-space:pre">Addresses not shown 1,007</text>
+<text x="14" y="453" textLength="814.8" lengthAdjust="spacing" xml:space="preserve" style="white-space:pre">1-6 Pages  Tab Next  ? Help  q Quit  s/S/r Sort n Names d Detail  / Search  Arrows Scroll  C Mono</text>
+</g>
+</svg>

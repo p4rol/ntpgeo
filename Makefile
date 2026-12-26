@@ -1040,10 +1040,10 @@ test-fish: ${PROG} ntpgeo.fish ntpgeoctl.fish tests/test_fish.sh
 test: test-fish
 .PHONY: test-fish
 
-# The README's sample screen is generated from the UI fixture.
-readme-screen: tests/bench_ui tests/readme_screen.sh
+# The README's pictures of the six pages are generated from the UI fixture.
+readme-screen: tests/bench_ui tests/readme_screen.sh tests/screen_svg.awk
 	@sh tests/readme_screen.sh ./tests/bench_ui update
-test-readme: tests/bench_ui tests/readme_screen.sh README.md
+test-readme: tests/bench_ui tests/readme_screen.sh tests/screen_svg.awk README.md
 	@sh tests/readme_screen.sh ./tests/bench_ui check
 test: test-readme
 test-ui-scroll: tests/bench_ui tests/test_ui_scroll.sh

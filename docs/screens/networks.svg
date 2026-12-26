@@ -1,0 +1,34 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="868" height="472" viewBox="0 0 868 472" role="img" aria-label="ntpgeo live">
+<rect width="868" height="472" rx="8" fill="#1e2127"/>
+<rect width="868" height="30" rx="8" fill="#2c313a"/>
+<rect y="22" width="868" height="8" fill="#2c313a"/>
+<circle cx="18" cy="15" r="6" fill="#ff5f56"/>
+<circle cx="38" cy="15" r="6" fill="#ffbd2e"/>
+<circle cx="58" cy="15" r="6" fill="#27c93f"/>
+<text x="434" y="20" fill="#9da5b4" font-size="13" text-anchor="middle" font-family="sans-serif">ntpgeo live</text>
+<g font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'DejaVu Sans Mono', monospace" font-size="14" fill="#d7dae0">
+<text x="14" y="57" textLength="420.0" lengthAdjust="spacing" xml:space="preserve" style="white-space:pre">ntpgeo sample | runtime 01:00:00 | <tspan fill="#56b6c2" font-weight="bold">Network ranking</tspan></text>
+<text x="14" y="75" textLength="537.6" lengthAdjust="spacing" xml:space="preserve" style="white-space:pre"> 1 Country <tspan fill="#56b6c2" font-weight="bold">[2 Networks]</tspan> 3 Sources  4 Kinds  5 Protocol  6 Health</text>
+<text x="14" y="93" textLength="226.8" lengthAdjust="spacing" xml:space="preserve" style="white-space:pre"><tspan fill="#ffffff" font-weight="bold">Requests 2,700,650 | 2.5K/s</tspan></text>
+<text x="14" y="111" textLength="823.2" lengthAdjust="spacing" xml:space="preserve" style="white-space:pre"><tspan fill="#ffffff" font-weight="bold">Rank CC   ASN Network     </tspan><tspan fill="#56b6c2" font-weight="bold">Addresses*</tspan><tspan fill="#ffffff" font-weight="bold"> Active 5m Packets NTPv1  NTPv2  NTPv3  NTPv4 Pkts/addr  Share</tspan></text>
+<text x="14" y="129" textLength="823.2" lengthAdjust="spacing" xml:space="preserve" style="white-space:pre"><tspan fill="#56b6c2" text-decoration="underline">   1 US 64512 Example 000         38        38  51,572     0      0  5,146 46,426   1357.16   1.4%</tspan></text>
+<text x="14" y="147" textLength="823.2" lengthAdjust="spacing" xml:space="preserve" style="white-space:pre">   2 DE 64549 Example 001         20        20  62,531     0      1 12,962 49,568   3126.55   1.7%</text>
+<text x="14" y="165" textLength="823.2" lengthAdjust="spacing" xml:space="preserve" style="white-space:pre">   3 US 65104 Example 016         18        18  75,870     0      0 21,701 54,169   4215.00   2.1%</text>
+<text x="14" y="183" textLength="823.2" lengthAdjust="spacing" xml:space="preserve" style="white-space:pre">   4 GB 64586 Example 002         17        17  58,519   722      2 37,128 20,667   3442.29   1.6%</text>
+<text x="14" y="201" textLength="823.2" lengthAdjust="spacing" xml:space="preserve" style="white-space:pre">   5 US 64696 Example 032         12        12  89,547     0 12,669    801 76,077   7462.25   2.5%</text>
+<text x="14" y="219" textLength="823.2" lengthAdjust="spacing" xml:space="preserve" style="white-space:pre">   6 US 65288 Example 048         12        12  62,486     0      0 33,206 29,280   5207.17   1.7%</text>
+<text x="14" y="237" textLength="823.2" lengthAdjust="spacing" xml:space="preserve" style="white-space:pre">   7 US 65432 Example 160         12        12  39,597     0     17      2 39,578   3299.75   1.1%</text>
+<text x="14" y="255" textLength="823.2" lengthAdjust="spacing" xml:space="preserve" style="white-space:pre">   8 FR 64697 Example 005         12        12  36,873     0      1     13 36,859   3072.75   1.0%</text>
+<text x="14" y="273" textLength="823.2" lengthAdjust="spacing" xml:space="preserve" style="white-space:pre">   9 US 64656 Example 112         11        11   8,737     0      0  3,889  4,848    794.27  0.24%</text>
+<text x="14" y="291" textLength="823.2" lengthAdjust="spacing" xml:space="preserve" style="white-space:pre">  10 US 65192 Example 640         10        10  79,642     0 23,810 21,708 34,124   7964.20   2.2%</text>
+<text x="14" y="309" textLength="823.2" lengthAdjust="spacing" xml:space="preserve" style="white-space:pre">  11 US 65416 Example 592         10        10  65,444     0      0 14,001 51,443   6544.40   1.8%</text>
+<text x="14" y="327" textLength="823.2" lengthAdjust="spacing" xml:space="preserve" style="white-space:pre">  12 FR 65289 Example 021         10        10  39,968     0      0    569 39,399   3996.80   1.1%</text>
+<text x="14" y="345" textLength="823.2" lengthAdjust="spacing" xml:space="preserve" style="white-space:pre">  13 US 65472 Example 080          9         9  31,485     0      0  2,303 29,182   3498.33  0.87%</text>
+<text x="14" y="363" textLength="823.2" lengthAdjust="spacing" xml:space="preserve" style="white-space:pre">  14 BR 64956 Example 012          8         8   4,402     0      0     36  4,366    550.25  0.12%</text>
+<text x="14" y="381" textLength="823.2" lengthAdjust="spacing" xml:space="preserve" style="white-space:pre">  15 DE 65509 Example 081          7         7  34,634 3,002      0    396 31,236   4947.71  0.96%</text>
+<text x="14" y="399" textLength="823.2" lengthAdjust="spacing" xml:space="preserve" style="white-space:pre">  16 US 64848 Example 928          7         7  22,643     0      0 20,970  1,673   3234.71  0.63%</text>
+<text x="14" y="417" textLength="823.2" lengthAdjust="spacing" xml:space="preserve" style="white-space:pre">  17 JP 64660 Example 004          7         7  19,023     0      0      0 19,023   2717.57  0.53%</text>
+<text x="14" y="435" textLength="394.8" lengthAdjust="spacing" xml:space="preserve" style="white-space:pre">Networks 1-17 of 1,000; arrows scroll; d detail</text>
+<text x="14" y="453" textLength="814.8" lengthAdjust="spacing" xml:space="preserve" style="white-space:pre">1-6 Pages  Tab Next  ? Help  q Quit  s/S/r Sort v Views n Names d Detail  / Search  Arrows Scroll</text>
+</g>
+</svg>

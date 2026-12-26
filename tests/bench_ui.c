@@ -818,7 +818,10 @@ main(int argc, char **argv)
 	if (preview[0] != 0) {
 		struct bench_view view = {(int)preview[0], 0, "preview"};
 		select_view(&view);
+		/* NTPGEO_UI_COLOR: the terminal output, colours and all. */
 		output_mode = OUTPUT_PLAIN;
+		if (getenv("NTPGEO_UI_COLOR") != NULL)
+			output_mode = OUTPUT_FULL;
 		live_stdout_tty = 1;
 		live_stdin_tty = 0;
 		test_view.environment.width = (int)preview[1];

@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="868" height="472" viewBox="0 0 868 472" role="img" aria-label="ntpgeo live">
+<rect width="868" height="472" rx="8" fill="#1e2127"/>
+<rect width="868" height="30" rx="8" fill="#2c313a"/>
+<rect y="22" width="868" height="8" fill="#2c313a"/>
+<circle cx="18" cy="15" r="6" fill="#ff5f56"/>
+<circle cx="38" cy="15" r="6" fill="#ffbd2e"/>
+<circle cx="58" cy="15" r="6" fill="#27c93f"/>
+<text x="434" y="20" fill="#9da5b4" font-size="13" text-anchor="middle" font-family="sans-serif">ntpgeo live</text>
+<g font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'DejaVu Sans Mono', monospace" font-size="14" fill="#d7dae0">
+<text x="14" y="57" textLength="411.6" lengthAdjust="spacing" xml:space="preserve" style="white-space:pre">ntpgeo sample | runtime 01:00:00 | <tspan fill="#56b6c2" font-weight="bold">Capture health</tspan></text>
+<text x="14" y="75" textLength="546.0" lengthAdjust="spacing" xml:space="preserve" style="white-space:pre"> 1 Country  2 Networks  3 Sources  4 Kinds  5 Protocol <tspan fill="#56b6c2" font-weight="bold">[6 Health]</tspan></text>
+<text x="14" y="93" textLength="226.8" lengthAdjust="spacing" xml:space="preserve" style="white-space:pre"><tspan fill="#ffffff" font-weight="bold">Requests 2,700,650 | 2.5K/s</tspan></text>
+<text x="14" y="111" textLength="100.8" lengthAdjust="spacing" xml:space="preserve" style="white-space:pre"><tspan fill="#98c379">Status    OK</tspan></text>
+<text x="14" y="129" textLength="730.8" lengthAdjust="spacing" xml:space="preserve" style="white-space:pre"><tspan fill="#98c379">Capture   BPF drops 0 of 3,600,758 received | IPv6 decoder on | DLT 1 | inbound, locked</tspan></text>
+<text x="14" y="147" textLength="722.4" lengthAdjust="spacing" xml:space="preserve" style="white-space:pre">Database  1.2 GiB file + 512.0 KiB WAL | disk free 41.6 GiB (65.0%) | measuring growth</text>
+<text x="14" y="165" textLength="588.0" lengthAdjust="spacing" xml:space="preserve" style="white-space:pre">          Writes 12 OK, 0 failed | backlog 0 (peak 0) | jobs dropped 0</text>
+<text x="14" y="183" textLength="361.2" lengthAdjust="spacing" xml:space="preserve" style="white-space:pre">Memory    1,024 addresses kept in 768.5 KiB</text>
+<text x="14" y="201" textLength="562.8" lengthAdjust="spacing" xml:space="preserve" style="white-space:pre">Lookups   Countries DBIP-Country-Lite built 2026-11-13 (6 days ago)</text>
+<text x="14" y="219" textLength="613.2" lengthAdjust="spacing" xml:space="preserve" style="white-space:pre">          IPtoASN 712,480 ranges, file 2026-11-19 (today) | PeeringDB off</text>
+<text x="14" y="237" textLength="420.0" lengthAdjust="spacing" xml:space="preserve" style="white-space:pre">          Kinds 17 ranges, file 2026-11-19 (today)</text>
+<text x="14" y="255" textLength="554.4" lengthAdjust="spacing" xml:space="preserve" style="white-space:pre"><tspan fill="#98c379">Checks    all clear | reconciliation, accounting, address tracking</tspan></text>
+<text x="14" y="291" textLength="92.4" lengthAdjust="spacing" xml:space="preserve" style="white-space:pre"><tspan fill="#ffffff" font-weight="bold">PERFORMANCE</tspan></text>
+<text x="14" y="309" textLength="420.0" lengthAdjust="spacing" xml:space="preserve" style="white-space:pre"><tspan fill="#ffffff" font-weight="bold">Metric                Current    Peak Meaning     </tspan></text>
+<text x="14" y="327" textLength="394.8" lengthAdjust="spacing" xml:space="preserve" style="white-space:pre">Dispatch time             2ms     3ms one batch</text>
+<text x="14" y="345" textLength="420.0" lengthAdjust="spacing" xml:space="preserve" style="white-space:pre">Processing lag          125us  4.25ms from arrival</text>
+<text x="14" y="363" textLength="403.2" lengthAdjust="spacing" xml:space="preserve" style="white-space:pre">DB commit                 2ms     7ms one minute</text>
+<text x="14" y="381" textLength="386.4" lengthAdjust="spacing" xml:space="preserve" style="white-space:pre">Analysis duration      2.75ms  7.25ms one pass</text>
+<text x="14" y="399" textLength="403.2" lengthAdjust="spacing" xml:space="preserve" style="white-space:pre">Completion age (wall)      1s     10s pages' age</text>
+<text x="14" y="417" textLength="411.6" lengthAdjust="spacing" xml:space="preserve" style="white-space:pre">Analysis peak: polling 0ns, copy 0ns, rest 7.25ms</text>
+<text x="14" y="435" textLength="294.0" lengthAdjust="spacing" xml:space="preserve" style="white-space:pre">Health rows 1-18 of 18; d technical</text>
+<text x="14" y="453" textLength="663.6" lengthAdjust="spacing" xml:space="preserve" style="white-space:pre">1-6 Pages  Tab Next  ? Help  q Quit  r Rates d Technical  Arrows Scroll  C Mono</text>
+</g>
+</svg>

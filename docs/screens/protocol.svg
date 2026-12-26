@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="868" height="472" viewBox="0 0 868 472" role="img" aria-label="ntpgeo live">
+<rect width="868" height="472" rx="8" fill="#1e2127"/>
+<rect width="868" height="30" rx="8" fill="#2c313a"/>
+<rect y="22" width="868" height="8" fill="#2c313a"/>
+<circle cx="18" cy="15" r="6" fill="#ff5f56"/>
+<circle cx="38" cy="15" r="6" fill="#ffbd2e"/>
+<circle cx="58" cy="15" r="6" fill="#27c93f"/>
+<text x="434" y="20" fill="#9da5b4" font-size="13" text-anchor="middle" font-family="sans-serif">ntpgeo live</text>
+<g font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'DejaVu Sans Mono', monospace" font-size="14" fill="#d7dae0">
+<text x="14" y="57" textLength="436.8" lengthAdjust="spacing" xml:space="preserve" style="white-space:pre">ntpgeo sample | runtime 01:00:00 | <tspan fill="#56b6c2" font-weight="bold">Protocol overview</tspan></text>
+<text x="14" y="75" textLength="537.6" lengthAdjust="spacing" xml:space="preserve" style="white-space:pre"> 1 Country  2 Networks  3 Sources  4 Kinds <tspan fill="#56b6c2" font-weight="bold">[5 Protocol]</tspan> 6 Health</text>
+<text x="14" y="93" textLength="226.8" lengthAdjust="spacing" xml:space="preserve" style="white-space:pre"><tspan fill="#ffffff" font-weight="bold">Requests 2,700,650 | 2.5K/s</tspan></text>
+<text x="14" y="111" textLength="487.2" lengthAdjust="spacing" xml:space="preserve" style="white-space:pre"><tspan fill="#ffffff" font-weight="bold">CAPTURE callbacks 3,600,758 | UDP 123 recognised 3,600,758</tspan></text>
+<text x="14" y="129" textLength="394.8" lengthAdjust="spacing" xml:space="preserve" style="white-space:pre"><tspan fill="#ffffff" font-weight="bold">STRUCTURAL valid 3,600,728 | Requests 2,700,650</tspan></text>
+<text x="14" y="147" textLength="210.0" lengthAdjust="spacing" xml:space="preserve" style="white-space:pre">INVALID 19 | TRUNCATED 11</text>
+<text x="14" y="165" textLength="453.6" lengthAdjust="spacing" xml:space="preserve" style="white-space:pre">PACKETS counted 3,600,528 | PACKETS admitted 3,600,528</text>
+<text x="14" y="201" textLength="58.8" lengthAdjust="spacing" xml:space="preserve" style="white-space:pre"><tspan fill="#ffffff" font-weight="bold">VERSION</tspan></text>
+<text x="14" y="219" textLength="520.8" lengthAdjust="spacing" xml:space="preserve" style="white-space:pre">Seen includes control/private; Share = part of counted packets</text>
+<text x="14" y="237" textLength="529.2" lengthAdjust="spacing" xml:space="preserve" style="white-space:pre"><tspan fill="#ffffff" font-weight="bold">Version      Seen   Packets   Tracked Addresses Pkts/addr Share</tspan></text>
+<text x="14" y="255" textLength="529.2" lengthAdjust="spacing" xml:space="preserve" style="white-space:pre">v1         12,982    12,982    12,982        19    683.26 0.36%</text>
+<text x="14" y="273" textLength="529.2" lengthAdjust="spacing" xml:space="preserve" style="white-space:pre">v2        165,718   165,718   165,718        39   4249.18  4.6%</text>
+<text x="14" y="291" textLength="529.2" lengthAdjust="spacing" xml:space="preserve" style="white-space:pre">v3        745,465   745,465   745,465       223   3342.89 20.7%</text>
+<text x="14" y="309" textLength="529.2" lengthAdjust="spacing" xml:space="preserve" style="white-space:pre">v4      2,676,563 2,676,363 2,676,363       743   3602.10 74.3%</text>
+<text x="14" y="345" textLength="33.6" lengthAdjust="spacing" xml:space="preserve" style="white-space:pre"><tspan fill="#ffffff" font-weight="bold">MODE</tspan></text>
+<text x="14" y="363" textLength="428.4" lengthAdjust="spacing" xml:space="preserve" style="white-space:pre">Seen% = part of valid modes 1-7; mode 0 is reserved</text>
+<text x="14" y="381" textLength="310.8" lengthAdjust="spacing" xml:space="preserve" style="white-space:pre"><tspan fill="#ffffff" font-weight="bold">Mode                      Seen  Seen%</tspan></text>
+<text x="14" y="399" textLength="310.8" lengthAdjust="spacing" xml:space="preserve" style="white-space:pre">m3 client            2,700,650  75.0%</text>
+<text x="14" y="417" textLength="310.8" lengthAdjust="spacing" xml:space="preserve" style="white-space:pre">m4 server              899,878  25.0%</text>
+<text x="14" y="435" textLength="411.6" lengthAdjust="spacing" xml:space="preserve" style="white-space:pre">Protocol rows 1-18 of 49; arrows scroll; d detail</text>
+<text x="14" y="453" textLength="638.4" lengthAdjust="spacing" xml:space="preserve" style="white-space:pre">1-6 Pages  Tab Next  ? Help  q Quit  v Views d Detail  Arrows Scroll  C Mono</text>
+</g>
+</svg>
